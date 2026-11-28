@@ -6,22 +6,15 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-11-25)
-version: 0.2.8 — tagged unions, and std/json on them
+### 2.1 Iteration Goal (2026-11-28)
+version: 0.3.0 — installing with apt from a Launchpad PPA
 
-- A type may contain itself through the elements of a `[+]T` or `[""]T` (3.11).
-- A tagged union `type U union {...}` holds one of its variants, owned, copied and released by the
-  tag the compiler keeps; `is` tests it and binds its contents (3.11).
-- Literals of bool, arrays and dictionaries convert to a union, and bool to a struct (3.11).
-- `std/json` parses, holds and writes JSON (3.12).
-- A type defines `[]` (3.11).
-- Returning a borrow of the function's own storage is an error (of doc/Issues.md #1). Hexadecimal
-  literals.
-- `export import` publishes an imported module's declarations as the importer's own (3.7).
-- A string literal initializes a `uint8` array (3.4).
+- The build needs no network: googletest and nlohmann/json come from the system, not from
+  FetchContent and a submodule (6.2).
+- `debian/` builds the package `palan`, running every tester (6.2).
+- The release job uploads it to the PPA for each supported Ubuntu release from noble on (6.2).
 
-Out of scope: interfaces; an owned field that may be NULL (`node next`); `is {}` on an enum or a
-number, guards and nested patterns; `is {}` as an expression.
+Out of scope: architectures other than amd64; versions side by side through apt.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -870,3 +863,14 @@ it is per target.
   so a release can be published at any time after the artifact has expired. The system must
   provide `as`, `ld`, C headers, and a libc and libstdc++ at least as new as the ones the release
   was built with (README.md names them).
+- Dependencies: googletest and nlohmann/json are the system's (`libgtest-dev`,
+  `nlohmann-json3-dev`), found with `find_package`, so a build needs no network, as on Launchpad.
+- Package: `debian/` builds one package `palan` for amd64 with the prefix `/usr`, leaving out the
+  `uninstall` component, since apt removes it. A newer version replaces the older one, so versions
+  do not stand side by side as they can with `cmake --install`. The build runs every tester with
+  `PALAN_WORK` in the build tree, since a package build has no home directory. The package depends
+  on what a compiled program needs: `binutils` and `libc6-dev`.
+- PPA: the release job run by hand with `publish` also builds a signed source package for each
+  supported Ubuntu release from noble on, versioned `<version>-1~<series>1`, and uploads them to the
+  PPA, where Launchpad builds them. The signing key and the PPA's name are the repository's secrets.
+  A trial tag is not uploaded, since a version can be uploaded only once.
