@@ -868,7 +868,7 @@ it is per target.
 - Package: `debian/` builds one package `palan` for amd64 with the prefix `/usr`, leaving out the
   `uninstall` component, since apt removes it. A newer version replaces the older one, so versions
   do not stand side by side as they can with `cmake --install`. The build runs every tester with
-  `PALAN_WORK` in the build tree, since a package build has no home directory. The package depends
+  `HOME` in the build tree, since a package build has no home directory. The package depends
   on what a compiled program needs: `binutils` and `libc6-dev`.
 - PPA: the release job run by hand with `publish` also builds a signed source package for each
   supported Ubuntu release from noble on, versioned `<version>-1~<series>1`, and uploads them to the
