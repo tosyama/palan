@@ -9,7 +9,7 @@
 #include <set>
 #include <string>
 #include <vector>
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 
 // The shapes of one set of allocators, each once, in the order palan-sa met
 // them: an element's helpers come before those of the arrays holding it.

@@ -129,7 +129,7 @@ build/bin/palan -o hello hello.pa
 
 ## Building
 
-**Dependencies:** g++ (C++20), CMake 3.16+, Flex, Bison 3.8+, libboost-dev, libfl-dev, lcov
+**Dependencies:** g++ (C++20), CMake 3.16+, Flex, Bison 3.8+, libboost-dev, libfl-dev, libgtest-dev, nlohmann-json3-dev, lcov
 
 ```bash
 make            # build (build/, -O2 -g) and run all tests
@@ -186,4 +186,4 @@ Palan compiles through a pipeline of independent tools that pass JSON between th
 
 ## License
 
-MIT License — see [LICENSE](LICENSE). The bundled [nlohmann/json](lib/json) is distributed under its own MIT license (`lib/json/LICENSE.MIT`). The grapheme property table and the conformance test data made from the Unicode Character Database (`src/std/graphemeprops.pa`, `test/testdata/std/GraphemeBreakTest.txt`) are under the [Unicode License v3](src/std/LICENSE-Unicode.txt). The JSONTestSuite cases in `test/testdata/std/JSONTestSuite` are under their own MIT license (`test/testdata/std/JSONTestSuite/LICENSE`).
+MIT License — see [LICENSE](LICENSE). The grapheme property table and the conformance test data made from the Unicode Character Database (`src/std/graphemeprops.pa`, `test/testdata/std/GraphemeBreakTest.txt`) are under the [Unicode License v3](src/std/LICENSE-Unicode.txt). The JSONTestSuite cases in `test/testdata/std/JSONTestSuite` are under their own MIT license (`test/testdata/std/JSONTestSuite/LICENSE`).

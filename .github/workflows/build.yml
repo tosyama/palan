@@ -8,11 +8,9 @@ jobs:
     steps:
       - name: prepare
         run: |
-          sudo apt-get -y install libboost-dev libfl-dev lcov
+          sudo apt-get -y install libboost-dev libfl-dev libgtest-dev nlohmann-json3-dev lcov
 
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: build
         run: |

@@ -8,7 +8,7 @@
 #include <charconv>
 #include <boost/assert.hpp>
 #include <cstdint>
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 #include "PlnType.h"
 // FieldLayout/StructDef live in PlnSemanticAnalyzer.h, not here; every SA .cpp
 // already includes it before this header, but classifySysVStructRet below

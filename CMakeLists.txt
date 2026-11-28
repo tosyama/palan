@@ -15,14 +15,9 @@ function(palan_tool tool)
 	install(TARGETS ${tool} RUNTIME DESTINATION ${PALAN_INSTALL_LIB_DIR}/tools COMPONENT tools)
 endfunction()
 
-include(FetchContent)
-set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-	googletest
-	DOWNLOAD_EXTRACT_TIMESTAMP ON
-	URL https://github.com/google/googletest/archive/refs/tags/release-1.12.0.zip
-	)
-FetchContent_MakeAvailable(googletest)
+find_package(GTest REQUIRED CONFIG)
+find_package(nlohmann_json 3.11 REQUIRED)
+link_libraries(nlohmann_json::nlohmann_json)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 

@@ -5,7 +5,7 @@
 
 #include <gtest/gtest.h>
 #include "../test-base/testBase.h"
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
 using namespace std;

@@ -7,7 +7,7 @@
 
 #include <string>
 #include <vector>
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 
 // ast: a module's AST, with macro constants folded. Throws std::runtime_error
 // on a declaration Palan source cannot state, such as an unimplemented parameter.

@@ -4,7 +4,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #include <gtest/gtest.h>
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 #include "PlnDeserialize.h"
 #include "PlnVCodeGen.h"
 

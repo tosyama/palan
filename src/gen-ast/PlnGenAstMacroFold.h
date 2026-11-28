@@ -7,7 +7,7 @@
 #include <map>
 #include <string>
 #include <vector>
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
 using std::string;
