@@ -88,4 +88,12 @@ jobs:
           printf '%s' "$PPA_GPG_PASSPHRASE" > "$PPA_PASSPHRASE_FILE"
           export DEBSIGN_KEYID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
           .github/scripts/ppa.sh "$RUNNER_TEMP/ppa" "$SUFFIX" | tee ppa.log
-          while read -r changes; do dput "$PPA" "$changes"; done < ppa.log
+          # Launchpad's FTP server sometimes fails an upload with "550 internal server error"; an upload
+          # cut off is discarded, so the whole upload is sent again.
+          while read -r changes; do
+            for try in 1 2 3; do
+              if dput "$PPA" "$changes"; then break; fi
+              if [ "$try" = 3 ]; then exit 1; fi
+              sleep 60
+            done
+          done < ppa.log
