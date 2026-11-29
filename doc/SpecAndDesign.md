@@ -866,14 +866,13 @@ it is per target.
 - Dependencies: googletest and nlohmann/json are the system's (`libgtest-dev`,
   `nlohmann-json3-dev`), found with `find_package`, so a build needs no network, as on Launchpad.
 - Package: `debian/` builds one package `palan` for amd64 with the prefix `/usr`, leaving out the
-  `uninstall` component, since apt removes it. A newer version replaces the older one, so versions
-  do not stand side by side as they can with `cmake --install`. The build runs every tester with
-  `HOME` in the build tree, since a package build has no home directory. The package depends
-  on what a compiled program needs: `binutils`, `libc6-dev`, and `gcc` for the headers of GCC
-  (`stddef.h` and others) that palan-c2ast reads from `/usr/lib/gcc/<target>/<version>/include`.
+  `uninstall` component, since apt removes it. The build runs every tester with `HOME` in the
+  build tree, since a package build has no home directory. The package depends on what a compiled
+  program needs (`debian/control`), `gcc` among them for the headers of GCC that palan-c2ast reads
+  from `/usr/lib/gcc/<target>/<version>/include`.
 - PPA: the release job run by hand with `ppa` builds a signed source package for each supported
-  Ubuntu release from noble on, the one in development left out, and uploads them, where Launchpad
-  builds them (`.github/scripts/ppa.sh`). `release` uploads to the PPA, versioned
+  Ubuntu release from noble on, the one in development left out, and uploads them
+  (`.github/scripts/ppa.sh`). `release` uploads to the PPA, versioned
   `<debian version>~<series>1`, and only for a tag that is not a trial; `test` uploads to a second
   PPA with `~test<run>` added to `<version>`, since a version, and an orig archive's name, can be
   uploaded only once. The orig archive leaves out `debian/`, so that a new revision of the package

@@ -157,7 +157,7 @@ localtickets/        Local task management (Markdown, not tracked by git)
 
 ## Testing
 
-- Framework: Google Test (fetched via CMake FetchContent, v1.12.0)
+- Framework: Google Test, the system's (`libgtest-dev`)
 - Generated files (`PlnLexer.cpp`, `PlnParser.cpp/h`) are excluded from coverage
 - `execTestCommand` returns stdout + `:` + stderr; empty string means success
 - Test data files are numbered sequentially (e.g., `001_helloworld.pa`)
