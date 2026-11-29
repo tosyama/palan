@@ -18,7 +18,7 @@ Rules-Requires-Root: no
 
 Package: palan
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${misc:Depends}, binutils, libc6-dev
+Depends: ${shlibs:Depends}, ${misc:Depends}, binutils, gcc, libc6-dev
 Description: compiler for the Palan programming language
  Palan aims to be a simpler, safer and more enjoyable alternative to C.
  This package provides the palan command, which compiles Palan sources to

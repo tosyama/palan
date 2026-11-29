@@ -869,7 +869,8 @@ it is per target.
   `uninstall` component, since apt removes it. A newer version replaces the older one, so versions
   do not stand side by side as they can with `cmake --install`. The build runs every tester with
   `HOME` in the build tree, since a package build has no home directory. The package depends
-  on what a compiled program needs: `binutils` and `libc6-dev`.
+  on what a compiled program needs: `binutils`, `libc6-dev`, and `gcc` for the headers of GCC
+  (`stddef.h` and others) that palan-c2ast reads from `/usr/lib/gcc/<target>/<version>/include`.
 - PPA: the release job run by hand with `ppa` builds a signed source package for each supported
   Ubuntu release from noble on, the one in development left out, and uploads them, where Launchpad
   builds them (`.github/scripts/ppa.sh`). `release` uploads to the PPA, versioned

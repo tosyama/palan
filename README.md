@@ -160,9 +160,9 @@ tar -xzf palan-0.2.8-x86_64-linux-gnu.tar.gz -C ~/.local
 ~/.local/bin/palan hello.pa
 ```
 
-It needs `as` and `ld` (binutils), the C headers (libc6-dev), glibc 2.38 or newer and the
-libstdc++ of GCC 13.2 or newer, as on Ubuntu 24.04. `lib/palan/<version>/uninstall` removes it,
-as for a version built and installed from the sources.
+It needs `as` and `ld` (binutils), the C headers of libc6-dev and of GCC (gcc), glibc 2.38 or
+newer and the libstdc++ of GCC 13.2 or newer, as on Ubuntu 24.04. `lib/palan/<version>/uninstall`
+removes it, as for a version built and installed from the sources.
 
 ## Toolchain
 
