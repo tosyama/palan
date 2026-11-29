@@ -89,7 +89,7 @@ See the [Palan Language Reference](doc/PalanReference.md) for the whole language
 
 ## Quick Start
 
-Build the toolchain (see [Building](#building)), then write `hello.pa`:
+Install Palan (see [Installing](#installing)), then write `hello.pa`:
 
 ```palan
 cinclude <stdio.h>;
@@ -97,18 +97,20 @@ printf("Hello World!\n");
 ```
 
 ```bash
-build/bin/palan hello.pa
+palan hello.pa
 # Hello World!
 ```
 
 Without `-o`, `palan` builds the binary among its work files and runs it right after linking;
-arguments after the source file go to the program (`build/bin/palan hello.pa a b`). To write the
-binary to the current directory instead:
+arguments after the source file go to the program (`palan hello.pa a b`). To write the binary to
+the current directory instead:
 
 ```bash
-build/bin/palan -o hello hello.pa
+palan -o hello hello.pa
 ./hello
 ```
+
+In a tree built from the sources, `build/bin/palan` runs the toolchain the same way.
 
 ## Samples
 
@@ -129,7 +131,7 @@ build/bin/palan -o hello hello.pa
 
 ## Building
 
-**Dependencies:** g++ (C++20), CMake 3.16+, Flex, Bison 3.8+, libboost-dev, libfl-dev, lcov
+**Dependencies:** g++ (C++20), CMake 3.16+, Flex, Bison 3.8+, libboost-dev, libfl-dev, libgtest-dev, nlohmann-json3-dev, lcov
 
 ```bash
 make            # build (build/, -O2 -g) and run all tests
@@ -149,20 +151,31 @@ cmake --install build --prefix ~/.local --strip
 `bin/palan` then points at the version installed last, and versions can stay side by side. To remove
 one, run `lib/palan/<version>/uninstall` under the prefix; `bin/palan` moves to the newest one left.
 
-## Installing a Release
+## Installing
+
+On Ubuntu 24.04 or a later supported release (amd64), install from the PPA:
+
+```bash
+sudo add-apt-repository ppa:tosyama/palan
+sudo apt install palan
+```
+
+`sudo apt remove palan` removes it. A newer version replaces the one installed.
+
+### From a Release Archive
 
 A tag `v<version>` makes CI build `palan-<version>-x86_64-linux-gnu.tar.gz`, kept as an artifact
 of the `release` workflow's run (and attached to the GitHub Release when one is published). Its top
 level is the installed layout, so it unpacks into a prefix as `cmake --install` would:
 
 ```bash
-tar -xzf palan-0.2.8-x86_64-linux-gnu.tar.gz -C ~/.local
+tar -xzf palan-0.3.0-x86_64-linux-gnu.tar.gz -C ~/.local
 ~/.local/bin/palan hello.pa
 ```
 
-It needs `as` and `ld` (binutils), the C headers (libc6-dev), glibc 2.38 or newer and the
-libstdc++ of GCC 13.2 or newer, as on Ubuntu 24.04. `lib/palan/<version>/uninstall` removes it,
-as for a version built and installed from the sources.
+It needs `as` and `ld` (binutils), the C headers of libc6-dev and of GCC (gcc), glibc 2.38 or
+newer and the libstdc++ of GCC 13.2 or newer, as on Ubuntu 24.04. `lib/palan/<version>/uninstall`
+removes it, as for a version built and installed from the sources.
 
 ## Toolchain
 
@@ -186,4 +199,4 @@ Palan compiles through a pipeline of independent tools that pass JSON between th
 
 ## License
 
-MIT License — see [LICENSE](LICENSE). The bundled [nlohmann/json](lib/json) is distributed under its own MIT license (`lib/json/LICENSE.MIT`). The grapheme property table and the conformance test data made from the Unicode Character Database (`src/std/graphemeprops.pa`, `test/testdata/std/GraphemeBreakTest.txt`) are under the [Unicode License v3](src/std/LICENSE-Unicode.txt). The JSONTestSuite cases in `test/testdata/std/JSONTestSuite` are under their own MIT license (`test/testdata/std/JSONTestSuite/LICENSE`).
+MIT License — see [LICENSE](LICENSE). The grapheme property table and the conformance test data made from the Unicode Character Database (`src/std/graphemeprops.pa`, `test/testdata/std/GraphemeBreakTest.txt`) are under the [Unicode License v3](src/std/LICENSE-Unicode.txt). The JSONTestSuite cases in `test/testdata/std/JSONTestSuite` are under their own MIT license (`test/testdata/std/JSONTestSuite/LICENSE`).

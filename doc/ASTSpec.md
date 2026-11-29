@@ -1,7 +1,7 @@
 Palan Abstract Syntax Tree Json Specification
 ============================================
 
-ver. 0.2.8
+ver. 0.3.0
 
 \* - Required
 

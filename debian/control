@@ -1,0 +1,27 @@
+Source: palan
+Section: devel
+Priority: optional
+Maintainer: YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>
+Build-Depends: debhelper-compat (= 13),
+               cmake (>= 3.16),
+               flex,
+               bison (>= 2:3.8),
+               libfl-dev,
+               libboost-dev,
+               libgtest-dev,
+               nlohmann-json3-dev (>= 3.11)
+Standards-Version: 4.6.2
+Homepage: https://github.com/tosyama/palan
+Vcs-Browser: https://github.com/tosyama/palan
+Vcs-Git: https://github.com/tosyama/palan.git
+Rules-Requires-Root: no
+
+Package: palan
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, binutils, gcc, libc6-dev
+Description: compiler for the Palan programming language
+ Palan aims to be a simpler, safer and more enjoyable alternative to C.
+ This package provides the palan command, which compiles Palan sources to
+ x86-64 executables through as and ld, and the Palan standard library.
+ C headers can be included directly, so a compiled program can call the C
+ library.

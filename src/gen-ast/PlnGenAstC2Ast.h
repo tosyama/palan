@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 
 /// The c-state each cinclude left, by source position (line, column), so a
 /// block's end can return to the state at its '{'. Grammar actions run in

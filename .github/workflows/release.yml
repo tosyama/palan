@@ -12,6 +12,11 @@ on:
         description: Attach the archive to a GitHub Release of the tag
         type: boolean
         default: false
+      ppa:
+        description: Upload source packages to a Launchpad PPA (test adds ~test<run> to the version)
+        type: choice
+        options: [none, test, release]
+        default: none
 
 jobs:
   release:
@@ -24,13 +29,12 @@ jobs:
     steps:
       - name: prepare
         run: |
-          sudo apt-get -y install libboost-dev libfl-dev
+          sudo apt-get -y install libboost-dev libfl-dev libgtest-dev nlohmann-json3-dev
 
       # A full ref: given a bare name, checkout takes a branch of the same name first.
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ env.TAG }}
-          submodules: recursive
 
       - name: check the tag
         run: |
@@ -39,6 +43,13 @@ jobs:
             "v$version"|"v$version"-*) ;;
             *) echo "tag $TAG does not match version $version" >&2; exit 1 ;;
           esac
+          case "$(dpkg-parsechangelog -S Version)" in
+            "$version"-*) ;;
+            *) echo "debian/changelog does not start with version $version" >&2; exit 1 ;;
+          esac
+          if [ "${{ inputs.ppa }}" = release ] && [ "$TAG" != "v$version" ]; then
+            echo "a trial tag $TAG is not uploaded to the PPA" >&2; exit 1
+          fi
 
       - name: build and test
         run: make
@@ -61,3 +72,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$TAG" "${{ steps.pack.outputs.archive }}" --verify-tag --title "Palan $TAG"
+
+      - name: upload to the PPA
+        if: ${{ inputs.ppa == 'test' || inputs.ppa == 'release' }}
+        env:
+          PPA_GPG_PRIVATE_KEY: ${{ secrets.PPA_GPG_PRIVATE_KEY }}
+          PPA_GPG_PASSPHRASE: ${{ secrets.PPA_GPG_PASSPHRASE }}
+          PPA: ${{ inputs.ppa == 'test' && vars.PPA_TEST || vars.PPA }}
+          SUFFIX: ${{ inputs.ppa == 'test' && format('~test{0}', github.run_number) || '' }}
+        shell: bash
+        run: |
+          sudo apt-get -y install devscripts debhelper dput distro-info
+          printf '%s\n' "$PPA_GPG_PRIVATE_KEY" | gpg --batch --import
+          export PPA_PASSPHRASE_FILE="$RUNNER_TEMP/passphrase"
+          printf '%s' "$PPA_GPG_PASSPHRASE" > "$PPA_PASSPHRASE_FILE"
+          export DEBSIGN_KEYID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
+          .github/scripts/ppa.sh "$RUNNER_TEMP/ppa" "$SUFFIX" | tee ppa.log
+          # Launchpad's FTP server sometimes fails an upload with "550 internal server error"; an upload
+          # cut off is discarded, so the whole upload is sent again.
+          while read -r changes; do
+            for try in 1 2 3; do
+              if dput "$PPA" "$changes"; then break; fi
+              if [ "$try" = 3 ]; then exit 1; fi
+              sleep 60
+            done
+          done < ppa.log

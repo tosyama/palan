@@ -23,7 +23,7 @@ namespace fs = std::filesystem;
 #include "CParser.h"
 #include "PlnC2AstMessage.h"
 #include "../common/PlnDefs.h"
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 using json = nlohmann::json;
 
 static vector<string> split(const string &str, const string &delim)

@@ -9,7 +9,7 @@
 #include <memory>
 #include <tuple>
 #include <vector>
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
 

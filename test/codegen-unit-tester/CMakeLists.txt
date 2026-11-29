@@ -10,8 +10,8 @@ add_executable(codegen-unit-tester
     ../../src/codegen/PlnVCodeGenCall.cpp
     ../../src/codegen/PlnCodegenMessage.cpp
 )
-target_include_directories(codegen-unit-tester PRIVATE ../../src/codegen ../../lib/json/single_include)
-target_link_libraries(codegen-unit-tester PRIVATE gtest_main)
+target_include_directories(codegen-unit-tester PRIVATE ../../src/codegen)
+target_link_libraries(codegen-unit-tester PRIVATE GTest::gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(codegen-unit-tester)

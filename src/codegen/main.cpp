@@ -8,7 +8,7 @@
 #include <fstream>
 #include <filesystem>
 #include <getopt.h>
-#include "../../lib/json/single_include/nlohmann/json.hpp"
+#include <nlohmann/json.hpp>
 #include "PlnDeserialize.h"
 #include "PlnVCodeGen.h"
 #include "PlnX86CodeGen.h"

@@ -1,0 +1,28 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+# The testers read their data through ../test/testdata, so the build directory must be a direct
+# child of the source tree, as dh's default is.
+BUILDDIR := obj-$(DEB_HOST_GNU_TYPE)
+TESTERS := c2ast gen-ast sa codegen sa-unit codegen-unit build-mgr std
+
+%:
+	dh $@ --buildsystem=cmake --builddir=$(BUILDDIR)
+
+# The uninstall component is left out: apt removes the package.
+override_dh_auto_install:
+	for c in tools doc; do \
+		DESTDIR=$(CURDIR)/debian/palan cmake --install $(BUILDDIR) --component $$c || exit 1; \
+	done
+
+# The testers compile into ~/.palan/work, and a package build has no home directory.
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	mkdir -p debian/test-home
+	cd $(BUILDDIR) && for t in $(TESTERS); do \
+		HOME=$(CURDIR)/debian/test-home bin/$$t-tester || exit 1; \
+	done
+endif
