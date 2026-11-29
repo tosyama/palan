@@ -1,8 +1,8 @@
 #!/bin/bash
 # Usage: ppa.sh <out-dir> [<suffix>]
 # Builds a source package of HEAD in <out-dir> for each supported Ubuntu release from noble on,
-# <suffix> added to the upstream version. Each is signed with $DEBSIGN_KEYID if it is set, using
-# the passphrase in $PPA_PASSPHRASE_FILE.
+# <suffix> added to the upstream version, and prints the path of each .changes. Each is signed
+# with $DEBSIGN_KEYID if it is set, using the passphrase in $PPA_PASSPHRASE_FILE.
 set -euo pipefail
 
 mkdir -p "$1"
@@ -47,7 +47,7 @@ for s in "${series[@]}"; do
 	changes="$tmp/$s/palan_$upstream-$revision~${s}1_source.changes"
 	if [ -n "${DEBSIGN_KEYID:-}" ]; then
 		debsign -k"$DEBSIGN_KEYID" \
-			-p"gpg --batch --pinentry-mode loopback --passphrase-file $PPA_PASSPHRASE_FILE" "$changes"
+			-p"gpg --batch --pinentry-mode loopback --passphrase-file $PPA_PASSPHRASE_FILE" "$changes" >&2
 	fi
 	find "$tmp/$s" -maxdepth 1 -type f -name "palan_$upstream-*" -exec cp {} "$out/" \;
 	echo "$out/$(basename "$changes")"
