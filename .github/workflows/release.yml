@@ -82,7 +82,7 @@ jobs:
           SUFFIX: ${{ inputs.ppa == 'test' && format('~test{0}', github.run_number) || '' }}
         shell: bash
         run: |
-          sudo apt-get -y install devscripts dput distro-info
+          sudo apt-get -y install devscripts debhelper dput distro-info
           printf '%s\n' "$PPA_GPG_PRIVATE_KEY" | gpg --batch --import
           export PPA_PASSPHRASE_FILE="$RUNNER_TEMP/passphrase"
           printf '%s' "$PPA_GPG_PASSPHRASE" > "$PPA_PASSPHRASE_FILE"
