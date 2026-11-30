@@ -6,15 +6,16 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-11-28)
-version: 0.3.0 — installing with apt from a Launchpad PPA
+### 2.1 Iteration Goal (2026-11-30)
+version: 0.3.1 — memory safety checks
 
-- The build needs no network: googletest and nlohmann/json come from the system, not from
-  FetchContent and a submodule (6.2).
-- `debian/` builds the package `palan`, running every tester (6.2).
-- The release job uploads it to the PPA for each supported Ubuntu release from noble on (6.2).
+- palan-sa follows what a borrow points into and reports a use after that storage is freed, moved
+  or changed (3.13, doc/Issues.md #1).
+- A field or element given away is followed by its path, as a variable is (3.13, doc/Issues.md #3).
+- A type marked `&` holds a value wherever it can be seen from outside (3.13).
+- What palan-sa cannot decide is a warning, which `#allow(<kind>)` silences (3.13, 5.2).
 
-Out of scope: architectures other than amd64; versions side by side through apt.
+Out of scope: `&` on a borrow; checks at run time; doc/Issues.md #5.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -730,6 +731,87 @@ PalanStdLibReference.md states what it does; this section keeps why.
 - NaN and infinity are a runtime error when written: writing `null` would lose the value silently.
 - JSONTestSuite is run as test data, the `y_` cases holding `\u0000` listed as exceptions.
 
+### 3.13 Memory Safety Checks
+
+PalanReference.md states the rules; this section keeps the design and why.
+
+**Errors and warnings.** What goes wrong on a path the analysis follows is an error, as a use of a
+given-away variable is. What it cannot decide (whether two indices name one element, which of several
+storages a borrow points into, what a call does with what it is given) is a warning, and the program
+builds: rejecting it would take away what C allows. Checking at run time was not taken.
+
+- A warning is not given where the code shows it cannot happen: inside `if x != NULL { }`, `x` is
+  filled. Where nothing can show it, `#allow(<kind>)` before the statement the warning points to
+  silences that kind there; an unknown kind is an error. `#` is used nowhere else, so no word is
+  reserved, and naming the kind keeps the others visible. Not taken: a keyword silencing every
+  warning of a statement; a directive in a comment; a command-line switch per kind, which covers a
+  whole file.
+- Kinds: `maybe_empty` (a value that may be empty is used, or given where `&` is required),
+  `maybe_freed` (a borrow whose storage may be gone is used), `aliased_arg` (a call is given `@!v`
+  and a borrow from inside `v`).
+
+**Guaranteed values (`&`).** `&T` is a `T` that holds a value wherever it can be seen from outside the
+code holding it. `T` is a struct, an array (`[n]T`, `[+]T`, `[""]T`) or a union, owned, and `&` can be
+written wherever such a type is: a field, an element (`[n]&T`), a variable, a parameter, a return
+value. A `$T`, a primitive or a borrow cannot take it.
+
+- Without `&`, a value may be empty as before, and nothing is assumed of it across a call: the
+  guarantee is the writer's choice, and C's flexibility is kept. Not taken: every value non-empty and
+  a mark (`?T`) on those that may be, which would rewrite code taking elements out (`xs[i] ->> v`)
+  and, extended to borrows, make every C pointer one to compare before use.
+- A `&` value may be emptied for a while, but filled again before it can be seen from outside:
+  `return`, passing what holds it (or a borrow of that) to a call, or storing (a global too),
+  returning or copying what holds it. A local owner freed at the end of its scope may stay empty, as
+  nothing sees it. A call is assumed to leave a `&` value filled. After an element is emptied by an
+  index known only at run time, no other element of that array is used until it is filled again.
+- `T` to `&T`: an empty value is an error; one known to be filled (just declared, `&` itself, narrowed
+  by a `NULL` comparison) is given; any other (a parameter or return value without `&`, a field or
+  element without `&` reached through a borrow or after a call) is `maybe_empty`. `&T` to `T` is
+  always allowed.
+- `&` is part of the type, in the one representation the type has. It is written as C++ writes a
+  reference that cannot be null; `!` would read as `@!`, and `+` as `[+]`.
+- `&` on a borrow (`@&T`, never `NULL`) is left for later (doc/Issues.md).
+
+**Paths.** A give is followed per path: a variable followed by fields and indices, a variable being the
+path of length 0, so one analysis serves both. Two paths are the same when their fields and constant
+indices are, and their index variables are and are not written in between. A give or a fill of a path
+does the same to the paths below it; filling one below does not fill it. Using a path emptied on a
+path of control the analysis follows is an error; one that may be the same as an emptied one (`a[j]`
+after `a[i] ->> v`) is `maybe_empty`, or an error for a `&` element.
+
+- Giving away through a borrow (`b.p ->> q` with `@!S b`) is allowed, to take a value out and put
+  another in. For a field without `&`, nothing is checked when the borrow is let go, and the caller
+  assumes nothing of it after the call. Not taken: forbidding it; treating every field of `s` as
+  possibly empty after `@!s` is passed, which would warn at nearly every use.
+
+**Origins.** A borrow, and a struct holding one, carries the set of storages it may point into: a
+variable or a path below it, a parameter, a temporary, or a global. Assigning it, storing it into a
+field, `as`, an `is` binding and a `for` variable carry the set on. An origin ends at the end of its
+scope, at `push` and `resize` (for a borrow of an element), when a dictionary's key is added or
+removed, when a union's variant changes, and when it is given away or overwritten. Using a borrow
+after all of its origins have ended on a path is an error; after some of them, `maybe_freed`.
+
+- Origins are followed in the pass that follows gives, so a loop is still analyzed once. Not taken:
+  lifetimes written in the program, or forbidding changes while a borrow lives, as Rust does;
+  following only what outlives its storage and leaving changes for later, which would rebuild the
+  origins then; counting borrows at run time.
+- The checks that exist (a borrow of the function's own storage returned, a borrow of a temporary
+  escaping, and the like) are decided from origins, so one representation serves them all.
+
+**Across calls.** A caller sees only declarations: an imported module's bodies are not analyzed with
+it, a `.pai` has none, and circular imports leave no order to analyze them in. A function returning a
+parameter itself names it as its return value (`func f(@!S s) -> s { }`), looked up among the
+parameters before the types. The body returns it implicitly and cannot give it away. The result's
+origins are that argument's, so using it after they end is an error, and the declaration carries this
+into a `.pai` unchanged. Any other borrow, or struct holding one, that a Palan or C function returns
+may point into any argument given as a borrow, and using it after one of those ends is
+`maybe_freed`. Not taken: inferring it from the body, which a caller in another module cannot see; a
+lifetime naming the parameter (`-> @P from a`).
+
+- A call given `@!v` of a type whose storage can move (`[+]T`, `[""]T`, a union, or a struct owning
+  one) and also a borrow from inside `v` is `aliased_arg`: the callee may move what the second points
+  into, but need not.
+
 ## 4. Expression Value Categories
 
 palan-sa marks an expression whose value has, or needs, an owner with a `category` (SASpec.md's
@@ -746,8 +828,8 @@ are:
   twice: a use is recorded for each loop it reaches from the head without a fill, and checked when
   the loop ends against what its iterations leave. A give takes effect when its statement ends,
   since a store may be analyzed twice (`pending-alias`) and the arguments after `v>>` may borrow
-  `v`; a use later in the same statement is not found. Only variables are followed, not a field
-  or element given away (doc/Issues.md #3).
+  `v`; a use later in the same statement is not found. A field or element is followed by its path
+  in the same pass (3.13).
 - Ownership is part of a function pointer type, and only a C function named in a cast may change it,
   as C's types say nothing about it: ownership leaves or enters Palan only where the call says so.
 - An array does not carry its lengths: a variable keeps those its type leaves to run time, and a
@@ -804,6 +886,10 @@ executable, is kept per entry, so programs in one directory can run at the same 
 ### 5.2 Error Output Format
 
 All tools write error messages to **stderr** and exit with code **1** on error.
+palan-sa writes a warning as `<source_file>:<line>:<col>: warning: <message>` to stderr and goes on,
+exiting with **0** if nothing else fails. The build manager passes its tools' stderr through, so a
+warning is shown as the module is analyzed; a build skipping palan-sa for a module whose result is
+still valid (5.1) does not show it again.
 
 | Tool | Error format |
 |------|-------------|
