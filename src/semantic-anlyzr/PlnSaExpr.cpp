@@ -1845,6 +1845,11 @@ json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving)
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_TransferCast) << endl;
 		exit(1);
 	}
+	if (expr["target-type"].value("guaranteed", false)) {
+		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_GuaranteedCastTarget,
+			typeDisplayName(expr["target-type"])) << endl;
+		exit(1);
+	}
 	json src = sa_expression(expr["src"]);
 	// An address cast to an integer can be cast back.
 	noteEscape(src);

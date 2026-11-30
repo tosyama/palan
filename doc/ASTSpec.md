@@ -1,7 +1,7 @@
 Palan Abstract Syntax Tree Json Specification
 ============================================
 
-ver. 0.3.0
+ver. 0.3.1
 
 \* - Required
 
@@ -306,6 +306,10 @@ Variable type
   qualifier (`const T *`) is emitted on `pntr`'s `base-type`. SA folds pointee `const` into
   `mutable` (below) on any `pntr` reached from a `cinclude`d function signature, so only
   `mutable` reaches sa.json for those pointers — see SASpec.md.
+- guaranteed - Boolean, true for a type written `&T` (omitted when false), on the node of `T`: a
+  name (`prim`), an `arr` or a `dict`. gen-ast rejects it next to `$`, `@`, `@!` or another `&`;
+  SA rejects it on a name that is not an owned struct, union or opaque type, and on a `[]T`
+  parameter or return value.
   1. prim - Primitive type
     - type-name\* - Type name string
       - Integer: "int8" "int16" "int32" "int64" "uint8" "uint16" "uint32" "uint64"

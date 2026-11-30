@@ -424,6 +424,24 @@ TEST(gen_ast_error, invalid_code_point_escape) {
 	}
 }
 
+TEST(gen_ast_error, misplaced_guaranteed) {
+	const string rule = ": error: '&' marks an owned struct, array or union, and cannot be written with '$', '@', '@!' or another '&'.";
+	const pair<string, string> cases[] = {
+		{"error_040_guaranteed_embed.pa", ":2:1" + rule},
+		{"error_041_guaranteed_embed_elem.pa", ":2:4" + rule},
+		{"error_042_embed_guaranteed.pa", ":2:1" + rule},
+		{"error_043_borrow_guaranteed.pa", ":2:1" + rule},
+		{"error_044_guaranteed_borrow.pa", ":2:1" + rule},
+		{"error_045_guaranteed_twice.pa", ":2:1" + rule},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string out = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/" + file);
+		EXPECT_EQ(out.rfind("return1::", 0), 0u) << out;
+		EXPECT_NE(out.find(expected), string::npos) << out;
+	}
+}
+
 TEST(gen_ast_error, invalid_number_literal) {
 	cleanTestEnv();
 	const char* cases[][2] = {

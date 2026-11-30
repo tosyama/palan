@@ -1,0 +1,2 @@
+type P { int64 x; };
+& &P v;

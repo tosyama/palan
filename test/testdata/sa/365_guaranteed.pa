@@ -1,0 +1,13 @@
+type P { int64 x; };
+type U union { Null; int64 i; };
+type Q = &P;
+type N { &P head; [2]&P slots; Q q; &U u; };
+func f(&P p) -> &P { return p; }
+func g(&[+]&P a, [+]P b) { }
+&P v;
+P u = f(v);
+&[+]P a;
+[+]&P b;
+g(a, b);
+N n;
+&[""][2]&P d;

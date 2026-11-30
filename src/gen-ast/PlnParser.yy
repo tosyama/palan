@@ -285,6 +285,26 @@ struct BodyList {
 				PlnGenAstMessage::getMessage(E_ChainAfterReceive)));
 	}
 
+	// A value in place or a borrow is not what '&' guarantees; checked here,
+	// as '[n]$' folds the '$' node away.
+	static json guaranteedTypeExpr(PlnLexer& lexer, json t, const palan::PlnParser::location_type& loc)
+	{
+		string kind = t.value("type-kind", "");
+		if (kind == "embed" || kind == "pntr" || t.value("guaranteed", false))
+			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, loc.begin.line, loc.begin.column,
+				PlnGenAstMessage::getMessage(E_MisplacedGuaranteed)));
+		t["guaranteed"] = true;
+		return t;
+	}
+
+	static json notGuaranteed(PlnLexer& lexer, json t, const palan::PlnParser::location_type& loc)
+	{
+		if (t.value("guaranteed", false))
+			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, loc.begin.line, loc.begin.column,
+				PlnGenAstMessage::getMessage(E_MisplacedGuaranteed)));
+		return t;
+	}
+
 	[[noreturn]] static void variadicNotLast(PlnLexer& lexer, const palan::PlnParser::location_type& loc)
 	{
 		throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, loc.begin.line, loc.begin.column,
@@ -1714,9 +1734,9 @@ type_expr: ID
 	| ID '.' ID
 	{ $$ = {{"type-kind","prim"},{"type-name",$1 + "." + $3}}; } // LCOV_EXCL_BR_LINE
 	| '@' type_expr
-	{ $$ = pntrTypeExpr(move($2), false); }
+	{ $$ = pntrTypeExpr(notGuaranteed(lexer, move($2), @1), false); }
 	| AT_EXCL type_expr
-	{ $$ = pntrTypeExpr(move($2), true); }
+	{ $$ = pntrTypeExpr(notGuaranteed(lexer, move($2), @1), true); }
 	| '@' KW_VOID
 	{ $$ = pntrTypeExpr(voidTypeExpr(), false); }
 	| AT_EXCL KW_VOID
@@ -1726,7 +1746,9 @@ type_expr: ID
 	| AT_EXCL KW_FUNC '(' fptr_params ')' fptr_ret
 	{ $$ = pntrTypeExpr(funcTypeExpr($4.toVector(), move($6)), true); }
 	| '$' type_expr
-	{ $$ = {{"type-kind","embed"},{"base-type",move($2)}}; } // LCOV_EXCL_BR_LINE
+	{ $$ = {{"type-kind","embed"},{"base-type",notGuaranteed(lexer, move($2), @1)}}; } // LCOV_EXCL_BR_LINE
+	| '&' type_expr
+	{ $$ = guaranteedTypeExpr(lexer, move($2), @1); }
 	| '[' expression ']' type_expr
 	{
 		// `[""]T` is read by this rule: a rule of its own would parse the same

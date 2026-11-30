@@ -1,0 +1,3 @@
+cinclude <stdlib.h>;
+type P { int64 x; };
+P q = malloc(8) as &P;

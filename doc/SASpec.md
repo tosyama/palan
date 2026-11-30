@@ -1,10 +1,13 @@
 Palan Semantic Analyzer JSON Specification
 ==========================================
 
-ver. 0.3.0
+ver. 0.3.1
 
 Output of palan-sa. Extends the AST JSON format (see ASTSpec.md) with resolved
 type information and pre-collected literal tables.
+
+A type's `guaranteed` (`&`) is not in sa.json: it is a promise about what holds a value, which
+palan-sa checks, and the code is the same without it. So it does not tell overloads apart either.
 
 \* - Required
 

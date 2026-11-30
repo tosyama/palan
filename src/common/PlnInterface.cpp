@@ -55,6 +55,11 @@ void Writer::fail(const json& node, const string& what) const
 string Writer::type(const json& t) const
 {
 	if (t.contains("not-impl")) fail(t, "this type");
+	if (t.value("guaranteed", false)) {
+		json unmarked = t;
+		unmarked.erase("guaranteed");
+		return "&" + type(unmarked);
+	}
 	string kind = t["type-kind"];
 	if (kind == "prim") return t["type-name"];
 	if (kind == "embed") return "$" + type(t["base-type"]);

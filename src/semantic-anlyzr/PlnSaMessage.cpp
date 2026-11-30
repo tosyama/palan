@@ -1198,6 +1198,15 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "'->[]' must be 'func ->[](V v, @!T t, K k)' of a struct or union T, with 'v' and 'k' not '@!' "
 			       "and no return value.";
 
+		case E_GuaranteedNotOwned:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "': '&' marks an owned struct, array or union; it cannot mark a primitive, an enum, "
+			       "a borrow, a value laid out in place, or an array a function does not own.";
+
+		case E_GuaranteedCastTarget:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "cannot cast to '" + arg1 + "': '&' marks what holds a value, not a value.";
+
 		default:
 			BOOST_ASSERT(false);
 	}

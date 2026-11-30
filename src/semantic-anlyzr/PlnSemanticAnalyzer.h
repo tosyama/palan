@@ -811,6 +811,7 @@ class PlnSemanticAnalyzer {
 	// A type as written in source -> the same type in program-wide names, at
 	// every level. Each written type passes through here exactly once.
 	json  resolveWrittenType(const json& locNode, const json& type) const;
+	void  requireGuaranteeOwned(const json& locNode, const json& type) const;
 	// resolveWrittenType, then requireKnownTypeNames.
 	json  resolveKnownType(const json& locNode, const json& type) const;
 	// A function's parameter/return types resolved, before any normalization.

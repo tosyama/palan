@@ -1659,7 +1659,10 @@ json PlnSemanticAnalyzer::resolveWrittenType(const json& locNode, const json& ty
 		string tname = type.value("type-name", "");
 		requireWritableTypeName(locNode, tname);
 		const json* bound = findTypeBinding(tname);
-		return bound ? *bound : type;
+		json resolved = bound ? *bound : type;
+		if (type.value("guaranteed", false)) resolved["guaranteed"] = true;
+		requireGuaranteeOwned(locNode, resolved);
+		return resolved;
 	}
 	json resolved = type;
 	if ((tk == "pntr" || tk == "arr" || tk == "dict" || tk == "embed") && type.contains("base-type"))
@@ -1668,7 +1671,26 @@ json PlnSemanticAnalyzer::resolveWrittenType(const json& locNode, const json& ty
 		for (auto& p : resolved["parameters"]) p["var-type"] = resolveWrittenType(locNode, p["var-type"]);
 		resolved["ret-type"] = resolveWrittenType(locNode, resolved["ret-type"]);
 	}
+	requireGuaranteeOwned(locNode, resolved);
 	return resolved;
+}
+
+// gen-ast rejects what is written next to '&'; what a name stands for is
+// known only here.
+void PlnSemanticAnalyzer::requireGuaranteeOwned(const json& locNode, const json& type) const
+{
+	string tk = type.value("type-kind", "");
+	bool ok = true;
+	if (type.value("guaranteed", false))
+		ok = tk == "arr" || tk == "dict"
+		  || (tk == "prim" && !type.contains("enum") && !isPrimPointeeName(type.value("type-name", "")));
+	// A name marked '&' borrowed, or laid out in place.
+	if (tk == "pntr" || tk == "embed" || (tk == "arr" && type.value("embedded", false)))
+		ok = ok && !type["base-type"].value("guaranteed", false);
+	if (ok) return;
+	string shown = tk == "embed" || tk == "arr" ? "$" + typeDisplayName(type["base-type"]) : typeDisplayName(type);
+	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedNotOwned, shown) << endl;
+	exit(1);
 }
 
 json PlnSemanticAnalyzer::resolveKnownType(const json& locNode, const json& type) const

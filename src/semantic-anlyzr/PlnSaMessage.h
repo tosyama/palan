@@ -270,6 +270,8 @@ enum PlnSaMessageCode {
 	E_UnionLitNoConversion,	// arg1: "[..]" or "{..}", arg2: union type name
 	E_SubscriptFuncSig,
 	E_PutFuncSig,
+	E_GuaranteedNotOwned,	// arg1: type display name
+	E_GuaranteedCastTarget,	// arg1: type display name
 };
 
 class PlnSaMessage

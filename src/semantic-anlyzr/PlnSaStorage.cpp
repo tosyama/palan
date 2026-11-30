@@ -441,6 +441,12 @@ json PlnSemanticAnalyzer::ownedTypeOf(const json& locNode, const json& varType)
 // A parameter's or return value's type as the function and its callers see it.
 json PlnSemanticAnalyzer::sigType(const json& locNode, const json& type)
 {
+	// A `[]T` parameter or return value views elements it does not own.
+	if (type.value("guaranteed", false) && type.value("type-kind","") == "arr"
+	    && type.value("specifier","") == "raw" && type["size-expr"].is_null()) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedNotOwned, "&[]" + typeDisplayName(type["base-type"])) << endl;
+		exit(1);
+	}
 	// Each argument is given as a parameter of the element type is, so the
 	// element is that parameter's type.
 	if (isVariadicAstType(type)) {

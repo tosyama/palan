@@ -1384,6 +1384,36 @@ TEST(gen_ast, dict_type) {
 	EXPECT_EQ(h["ret-type"]["type-kind"], "dict");
 }
 
+// '&' marks the node of the type it is written before.
+TEST(gen_ast, guaranteed_type) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/176_guaranteed.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json ast = json::parse(output)["ast"];
+	const json& stmts = ast["statements"];
+	ASSERT_EQ(stmts.size(), 5);
+
+	const json p = json::parse(R"({"type-kind": "prim", "type-name": "P", "guaranteed": true})");
+	const json& fields = stmts[1]["fields"];
+	EXPECT_EQ(fields[0]["var-type"], p);
+	EXPECT_EQ(fields[1]["var-type"]["base-type"], p);
+	EXPECT_FALSE(fields[1]["var-type"].contains("guaranteed"));
+	EXPECT_EQ(fields[2]["var-type"]["guaranteed"], true);
+	EXPECT_EQ(fields[2]["var-type"]["specifier"], "variable");
+	EXPECT_EQ(fields[3]["var-type"]["type-kind"], "dict");
+	EXPECT_EQ(fields[3]["var-type"]["base-type"], p);
+	EXPECT_EQ(stmts[2]["vars"][0]["var-type"], p);
+	const json& a = stmts[3]["vars"][0]["var-type"];
+	EXPECT_EQ(a["guaranteed"], true);
+	EXPECT_FALSE(a["base-type"].contains("guaranteed"));
+	// '[]' followed by '&' as an operator stays an array literal.
+	EXPECT_EQ(stmts[4]["value"]["expr-type"], "bitand");
+
+	const json& f = ast["functions"][0];
+	EXPECT_EQ(f["parameters"][0]["var-type"], p);
+	EXPECT_EQ(f["ret-type"], p);
+}
+
 TEST(gen_ast, empty_dict_lit) {
 	cleanTestEnv();
 	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/170_empty_dict_lit.pa");

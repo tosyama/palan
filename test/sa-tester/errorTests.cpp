@@ -1717,6 +1717,33 @@ TEST(sa_error, union) {
 	}
 }
 
+TEST(sa_error, guaranteed) {
+	const string guaranteedRule = "': '&' marks an owned struct, array or union; it cannot mark a primitive, "
+		"an enum, a borrow, a value laid out in place, or an array a function does not own.";
+	const pair<string, string> cases[] = {
+		{"error_1446_guaranteed_prim.pa", ":2:1: error: '&int32" + guaranteedRule},
+		{"error_1447_guaranteed_enum.pa", ":2:1: error: '&E" + guaranteedRule},
+		{"error_1448_guaranteed_prim_alias.pa", ":2:1: error: '&int64" + guaranteedRule},
+		// What a name stands for is known only to palan-sa.
+		{"error_1449_guaranteed_borrow_alias.pa", ":3:1: error: '&@P" + guaranteedRule},
+		{"error_1450_borrow_of_guaranteed_alias.pa", ":3:1: error: '@&P" + guaranteedRule},
+		{"error_1454_embed_guaranteed_alias.pa", ":3:1: error: '$&P" + guaranteedRule},
+		{"error_1455_embed_elem_guaranteed_alias.pa", ":3:1: error: '$&P" + guaranteedRule},
+		{"error_1451_guaranteed_unsized_param.pa", ":1:1: error: '&[]int32" + guaranteedRule},
+		{"error_1452_guaranteed_cast.pa", ":3:7: error: cannot cast to '&P': '&' marks what holds a value, not a value."},
+		// A call cannot tell them apart: no value carries '&'.
+		{"error_1453_guaranteed_overload.pa", ":3:1: error: Function 'f' is already defined."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
 TEST(sa_error, subscript_func) {
 	const string sig = "error: '[]' must be 'func [](@T t, K k) -> @E' (or 'E') to read, or 'func [](@!T t, K k) -> @!E' to write";
 	const string putSig = "error: '->[]' must be 'func ->[](V v, @!T t, K k)'";

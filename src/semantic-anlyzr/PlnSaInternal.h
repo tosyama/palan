@@ -741,6 +741,11 @@ inline string PlnSemanticAnalyzer::structDisplayName(const string& structName) c
 inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (!t.is_object() || !t.contains("type-kind")) // LCOV_EXCL_BR_LINE -- no real producer emits this
 		return "malformed type"; // LCOV_EXCL_LINE
+	if (t.value("guaranteed", false)) {
+		json unmarked = t;
+		unmarked.erase("guaranteed");
+		return "&" + typeDisplayName(unmarked);
+	}
 	const string kind = t["type-kind"].get<string>();
 	if (kind == "prim") {
 		if (t.contains("enum")) return t["enum"].get<string>();

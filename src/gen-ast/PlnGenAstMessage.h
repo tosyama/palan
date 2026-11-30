@@ -48,6 +48,7 @@ enum PlnMessageCode {
 	E_FrameParamOrRet,
 	E_DictKeyTypeNotEmpty,
 	E_ExpectedIsBinding,	// the variant, the word before it
+	E_MisplacedGuaranteed,
 };
 
 class PlnGenAstMessage

@@ -768,8 +768,14 @@ value. A `$T`, a primitive or a borrow cannot take it.
   by a `NULL` comparison) is given; any other (a parameter or return value without `&`, a field or
   element without `&` reached through a borrow or after a call) is `maybe_empty`. `&T` to `T` is
   always allowed.
-- `&` is part of the type, in the one representation the type has. It is written as C++ writes a
-  reference that cannot be null; `!` would read as `@!`, and `+` as `[+]`.
+- `&` is written as C++ writes a reference that cannot be null; `!` would read as `@!`, and `+` as
+  `[+]`. It is a promise about what holds a value (a variable, field, element, parameter or return
+  value), not about a value read from it, which may be empty for a while: whether that is filled is
+  followed by the analysis, as C drops `const` from a value read. So palan-sa keeps the levels
+  marked `&` beside each declaration's type, which stays the one representation of the layout,
+  ownership and permissions compared everywhere, and `&` does not tell overloads apart (`f(P)` and
+  `f(&P)` are one function). Not taken: `&` in palan-sa's types, which would make every comparison
+  of them ignore it.
 - `&` on a borrow (`@&T`, never `NULL`) is left for later (doc/Issues.md).
 
 **Paths.** A give is followed per path: a variable followed by fields and indices, a variable being the

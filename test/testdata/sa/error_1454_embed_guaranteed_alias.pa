@@ -1,0 +1,3 @@
+type P { int64 x; };
+type Q = &P;
+type S { $Q q; };

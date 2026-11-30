@@ -1,0 +1,6 @@
+type P { int64 x; };
+type N { &P head; [4]&P slots; &[+]P rest; [""]&P d; };
+&P v;
+&[2][3]P a;
+func f(&P p) -> &P { return p; }
+[] & 3 -> x;
