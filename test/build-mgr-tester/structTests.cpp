@@ -1552,3 +1552,10 @@ TEST(build_mgr, subscript_func_mtrace) {
 TEST(build_mgr, union_hex_paths_mtrace) {
 	expectMtraceRun("484_union_hex_paths_mtrace", "5\n1 2\n7\n2\n15\nbool\nhex\n", 29);
 }
+
+// A field given away and filled again runs as the analysis follows it.
+TEST(build_mgr, given_field_refill) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/485_given_field_refill.pa");
+	ASSERT_EQ(output, "empty 3 7 7\n");
+}

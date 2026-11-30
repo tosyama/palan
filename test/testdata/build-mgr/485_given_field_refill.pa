@@ -1,0 +1,19 @@
+cinclude <stdio.h>;
+type P { int64 x; };
+type S { P p; [2]P ps; };
+func take(@!S s) -> int64 {
+	P q;
+	s.p ->> q;
+	if s.p == NULL { return q.x; }
+	return 0;
+}
+S s;
+3 -> s.p.x;
+P t;
+s.p ->> t;
+if s.p == NULL { printf("empty "); }
+P u;
+7 -> u.x;
+u ->> s.p;
+printf("%ld %ld ", t.x, s.p.x);
+printf("%ld\n", take(@!s));

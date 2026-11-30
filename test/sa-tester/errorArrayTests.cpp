@@ -621,6 +621,36 @@ TEST(sa_error, use_after_given)
 	}
 }
 
+// A field or an element is followed by its path, as a variable is.
+TEST(sa_error, use_after_given_path)
+{
+	auto given = [](const string& path) {
+		return " error: '" + path + "' was given away and is NULL here; fill it with '->>' before using it.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1456_given_field.pa", ":5:1:" + given("s.p")},
+		{"error_1457_given_field_copy_into.pa", ":5:6:" + given("s.p")},
+		// The index variable is not written in between, so it is the same element.
+		{"error_1458_given_elem_same_index.pa", ":5:1:" + given("a[i]")},
+		{"error_1459_given_elem_const.pa", ":4:1:" + given("a[2]")},
+		{"error_1460_given_field_in_if.pa", ":5:1:" + given("s.p")},
+		{"error_1461_given_field_prev_iteration.pa", ":5:2:" + given("s.p")},
+		// Filling a field of a struct given away writes through NULL.
+		{"error_1462_given_parent.pa", ":5:7:" + given("s")},
+		{"error_1463_given_through_borrow.pa", ":6:2:" + given("b.p")},
+		{"error_1464_given_field_borrowed.pa", ":5:9:" + given("s.p")},
+		{"error_1465_given_elem_for_index.pa", ":5:2:" + given("b[i]")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
 TEST(sa_error, dict)
 {
 	const pair<string, string> cases[] = {

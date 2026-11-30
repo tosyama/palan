@@ -1525,6 +1525,11 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 			saArg["struct-arg"] = {{"size", def.totalSize}, {"align", def.maxAlign}, {"eightbytes", eightbytesJson(def, structDefs_, false)}}; // LCOV_EXCL_BR_LINE
 		} else {
 			noteEscape(saArg);
+			// The callee may fill what it is lent.
+			if (saArg.value("value-type", json()).value("mutable", false)) {
+				const json& lent = ca.ast.value("expr-type", "") == "addr-of" ? ca.ast["object"] : ca.ast;
+				noteGiven(GivenEvent::Kind::Lend, lent);
+			}
 		}
 		saArgs.push_back(saArg);
 	}

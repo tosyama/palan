@@ -1846,7 +1846,18 @@ len(@a);                     // 3
   error if the end of an iteration (or a `continue`) leaves it given.
 - A variable becomes given when its statement ends (for `<<=`, when its initializer does): the
   rest of the same statement is not checked, as the arguments after `v>>` may still borrow it.
-- A field or element given away, and a global, are not checked.
+- A field or element given away is checked the same way, by its path: `s.p` and `a[2]`, and `a[i]`
+  while `i` is not written. Giving away or filling `s` does the same to `s.p`; filling `s.p` does
+  not fill `s`. An element at another index (`a[j]` after `a[i] ->> v`) is not checked.
+
+  ```palan
+  s.p ->> q;
+  s.p.x -> n;                  // error: 's.p' was given away
+  if s.p != NULL { s.p.x -> n; }   // inside, s.p is filled
+  ```
+
+- What is below `v` is not checked after `@!v` is given to a call, nor at all once a writable borrow
+  of `v` is stored, since either may fill it. A global is not checked.
 
 #### Ownership Across C Functions
 

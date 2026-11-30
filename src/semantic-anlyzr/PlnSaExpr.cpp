@@ -30,6 +30,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 		return {false, varName, 0, {}, (*vt)["base-type"]["type-name"].get<string>()};
 	}
 	if (obj.value("expr-type","") == "arr-index") {
+		checkPathNotGiven(obj);
 		json sa_idx = sa_expr_arr_index(obj, forWrite);
 		requireOwnedBase(sa_idx, obj);
 		const json& vt = sa_idx["value-type"];
@@ -63,6 +64,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 		string structName = vt["base-type"]["type-name"].get<string>();
 		return {true, "", 0, move(saBase), structName};
 	}
+	checkPathNotGiven(obj);
 	FieldChain base = resolveObjectChain(obj["object"], forWrite);
 	string fn = obj["field"].get<string>();
 	const FieldLayout* it = &findFieldOrExit(base.structName, fn, obj, forWrite);
@@ -353,7 +355,7 @@ json PlnSemanticAnalyzer::isBindingTest(const json& expr, const StructDef& def, 
 			copyType = *findVar(copy);
 			copied.push_back({{"stmt-type","assign"},{"name",copy},{"value",move(src)}});
 		}
-		given_.pending.push_back({copy, false});
+		given_.pending.push_back({GivenEvent::Kind::Fill, copy, copy});
 		json yes = {{"expr-type","lit-int"},{"value","1"},{"value-type",{{"type-kind","prim"},{"type-name","bool"}}}};
 		json made = {{"expr-type","temp"},{"body",move(copied)},{"release",json::array()},
 		             {"value-type",yes["value-type"]},{"value",yes}};
@@ -539,6 +541,7 @@ json PlnSemanticAnalyzer::sa_expr_addr_of(const json& expr)
 	string obj_type = obj.value("expr-type", "");
 	if (isMutable)
 		checkRangeChange(expr, obj, RangeChange::Borrow);
+	if (obj_type != "id") checkPathNotGiven(obj);
 
 	// A literal operand is accepted only as a call argument (sa_lit_arg).
 	if (isAggregateLit(obj))
@@ -843,7 +846,7 @@ const json* PlnSemanticAnalyzer::lenOperand(const json& expr)
 			exit(1);
 		}
 		// A constant length reads nothing, but the variable holds no array.
-		checkRootNotGiven(*arr);
+		checkPathNotGiven(*arr);
 		return arr;
 	}
 	if (isArrLevel(vt) || isVarrPntr(vt) || isDictPntr(vt) || userLenExists()) return nullptr;
@@ -1303,9 +1306,11 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		if (!variant.is_null()) return variant;
 		json enumerator = resolveEnumerator(expr);
 		if (!enumerator.is_null()) return enumerator;
+		checkPathNotGiven(expr);
 		return sa_expr_field_access(expr, /*forWrite=*/false);
 
 	} else if (expr_type == "arr-index") {
+		checkPathNotGiven(expr);
 		return sa_expr_arr_index(expr);
 	}
 	return sa_expr;
@@ -1456,10 +1461,11 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 		const json& operand = folded[i];
 		if (isAggregateLit(operand) || operand.value("expr-type", "") == "lit-int") continue; // LCOV_EXCL_BR_LINE
 		// Whether a variable is NULL may be asked after it gave its value away.
-		bool saved = nullCompare_;
-		nullCompare_ = nullOperand && (op == "==" || op == "!=") && operand.value("expr-type", "") == "id";
+		string saved = notUsePath_;
+		optional<GivenPath> tested = nullOperand && (op == "==" || op == "!=") ? givenPath(operand) : nullopt;
+		notUsePath_ = tested ? tested->key : "";
 		probes[i] = sa_expression(expr[i ? "right" : "left"]);
-		nullCompare_ = saved;
+		notUsePath_ = saved;
 		structOperand = structOperand || isStructPntr(probes[i]["value-type"]);
 	}
 	if (structOperand && !nullOperand)
@@ -1606,6 +1612,7 @@ json PlnSemanticAnalyzer::convertForBinding(const json& locNode, json value,
 		const PlnType* toType, const json& toTypeJson)
 {
 	noteEscape(value);
+	untrackWritableTargets(value);
 	if (takesVarrData(value["value-type"], &toTypeJson, false)) value = varrData(move(value));
 	if (value["value-type"] == toTypeJson) return value;
 	const PlnType* fromType = registry_.fromJson(value["value-type"]);
@@ -2078,6 +2085,7 @@ json PlnSemanticAnalyzer::makeFieldAccess(const FieldChain& chain, const FieldLa
 // What `arr[i]` indexes, as a write through it needs it.
 json PlnSemanticAnalyzer::sa_index_base(const json& arr, bool forWrite)
 {
+	checkPathNotGiven(arr);
 	string arr_kind = arr.value("expr-type", "");
 	json sa_array = !forWrite ? sa_expression(arr)
 		: arr_kind == "field-access" ? sa_expr_field_access(arr, true)

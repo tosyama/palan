@@ -789,6 +789,13 @@ after `a[i] ->> v`) is `maybe_empty`, or an error for a `&` element.
   another in. For a field without `&`, nothing is checked when the borrow is let go, and the caller
   assumes nothing of it after the call. Not taken: forbidding it; treating every field of `s` as
   possibly empty after `@!s` is passed, which would warn at nearly every use.
+- Until borrows carry their origins, what is below `X` is not known after `@!X` is given to a call,
+  nor below a variable at all once a writable borrow of it is stored: either may be filled through
+  the borrow. A borrow variable's own paths (`b.p`) are followed as any variable's. In a statement,
+  what it gives takes effect before what it stores (`p.a ->> grow() ->> p.a`), and that before
+  what a call it lends `@!X` to may fill (`h.own ->> ps[steal(@!h)]`).
+- Inside `if x != NULL { }`, or the `else` of `if x == NULL`, `x` is filled, as the code shows; an
+  early `return` in `if x == NULL { }` leaves it filled after the `if`.
 
 **Origins.** A borrow, and a struct holding one, carries the set of storages it may point into: a
 variable or a path below it, a parameter, a temporary, or a global. Assigning it, storing it into a

@@ -1,0 +1,5 @@
+type P { int64 x; };
+type S { P p; };
+S s; P q; int64 y; bool c = true;
+if c { s.p ->> q; }
+s.p.x -> y;

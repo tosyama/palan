@@ -341,6 +341,7 @@ json PlnSemanticAnalyzer::sa_if_stmt(const json& stmt)
 	result["cond"] = sa_expression(cond);
 	applyPendingGiven();
 	GivenFlow before = given_.flow;
+	noteNonNull(cond, true);
 	if (binds) {
 		enterScope();
 		declareIsBound(scope);
@@ -350,6 +351,7 @@ json PlnSemanticAnalyzer::sa_if_stmt(const json& stmt)
 	pinnedRanges_.erase(pinnedRanges_.begin() + pins, pinnedRanges_.end());
 	GivenFlow afterThen = move(given_.flow);
 	given_.flow = move(before);
+	noteNonNull(cond, false);
 	if (stmt.contains("else")) {
 		const json& els = stmt["else"];
 		if (els["stmt-type"] == "if")
@@ -510,6 +512,7 @@ json PlnSemanticAnalyzer::sa_while_stmt(const json& stmt)
 	enterGivenLoop();
 	result["cond"] = sa_expression(cond);
 	applyPendingGiven();
+	noteNonNull(cond, true);
 	if (binds) {
 		enterScope();
 		declareIsBound(scope);
@@ -557,44 +560,285 @@ json PlnSemanticAnalyzer::sa_loop_body(const json& astBody, const json& heads, j
 	return body;
 }
 
-// A variable that has given its value away holds NULL, so any use of it is
-// an error until '->>' fills it again. A use a loop's head reaches is checked
-// again when the loop ends, against what its iterations leave.
-void PlnSemanticAnalyzer::checkNotGiven(const string& name, const json& locNode)
+static string pointeeVar(const json& v);
+
+namespace {
+// Separates a path's steps; no name or step holds it (a step's JSON escapes it).
+const char GivenStepSep = '\x1f';
+
+vector<string> givenSteps(const string& path)
 {
-	if (!given_.flow.reachable || nullCompare_) return;
-	auto v = given_.flow.vars.find(name);
-	GivenState st = v == given_.flow.vars.end() ? GivenState{} : v->second;
-	if (st.given) {
-		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UseAfterGiven, name) << endl;
-		exit(1);
-	}
-	for (auto& loop : given_.loops)
-		if (loop.entry > st.since) loop.exposed.emplace(name, locNode);
+	vector<string> steps;
+	size_t at = 0;
+	for (size_t sep; (sep = path.find(GivenStepSep, at)) != string::npos; at = sep + 1)
+		steps.push_back(path.substr(at, sep - at));
+	steps.push_back(path.substr(at));
+	return steps;
 }
 
-// The variable a location (`a`, `a.f[i]`, `@a`) is part of.
-void PlnSemanticAnalyzer::checkRootNotGiven(const json& location)
+string joinGivenSteps(const vector<string>& steps)
 {
-	const json* e = &location;
-	for (;;) {
-		string et = e->value("expr-type", "");
-		if (et == "field-access" || et == "addr-of") e = &(*e)["object"];
-		else if (et == "arr-index") e = &(*e)["array"];
-		else break;
+	string path = steps[0];
+	for (size_t i = 1; i < steps.size(); i++) path += GivenStepSep + steps[i];
+	return path;
+}
+
+bool isBelowPath(const string& path, const string& above)
+{
+	return path.size() > above.size() && path.compare(0, above.size(), above) == 0
+	    && path[above.size()] == GivenStepSep;
+}
+
+// A record through an index that may be any element says nothing for certain.
+bool isUncertainPath(const string& path)
+{
+	for (auto& step : givenSteps(path))
+		if (step == "[]") return true;
+	return false;
+}
+
+template <class Paths>
+void eraseBelow(Paths& paths, const string& above)
+{
+	for (auto it = paths.upper_bound(above); it != paths.end() && it->first.compare(0, above.size(), above) == 0;)
+		it = isBelowPath(it->first, above) ? paths.erase(it) : next(it);
+}
+
+// Replaces the steps of a given path at `at` by "[]": what it records is no
+// longer certain.
+template <class Paths>
+void makeUncertain(Paths& paths, const string& path, const vector<size_t>& at)
+{
+	vector<string> steps = givenSteps(path);
+	for (size_t i : at) steps[i] = "[]";
+	auto st = paths[path];
+	paths.erase(path);
+	auto& to = paths[joinGivenSteps(steps)];
+	if (st.given && !to.given) to.shown = st.shown;
+	to.given = to.given || st.given;
+}
+
+// Elements at different constant indices are different; any other two indices
+// may name the same element.
+bool mayBeSameStep(const string& a, const string& b)
+{
+	if (a == b) return true;
+	if (a[0] != '[' || b[0] != '[') return false;
+	auto computed = [](const string& s) { return s == "[]" || s.compare(0, 2, "[=") == 0; };
+	return computed(a) || computed(b);
+}
+} // namespace
+
+// A variable or a part of one that has given its value away holds NULL, so
+// any use of it, or of what is below it, is an error until '->>' fills it
+// again. A use a loop's head reaches is checked again when the loop ends,
+// against what its iterations leave.
+void PlnSemanticAnalyzer::checkNotGiven(const string& path, const json& locNode)
+{
+	if (!given_.flow.reachable || path == notUsePath_) return;
+	int since = 0;
+	vector<string> steps = givenSteps(path);
+	string prefix;
+	for (size_t i = 0; i < steps.size(); i++) {
+		prefix += (i ? string(1, GivenStepSep) : "") + steps[i];
+		auto st = given_.flow.paths.find(prefix);
+		if (st == given_.flow.paths.end()) continue;
+		if (st->second.given && !isUncertainPath(prefix)) {
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown) << endl;
+			exit(1);
+		}
+		since = max(since, st->second.since);
 	}
-	if (e->value("expr-type", "") == "id" && findVar((*e)["name"].get<string>()))
-		checkNotGiven((*e)["name"].get<string>(), e->contains("loc") ? *e : location);
+	for (auto& loop : given_.loops)
+		if (loop.entry > since) loop.exposed.emplace(path, locNode);
+}
+
+// A location (`a`, `a.f[i]`) read, or what is below it reached through it.
+void PlnSemanticAnalyzer::checkPathNotGiven(const json& location)
+{
+	if (auto p = givenPath(location))
+		checkNotGiven(p->key, location);
+}
+
+// The path of a location in a local variable; none for any other. A path
+// below a variable a writable borrow was stored from is not followed.
+optional<PlnSemanticAnalyzer::GivenPath> PlnSemanticAnalyzer::givenPath(const json& location)
+{
+	string et = location.value("expr-type", "");
+	if (et == "id") {
+		const string& name = location["name"].get_ref<const string&>();
+		if (!findVar(name) || isGlobalName(name)) return nullopt;
+		return GivenPath{name, name};
+	}
+	bool field = et == "field-access";
+	if (!field && et != "arr-index") return nullopt;
+	optional<GivenPath> p = givenPath(location[field ? "object" : "array"]);
+	if (!p || given_.untracked.count(givenSteps(p->key)[0])) return nullopt;
+	if (field) {
+		const string& name = location["field"].get_ref<const string&>();
+		return GivenPath{p->key + GivenStepSep + "." + name, p->shown + "." + name};
+	}
+	string shown;
+	optional<string> step = givenIndexStep(location["index"], shown);
+	if (!step) return nullopt;
+	return GivenPath{p->key + GivenStepSep + *step, p->shown + "[" + shown + "]"};
+}
+
+// An index as a step of a path: a constant, a computation of local variables
+// and constants (the same element while none of them is written), or "[]".
+optional<string> PlnSemanticAnalyzer::givenIndexStep(const json& index, string& shown)
+{
+	json key = foldConstExpr(index);
+	if (key.value("expr-type", "") == "lit-str") {
+		shown = "\"" + key["value"].get<string>() + "\"";
+		return "[" + shown + "]";
+	}
+	if (optional<ConstVal> c = evalConst(index); c && c->kind != ConstVal::Kind::Flo) {
+		shown = c->kind == ConstVal::Kind::Int ? to_string(c->i) : to_string(c->u);
+		return "[" + shown + "]";
+	}
+	function<bool(const json&, string&)> computed = [&](const json& e, string& text) {
+		string et = e.value("expr-type", "");
+		if (et == "id") {
+			const string& name = e["name"].get_ref<const string&>();
+			text = name;
+			return findVar(name) && !isGlobalName(name) && !escapedVars_.count(name);
+		}
+		if (et == "lit-int" || et == "lit-uint") {
+			text = e["value"].get<string>();
+			return true;
+		}
+		static const map<string, string> ops = {{"add","+"}, {"sub","-"}, {"mul","*"}, {"div","/"}, {"mod","%"}};
+		auto op = ops.find(et);
+		string l, r;
+		if (op == ops.end() || !computed(e["left"], l) || !computed(e["right"], r)) return false;
+		text = l + " " + op->second + " " + r;
+		return true;
+	};
+	if (!computed(key, shown)) {
+		shown = "...";
+		return string("[]");
+	}
+	function<json(json)> withoutLoc = [&](json e) {
+		if (e.is_object()) e.erase("loc");
+		if (e.is_structured()) for (auto& child : e) child = withoutLoc(move(child));
+		return e;
+	};
+	return "[=" + withoutLoc(key).dump() + "]";
+}
+
+void PlnSemanticAnalyzer::noteGiven(GivenEvent::Kind kind, const json& location)
+{
+	if (auto p = givenPath(location))
+		given_.pending.push_back({kind, p->key, p->shown});
+}
+
+// An index computed from `name` names another element once `name` is
+// written, and what was below `name` is replaced.
+void PlnSemanticAnalyzer::noteVarWritten(GivenFlow& flow, const string& name)
+{
+	eraseBelow(flow.paths, name);
+	string reads = "\"name\":\"" + name + "\"";
+	vector<pair<string, vector<size_t>>> changed;
+	for (auto& [path, st] : flow.paths) {
+		vector<string> steps = givenSteps(path);
+		vector<size_t> at;
+		for (size_t i = 1; i < steps.size(); i++)
+			if (steps[i].compare(0, 2, "[=") == 0 && steps[i].find(reads) != string::npos) at.push_back(i);
+		if (!at.empty()) changed.push_back({path, move(at)});
+	}
+	for (auto& [path, at] : changed) makeUncertain(flow.paths, path, at);
+}
+
+// '->>' fills the target; '->' writes into what it holds, which must be there,
+// and may fill what is below it.
+void PlnSemanticAnalyzer::noteStoreTarget(const json& stmt, const json& target)
+{
+	bool transfer = stmt.value("ownership-transfer", false);
+	optional<GivenPath> p = givenPath(target);
+	if (p && !transfer) checkNotGiven(p->key, target.contains("loc") ? target : stmt);
+	noteGiven(transfer ? GivenEvent::Kind::Fill : GivenEvent::Kind::Lend, target);
+}
+
+void PlnSemanticAnalyzer::forgetGivenPaths(const string& name)
+{
+	eraseBelow(given_.flow.paths, name);
+	given_.flow.paths.erase(name);
+	given_.untracked.erase(name);
+}
+
+// Where `cond` is `whenTrue`, what it compares with NULL is shown filled.
+void PlnSemanticAnalyzer::noteNonNull(const json& cond, bool whenTrue)
+{
+	string et = cond.value("expr-type", "");
+	if ((et == "logical-and" && whenTrue) || (et == "logical-or" && !whenTrue)) {
+		noteNonNull(cond["left"], whenTrue);
+		noteNonNull(cond["right"], whenTrue);
+		return;
+	}
+	if (et == "logical-not") return noteNonNull(cond["operand"], !whenTrue);
+	if (et != "cmp" || cond["op"] != (whenTrue ? "!=" : "==")) return;
+	json left = foldConstExpr(cond["left"]), right = foldConstExpr(cond["right"]);
+	const json& tested = isNullPtrLit(left) ? cond["right"] : isNullPtrLit(right) ? cond["left"] : json();
+	optional<GivenPath> p = tested.is_null() ? nullopt : givenPath(tested);
+	if (!p) return;
+	auto st = given_.flow.paths.find(p->key);
+	if (st != given_.flow.paths.end()) st->second.given = false;
+}
+
+// What a writable borrow stored here points into may be filled through it.
+void PlnSemanticAnalyzer::untrackWritableTargets(const json& saValue)
+{
+	const json& vt = saValue.value("value-type", json());
+	if (!vt.is_object() || !vt.value("mutable", false)) return;
+	auto untrack = [&](const json& v) {
+		string name = pointeeVar(v);
+		if (name.empty() || !findVar(name)) return;
+		given_.untracked.insert(name);
+		eraseBelow(given_.flow.paths, name);
+	};
+	untrack(saValue);
+	// A borrow a call returns may point into what the call was lent.
+	if (saValue.value("expr-type", "") == "call")
+		for (auto& arg : saValue.value("args", json::array()))
+			if (arg.value("value-type", json()).value("mutable", false)) untrack(arg);
 }
 
 void PlnSemanticAnalyzer::applyPendingGiven()
 {
-	if (given_.flow.reachable)
-		for (auto& [name, given] : given_.pending) {
-			GivenState& st = given_.flow.vars[name];
-			st.given = given;
-			if (!given) st.since = given_.seq;
+	if (given_.flow.reachable) {
+		auto& paths = given_.flow.paths;
+		// A statement stores after it gives what its value takes, and a call it
+		// lends a borrow to may fill what was given.
+		stable_sort(given_.pending.begin(), given_.pending.end(),
+		            [](const GivenEvent& a, const GivenEvent& b) { return a.kind < b.kind; });
+		for (auto& ev : given_.pending) {
+			eraseBelow(paths, ev.path);
+			if (ev.kind != GivenEvent::Kind::Give) {
+				// What may be the same element is no longer certainly empty.
+				vector<string> filled = givenSteps(ev.path);
+				vector<pair<string, vector<size_t>>> changed;
+				for (auto& [path, st] : paths) {
+					if (!st.given || path == ev.path || isUncertainPath(path)) continue;
+					vector<string> steps = givenSteps(path);
+					if (steps.size() < filled.size() || steps[0] != filled[0]) continue;
+					vector<size_t> at;
+					bool may = true;
+					for (size_t i = 1; i < filled.size() && may; i++) {
+						may = mayBeSameStep(filled[i], steps[i]);
+						if (may && filled[i] != steps[i]) at.push_back(i);
+					}
+					if (may && !at.empty()) changed.push_back({path, move(at)});
+				}
+				for (auto& [path, at] : changed) makeUncertain(paths, path, at);
+			}
+			if (ev.kind == GivenEvent::Kind::Lend) continue;
+			GivenState& st = paths[ev.path];
+			st.given = ev.kind == GivenEvent::Kind::Give;
+			if (st.given) st.shown = ev.shown;
+			else st.since = given_.seq;
 		}
+	}
 	given_.pending.clear();
 }
 
@@ -606,19 +850,22 @@ void PlnSemanticAnalyzer::mergeGivenFlow(GivenFlow& into, const GivenFlow& from)
 		into = from;
 		return;
 	}
-	for (auto& [name, st] : into.vars) {
-		auto f = from.vars.find(name);
-		GivenState other = f == from.vars.end() ? GivenState{} : f->second;
+	for (auto& [path, st] : into.paths) {
+		auto f = from.paths.find(path);
+		GivenState other = f == from.paths.end() ? GivenState{} : f->second;
+		if (!st.given && other.given) st.shown = other.shown;
 		st.given = st.given || other.given;
 		st.since = min(st.since, other.since);
 	}
-	for (auto& [name, st] : from.vars)
-		if (!into.vars.count(name)) into.vars[name] = {st.given, 0};
+	for (auto& [path, st] : from.paths)
+		if (!into.paths.count(path)) into.paths[path] = {st.given, 0, st.shown};
 }
 
-void PlnSemanticAnalyzer::enterGivenLoop()
+void PlnSemanticAnalyzer::enterGivenLoop(vector<string> steps)
 {
-	given_.loops.push_back({++given_.seq, {}, given_.flow});
+	GivenLoop loop{++given_.seq, {}, given_.flow};
+	loop.steps = move(steps);
+	given_.loops.push_back(move(loop));
 } // LCOV_EXCL_BR_LINE
 
 // The loop's head is reached from before it and from the end of each
@@ -628,11 +875,18 @@ void PlnSemanticAnalyzer::leaveGivenLoop()
 	GivenLoop loop = move(given_.loops.back());
 	given_.loops.pop_back();
 	mergeGivenFlow(loop.back, given_.flow);
-	for (auto& [name, locNode] : loop.exposed) {
-		auto v = loop.back.vars.find(name);
-		if (loop.back.reachable && v != loop.back.vars.end() && v->second.given) {
-			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UseAfterGiven, name) << endl;
-			exit(1);
+	for (auto& name : loop.steps) noteVarWritten(loop.back, name);
+	for (auto& [path, locNode] : loop.exposed) {
+		if (!loop.back.reachable) break;
+		vector<string> steps = givenSteps(path);
+		string prefix;
+		for (size_t i = 0; i < steps.size(); i++) {
+			prefix += (i ? string(1, GivenStepSep) : "") + steps[i];
+			auto st = loop.back.paths.find(prefix);
+			if (st != loop.back.paths.end() && st->second.given && !isUncertainPath(prefix)) {
+				cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown) << endl;
+				exit(1);
+			}
 		}
 	}
 	given_.flow = move(loop.entry_flow);
@@ -862,7 +1116,7 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	if (pinned) pinnedRanges_.push_back({move(path), isDict || isVarrPntr(arrType), !viaAddrOf && rangeBorrow});
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
-	enterGivenLoop();
+	enterGivenLoop({idx, idxName});
 	json body = sa_loop_body(astBody, heads, move(step));
 	leaveGivenLoop();
 	forIndexVars_.erase(idxName);
@@ -1084,7 +1338,7 @@ json PlnSemanticAnalyzer::sa_for_struct(const json& stmt, const json& rangeVT, j
 	if (pinned) pinnedRanges_.push_back({move(path), true, false});
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
-	enterGivenLoop();
+	enterGivenLoop({idx, idxName});
 	json body = sa_loop_body(astBody, heads, move(step));
 	leaveGivenLoop();
 	forIndexVars_.erase(idxName);
@@ -1365,6 +1619,7 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 		exit(1);
 	}
 	requireAssignable(name, stmt);
+	if (!stmt.value("ownership-transfer", false)) noteVarWritten(given_.flow, name);
 	json litStmt = withStrLitBytes(stmt, {{"expr-type", "id"}, {"name", name}}, *varType); // LCOV_EXCL_BR_LINE
 	bool lit = isAggregateLit(litStmt["value"]) && !isUnionPntr(*varType);
 	if (lit && (isVarrStorage(*varType) || isDictStorage(*varType) || assignsByFunc(*varType)))
@@ -1485,7 +1740,7 @@ json PlnSemanticAnalyzer::sa_transfer_to_var(const json& stmt, const string& nam
 	checkMoveShape(stmt, value, varType, /*inherits=*/true);
 	// Its block was released by the lengths it had.
 	for (auto& s : inheritRunLens(name, varType, value)) result.push_back(move(s));
-	given_.pending.push_back({name, false});
+	given_.pending.push_back({GivenEvent::Kind::Fill, name, name});
 	return result;
 } // LCOV_EXCL_BR_LINE
 
@@ -2060,6 +2315,7 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 
 json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr)
 {
+	noteStoreTarget(stmt, stmt["target"]);
 	json sa_base = sa_index_base(stmt["target"]["array"], /*forWrite=*/true);
 	if (isDictPntr(sa_base["value-type"]))
 		return sa_dict_store_stmt(stmt, move(sa_base), litAddr);
@@ -2297,7 +2553,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 		stmts.push_back({{"stmt-type", "assign"}, {"name", saValue["name"]}, // LCOV_EXCL_BR_LINE
 		                 {"value", nullOf(saValue["value-type"])}});
 		// Any function may fill a global again.
-		if (!isGlobalName(saValue["name"])) given_.pending.push_back({saValue["name"], true});
+		if (!isGlobalName(saValue["name"])) noteGiven(GivenEvent::Kind::Give, src);
 		return;
 	}
 	if (et == "field-access" || et == "arr-index") {
@@ -2329,6 +2585,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 				else reset["ptr-expr"] = loc["ptr-expr"];
 				stmts.push_back(move(reset));
 			}
+			noteGiven(GivenEvent::Kind::Give, src);
 			return;
 		}
 	}
@@ -2759,6 +3016,9 @@ void PlnSemanticAnalyzer::takeValueFirst(json& s, const json& toType, bool borro
 
 json PlnSemanticAnalyzer::sa_field_assign(const json& stmt, json* litAddr)
 {
+	json target = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", stmt["field"]}}; // LCOV_EXCL_BR_LINE
+	if (stmt["object"].contains("loc")) target["loc"] = stmt["object"]["loc"];
+	noteStoreTarget(stmt, target);
 	FieldChain chain = resolveObjectChain(stmt["object"], /*forWrite=*/true);
 	if (structDefs_.at(chain.structName).isTagged)
 		return sa_variant_assign(stmt, chain, litAddr);

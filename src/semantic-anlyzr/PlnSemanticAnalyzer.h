@@ -282,28 +282,41 @@ class PlnSemanticAnalyzer {
 	// `pending-alias` statements waiting for that to be known.
 	set<string> escapedVars_;
 	int pendingAliases_ = 0;
-	// Which local variables have given their whole value away (`->>`, `>>`,
-	// `<<=`), along the statements' flow. `since` is the loop entry count when
-	// the variable was last declared or filled; a use in a loop entered after
-	// it reaches that loop's previous iteration. Names are unique among the
-	// scopes in effect (declareVar), so a name identifies its variable.
-	struct GivenState { bool given = false; int since = 0; };
-	struct GivenFlow { map<string, GivenState> vars; bool reachable = true; };
+	// Which local variables, and which fields and elements under them, have
+	// given their value away (`->>`, `>>`, `<<=`), along the statements' flow.
+	// A path is a variable's name, then a step per field or index, each after
+	// GivenStepSep: ".f", a constant index or key ("[3]", "[\"k\"]"), "[=<index>]"
+	// for an index computed from variables not written since, or "[]" for any
+	// other, which may be any element, so a record with it is never certain.
+	// `since` is the loop entry count when the path was last declared or
+	// filled; a use in a loop entered after it reaches that loop's previous
+	// iteration. Names are unique among the scopes in effect (declareVar), so a
+	// name identifies its variable.
+	struct GivenState { bool given = false; int since = 0; string shown; };
+	struct GivenFlow { map<string, GivenState> paths; bool reachable = true; };
 	struct GivenLoop {
 		int entry;
-		map<string, json> exposed;  // first use reaching the loop's head, by name
+		map<string, json> exposed;  // first use reaching the loop's head, by path
 		GivenFlow entry_flow, back{{}, false}, exit{{}, false};
+		vector<string> steps;       // variables the loop writes before each next iteration
 	};
+	// A path given away, filled, or lent writable to a call, which may fill
+	// what is below it.
+	struct GivenEvent { enum class Kind { Give, Fill, Lend } kind; string path; string shown; };
+	struct GivenPath { string key; string shown; };
 	struct GivenTracking {
 		GivenFlow flow;
 		vector<GivenLoop> loops;
 		// Applied when the statement ends: the same statement may be analyzed
 		// twice (pending-alias), and the arguments after `x>>` may borrow x.
-		vector<pair<string, bool>> pending;  // name, given (else filled)
+		vector<GivenEvent> pending;
+		// Variables a writable borrow of has been stored from: what is below
+		// them may be filled through it, unseen.
+		set<string> untracked;
 		int seq = 0;
 	};
 	GivenTracking given_;
-	bool nullCompare_ = false;  // the variable being analyzed is compared with NULL
+	string notUsePath_;  // the path being analyzed is compared with NULL, which is no use of it
 	// Registered struct type definitions
 	map<string, StructDef> structDefs_;
 	// C struct tag -> the typedef name messages call it by (from c2ast).
@@ -420,11 +433,19 @@ class PlnSemanticAnalyzer {
 	// findVar, or else a C global, which the current function then binds.
 	// `use` is false only for the variable `->>` fills.
 	const json* lookupVar(const string& name, const json& locNode, bool use = true);
-	void        checkNotGiven(const string& name, const json& locNode);
-	void        checkRootNotGiven(const json& location);
+	void        checkNotGiven(const string& path, const json& locNode);
+	void        checkPathNotGiven(const json& location);
+	optional<GivenPath> givenPath(const json& location);
+	optional<string> givenIndexStep(const json& index, string& shown);
+	void        noteGiven(GivenEvent::Kind kind, const json& location);
+	void        noteVarWritten(GivenFlow& flow, const string& name);
+	void        forgetGivenPaths(const string& name);
+	void        noteStoreTarget(const json& stmt, const json& target);
+	void        noteNonNull(const json& cond, bool whenTrue);
+	void        untrackWritableTargets(const json& saValue);
 	void        applyPendingGiven();
 	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
-	void        enterGivenLoop();
+	void        enterGivenLoop(vector<string> steps = {});
 	void        leaveGivenLoop();
 	void        bindStatic(const string& name, const string& label, const json& type);
 	void        requireAssignable(const string& name, const json& locNode) const;

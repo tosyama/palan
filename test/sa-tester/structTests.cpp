@@ -1959,3 +1959,11 @@ TEST(sa, guaranteed_changes_nothing)
 	}
 	EXPECT_EQ(withMark, without);
 }
+
+// What a fill, a NULL comparison, a written index, another constant index or
+// a writable borrow leaves possibly filled is not an error.
+TEST(sa, given_paths_refilled)
+{
+	cleanTestEnv();
+	EXPECT_TRUE(run_sa("../test/testdata/sa/366_given_paths.pa").is_object());
+}
