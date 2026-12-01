@@ -3,6 +3,7 @@
 /// @file errorArrayTests.cpp
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include "../test-base/testBase.h"
 
