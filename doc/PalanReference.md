@@ -1867,6 +1867,20 @@ len(@a);                     // 3
   func take(@!S b) { P q; b.p ->> q; }      // error when S is { &P p; }: b.p is left NULL
   ```
 
+- What may or may not be empty is a warning (`maybe_empty`), and the program still builds: using
+  an element that may be one given away (`a[j]` after `a[i] ->> v`, or `a[i]` in a `while` that
+  moves `i`; a `for` index names another element in each iteration), and giving `&` a value that
+  may be empty (a parameter or return value without `&`, a field or element reached through a
+  borrow or lent to a call), or lending `&` elements to `@!` without their `&`. Inside
+  `if x != NULL { }` no warning is given for `x`; elsewhere, `#allow(maybe_empty)` before a
+  statement silences it there, and in the statements inside it.
+
+  ```palan
+  a[i] ->> q;
+  a[j].x -> n;                         // warning: may be a[i] [maybe_empty]
+  #allow(maybe_empty) a[j].x -> n;     // no warning
+  ```
+
 #### Ownership Across C Functions
 
 A C function's pointer parameter only borrows, as C's types say nothing about who frees what. A

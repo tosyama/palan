@@ -442,6 +442,19 @@ TEST(gen_ast_error, misplaced_guaranteed) {
 	}
 }
 
+TEST(gen_ast_error, misplaced_allow) {
+	const pair<string, string> cases[] = {
+		{"error_046_allow_no_stmt.pa", ":3:1: error: syntax error, unexpected end of file"},
+		{"error_047_allow_no_paren.pa", ":1:8: error: syntax error, unexpected identifier, expecting '('"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string out = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/" + file);
+		EXPECT_EQ(out.rfind("return1::", 0), 0u) << out;
+		EXPECT_NE(out.find(expected), string::npos) << out;
+	}
+}
+
 TEST(gen_ast_error, invalid_number_literal) {
 	cleanTestEnv();
 	const char* cases[][2] = {

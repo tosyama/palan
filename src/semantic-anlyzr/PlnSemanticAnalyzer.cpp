@@ -91,12 +91,46 @@ void PlnSemanticAnalyzer::leaveScope()
 	arrayScopeVars_.pop_back();
 }
 
-string PlnSemanticAnalyzer::locPrefix(const json& node) const
+string PlnSemanticAnalyzer::locPrefix(const json& node, const char* severity) const
 {
 	if (node.contains("loc") && node["loc"].is_array() && node["loc"].size() >= 2)
 		return inputFilePath + ":" + to_string(node["loc"][0].get<int>())
-		       + ":" + to_string(node["loc"][1].get<int>()) + ": error: ";
+		       + ":" + to_string(node["loc"][1].get<int>()) + ": " + severity + ": ";
 	return "";
+}
+
+// A warning names its kind, which `#allow(<kind>)` before the statement
+// silences. The same statement may be analyzed twice (pending-alias), so a
+// warning is given once.
+void PlnSemanticAnalyzer::warn(const string& kind, const json& locNode, const string& message,
+                               const set<string>* allowed)
+{
+	set<string> now = allowed ? *allowed : allowedWarnings();
+	if (now.count(kind)) return;
+	string text = locPrefix(locNode, "warning") + message + " [" + kind + "]";
+	if (warned_.insert(text).second) cerr << text << endl;
+}
+
+set<string> PlnSemanticAnalyzer::allowedWarnings() const
+{
+	set<string> all;
+	for (auto& s : allowStack_) all.insert(s.begin(), s.end());
+	return all;
+}
+
+void PlnSemanticAnalyzer::pushAllow(const json& stmt)
+{
+	static const set<string> kinds = {"maybe_empty", "maybe_freed", "aliased_arg"};
+	set<string> allowed;
+	for (auto& k : stmt.value("allow", json::array())) {
+		string kind = k.get<string>();
+		if (!kinds.count(kind)) {
+			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_UnknownWarningKind, kind) << endl;
+			exit(1);
+		}
+		allowed.insert(kind);
+	}
+	allowStack_.push_back(move(allowed));
 }
 
 void PlnSemanticAnalyzer::declareVar(const string& name, const json& type, const json* loc_node)
@@ -116,7 +150,14 @@ void PlnSemanticAnalyzer::declareVar(const string& name, const json& type, const
 	}
 	varScopes.back()[name] = type;
 	forgetGivenPaths(name);
-	given_.flow.paths[name] = {false, given_.seq};
+	GivenState& st = given_.flow.paths[name] = {false, given_.seq};
+	auto declared = given_.declaredMaybe.find(name);
+	if (declared != given_.declaredMaybe.end()) {
+		st.maybe = declared->second.first;
+		st.maybeBelow = declared->second.second;
+		given_.declaredMaybe.erase(declared);
+	}
+	st.filled = !st.maybe;
 }
 
 const json* PlnSemanticAnalyzer::findVar(const string& name) const
@@ -971,6 +1012,13 @@ json PlnSemanticAnalyzer::normalizeFuncSig(const json& f, const string& scope)
 	for (auto& p : f.value("parameters", json::array()))
 		written.push_back(writeType(p["var-type"]));
 	funcEntry["_written-params"] = written;
+	json writtenTypes = json::array();
+	for (auto& p : funcEntry.value("parameters", json::array()))
+		writtenTypes.push_back(p["var-type"]);
+	funcEntry["_written-param-types"] = writtenTypes;
+	if (funcEntry.contains("ret-type")) funcEntry["_written-ret-type"] = funcEntry["ret-type"];
+	else if (funcEntry.contains("rets") && funcEntry["rets"].size() == 1)
+		funcEntry["_written-ret-type"] = funcEntry["rets"][0]["var-type"];
 	normalizeSig(funcEntry);
 	if (!funcEntry.contains("ret-type") && funcEntry.contains("rets") && funcEntry["rets"].size() == 1)
 		funcEntry["ret-type"] = funcEntry["rets"][0]["var-type"];

@@ -99,6 +99,11 @@ inline NodeRef leafNode(json j) { return std::make_shared<const LazyNode>(LazyNo
 inline NodeRef blockStmtNode(const PList<NodeRef>& body) {
 	return std::make_shared<const LazyNode>(LazyNode{ {{"stmt-type", "block"}}, {}, {{"body", body}} }); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
+inline NodeRef withAllow(const NodeRef& stmt, const json& kinds) {
+	LazyNode n = *stmt;
+	n.self["allow"] = kinds;
+	return std::make_shared<const LazyNode>(std::move(n));
+}
 
 // A `global` declaration with a `for` list is two statements (a json array).
 inline PList<NodeRef> pushStmt(const PList<NodeRef>& list, json stmt) {
@@ -447,6 +452,7 @@ struct BodyList {
 %token KW_BREAK	"break"
 %token KW_CONTINUE	"continue"
 %token KW_SYSCALL	"syscall"
+%token DIR_ALLOW	"#allow"
 %token KW_SIZEOF	"sizeof"
 %token KW_TRUE	"true"
 %token KW_FALSE	"false"
@@ -472,7 +478,8 @@ struct BodyList {
 %type <PList<NodeRef>>	stmt_list_e stmt_list_b
 %type <BodyList>	body_list_e body_list_b
 %type <json>	import cinclude import_path
-%type <PList<string>>	import_ids link_libs c_type_names cinclude_export
+%type <PList<string>>	import_ids link_libs c_type_names cinclude_export allow_kinds
+%type <json>	allow_mark
 %type <vector<string>>	link_clause
 %type <string>	field_name import_as func_name op_func_name library_decl library_name
 %type <json>	expression value term store_loc argument
@@ -576,9 +583,30 @@ block_stmt: standalone_block
 	{ $$ = $1; }
 	| if_stmt
 	{ $$ = $1; }
+	| allow_mark block_stmt
+	{ $$ = withAllow($2, $1); }
 	;
 
-expr_stmt: import
+allow_mark: DIR_ALLOW '(' allow_kinds ')'
+	{
+		$$ = json::array();
+		for (auto& k : $3.toVector()) $$.push_back(k);
+	}
+	;
+
+allow_kinds: ID
+	{ $$ = PList<string>().push($1); }
+	| allow_kinds ',' ID
+	{ $$ = $1.push($3); }
+	;
+
+expr_stmt: allow_mark expr_stmt
+	{
+		$$ = $2;
+		if ($$.is_array()) for (auto& s : $$) s["allow"] = $1;
+		else $$["allow"] = $1;
+	}
+	| import
 	{
 		$$ = move($1);
 		$$["stmt-type"] = "import";
@@ -1522,6 +1550,8 @@ op_func_name: '+' { $$ = "+"; }
 
 func_item: func_def
 	{ $$ = $1; }
+	| allow_mark func_item
+	{ $$ = withAllow($2, $1); }
 	| syscall_decl
 	{ $$ = $1; }
 	;

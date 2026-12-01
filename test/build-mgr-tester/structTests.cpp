@@ -1560,6 +1560,16 @@ TEST(build_mgr, given_field_refill) {
 	ASSERT_EQ(output, "empty 3 7 7\n");
 }
 
+// A warning is shown and the program still builds and runs. A fresh work
+// directory, as a build reusing the module's analysis does not show it again.
+TEST(build_mgr, warning_builds) {
+	cleanTestEnv();
+	string output = execTestCommand("PALAN_WORK=out/work bin/palan ../test/testdata/build-mgr/487_warning_builds.pa");
+	EXPECT_EQ(output.rfind("5\n:", 0), 0u) << output;
+	EXPECT_NE(output.find("487_warning_builds.pa:4:33: warning: a value that may be NULL is given where '&P' "
+	                      "requires one; compare it with NULL or fill it first. [maybe_empty]"), string::npos) << output;
+}
+
 TEST(build_mgr, guaranteed_refill) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/486_guaranteed_refill.pa");

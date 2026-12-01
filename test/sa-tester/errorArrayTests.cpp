@@ -692,6 +692,61 @@ TEST(sa_error, guaranteed_left_empty)
 	}
 }
 
+// What cannot be decided is a warning, which leaves sa.json to be written.
+TEST(sa, maybe_empty_warning)
+{
+	auto warning = [](const string& at, const string& message) {
+		return at + ": warning: " + message + " [maybe_empty]";
+	};
+	auto elem = [](const string& path) {
+		return "this may be '" + path + "', which was given away and is NULL until filled with '->>'.";
+	};
+	const string required = "a value that may be NULL is given where '&P' requires one; compare it with NULL or fill it first.";
+	const string lent = "'x.slots' was lent as '@!' without its elements' '&', so they may be NULL here.";
+	const pair<string, string> cases[] = {
+		{"368_warn_elem.pa", warning(":6:6", elem("a[i]"))},
+		// The loop's index is written by its body, so it may come back to an element.
+		{"369_warn_elem_while.pa", warning(":6:20", elem("a[i]"))},
+		{"370_warn_elem_after_for.pa", warning(":7:6", elem("a[i]"))},
+		{"371_warn_param.pa", warning(":5:17", required)},
+		{"372_warn_borrow_field.pa", warning(":6:18", required)},
+		{"373_warn_call_result.pa", warning(":6:3", required)},
+		{"374_warn_init.pa", warning(":4:22", required)},
+		{"375_warn_return.pa", warning(":4:28", required)},
+		{"376_warn_after_lend.pa", warning(":9:3", required)},
+		{"377_warn_lent.pa", warning(":9:4", lent)},
+		{"378_warn_lent_stored.pa", warning(":8:4", lent)},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		EXPECT_EQ(sa.rfind(":", 0), 0u) << file << ": " << sa;
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+}
+
+TEST(sa, maybe_empty_silenced)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"palan-gen-ast ../test/testdata/sa/379_maybe_empty_silenced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+TEST(sa_error, allow_unknown_kind)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"palan-gen-ast ../test/testdata/sa/error_1480_allow_unknown_kind.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	EXPECT_NE(sa.find(":2:20: error: unknown warning kind 'maybe_null' in '#allow': the kinds are maybe_empty, "
+	                  "maybe_freed and aliased_arg."), string::npos) << sa;
+}
+
 TEST(sa_error, dict)
 {
 	const pair<string, string> cases[] = {

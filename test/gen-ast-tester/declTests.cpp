@@ -1384,6 +1384,22 @@ TEST(gen_ast, dict_type) {
 	EXPECT_EQ(h["ret-type"]["type-kind"], "dict");
 }
 
+// '#allow' puts its kinds on the statement or function it is written before.
+TEST(gen_ast, allow) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/177_allow.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json ast = json::parse(output)["ast"];
+	const json& stmts = ast["statements"];
+	ASSERT_EQ(stmts.size(), 2);
+	EXPECT_EQ(stmts[0]["allow"], json::parse(R"(["maybe_empty"])"));
+	EXPECT_EQ(stmts[0]["loc"][1], 21);
+	EXPECT_EQ(stmts[1]["stmt-type"], "if");
+	EXPECT_EQ(stmts[1]["allow"], json::parse(R"(["maybe_empty", "aliased_arg"])"));
+	EXPECT_EQ(stmts[1]["then"]["body"][0]["allow"], json::parse(R"(["maybe_freed"])"));
+	EXPECT_EQ(ast["functions"][0]["allow"], json::parse(R"(["maybe_empty"])"));
+}
+
 // '&' marks the node of the type it is written before.
 TEST(gen_ast, guaranteed_type) {
 	cleanTestEnv();

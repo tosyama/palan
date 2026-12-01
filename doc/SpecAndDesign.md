@@ -785,7 +785,9 @@ path of length 0, so one analysis serves both. Two paths are the same when their
 indices are, and their index variables are and are not written in between. A give or a fill of a path
 does the same to the paths below it; filling one below does not fill it. Using a path emptied on a
 path of control the analysis follows is an error; one that may be the same as an emptied one (`a[j]`
-after `a[i] ->> v`) is `maybe_empty`, or an error for a `&` element.
+after `a[i] ->> v`) is `maybe_empty`, or an error for a `&` element. A `for` index is never written
+in the body and differs in each iteration, so `a[i]` emptied in one iteration is not the `a[i]` of the
+next: a `for` giving each element away is not warned, a `while` doing it is.
 
 - Giving away through a borrow (`b.p ->> q` with `@!S b`) is allowed, to take a value out and put
   another in. For a field without `&`, nothing is checked when the borrow is let go, and the caller
@@ -901,7 +903,7 @@ executable, is kept per entry, so programs in one directory can run at the same 
 ### 5.2 Error Output Format
 
 All tools write error messages to **stderr** and exit with code **1** on error.
-palan-sa writes a warning as `<source_file>:<line>:<col>: warning: <message>` to stderr and goes on,
+palan-sa writes a warning as `<source_file>:<line>:<col>: warning: <message> [<kind>]` to stderr and goes on,
 exiting with **0** if nothing else fails. The build manager passes its tools' stderr through, so a
 warning is shown as the module is analyzed; a build skipping palan-sa for a module whose result is
 still valid (5.1) does not show it again.

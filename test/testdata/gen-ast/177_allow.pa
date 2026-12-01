@@ -1,0 +1,4 @@
+#allow(maybe_empty) x -> y;
+#allow(maybe_empty, aliased_arg)
+if c { #allow(maybe_freed) f(); }
+#allow(maybe_empty) func f() { }

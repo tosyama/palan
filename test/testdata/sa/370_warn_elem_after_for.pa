@@ -1,0 +1,7 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+func use(@P p) { }
+func take(P p) { }
+[3]P a;
+for @x, i in a { take(a[i]>>); }
+use(@a[0]);

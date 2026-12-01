@@ -8,7 +8,7 @@ func gt(@T t) { }
 func ga(@A a) { }
 
 // Filled again before it is seen.
-func swap(@!S b, P n) -> P {
+func swap(@!S b, &P n) -> P {
 	P q;
 	b.p ->> q;
 	n ->> b.p;

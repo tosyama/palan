@@ -1,0 +1,6 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+func use(@P p) { }
+[3]P a; P q; int64 i = 1; int64 j = 2;
+a[i] ->> q;
+use(@a[j]);

@@ -1,0 +1,31 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type A { [4]&P slots; };
+func use(@P p) { }
+func take(P p) { }
+func g(&P p) { }
+func mk() -> &P { P p; return p; }
+func lend(@![4]&P b) { }
+func see(@A a) { }
+// Each iteration gives another element.
+func each() {
+	[3]P a;
+	for @x, i in a { take(a[i]>>); }
+}
+// What a NULL comparison shows filled, or a declaration made.
+func shown(P p) -> &P {
+	if p != NULL { return p; }
+	P n;
+	return n;
+}
+[3]P a; P q; int64 i = 1; int64 j = 2;
+a[i] ->> q;
+if a[j] != NULL { use(@a[j]); }
+#allow(maybe_empty) use(@a[j]);
+#allow(aliased_arg, maybe_empty) if 1 { use(@a[j]); }
+g(mk());
+P l;
+g(l);
+A x;
+lend(@!x.slots);
+see(@x);

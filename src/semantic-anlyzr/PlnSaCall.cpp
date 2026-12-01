@@ -34,6 +34,12 @@ static bool givenIn(const json& arg)
 	return arg.value("expr-type", "") == "transfer";
 }
 
+// The parameters' types as the declaration wrote them, which alone keep '&'.
+static const json* writtenParamsOf(const json& def)
+{
+	return def.contains("_written-param-types") ? &def["_written-param-types"] : nullptr;
+}
+
 json PlnSemanticAnalyzer::sa_arg_expression(const json& ast, const json* toType)
 {
 	bool saved = transferAllowed_;
@@ -813,8 +819,8 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 		sa_expr["category"] = "expiring";
 	markStructRet(sa_expr, expr);
 	sa_expr["args"] = analyzedArgs
-		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName)
-		: saCallArgs(expr, expr["args"], def["parameters"], callee.isC, writtenName);
+		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName, writtenParamsOf(def))
+		: saCallArgs(expr, expr["args"], def["parameters"], callee.isC, writtenName, writtenParamsOf(def));
 	if (def.value("inline", false)) return arrLenOf(sa_expr["args"][0], expr);
 	// A builtin's generated function also takes the lengths the element's type gives.
 	if (def.contains("len-args"))
@@ -1139,7 +1145,7 @@ json PlnSemanticAnalyzer::sa_expr_call(const json& expr)
 // only part of this loop, silently dropping variadic promotion for an
 // aliased call like `S.printf("%f\n", someFlo32)`.
 json PlnSemanticAnalyzer::saCallArgs(const json& locNode, const json& args, const json& funcParams,
-                                      bool isCFunc, const string& funcName)
+                                      bool isCFunc, const string& funcName, const json* writtenParams)
 {
 	checkSpreadPlace(locNode, args, funcParams, funcName);
 	bool isVariadic = palanVariadicParam(funcParams) || isCVariadicSig(funcParams);
@@ -1157,7 +1163,7 @@ json PlnSemanticAnalyzer::saCallArgs(const json& locNode, const json& args, cons
 	} // LCOV_EXCL_LINE -- only cleanup skipped by exit(1) is attributed here
 
 	vector<CallArg> callArgs = analyzeCallArgs(args);
-	return bindCallArgs(locNode, callArgs, funcParams, isCFunc, funcName);
+	return bindCallArgs(locNode, callArgs, funcParams, isCFunc, funcName, writtenParams);
 }
 
 // Analyzes the arguments, left to right, before any parameter is known.
@@ -1439,8 +1445,11 @@ void PlnSemanticAnalyzer::checkGivenOwners(const json& locNode, const vector<jso
 // argument is analyzed now with its parameter's type, then each is checked
 // and converted.
 json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& args, const json& funcParams,
-                                        bool isCFunc, const string& funcName)
+                                        bool isCFunc, const string& funcName, const json* writtenParams)
 {
+	auto writtenParam = [&](size_t i) {
+		return writtenParams && i < writtenParams->size() ? (*writtenParams)[i] : json::object();
+	};
 	const json* palanVariadic = palanVariadicParam(funcParams);
 	bool cVariadic = isCVariadicSig(funcParams);
 	size_t fixedCount = funcParams.size() - (palanVariadic || cVariadic ? 1 : 0);
@@ -1486,6 +1495,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 			exit(1);
 		} // LCOV_EXCL_LINE
 		if (ownedParam) {
+			checkGuaranteedGiven(writtenParam(argIdx), arg, locNode);
 			saArgs.push_back(ownedBlockArg(locNode, arg, ca, *param, argIdx, funcName));
 			continue;
 		}
@@ -1526,9 +1536,16 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		} else {
 			noteEscape(saArg);
 			// The callee may fill what it is lent.
+			// What has no '&' may be left empty, and what has it too when the
+			// borrow does not keep the mark.
 			if (saArg.value("value-type", json()).value("mutable", false)) {
 				const json& lent = ca.ast.value("expr-type", "") == "addr-of" ? ca.ast["object"] : ca.ast;
+				size_t before = given_.pending.size();
 				noteGiven(GivenEvent::Kind::Lend, lent);
+				if (given_.pending.size() > before) {
+					given_.pending.back().maybe = true;
+					given_.pending.back().weakens = weakensGuarantee(writtenTypeAt(lent), writtenParam(argIdx));
+				}
 			}
 		}
 		saArgs.push_back(saArg);

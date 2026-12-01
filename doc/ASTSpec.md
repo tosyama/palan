@@ -457,6 +457,9 @@ Statement model
 ---------------
 - stmt-type\* - Statement type: "import" "cinclude" "expr" "var-decl" "assign" "arr-assign" "struct-def" "type-alias" "const-decl" "field-assign" "return" "tapple-decl" "tapple-assign" "block" "if" "while" "for" "break" "continue" "not-impl" "enum-def" "global-permit" "opaque-def" "union-def" "if-is"
 - loc\* - Location Array
+- allow - Warning kind string list from `#allow(<kind>, ...)` written before the statement
+  (omitted when none); palan-sa checks the kinds and does not emit it. A `#allow` before a
+  function puts the list on its Function definition model as `allow`
   1. import - import module statement
     - path-type\* - Path type string: "src" "inc"
     - path\* - Path string, as in the import file list

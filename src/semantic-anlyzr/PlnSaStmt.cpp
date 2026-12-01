@@ -19,6 +19,8 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 		json resolved = qualifiedGlobals_ && !isTypeDecl(rawStmt["stmt-type"])
 		              ? resolveQualifiedGlobals(rawStmt) : json();
 		const json& stmt = resolved.is_null() ? rawStmt : resolved;
+		pushAllow(stmt);
+		struct PopAllow { vector<set<string>>& s; ~PopAllow() { s.pop_back(); } } popAllow{allowStack_};
 		string t = stmt["stmt-type"];
 		if      (t == "import")   sa_import(stmt);
 		else if (t == "cinclude") sa_cinclude(stmt);
@@ -79,6 +81,8 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 					result.push_back(bindReturnValueToTemp(retStmt, ret));
 				for (auto& s : frees) result.push_back(s);
 				result.push_back(ret);
+				if (retStmt.contains("values") && retStmt["values"].size() == 1 && currentFuncDef_)
+					checkGuaranteedGiven(currentFuncDef_->value("ret-type", json::object()), retStmt["values"][0], stmt);
 				checkFilledAtExit(stmt);
 			} else
 				result.push_back(sa_return_stmt(stmt)); // LCOV_EXCL_BR_LINE
@@ -630,21 +634,59 @@ bool mayBeSameStep(const string& a, const string& b)
 	return computed(a) || computed(b);
 }
 
-// A '&' path given away that a use of `path` meets: one that may be it or
-// above it, or with `whole`, one below it too.
+// A path given away, with '&' or without as `guaranteed` says, that a use of
+// `path` meets: one that may be it or above it, or with `whole`, one below it
+// too. One without '&' is not met where the use is shown filled.
 template <class Paths>
-const typename Paths::mapped_type* metGuaranteedEmpty(const Paths& paths, const string& path, bool whole)
+const typename Paths::mapped_type* metGiven(const Paths& paths, const string& path, bool whole, bool guaranteed)
 {
 	vector<string> used = givenSteps(path);
 	for (auto it = paths.lower_bound(used[0]); it != paths.end() && it->first.compare(0, used[0].size(), used[0]) == 0; ++it) {
-		if (!it->second.given || !it->second.guaranteed) continue;
+		if (!it->second.given || it->second.guaranteed != guaranteed) continue;
 		vector<string> steps = givenSteps(it->first);
 		if (steps[0] != used[0] || (steps.size() > used.size() && !whole)) continue;
 		size_t common = min(steps.size(), used.size());
-		if (equal(steps.begin() + 1, steps.begin() + common, used.begin() + 1, mayBeSameStep))
-			return &it->second;
+		if (!equal(steps.begin() + 1, steps.begin() + common, used.begin() + 1, mayBeSameStep)) continue;
+		if (!guaranteed) {
+			auto shown = paths.find(joinGivenSteps(vector<string>(used.begin(), used.begin() + common)));
+			if (shown != paths.end() && shown->second.filled) continue;
+		}
+		return &it->second;
 	}
 	return nullptr;
+}
+
+// Whether the nearest record above a path without one says what is below it
+// may be empty.
+template <class Paths>
+bool inheritsMaybe(const Paths& paths, const string& path)
+{
+	vector<string> steps = givenSteps(path);
+	for (size_t n = steps.size() - 1; n > 0; n--) {
+		auto st = paths.find(joinGivenSteps(vector<string>(steps.begin(), steps.begin() + n)));
+		if (st != paths.end()) return st->second.maybeBelow;
+	}
+	return false;
+}
+
+// What a 'for' leaves for the check of a use repeated when it ends: an
+// element its index named in an earlier iteration is not the one it names
+// in the next.
+template <class Flow>
+Flow forgetEarlierIterations(Flow flow, const string& path, const string& index)
+{
+	if (index.empty()) return flow;
+	json id = {{"expr-type","id"},{"name",index}};
+	string bare = "[=" + id.dump() + "]";
+	vector<string> used = givenSteps(path);
+	for (auto it = flow.paths.begin(); it != flow.paths.end();) {
+		vector<string> steps = givenSteps(it->first);
+		bool other = false;
+		for (size_t i = 1; i < min(steps.size(), used.size()); i++)
+			other = other || (steps[i] == bare && used[i] == bare);
+		it = other ? flow.paths.erase(it) : next(it);
+	}
+	return flow;
 }
 } // namespace
 
@@ -668,12 +710,14 @@ void PlnSemanticAnalyzer::checkNotGiven(const string& path, const json& locNode)
 		}
 		since = max(since, st->second.since);
 	}
-	if (auto st = metGuaranteedEmpty(given_.flow.paths, path, false)) {
+	if (auto st = metGiven(given_.flow.paths, path, false, true)) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown) << endl;
 		exit(1);
 	}
+	if (auto st = metGiven(given_.flow.paths, path, false, false))
+		warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeGivenElem, st->shown));
 	for (auto& loop : given_.loops)
-		if (loop.entry > since) loop.exposed.emplace(path, locNode);
+		if (loop.entry > since) loop.exposed.emplace(path, GivenUse{locNode, allowedWarnings()});
 }
 
 // The latest loop entry count at which the path, what is above it, or with
@@ -708,19 +752,34 @@ void PlnSemanticAnalyzer::checkHolderFilled(const json& location)
 void PlnSemanticAnalyzer::checkSeenFilled(const string& path, const json& locNode)
 {
 	if (!given_.flow.reachable) return;
-	if (auto st = metGuaranteedEmpty(given_.flow.paths, path, true)) {
+	if (auto st = metGiven(given_.flow.paths, path, true, true)) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown) << endl;
 		exit(1);
 	}
+	for (auto& [p, st] : given_.flow.paths)
+		if (st.maybeGuaranteed && (p == path || isBelowPath(p, path))) {
+			warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeEmptyLent, st.shown));
+			break;
+		}
 	int since = givenSince(path, true);
 	for (auto& loop : given_.loops)
-		if (loop.entry > since) loop.exposedWhole.emplace(path, locNode);
+		if (loop.entry > since) loop.exposedWhole.emplace(path, GivenUse{locNode, allowedWarnings()});
 }
 
 // The caller sees what it lent the function, and the named return values.
 void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode)
 {
-	for (auto& name : given_.seenAtExit) checkSeenFilled(name, locNode);
+	for (auto& name : given_.seenAtExit) {
+		checkSeenFilled(name, locNode);
+		json id = {{"expr-type","id"},{"name",name}};
+		if (given_.flow.reachable && writtenTypeAt(id).value("guaranteed", false)) {
+			optional<GivenPath> p = givenPath(id);
+			auto st = p ? given_.flow.paths.find(p->key) : given_.flow.paths.end();
+			if (st != given_.flow.paths.end() && st->second.maybe)
+				warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeEmptyGuarantee,
+					typeDisplayName(writtenTypeAt(id))));
+		}
+	}
 }
 
 // The type written for a local location, with its '&' marks; an empty object
@@ -833,6 +892,63 @@ void PlnSemanticAnalyzer::noteGiven(GivenEvent::Kind kind, const json& location)
 		                          kind == GivenEvent::Kind::Give && writtenTypeAt(location).value("guaranteed", false)});
 }
 
+// Whether a location in a local variable may hold no value, as far as the
+// flow shows: '&' always holds one where it is not given away.
+bool PlnSemanticAnalyzer::mayBeEmpty(const json& location)
+{
+	if (writtenTypeAt(location).value("guaranteed", false)) return false;
+	optional<GivenPath> p = givenPath(location);
+	if (!p) return false;
+	auto& paths = given_.flow.paths;
+	auto exact = paths.find(p->key);
+	if (exact != paths.end()) return exact->second.given || exact->second.maybe;
+	return inheritsMaybe(paths, p->key);
+}
+
+// A value given where '&' is required: a location as the flow shows it, the
+// result of a call by the '&' its declaration writes, and any other as made.
+bool PlnSemanticAnalyzer::valueMayBeEmpty(const json& value)
+{
+	string et = value.value("expr-type", "");
+	if (et == "transfer") return valueMayBeEmpty(value["value"]);
+	if (et == "id" || et == "field-access" || et == "arr-index") return mayBeEmpty(value);
+	if (et == "call") {
+		auto callees = findCallees(value["name"].get<string>());
+		if (callees.empty()) return true;
+		for (auto& c : callees)
+			if (!c.def->value("_written-ret-type", json::object()).value("guaranteed", false)) return true;
+		return false;
+	}
+	return et == "member-call" || et == "chain-call" || et == "call-ptr";
+}
+
+void PlnSemanticAnalyzer::checkGuaranteedGiven(const json& written, const json& value, const json& locNode)
+{
+	if (!written.is_object() || !written.value("guaranteed", false) || !given_.flow.reachable) return;
+	if (valueMayBeEmpty(value))
+		warn("maybe_empty", value.contains("loc") ? value : locNode, PlnSaMessage::getMessage(W_MaybeEmptyGuarantee,
+			typeDisplayName(written)));
+}
+
+// A writable borrow typed `to` of a location typed `from` may empty the
+// elements `from` marks '&' when `to` does not mark them.
+bool PlnSemanticAnalyzer::weakensGuarantee(const json& from, const json& to) const
+{
+	auto unwrap = [](const json* t) {
+		while (t->value("type-kind", "") == "pntr" || t->value("type-kind", "") == "embed") t = &(*t)["base-type"];
+		return t;
+	};
+	const json* f = unwrap(&from);
+	const json* t = unwrap(&to);
+	auto level = [](const json* x) { string tk = x->value("type-kind", ""); return tk == "arr" || tk == "dict"; };
+	while (level(f) && level(t)) {
+		f = &(*f)["base-type"];
+		t = &(*t)["base-type"];
+		if (f->value("guaranteed", false) && !t->value("guaranteed", false)) return true;
+	}
+	return false;
+}
+
 // An index computed from `name` names another element once `name` is
 // written, and what was below `name` is replaced.
 void PlnSemanticAnalyzer::noteVarWritten(GivenFlow& flow, const string& name)
@@ -857,7 +973,11 @@ void PlnSemanticAnalyzer::noteStoreTarget(const json& stmt, const json& target)
 	bool transfer = stmt.value("ownership-transfer", false);
 	optional<GivenPath> p = givenPath(target);
 	if (p && !transfer) checkNotGiven(p->key, target.contains("loc") ? target : stmt);
+	bool maybe = transfer && stmt.contains("value") && valueMayBeEmpty(stmt["value"]);
+	if (transfer && stmt.contains("value")) checkGuaranteedGiven(writtenTypeAt(target), stmt["value"], stmt);
 	noteGiven(transfer ? GivenEvent::Kind::Fill : GivenEvent::Kind::Lend, target);
+	if (maybe && !given_.pending.empty() && p && given_.pending.back().path == p->key)
+		given_.pending.back().maybe = true;
 }
 
 void PlnSemanticAnalyzer::forgetGivenPaths(const string& name)
@@ -882,8 +1002,9 @@ void PlnSemanticAnalyzer::noteNonNull(const json& cond, bool whenTrue)
 	const json& tested = isNullPtrLit(left) ? cond["right"] : isNullPtrLit(right) ? cond["left"] : json();
 	optional<GivenPath> p = tested.is_null() ? nullopt : givenPath(tested);
 	if (!p) return;
-	auto st = given_.flow.paths.find(p->key);
-	if (st != given_.flow.paths.end()) st->second.given = false;
+	GivenState& st = given_.flow.paths[p->key];
+	st.given = st.maybe = false;
+	st.filled = true;
 }
 
 // What a writable borrow stored here points into may be filled through it.
@@ -896,6 +1017,7 @@ void PlnSemanticAnalyzer::untrackWritableTargets(const json& saValue)
 		if (name.empty() || !findVar(name)) return;
 		given_.untracked.insert(name);
 		eraseBelow(given_.flow.paths, name);
+		given_.flow.paths[name].maybeBelow = true;
 	};
 	untrack(saValue);
 	// A borrow a call returns may point into what the call was lent.
@@ -932,10 +1054,20 @@ void PlnSemanticAnalyzer::applyPendingGiven()
 				}
 				for (auto& [path, at] : changed) makeUncertain(paths, path, at);
 			}
-			if (ev.kind == GivenEvent::Kind::Lend) continue;
+			if (ev.kind == GivenEvent::Kind::Lend) {
+				if (!ev.maybe && !ev.weakens) continue;
+				GivenState& st = paths[ev.path];
+				st.maybeBelow = st.maybeBelow || ev.maybe;
+				st.maybeGuaranteed = st.maybeGuaranteed || ev.weakens;
+				if (ev.weakens) st.shown = ev.shown;
+				continue;
+			}
 			GivenState& st = paths[ev.path];
 			st.given = ev.kind == GivenEvent::Kind::Give;
 			st.guaranteed = ev.guaranteed;
+			st.maybe = st.maybeBelow = ev.maybe;
+			st.maybeGuaranteed = false;
+			st.filled = !st.given;
 			if (st.given) st.shown = ev.shown;
 			else st.since = given_.seq;
 		}
@@ -955,18 +1087,32 @@ void PlnSemanticAnalyzer::mergeGivenFlow(GivenFlow& into, const GivenFlow& from)
 		auto f = from.paths.find(path);
 		GivenState other = f == from.paths.end() ? GivenState{} : f->second;
 		if (!st.given && other.given) st.shown = other.shown;
+		if (!st.maybeGuaranteed && other.maybeGuaranteed && !st.given) st.shown = other.shown;
 		st.guaranteed = (st.given && st.guaranteed) || (other.given && other.guaranteed);
 		st.given = st.given || other.given;
 		st.since = min(st.since, other.since);
+		st.maybe = st.maybe || other.maybe || (f == from.paths.end() && inheritsMaybe(from.paths, path));
+		st.maybeBelow = st.maybeBelow || other.maybeBelow || (f == from.paths.end() && inheritsMaybe(from.paths, path));
+		st.maybeGuaranteed = st.maybeGuaranteed || other.maybeGuaranteed;
+		st.filled = st.filled && f != from.paths.end() && other.filled;
 	}
 	for (auto& [path, st] : from.paths)
-		if (!into.paths.count(path)) into.paths[path] = {st.given, 0, st.shown, st.guaranteed};
+		if (!into.paths.count(path)) {
+			GivenState merged = st;
+			bool inherited = inheritsMaybe(into.paths, path);
+			merged.since = 0;
+			merged.filled = false;
+			merged.maybe = merged.maybe || inherited;
+			merged.maybeBelow = merged.maybeBelow || inherited;
+			into.paths[path] = merged;
+		}
 }
 
-void PlnSemanticAnalyzer::enterGivenLoop(vector<string> steps)
+void PlnSemanticAnalyzer::enterGivenLoop(vector<string> steps, string forIndex)
 {
 	GivenLoop loop{++given_.seq, {}, {}, given_.flow};
 	loop.steps = move(steps);
+	loop.forIndex = move(forIndex);
 	given_.loops.push_back(move(loop));
 } // LCOV_EXCL_BR_LINE
 
@@ -977,18 +1123,26 @@ void PlnSemanticAnalyzer::leaveGivenLoop()
 	GivenLoop loop = move(given_.loops.back());
 	given_.loops.pop_back();
 	mergeGivenFlow(loop.back, given_.flow);
+	GivenFlow lastBack = loop.back;
 	for (auto& name : loop.steps) noteVarWritten(loop.back, name);
+	auto backFor = [&](const string& path) {
+		GivenFlow f = forgetEarlierIterations(lastBack, path, loop.forIndex);
+		for (auto& name : loop.steps) noteVarWritten(f, name);
+		return f;
+	};
 	// A body usually lets what holds an emptied value be seen before it gives
 	// that value again, so the earlier error is reported.
-	for (auto& [path, locNode] : loop.exposedWhole) {
-		auto st = loop.back.reachable ? metGuaranteedEmpty(loop.back.paths, path, true) : nullptr;
-		if (st) {
-			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown) << endl;
+	for (auto& [path, use] : loop.exposedWhole) {
+		if (!loop.back.reachable) break;
+		GivenFlow back = backFor(path);
+		if (auto st = metGiven(back.paths, path, true, true)) {
+			cerr << locPrefix(use.loc) << PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown) << endl;
 			exit(1);
 		}
 	}
-	for (auto& [path, locNode] : loop.exposed) {
+	for (auto& [path, use] : loop.exposed) {
 		if (!loop.back.reachable) break;
+		const json& locNode = use.loc;
 		vector<string> steps = givenSteps(path);
 		string prefix;
 		for (size_t i = 0; i < steps.size(); i++) {
@@ -999,10 +1153,13 @@ void PlnSemanticAnalyzer::leaveGivenLoop()
 				exit(1);
 			}
 		}
-		if (auto st = metGuaranteedEmpty(loop.back.paths, path, false)) {
+		GivenFlow back = backFor(path);
+		if (auto st = metGiven(back.paths, path, false, true)) {
 			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown) << endl;
 			exit(1);
 		}
+		if (auto st = metGiven(back.paths, path, false, false))
+			warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeGivenElem, st->shown), &use.allowed);
 	}
 	given_.flow = move(loop.entry_flow);
 	mergeGivenFlow(given_.flow, loop.back);
@@ -1231,7 +1388,7 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	if (pinned) pinnedRanges_.push_back({move(path), isDict || isVarrPntr(arrType), !viaAddrOf && rangeBorrow});
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
-	enterGivenLoop({idx, idxName});
+	enterGivenLoop({idx, idxName}, idxName);
 	json body = sa_loop_body(astBody, heads, move(step));
 	leaveGivenLoop();
 	forIndexVars_.erase(idxName);
@@ -1453,7 +1610,7 @@ json PlnSemanticAnalyzer::sa_for_struct(const json& stmt, const json& rangeVT, j
 	if (pinned) pinnedRanges_.push_back({move(path), true, false});
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
-	enterGivenLoop({idx, idxName});
+	enterGivenLoop({idx, idxName}, idxName);
 	json body = sa_loop_body(astBody, heads, move(step));
 	leaveGivenLoop();
 	forIndexVars_.erase(idxName);
@@ -1530,7 +1687,10 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	auto savedStaticBindings = move(staticBindings_);
 	auto savedReadOnlyGlobals = move(readOnlyGlobals_);
 	auto savedGiven          = move(given_);
+	auto savedAllow          = move(allowStack_);
 	given_ = {};
+	allowStack_.clear();
+	pushAllow(funcDef);
 	permitFunc_ = topLevel ? funcDef["name"].get<string>() : "";
 	staticBindings_ = json::array();
 	readOnlyGlobals_.clear();
@@ -1566,6 +1726,8 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 			if (isOwnedBlock(vt)) ownedParams.push_back(p["name"]);
 			else given_.seenAtExit.push_back(p["name"]);
 			given_.written[p["name"]] = p["var-type"];
+			bool marked = p["var-type"].value("guaranteed", false);
+			given_.declaredMaybe[p["name"]] = {isOwnedBlock(vt) && !marked, true};
 			declareVar(p["name"], move(vt), &funcDef);
 		}
 	if (sig.contains("rets"))
@@ -1726,6 +1888,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	readOnlyGlobals_ = move(savedReadOnlyGlobals);
 	blockSymbolSeq_  = savedBlockSymbolSeq;
 	given_           = move(savedGiven);
+	allowStack_      = move(savedAllow);
 
 	sa["functions"].push_back(saFunc);
 } // LCOV_EXCL_BR_LINE
@@ -1860,7 +2023,9 @@ json PlnSemanticAnalyzer::sa_transfer_to_var(const json& stmt, const string& nam
 	checkMoveShape(stmt, value, varType, /*inherits=*/true);
 	// Its block was released by the lengths it had.
 	for (auto& s : inheritRunLens(name, varType, value)) result.push_back(move(s));
+	checkGuaranteedGiven(given_.written.count(name) ? given_.written[name] : json::object(), src, stmt);
 	given_.pending.push_back({GivenEvent::Kind::Fill, name, name});
+	given_.pending.back().maybe = valueMayBeEmpty(src);
 	return result;
 } // LCOV_EXCL_BR_LINE
 

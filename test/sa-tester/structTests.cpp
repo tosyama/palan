@@ -1961,11 +1961,17 @@ TEST(sa, guaranteed_changes_nothing)
 }
 
 // What a fill, a NULL comparison, a written index, another constant index or
-// a writable borrow leaves possibly filled is not an error.
+// a writable borrow leaves possibly filled is not an error; an element that
+// may be one given away is a warning.
 TEST(sa, given_paths_refilled)
 {
 	cleanTestEnv();
-	EXPECT_TRUE(run_sa("../test/testdata/sa/366_given_paths.pa").is_object());
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/366_given_paths.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	EXPECT_EQ(sa.rfind(":", 0), 0u) << sa;
+	for (const char* at : {":18:2:", ":19:2:", ":20:2:", ":22:2:", ":25:2:", ":35:3:"})
+		EXPECT_NE(sa.find(string(at) + " warning: this may be"), string::npos) << at << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 6) << sa;
 }
 
 TEST(sa, guaranteed_refilled)

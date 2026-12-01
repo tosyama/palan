@@ -274,6 +274,10 @@ enum PlnSaMessageCode {
 	E_GuaranteedCastTarget,	// arg1: type display name
 	E_GuaranteedLeftEmpty,	// arg1: path given away
 	E_GuaranteedMaybeGiven,	// arg1: path given away
+	E_UnknownWarningKind,	// arg1: kind written in '#allow'
+	W_MaybeGivenElem,	// arg1: path given away
+	W_MaybeEmptyGuarantee,	// arg1: '&' type display name
+	W_MaybeEmptyLent,	// arg1: path lent
 };
 
 class PlnSaMessage

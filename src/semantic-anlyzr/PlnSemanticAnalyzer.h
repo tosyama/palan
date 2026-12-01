@@ -293,18 +293,36 @@ class PlnSemanticAnalyzer {
 	// filled; a use in a loop entered after it reaches that loop's previous
 	// iteration. Names are unique among the scopes in effect (declareVar), so a
 	// name identifies its variable. `guaranteed`: what was given is marked '&'.
-	struct GivenState { bool given = false; int since = 0; string shown; bool guaranteed = false; };
+	// Whether a value not given away holds one may not be known: `maybe`, it
+	// may be empty; `maybeBelow`, what is below it without '&' may be; and
+	// `maybeGuaranteed`, what is below it with '&' may be too, as a writable
+	// borrow without the marks was given it. A path without a record takes
+	// these from the nearest record above it. `filled`: the flow shows it
+	// holds a value (declared, filled, or compared with NULL).
+	struct GivenState {
+		bool given = false; int since = 0; string shown; bool guaranteed = false;
+		bool maybe = false, maybeBelow = false, maybeGuaranteed = false, filled = false;
+	};
 	struct GivenFlow { map<string, GivenState> paths; bool reachable = true; };
+	// A use whose check is repeated when its loop ends, with the warnings
+	// allowed where it is.
+	struct GivenUse { json loc; set<string> allowed; };
 	struct GivenLoop {
 		int entry;
-		map<string, json> exposed;  // first use reaching the loop's head, by path
-		map<string, json> exposedWhole;  // the same for a use that lets what is below be seen
+		map<string, GivenUse> exposed;  // first use reaching the loop's head, by path
+		map<string, GivenUse> exposedWhole;  // the same for a use that lets what is below be seen
 		GivenFlow entry_flow, back{{}, false}, exit{{}, false};
 		vector<string> steps;       // variables the loop writes before each next iteration
+		string forIndex;            // a 'for' index, a different value in each iteration
 	};
 	// A path given away, filled, or lent writable to a call, which may fill
-	// what is below it.
-	struct GivenEvent { enum class Kind { Give, Fill, Lend } kind; string path; string shown; bool guaranteed = false; };
+	// what is below it. `maybe`: a fill with a value that may be empty, or a
+	// lend after which what is below may be; `weakens`: the lend is without
+	// the '&' of elements below.
+	struct GivenEvent {
+		enum class Kind { Give, Fill, Lend } kind; string path; string shown; bool guaranteed = false;
+		bool maybe = false, weakens = false;
+	};
 	struct GivenPath { string key; string shown; };
 	struct GivenTracking {
 		GivenFlow flow;
@@ -319,9 +337,16 @@ class PlnSemanticAnalyzer {
 		// the '&' marks, and what the caller sees when the function returns.
 		map<string, json> written;
 		vector<string> seenAtExit;
+		// What declareVar records of a variable about to be declared: whether
+		// it, and what is below it, may be empty.
+		map<string, pair<bool, bool>> declaredMaybe;
 		int seq = 0;
 	};
 	GivenTracking given_;
+	// The warning kinds `#allow` silences in the statements being analyzed,
+	// and the warnings given, each once.
+	vector<set<string>> allowStack_;
+	set<string> warned_;
 	string notUsePath_;  // the path being analyzed is compared with NULL, which is no use of it
 	string throughPath_;  // the path being analyzed is only reached through, to an element of it
 	// Registered struct type definitions
@@ -432,7 +457,7 @@ class PlnSemanticAnalyzer {
 	void leaveScope();
 	json collectFreeStmts(size_t from_idx, size_t to_idx, const string& keep = "");
 
-	string locPrefix(const json& node) const;
+	string locPrefix(const json& node, const char* severity = "error") const;
 	void   rejectArrowOperand(const json& expr, const string& op) const;
 
 	void        declareVar(const string& name, const json& type, const json* loc_node = nullptr);
@@ -442,6 +467,14 @@ class PlnSemanticAnalyzer {
 	const json* lookupVar(const string& name, const json& locNode, bool use = true);
 	void        checkNotGiven(const string& path, const json& locNode);
 	void        checkPathNotGiven(const json& location);
+	void        warn(const string& kind, const json& locNode, const string& message,
+	                 const set<string>* allowed = nullptr);
+	set<string> allowedWarnings() const;
+	void        pushAllow(const json& stmt);
+	bool        mayBeEmpty(const json& location);
+	bool        valueMayBeEmpty(const json& value);
+	void        checkGuaranteedGiven(const json& written, const json& value, const json& locNode);
+	bool        weakensGuarantee(const json& from, const json& to) const;
 	void        checkHolderFilled(const json& location);
 	void        checkSeenFilled(const string& path, const json& locNode);
 	void        checkFilledAtExit(const json& locNode);
@@ -457,7 +490,7 @@ class PlnSemanticAnalyzer {
 	void        untrackWritableTargets(const json& saValue);
 	void        applyPendingGiven();
 	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
-	void        enterGivenLoop(vector<string> steps = {});
+	void        enterGivenLoop(vector<string> steps = {}, string forIndex = "");
 	void        leaveGivenLoop();
 	void        bindStatic(const string& name, const string& label, const json& type);
 	void        requireAssignable(const string& name, const json& locNode) const;
@@ -652,7 +685,7 @@ class PlnSemanticAnalyzer {
 	json tappleCallExpr(const json& stmt);
 	// Analyze a call's argument list against the callee's parameter list.
 	json saCallArgs(const json& locNode, const json& args, const json& funcParams,
-	                bool isCFunc, const string& funcName);
+	                bool isCFunc, const string& funcName, const json* writtenParams = nullptr);
 	bool takesExpectedType(const json& expr);
 	json knownValueType(const json& expr);
 	vector<CallArg> analyzeCallArgs(const json& args);
@@ -666,7 +699,7 @@ class PlnSemanticAnalyzer {
 	void checkSpreadPlace(const json& locNode, const json& args, const json& funcParams, const string& funcName);
 	json spreadArrayArg(const json& locNode, CallArg& ca, const json& elemVT, json& count);
 	json bindCallArgs(const json& locNode, vector<CallArg>& args, const json& funcParams,
-	                  bool isCFunc, const string& funcName);
+	                  bool isCFunc, const string& funcName, const json* writtenParams = nullptr);
 	[[noreturn]] void reportDiag(const json& locNode, const SaDiag& diag) const;
 	optional<SaDiag> ptrPermissionMismatch(const json& from, const json& to);
 	void checkPtrPermission(const json& locNode, const json& from, const json& to);

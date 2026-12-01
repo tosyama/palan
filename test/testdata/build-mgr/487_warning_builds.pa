@@ -1,0 +1,7 @@
+cinclude <stdio.h>;
+type P { int64 x; };
+func g(&P p) -> int64 { return p.x; }
+func f(P p) -> int64 { return g(p); }
+P p;
+5 -> p.x;
+printf("%ld\n", f(p));

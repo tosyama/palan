@@ -404,7 +404,25 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	for (auto& var : stmt2["vars"]) {
 		storage.push_back(takeVarStorage(var["var-type"]));
 		var["var-type"] = resolveKnownType(stmt2, var["var-type"]);
-		given_.written[var["name"].get<string>()] = var["var-type"];
+		const json& written = var["var-type"];
+		given_.written[var["name"].get<string>()] = written;
+		bool isBorrow = written.value("type-kind", "") == "pntr";
+		bool maybe = var.contains("init") && valueMayBeEmpty(var["init"]);
+		given_.declaredMaybe[var["name"].get<string>()] = {maybe && !written.value("guaranteed", false), maybe || isBorrow};
+		if (var.contains("init")) {
+			checkGuaranteedGiven(written, var["init"], stmt2);
+			const json& init = var["init"];
+			if (isBorrow && written.value("mutable", false) && init.value("expr-type", "") == "addr-of"
+			    && weakensGuarantee(writtenTypeAt(init["object"]), written))
+				if (auto p = givenPath(init["object"])) {
+					const json* root = &init["object"];
+					while (root->contains("object") || root->contains("array"))
+						root = &(*root)[root->contains("object") ? "object" : "array"];
+					GivenState& st = given_.flow.paths[(*root)["name"].get<string>()];
+					st.maybeGuaranteed = true;
+					st.shown = p->shown;
+				}
+		}
 		if (var.contains("init")) var["init"] = strLitAsBytes(var["init"], var["var-type"], var["name"]);
 		takes = takes || var.value("ownership-transfer", false);
 	}

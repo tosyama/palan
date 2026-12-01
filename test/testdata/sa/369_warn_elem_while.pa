@@ -1,0 +1,6 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+func use(@P p) { }
+func take(P p) { }
+[3]P a; int64 i = 0;
+while i < 3 { take(a[i]>>); i + 1 -> i; }

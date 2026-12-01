@@ -1212,6 +1212,24 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "'" + arg1 + "' is marked '&' but was given away and is NULL here; "
 			       "fill it with '->>' before what holds it can be seen from outside.";
 
+		case E_UnknownWarningKind:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "unknown warning kind '" + arg1 + "' in '#allow': the kinds are maybe_empty, maybe_freed "
+			       "and aliased_arg.";
+
+		case W_MaybeGivenElem:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "this may be '" + arg1 + "', which was given away and is NULL until filled with '->>'.";
+
+		case W_MaybeEmptyGuarantee:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "a value that may be NULL is given where '" + arg1 + "' requires one; compare it with NULL "
+			       "or fill it first.";
+
+		case W_MaybeEmptyLent:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' was lent as '@!' without its elements' '&', so they may be NULL here.";
+
 		case E_GuaranteedMaybeGiven:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' is marked '&' and was given away; nothing that may be it can be used "
