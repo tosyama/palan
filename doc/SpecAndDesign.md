@@ -814,6 +814,10 @@ after all of its origins have ended on a path is an error; after some of them, `
   origins then; counting borrows at run time.
 - The checks that exist (a borrow of the function's own storage returned, a borrow of a temporary
   escaping, and the like) are decided from origins, so one representation serves them all.
+- What holds borrows is recorded by its path, in the flow that follows gives, so branches and loops
+  join the sets as they join gives. A store into an element at an index known only at run time adds
+  candidates to its array's. Until calls carry origins (Across calls), a call's result is known
+  only to hold a temporary it was given, or nothing known.
 
 **Across calls.** A caller sees only declarations: an imported module's bodies are not analyzed with
 it, a `.pai` has none, and circular imports leave no order to analyze them in. A function returning a

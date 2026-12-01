@@ -303,7 +303,18 @@ class PlnSemanticAnalyzer {
 		bool given = false; int since = 0; string shown; bool guaranteed = false;
 		bool maybe = false, maybeBelow = false, maybeGuaranteed = false, filled = false;
 	};
-	struct GivenFlow { map<string, GivenState> paths; bool reachable = true; };
+	// A storage a borrow may point into: the function's own (a local or an
+	// owned parameter, at `path`), the caller's reached through a parameter,
+	// a global, a temporary, or one not known. `maybe`: only a candidate, as
+	// a call's result may point into what it was given.
+	struct Origin {
+		enum class Kind { Own, Param, Global, Temp, Unknown } kind; string path; bool maybe = false;
+		auto operator<=>(const Origin&) const = default;
+	};
+	// `origins`: by the path of what holds borrows (a borrow, or a struct or
+	// array holding them), the origins of those borrows. A record holds for
+	// the paths below it in its own storage.
+	struct GivenFlow { map<string, GivenState> paths; bool reachable = true; map<string, set<Origin>> origins; };
 	// A use whose check is repeated when its loop ends, with the warnings
 	// allowed where it is.
 	struct GivenUse { json loc; set<string> allowed; };
@@ -349,6 +360,8 @@ class PlnSemanticAnalyzer {
 	set<string> warned_;
 	string notUsePath_;  // the path being analyzed is compared with NULL, which is no use of it
 	string throughPath_;  // the path being analyzed is only reached through, to an element of it
+	// Origins are being found: what that analyzes again was used already.
+	bool findingOrigins_ = false;
 	// Registered struct type definitions
 	map<string, StructDef> structDefs_;
 	// C struct tag -> the typedef name messages call it by (from c2ast).
@@ -480,7 +493,17 @@ class PlnSemanticAnalyzer {
 	void        checkFilledAtExit(const json& locNode);
 	int         givenSince(const string& path, bool below) const;
 	json        writtenTypeAt(const json& location) const;
-	optional<GivenPath> givenPath(const json& location);
+	optional<GivenPath> givenPath(const json& location, bool untracked = false);
+	bool        mayHoldBorrow(const json& vt) const;
+	static set<Origin> resultOrigins(const json& sa);
+	set<Origin> originsOf(const json& ast, const json* sa, bool copied = false);
+	set<Origin> storageOrigins(const json& location);
+	set<Origin> valueOrigins(const json& location, bool copied = false);
+	set<Origin> originsAt(const string& path) const;
+	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType);
+	void        setOrigins(const string& path, set<Origin> origins);
+	static bool mayBeTemp(const set<Origin>& origins);
+	static bool isTemp(const set<Origin>& origins);
 	optional<string> givenIndexStep(const json& index, string& shown);
 	void        noteGiven(GivenEvent::Kind kind, const json& location);
 	void        noteVarWritten(GivenFlow& flow, const string& name);
@@ -1043,8 +1066,7 @@ class PlnSemanticAnalyzer {
 	json takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre);
 	// `value ->> target`: releases what target holds, stores, and resets the source.
 	json transferStmts(const json& stmt, json targetRelease, json store, const json& value);
-	// Rejects a returned `@x` of storage reached from a local variable through owners alone.
-	void checkReturnedBorrow(const json& stmt, const json& valueAst);
+	void checkReturnedOrigins(const json& stmt, const json& valueAst);
 	json sa_return_stmt(const json& stmt);
 	json bindReturnValueToTemp(const json& stmt, json& ret);
 	json bindReturnLit(json& stmt);

@@ -1049,6 +1049,33 @@ TEST(sa_error, return_own_borrow)
 	ASSERT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// A borrow carries where it points through what holds it.
+TEST(sa_error, return_own_borrow_held)
+{
+	auto own = [](const string& at, const string& name) {
+		return at + ": error: a borrow of the storage of '" + name + "' cannot be returned; it ends with the function.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1481_return_borrow_var.pa", own(":2:38", "loc")},
+		{"error_1482_return_struct_holding.pa", own(":3:42", "loc")},
+		{"error_1483_return_is_bound.pa", own(":4:47", "u")},
+		{"error_1484_return_for_elem.pa", own(":3:40", "a")},
+		{"error_1485_return_both_branches.pa", own(":2:67", "l1")},
+		{"error_1486_return_borrow_as.pa", own(":2:41", "loc")},
+		{"error_1487_return_borrow_elem.pa", own(":2:50", "loc")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/380_return_borrow_origins.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 TEST(sa_error, frame_var)
 {
 	const pair<string, string> cases[] = {

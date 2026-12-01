@@ -589,6 +589,7 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 		json sa_var = var;
 		json varType = deepNormalizePrimToStruct(stmt2, reshaped ? borrowType : var["var-type"]);
 		sa_var["var-type"] = varType;
+		set<Origin> origins;
 		if (var.contains("init")) {
 			// Evaluate init before declaring the variable so that the variable
 			// itself is not in scope during its own initializer (e.g. `int32 z = z+1`
@@ -602,9 +603,11 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			checkBorrowSource(stmt2, init, varType);
 			checkPtrPermission(stmt2, init["value-type"], varType);
 			checkRangeBorrowBinding(stmt2, var["init"], varType);
+			if (mayHoldBorrow(varType)) origins = originsOf(var["init"], &init, isOwnedBlock(varType));
 			sa_var["init"] = init;
 		}
 		declareVar(name, varType, &stmt2);
+		setOrigins(name, move(origins));
 		sa_stmt["vars"].push_back(sa_var);
 	}
 	return json::array({sa_stmt}); // LCOV_EXCL_BR_LINE

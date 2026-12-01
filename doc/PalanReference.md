@@ -3041,7 +3041,9 @@ to its storage, so `@s`/`@!s` and `@arr`/`@!arr` borrow it as it is (see
   [Struct types in function signatures](#struct-types-in-function-signatures).
 - `return @x` (or `@x.f`, `@x[i]`) of a function's own variable or by-value parameter is a compile error,
   as what it points to ends with the function. One reached through a borrow (`@p.f` for `@T p`, a
-  `@T` field) or of a `global` is fine. Returning a borrow variable bound to the function's own is not
+  `@T` field) or of a `global` is fine. The same holds for a borrow carried on into a variable, a
+  field, an element, a `for` or `is` binding, or a struct returned by value, when on every path it
+  points to the function's own (`@P b = @loc; return b;`). A borrow a call returns is not
   checked.
 
 ---
