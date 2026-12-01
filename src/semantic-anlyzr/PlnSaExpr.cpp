@@ -542,6 +542,7 @@ json PlnSemanticAnalyzer::sa_expr_addr_of(const json& expr)
 	if (isMutable)
 		checkRangeChange(expr, obj, RangeChange::Borrow);
 	if (obj_type != "id") checkPathNotGiven(obj);
+	checkHolderFilled(obj);
 
 	// A literal operand is accepted only as a call argument (sa_lit_arg).
 	if (isAggregateLit(obj))
@@ -1165,6 +1166,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		const string& name = expr["name"].get_ref<const string&>();
 		const json* varType = expr.contains("c-name") ? lookupCGlobal(name, expr) : lookupVar(name, expr);
 		if (varType != nullptr) {
+			checkHolderFilled(expr);
 			sa_expr["var-type"]   = *varType;
 			sa_expr["value-type"] = *varType;
 			if (isOwnedVar(expr["name"].get<string>()))
@@ -1307,10 +1309,12 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		json enumerator = resolveEnumerator(expr);
 		if (!enumerator.is_null()) return enumerator;
 		checkPathNotGiven(expr);
+		checkHolderFilled(expr);
 		return sa_expr_field_access(expr, /*forWrite=*/false);
 
 	} else if (expr_type == "arr-index") {
 		checkPathNotGiven(expr);
+		checkHolderFilled(expr);
 		return sa_expr_arr_index(expr);
 	}
 	return sa_expr;
@@ -2087,10 +2091,13 @@ json PlnSemanticAnalyzer::sa_index_base(const json& arr, bool forWrite)
 {
 	checkPathNotGiven(arr);
 	string arr_kind = arr.value("expr-type", "");
+	optional<GivenPath> through = givenPath(arr);
+	string savedThrough = exchange(throughPath_, through ? through->key : "");
 	json sa_array = !forWrite ? sa_expression(arr)
 		: arr_kind == "field-access" ? sa_expr_field_access(arr, true)
 		: arr_kind == "arr-index"    ? sa_expr_arr_index(arr, true)
 		: sa_expression(arr);
+	throughPath_ = savedThrough;
 	requireOwnedBase(sa_array, arr);
 	return sa_array;
 }

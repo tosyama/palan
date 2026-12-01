@@ -1,0 +1,6 @@
+type P { int64 x; };
+type S { &P p; int64 n; };
+func f() -> S s {
+	P q;
+	s.p ->> q;
+}

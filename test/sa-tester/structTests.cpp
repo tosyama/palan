@@ -1967,3 +1967,9 @@ TEST(sa, given_paths_refilled)
 	cleanTestEnv();
 	EXPECT_TRUE(run_sa("../test/testdata/sa/366_given_paths.pa").is_object());
 }
+
+TEST(sa, guaranteed_refilled)
+{
+	cleanTestEnv();
+	EXPECT_TRUE(run_sa("../test/testdata/sa/367_guaranteed_refill.pa").is_object());
+}

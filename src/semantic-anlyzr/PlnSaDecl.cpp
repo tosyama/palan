@@ -404,6 +404,7 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	for (auto& var : stmt2["vars"]) {
 		storage.push_back(takeVarStorage(var["var-type"]));
 		var["var-type"] = resolveKnownType(stmt2, var["var-type"]);
+		given_.written[var["name"].get<string>()] = var["var-type"];
 		if (var.contains("init")) var["init"] = strLitAsBytes(var["init"], var["var-type"], var["name"]);
 		takes = takes || var.value("ownership-transfer", false);
 	}
@@ -1261,6 +1262,9 @@ json PlnSemanticAnalyzer::sa_struct_def(const json& stmt)
 	resolveFieldTypes(stmt, fields);
 	StructDef def = buildStructDef(name, fields, stmt);
 	if (copyFuncStructs_.count(&stmt)) def.copyFunc = copyFuncSymbol(name);
+	for (auto& f : fields)
+		for (auto& fl : def.fields)
+			if (fl.name == f.value("name", "")) fl.written = f["var-type"];
 	for (auto& f : fields) {
 		if (!f.contains("access")) continue;
 		if (!stmt.value("export", false)) {

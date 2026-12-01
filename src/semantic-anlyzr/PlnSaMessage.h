@@ -272,6 +272,8 @@ enum PlnSaMessageCode {
 	E_PutFuncSig,
 	E_GuaranteedNotOwned,	// arg1: type display name
 	E_GuaranteedCastTarget,	// arg1: type display name
+	E_GuaranteedLeftEmpty,	// arg1: path given away
+	E_GuaranteedMaybeGiven,	// arg1: path given away
 };
 
 class PlnSaMessage

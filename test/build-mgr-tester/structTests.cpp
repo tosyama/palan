@@ -1559,3 +1559,9 @@ TEST(build_mgr, given_field_refill) {
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/485_given_field_refill.pa");
 	ASSERT_EQ(output, "empty 3 7 7\n");
 }
+
+TEST(build_mgr, guaranteed_refill) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/486_guaranteed_refill.pa");
+	ASSERT_EQ(output, "3 7\n");
+}

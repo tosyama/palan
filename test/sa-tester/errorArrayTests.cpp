@@ -651,6 +651,47 @@ TEST(sa_error, use_after_given_path)
 	}
 }
 
+// A '&' value must be filled again before what holds it can be seen from
+// outside; while an element at a run-time index is empty, no element that
+// may be it is used.
+TEST(sa_error, guaranteed_left_empty)
+{
+	auto left = [](const string& path) {
+		return " error: '" + path + "' is marked '&' but was given away and is NULL here; "
+		       "fill it with '->>' before what holds it can be seen from outside.";
+	};
+	auto maybe = [](const string& path) {
+		return " error: '" + path + "' is marked '&' and was given away; nothing that may be it can be used "
+		       "until it is filled with '->>'.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1466_guaranteed_return_end.pa", ":3:1:" + left("b.p")},
+		{"error_1467_guaranteed_return.pa", ":6:9:" + left("b.p")},
+		{"error_1468_guaranteed_pass.pa", ":7:5:" + left("s.p")},
+		{"error_1469_guaranteed_copy.pa", ":5:1:" + left("s.p")},
+		{"error_1470_guaranteed_store.pa", ":5:1:" + left("s.p")},
+		{"error_1471_guaranteed_named_ret.pa", ":3:1:" + left("s.p")},
+		{"error_1472_guaranteed_return_value.pa", ":6:9:" + left("s.p")},
+		{"error_1473_guaranteed_one_path.pa", ":3:1:" + left("b.p")},
+		{"error_1474_guaranteed_next_iteration.pa", ":6:5:" + left("s.p")},
+		{"error_1475_guaranteed_borrow_stored.pa", ":5:9:" + left("s.p")},
+		{"error_1476_guaranteed_elem_maybe.pa", ":6:11:" + maybe("x.slots[i]")},
+		{"error_1477_guaranteed_elem_const.pa", ":6:11:" + maybe("x.slots[i]")},
+		{"error_1478_guaranteed_elem_pass.pa", ":6:4:" + left("a[i]")},
+		// Giving '&' an empty value is a use of it.
+		{"error_1479_guaranteed_param_given.pa",
+		 ":5:3: error: 'q' was given away and is NULL here; fill it with '->>' before using it."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
 TEST(sa_error, dict)
 {
 	const pair<string, string> cases[] = {

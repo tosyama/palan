@@ -1,0 +1,15 @@
+cinclude <stdio.h>;
+type P { int64 x; };
+type S { &P p; };
+func swap(@!S b, P n) -> P {
+	P q;
+	b.p ->> q;
+	n ->> b.p;
+	return q;
+}
+S s;
+3 -> s.p.x;
+P n;
+7 -> n.x;
+P old = swap(@!s, n>>);
+printf("%ld %ld\n", old.x, s.p.x);

@@ -79,6 +79,7 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 					result.push_back(bindReturnValueToTemp(retStmt, ret));
 				for (auto& s : frees) result.push_back(s);
 				result.push_back(ret);
+				checkFilledAtExit(stmt);
 			} else
 				result.push_back(sa_return_stmt(stmt)); // LCOV_EXCL_BR_LINE
 			given_.flow.reachable = false;
@@ -615,6 +616,7 @@ void makeUncertain(Paths& paths, const string& path, const vector<size_t>& at)
 	paths.erase(path);
 	auto& to = paths[joinGivenSteps(steps)];
 	if (st.given && !to.given) to.shown = st.shown;
+	to.guaranteed = (to.given && to.guaranteed) || (st.given && st.guaranteed);
 	to.given = to.given || st.given;
 }
 
@@ -626,6 +628,23 @@ bool mayBeSameStep(const string& a, const string& b)
 	if (a[0] != '[' || b[0] != '[') return false;
 	auto computed = [](const string& s) { return s == "[]" || s.compare(0, 2, "[=") == 0; };
 	return computed(a) || computed(b);
+}
+
+// A '&' path given away that a use of `path` meets: one that may be it or
+// above it, or with `whole`, one below it too.
+template <class Paths>
+const typename Paths::mapped_type* metGuaranteedEmpty(const Paths& paths, const string& path, bool whole)
+{
+	vector<string> used = givenSteps(path);
+	for (auto it = paths.lower_bound(used[0]); it != paths.end() && it->first.compare(0, used[0].size(), used[0]) == 0; ++it) {
+		if (!it->second.given || !it->second.guaranteed) continue;
+		vector<string> steps = givenSteps(it->first);
+		if (steps[0] != used[0] || (steps.size() > used.size() && !whole)) continue;
+		size_t common = min(steps.size(), used.size());
+		if (equal(steps.begin() + 1, steps.begin() + common, used.begin() + 1, mayBeSameStep))
+			return &it->second;
+	}
+	return nullptr;
 }
 } // namespace
 
@@ -649,8 +668,88 @@ void PlnSemanticAnalyzer::checkNotGiven(const string& path, const json& locNode)
 		}
 		since = max(since, st->second.since);
 	}
+	if (auto st = metGuaranteedEmpty(given_.flow.paths, path, false)) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown) << endl;
+		exit(1);
+	}
 	for (auto& loop : given_.loops)
 		if (loop.entry > since) loop.exposed.emplace(path, locNode);
+}
+
+// The latest loop entry count at which the path, what is above it, or with
+// `below`, what is below it was declared or filled.
+int PlnSemanticAnalyzer::givenSince(const string& path, bool below) const
+{
+	int since = 0;
+	vector<string> steps = givenSteps(path);
+	string prefix;
+	for (size_t i = 0; i < steps.size(); i++) {
+		prefix += (i ? string(1, GivenStepSep) : "") + steps[i];
+		auto st = given_.flow.paths.find(prefix);
+		if (st != given_.flow.paths.end()) since = max(since, st->second.since);
+	}
+	if (below)
+		for (auto it = given_.flow.paths.upper_bound(path); it != given_.flow.paths.end() && it->first.compare(0, path.size(), path) == 0; ++it)
+			if (isBelowPath(it->first, path)) since = max(since, it->second.since);
+	return since;
+}
+
+// A '&' value must be filled wherever it can be seen from outside, and what
+// holds it is seen once it is used as a whole: given to a call (a borrow of
+// it too), stored, returned or copied. Merely reaching an element through it
+// is not such a use.
+void PlnSemanticAnalyzer::checkHolderFilled(const json& location)
+{
+	optional<GivenPath> p = givenPath(location);
+	if (!p || p->key == notUsePath_ || p->key == throughPath_) return;
+	checkSeenFilled(p->key, location);
+}
+
+void PlnSemanticAnalyzer::checkSeenFilled(const string& path, const json& locNode)
+{
+	if (!given_.flow.reachable) return;
+	if (auto st = metGuaranteedEmpty(given_.flow.paths, path, true)) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown) << endl;
+		exit(1);
+	}
+	int since = givenSince(path, true);
+	for (auto& loop : given_.loops)
+		if (loop.entry > since) loop.exposedWhole.emplace(path, locNode);
+}
+
+// The caller sees what it lent the function, and the named return values.
+void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode)
+{
+	for (auto& name : given_.seenAtExit) checkSeenFilled(name, locNode);
+}
+
+// The type written for a local location, with its '&' marks; an empty object
+// for any other, or for a part of a type not declared in Palan.
+json PlnSemanticAnalyzer::writtenTypeAt(const json& location) const
+{
+	auto unwrap = [](json t) {
+		while (t.value("type-kind", "") == "pntr" || t.value("type-kind", "") == "embed") t = t["base-type"];
+		return t;
+	};
+	string et = location.value("expr-type", "");
+	if (et == "id") {
+		auto w = given_.written.find(location["name"].get<string>());
+		return w == given_.written.end() ? json::object() : w->second;
+	}
+	if (et == "field-access") {
+		json t = unwrap(writtenTypeAt(location["object"]));
+		auto def = structDefs_.find(t.value("type-name", ""));
+		if (t.value("type-kind", "") != "prim" || def == structDefs_.end()) return json::object();
+		for (auto& f : def->second.fields)
+			if (f.name == location["field"].get<string>()) return f.written.is_object() ? f.written : json::object();
+		return json::object();
+	}
+	if (et == "arr-index") {
+		json t = unwrap(writtenTypeAt(location["array"]));
+		string tk = t.value("type-kind", "");
+		return tk == "arr" || tk == "dict" ? t["base-type"] : json::object();
+	}
+	return json::object();
 }
 
 // A location (`a`, `a.f[i]`) read, or what is below it reached through it.
@@ -730,7 +829,8 @@ optional<string> PlnSemanticAnalyzer::givenIndexStep(const json& index, string& 
 void PlnSemanticAnalyzer::noteGiven(GivenEvent::Kind kind, const json& location)
 {
 	if (auto p = givenPath(location))
-		given_.pending.push_back({kind, p->key, p->shown});
+		given_.pending.push_back({kind, p->key, p->shown,
+		                          kind == GivenEvent::Kind::Give && writtenTypeAt(location).value("guaranteed", false)});
 }
 
 // An index computed from `name` names another element once `name` is
@@ -835,6 +935,7 @@ void PlnSemanticAnalyzer::applyPendingGiven()
 			if (ev.kind == GivenEvent::Kind::Lend) continue;
 			GivenState& st = paths[ev.path];
 			st.given = ev.kind == GivenEvent::Kind::Give;
+			st.guaranteed = ev.guaranteed;
 			if (st.given) st.shown = ev.shown;
 			else st.since = given_.seq;
 		}
@@ -854,16 +955,17 @@ void PlnSemanticAnalyzer::mergeGivenFlow(GivenFlow& into, const GivenFlow& from)
 		auto f = from.paths.find(path);
 		GivenState other = f == from.paths.end() ? GivenState{} : f->second;
 		if (!st.given && other.given) st.shown = other.shown;
+		st.guaranteed = (st.given && st.guaranteed) || (other.given && other.guaranteed);
 		st.given = st.given || other.given;
 		st.since = min(st.since, other.since);
 	}
 	for (auto& [path, st] : from.paths)
-		if (!into.paths.count(path)) into.paths[path] = {st.given, 0, st.shown};
+		if (!into.paths.count(path)) into.paths[path] = {st.given, 0, st.shown, st.guaranteed};
 }
 
 void PlnSemanticAnalyzer::enterGivenLoop(vector<string> steps)
 {
-	GivenLoop loop{++given_.seq, {}, given_.flow};
+	GivenLoop loop{++given_.seq, {}, {}, given_.flow};
 	loop.steps = move(steps);
 	given_.loops.push_back(move(loop));
 } // LCOV_EXCL_BR_LINE
@@ -876,6 +978,15 @@ void PlnSemanticAnalyzer::leaveGivenLoop()
 	given_.loops.pop_back();
 	mergeGivenFlow(loop.back, given_.flow);
 	for (auto& name : loop.steps) noteVarWritten(loop.back, name);
+	// A body usually lets what holds an emptied value be seen before it gives
+	// that value again, so the earlier error is reported.
+	for (auto& [path, locNode] : loop.exposedWhole) {
+		auto st = loop.back.reachable ? metGuaranteedEmpty(loop.back.paths, path, true) : nullptr;
+		if (st) {
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown) << endl;
+			exit(1);
+		}
+	}
 	for (auto& [path, locNode] : loop.exposed) {
 		if (!loop.back.reachable) break;
 		vector<string> steps = givenSteps(path);
@@ -887,6 +998,10 @@ void PlnSemanticAnalyzer::leaveGivenLoop()
 				cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown) << endl;
 				exit(1);
 			}
+		}
+		if (auto st = metGuaranteedEmpty(loop.back.paths, path, false)) {
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown) << endl;
+			exit(1);
 		}
 	}
 	given_.flow = move(loop.entry_flow);
@@ -1449,10 +1564,14 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 				continue;
 			}
 			if (isOwnedBlock(vt)) ownedParams.push_back(p["name"]);
+			else given_.seenAtExit.push_back(p["name"]);
+			given_.written[p["name"]] = p["var-type"];
 			declareVar(p["name"], move(vt), &funcDef);
 		}
 	if (sig.contains("rets"))
 		for (auto& r : sig["rets"]) {
+			given_.seenAtExit.push_back(r["name"]);
+			given_.written[r["name"]] = r["var-type"];
 			if (isStructRet(r["var-type"]) && r.contains("init")) {
 				cerr << locPrefix(r["init"]) << PlnSaMessage::getMessage(E_NamedRetInitOnStruct, r["name"].get<string>()) << endl;
 				exit(1);
@@ -1573,6 +1692,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 			r.erase("init");
 		}
 	for (auto& s : sa_statements(blk["body"])) body.push_back(move(s));
+	checkFilledAtExit(funcDef);
 
 	// Append free() for array vars in function body scope (reverse declaration order).
 	// A trailing return already freed what it doesn't return.

@@ -1,0 +1,6 @@
+type P { int64 x; };
+type S { &P p; int64 n; };
+type A { [4]&P slots; };
+A x; P q; int64 i = 1; int64 j = 2;
+x.slots[i] ->> q;
+int64 y = x.slots[j].x;

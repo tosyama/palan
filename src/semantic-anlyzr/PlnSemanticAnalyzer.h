@@ -39,6 +39,7 @@ struct FieldLayout {
 	// variable whose array is laid out in a frame. A raw-ptr field is typed as
 	// a variable of its pointer or borrow type is.
 	json    type;
+	json    written;   // the type as written and resolved, which alone keeps its '&' marks
 	json    initAst;   // the field's initializer as a literal of typed constants; null when it has none
 	// "private" or "readonly" toward code outside the module defining the
 	// struct; empty = public.
@@ -291,18 +292,19 @@ class PlnSemanticAnalyzer {
 	// `since` is the loop entry count when the path was last declared or
 	// filled; a use in a loop entered after it reaches that loop's previous
 	// iteration. Names are unique among the scopes in effect (declareVar), so a
-	// name identifies its variable.
-	struct GivenState { bool given = false; int since = 0; string shown; };
+	// name identifies its variable. `guaranteed`: what was given is marked '&'.
+	struct GivenState { bool given = false; int since = 0; string shown; bool guaranteed = false; };
 	struct GivenFlow { map<string, GivenState> paths; bool reachable = true; };
 	struct GivenLoop {
 		int entry;
 		map<string, json> exposed;  // first use reaching the loop's head, by path
+		map<string, json> exposedWhole;  // the same for a use that lets what is below be seen
 		GivenFlow entry_flow, back{{}, false}, exit{{}, false};
 		vector<string> steps;       // variables the loop writes before each next iteration
 	};
 	// A path given away, filled, or lent writable to a call, which may fill
 	// what is below it.
-	struct GivenEvent { enum class Kind { Give, Fill, Lend } kind; string path; string shown; };
+	struct GivenEvent { enum class Kind { Give, Fill, Lend } kind; string path; string shown; bool guaranteed = false; };
 	struct GivenPath { string key; string shown; };
 	struct GivenTracking {
 		GivenFlow flow;
@@ -313,10 +315,15 @@ class PlnSemanticAnalyzer {
 		// Variables a writable borrow of has been stored from: what is below
 		// them may be filled through it, unseen.
 		set<string> untracked;
+		// Local variables' types as written and resolved, which alone keep
+		// the '&' marks, and what the caller sees when the function returns.
+		map<string, json> written;
+		vector<string> seenAtExit;
 		int seq = 0;
 	};
 	GivenTracking given_;
 	string notUsePath_;  // the path being analyzed is compared with NULL, which is no use of it
+	string throughPath_;  // the path being analyzed is only reached through, to an element of it
 	// Registered struct type definitions
 	map<string, StructDef> structDefs_;
 	// C struct tag -> the typedef name messages call it by (from c2ast).
@@ -435,6 +442,11 @@ class PlnSemanticAnalyzer {
 	const json* lookupVar(const string& name, const json& locNode, bool use = true);
 	void        checkNotGiven(const string& path, const json& locNode);
 	void        checkPathNotGiven(const json& location);
+	void        checkHolderFilled(const json& location);
+	void        checkSeenFilled(const string& path, const json& locNode);
+	void        checkFilledAtExit(const json& locNode);
+	int         givenSince(const string& path, bool below) const;
+	json        writtenTypeAt(const json& location) const;
 	optional<GivenPath> givenPath(const json& location);
 	optional<string> givenIndexStep(const json& index, string& shown);
 	void        noteGiven(GivenEvent::Kind kind, const json& location);

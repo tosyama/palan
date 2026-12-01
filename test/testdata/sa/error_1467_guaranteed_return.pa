@@ -1,0 +1,9 @@
+type P { int64 x; };
+type S { &P p; int64 n; };
+func take(@!S b, int64 c) -> int64 {
+	P q;
+	b.p ->> q;
+	if c { return 1; }
+	q ->> b.p;
+	return 0;
+}

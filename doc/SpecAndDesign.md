@@ -767,7 +767,9 @@ value. A `$T`, a primitive or a borrow cannot take it.
 - `T` to `&T`: an empty value is an error; one known to be filled (just declared, `&` itself, narrowed
   by a `NULL` comparison) is given; any other (a parameter or return value without `&`, a field or
   element without `&` reached through a borrow or after a call) is `maybe_empty`. `&T` to `T` is
-  always allowed.
+  always allowed. A writable borrow without the `&` of the elements it reaches (`@![4]P` of
+  `[4]&P`) may empty them, so they are `maybe_empty` after it is given or stored; one with it
+  (`@![4]&P`) keeps them filled.
 - `&` is written as C++ writes a reference that cannot be null; `!` would read as `@!`, and `+` as
   `[+]`. It is a promise about what holds a value (a variable, field, element, parameter or return
   value), not about a value read from it, which may be empty for a while: whether that is filled is

@@ -78,8 +78,10 @@ void PlnSemanticAnalyzer::enterScope()
 
 void PlnSemanticAnalyzer::leaveScope()
 {
-	for (auto& [name, type] : varScopes.back())
+	for (auto& [name, type] : varScopes.back()) {
 		forgetGivenPaths(name);
+		given_.written.erase(name);
+	}
 	varScopes.pop_back();
 	cFuncScopes.pop_back();
 	cGlobalScopes.pop_back();

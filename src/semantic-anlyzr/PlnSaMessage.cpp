@@ -1207,6 +1207,16 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "cannot cast to '" + arg1 + "': '&' marks what holds a value, not a value.";
 
+		case E_GuaranteedLeftEmpty:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' is marked '&' but was given away and is NULL here; "
+			       "fill it with '->>' before what holds it can be seen from outside.";
+
+		case E_GuaranteedMaybeGiven:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' is marked '&' and was given away; nothing that may be it can be used "
+			       "until it is filled with '->>'.";
+
 		default:
 			BOOST_ASSERT(false);
 	}

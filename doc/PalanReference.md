@@ -1858,6 +1858,14 @@ len(@a);                     // 3
 
 - What is below `v` is not checked after `@!v` is given to a call, nor at all once a writable borrow
   of `v` is stored, since either may fill it. A global is not checked.
+- A field or element marked `&` (`&P p;`, `[4]&P slots;`) must be filled again before what holds it
+  can be seen from outside: given to a call (a borrow of it too), stored, copied or returned, or lent
+  by the caller when the function returns. While `a[i]` of such elements is given away, no element
+  that may be it (`a[j]`, `a[0]`) is used.
+
+  ```palan
+  func take(@!S b) { P q; b.p ->> q; }      // error when S is { &P p; }: b.p is left NULL
+  ```
 
 #### Ownership Across C Functions
 
