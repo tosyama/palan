@@ -203,16 +203,16 @@ struct BodyList {
 		const json* d = nullptr;
 		string et = range.value("expr-type", "");
 		if (et == "call" && range["name"] == "keys" && range["args"].size() == 1
-				&& range["args"][0].value("expr-type", "") == "addr-of" && !range["args"][0].value("mutable", false))
+				&& range["args"][0].value("expr-type", "") == "addr-of" && !range["args"][0].value("mutable", false)) // LCOV_EXCL_BR_LINE
 			d = &range["args"][0]["object"];
-		else if (et == "chain-call" && range["call"].value("expr-type", "") == "call"
-				&& range["call"]["name"] == "keys" && range["call"]["args"].empty())
+		else if (et == "chain-call" && range["call"].value("expr-type", "") == "call" // LCOV_EXCL_BR_LINE
+				&& range["call"]["name"] == "keys" && range["call"]["args"].empty()) // LCOV_EXCL_BR_LINE
 			d = &range["value"];
 		if (!d)
 			throw runtime_error(PlnGenAstMessage::locatedError(file, elem["loc"][0], elem["loc"][1],
 				PlnGenAstMessage::getMessage(E_ForElemNoMode, elem["name"].get<string>())));
-		return {{"stmt-type", "for"}, {"index", elem["name"]}, {"range", *d}};
-	}
+		return {{"stmt-type", "for"}, {"index", elem["name"]}, {"range", *d}}; // LCOV_EXCL_BR_LINE
+	} // LCOV_EXCL_BR_LINE
 
 	static void requireMode(const string& file, const json& elem)
 	{

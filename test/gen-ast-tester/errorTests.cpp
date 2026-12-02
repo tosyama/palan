@@ -523,6 +523,8 @@ TEST(gen_ast_error, for_elem_mode) {
 		{"error_051_for_keys_other_func.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
 		{"error_052_for_keys_extra_arg.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
 		{"error_053_for_keys_chain_arg.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_054_for_keys_chain_other_func.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_055_for_keys_chain_method.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
