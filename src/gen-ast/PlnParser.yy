@@ -196,6 +196,31 @@ struct BodyList {
 		}                                                                 \
 	} while (false)
 
+	// A loop variable written bare is taken only over a dictionary's keys,
+	// `keys(@d)` or `d -> keys()`, which becomes a for without elem over d.
+	static json keysLoop(const string& file, const json& elem, json range)
+	{
+		const json* d = nullptr;
+		string et = range.value("expr-type", "");
+		if (et == "call" && range["name"] == "keys" && range["args"].size() == 1
+				&& range["args"][0].value("expr-type", "") == "addr-of" && !range["args"][0].value("mutable", false))
+			d = &range["args"][0]["object"];
+		else if (et == "chain-call" && range["call"].value("expr-type", "") == "call"
+				&& range["call"]["name"] == "keys" && range["call"]["args"].empty())
+			d = &range["value"];
+		if (!d)
+			throw runtime_error(PlnGenAstMessage::locatedError(file, elem["loc"][0], elem["loc"][1],
+				PlnGenAstMessage::getMessage(E_ForElemNoMode, elem["name"].get<string>())));
+		return {{"stmt-type", "for"}, {"index", elem["name"]}, {"range", *d}};
+	}
+
+	static void requireMode(const string& file, const json& elem)
+	{
+		if (elem.value("bare", false))
+			throw runtime_error(PlnGenAstMessage::locatedError(file, elem["loc"][0], elem["loc"][1],
+				PlnGenAstMessage::getMessage(E_ForElemNoMode, elem["name"].get<string>())));
+	}
+
 	// Only a single typed variable can be global; anything else stays
 	// unimplemented for SA to report.
 	static json globalDecl(const json& var, const palan::PlnParser::location_type& loc, bool exported = false)
@@ -1666,18 +1691,21 @@ return: KW_RETURN
 
 for_loop: KW_FOR for_elem KW_IN expression block
 	{
-		json f = {{"stmt-type", "for"}, {"elem", move($2)}, {"range", move($4)}}; // LCOV_EXCL_BR_LINE
+		json f = $2.value("bare", false) ? keysLoop(lexer.inputFile, $2, $4) // LCOV_EXCL_BR_LINE
+			: json{{"stmt-type", "for"}, {"elem", $2}, {"range", $4}}; // LCOV_EXCL_BR_LINE
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
 		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $5}} }); // LCOV_EXCL_BR_LINE
 	}
 	| KW_FOR for_elem ',' ID KW_IN expression block
 	{
+		requireMode(lexer.inputFile, $2);
 		json f = {{"stmt-type", "for"}, {"elem", move($2)}, {"index", $4}, {"range", move($6)}}; // LCOV_EXCL_BR_LINE
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
 		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $7}} }); // LCOV_EXCL_BR_LINE
 	}
 	| KW_FOR for_elem ',' type_expr ID KW_IN expression block
 	{
+		requireMode(lexer.inputFile, $2);
 		json f = {{"stmt-type", "for"}, {"elem", move($2)}, {"index", $5}, {"index-type", move($4)}, {"range", move($7)}}; // LCOV_EXCL_BR_LINE
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
 		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $8}} }); // LCOV_EXCL_BR_LINE
@@ -1685,12 +1713,10 @@ for_loop: KW_FOR for_elem KW_IN expression block
 	;
 
 // 'copy' stays an identifier elsewhere, like 'in'. A bare loop variable is
-// rejected so a write meant for the element never lands in a silent copy.
+// rejected, except over a dictionary's keys, so a write meant for the element
+// never lands in a silent copy.
 for_elem: ID
-	{
-		throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @1.begin.line, @1.begin.column,
-			PlnGenAstMessage::getMessage(E_ForElemNoMode, $1)));
-	}
+	{ $$ = {{"name", $1}, {"bare", true}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| ID ID
 	{
 		if ($1 != "copy")

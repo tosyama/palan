@@ -572,7 +572,8 @@ Statement model
     - body\* - Statement model list (raw array, no block wrapper)
   17. for - loop over an array's elements, or over a struct by its type's `iter` and `next`
       (`for copy a, i in arr { ... }`; SA lowers it to a block holding a while)
-    - elem\* - The loop variable
+    - elem - The loop variable; omitted for a loop over a dictionary's keys alone
+      (`for k in keys(@d)` or `for k in d -> keys()`), where index is `k` and range is `d`
       - name\* - Variable name string
       - borrow\* - Boolean, true for `@a`/`@!a` (the element itself, read-only or writable) and false for `copy a` (a copy)
       - mutable - Boolean, true for `@!a`; present only when borrow is true

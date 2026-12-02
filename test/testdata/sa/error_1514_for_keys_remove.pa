@@ -1,0 +1,2 @@
+[""]int64 d;
+for k in keys(@d) { d.remove(k); }

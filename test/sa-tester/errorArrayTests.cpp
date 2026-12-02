@@ -756,6 +756,8 @@ TEST(sa_error, dict)
 		{"error_1162_dict_builtin_redefined.pa", ":1:1: error: Function 'has' is already defined."},
 		{"error_1163_dict_field_write_through_borrow.pa", ":3:7: error: cannot write through read-only pointer '@T'"},
 		{"error_1164_dict_for_remove.pa", ":2:22: error: cannot change what a 'for' loop iterates over ('d')."},
+		{"error_1514_for_keys_remove.pa", ":2:21: error: cannot change what a 'for' loop iterates over ('d')."},
+		{"error_1513_for_keys_not_dict.pa", ":2:16: error: 'for k in keys(...)' goes over a dictionary's keys; '[+]int64' is not a dictionary."},
 		{"error_1165_dict_for_clear.pa", ":2:21: error: cannot change what a 'for' loop iterates over ('d')."},
 		{"error_1166_dict_for_store.pa", ":2:19: error: cannot change what a 'for' loop iterates over ('d')."},
 		{"error_1167_dict_for_store_key.pa", ":2:22: error: cannot change what a 'for' loop iterates over ('d')."},

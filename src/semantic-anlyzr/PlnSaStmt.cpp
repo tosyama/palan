@@ -2020,6 +2020,19 @@ void PlnSemanticAnalyzer::holdCallTemps(json& node)
 json PlnSemanticAnalyzer::sa_for_stmt(const json& stmt)
 {
 	const json& range = stmt["range"];
+	// Over the keys alone, the values are reached by a hidden borrow nothing reads.
+	if (!stmt.contains("elem")) {
+		json rangeSa = sa_expression(range);
+		if (!isDictPntr(rangeSa["value-type"])) {
+			cerr << locPrefix(range) << PlnSaMessage::getMessage(E_ForKeysNotDict, // LCOV_EXCL_BR_LINE
+				typeDisplayName(rangeSa["value-type"])) << endl; // LCOV_EXCL_BR_LINE
+			exit(1);
+		}
+		json keyed = stmt;
+		keyed["elem"] = {{"name", "__for_v_" + to_string(tempVarCounter_++)}, // LCOV_EXCL_BR_LINE
+		                 {"borrow", true}, {"mutable", false}, {"loc", stmt["loc"]}}; // LCOV_EXCL_BR_LINE
+		return sa_for_array(keyed, move(rangeSa));
+	}
 	// A location is borrowed by `iter` as it is written, so a struct field
 	// held inline is not read as a value.
 	if (isLocationExpr(range)) {

@@ -289,6 +289,7 @@ enum PlnSaMessageCode {
 	W_MaybeFreed,	// arg1: the borrow used, arg2: the variable freed, or "" for a temporary
 	W_MaybeChanged,	// arg1: the borrow used, arg2: the variable changed
 	W_MaybeForRangeChanged,	// arg1: the range, arg2: the variable changed
+	E_ForKeysNotDict,	// arg1: the range's type display name
 };
 
 class PlnSaMessage

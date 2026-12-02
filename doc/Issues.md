@@ -54,13 +54,7 @@ Following either needs a declaration to say what a function does with a borrow i
 
 ---
 
-## 5. A Loop over a Dictionary's Keys Alone
-
-**Summary:** `for` over a dictionary always takes the value, the key being its second variable, so a loop needing only the keys names a value it does not use (`for @v, k in d`; with `copy` it also copies each value). A form for the keys alone, `for k in keys(@d) { }` (also `for k in d -> keys()`), would be the range of a `for` only and allocate nothing: `k`, without `copy` or `@`, would be what the second variable is now, the dictionary's own copy valid for the iteration, and the body could not add or remove a key of `d`.
-
----
-
-## 6. `&` on a Borrow
+## 5. `&` on a Borrow
 
 **Summary:** `&` marks an owned value that is never NULL where it can be seen (v0.3.1), but a borrow (`@T`) may always be NULL, and reading through a NULL borrow is not checked. `@&T`, a borrow that is never NULL, would use the same mark: a C function's pointers would stay `@T`, and only giving one where `@&T` is required would need a `NULL` comparison or a cast.
 

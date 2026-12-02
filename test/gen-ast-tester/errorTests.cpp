@@ -517,6 +517,12 @@ TEST(gen_ast_error, for_elem_mode) {
 	const pair<string, string> cases[] = {
 		{"error_022_for_bare_elem.pa", ":1:5: error: The loop variable 'a' needs 'copy', '@' or '@!': 'copy a' copies each element, '@a'/'@!a' is the element itself."},
 		{"error_023_for_expected_copy.pa", ":1:5: error: Expected 'copy', '@' or '@!' before the loop variable, but found 'cpy'."},
+		{"error_048_for_keys_no_borrow.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_049_for_keys_writable.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_050_for_keys_index.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_051_for_keys_other_func.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_052_for_keys_extra_arg.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_053_for_keys_chain_arg.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

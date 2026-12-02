@@ -1265,6 +1265,10 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "the 'for' over '" + arg1 + "' reads its next element after '" + arg2 + "' may have changed, moving or freeing its elements.";
 
+		case E_ForKeysNotDict:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'for k in keys(...)' goes over a dictionary's keys; '" + arg1 + "' is not a dictionary.";
+
 		case W_AliasedArg:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "the call is given '" + arg1 + "' and '" + arg2 + "', which points inside it, "

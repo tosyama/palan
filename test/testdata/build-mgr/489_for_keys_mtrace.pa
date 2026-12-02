@@ -1,0 +1,20 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+type P { [+]int64 xs; };
+func count(@[""]P d) -> int64 n
+{
+	for k in d -> keys() { n + 1 -> n; }
+}
+mtrace();
+{
+	[""]P d;
+	P a;
+	a.xs.push(1);
+	a -> d["b"];
+	a -> d["a"];
+	a -> d["c"];
+	d.remove("a");
+	for k in keys(@d) { printf("%s ", k); }
+	printf("%ld\n", count(@d));
+}
+muntrace();

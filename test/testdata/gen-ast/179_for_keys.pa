@@ -1,0 +1,4 @@
+for k in keys(@d) { }
+for k in d -> keys() { }
+for copy k in keys(@d) { }
+for k in keys(@m.d) { }

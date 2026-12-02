@@ -1528,6 +1528,24 @@ TEST(gen_ast, for_loop) {
 	ASSERT_EQ(stmts[3]["range"]["name"], "copy");
 }
 
+// A bare loop variable over keys(@d) or d -> keys() is a for without elem over d.
+TEST(gen_ast, for_keys) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/179_for_keys.pa");
+	ASSERT_TRUE(checkerr(output));
+	json jout = json::parse(output);
+	const auto& stmts = jout["ast"]["statements"];
+	for (int i : {0, 1}) {
+		ASSERT_FALSE(stmts[i].contains("elem"));
+		ASSERT_EQ(stmts[i]["index"], "k");
+		ASSERT_EQ(stmts[i]["range"]["name"], "d");
+	}
+	// With 'copy', keys is an ordinary call.
+	ASSERT_EQ(stmts[2]["elem"]["name"], "k");
+	ASSERT_EQ(stmts[2]["range"]["name"], "keys");
+	ASSERT_EQ(stmts[3]["range"]["expr-type"], "field-access");
+}
+
 TEST(gen_ast, for_loop_index_type) {
 	cleanTestEnv();
 	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/150_for_index_type.pa");

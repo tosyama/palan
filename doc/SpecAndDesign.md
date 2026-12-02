@@ -15,8 +15,9 @@ version: 0.3.1 — memory safety checks
 - A type marked `&` holds a value wherever it can be seen from outside (3.13).
 - What palan-sa cannot decide is a warning, which `#allow(<kind>)` silences (3.13, 5.2).
 - A missing `;` is reported as such (3.2).
+- A loop over a dictionary's keys alone (3.10).
 
-Out of scope: `&` on a borrow; checks at run time; doc/Issues.md #4.
+Out of scope: `&` on a borrow (doc/Issues.md #5); checks at run time; doc/Issues.md #4.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -677,6 +678,11 @@ rules wherever a type may appear.
 - In a literal, taking a bare name as the key's text, as JavaScript does, was not taken: a constant
   meant as the key would pass silently. gen-ast cannot tell `{x: 1}` for a struct from one for a
   dictionary, so it emits one braced literal and palan-sa decides by the type it is given to.
+- A loop over the keys alone, `for k in keys(@d)` (or `d -> keys()`), has a loop variable without
+  `copy` or `@`, which gen-ast accepts only with that range and turns into a `for` without `elem`
+  over `d`; palan-sa runs it as `for @v, k in d` with `v` hidden, so no value is copied and nothing is
+  allocated. `keys` is not reserved: with `copy` or `@`, it is an ordinary call. A function was not
+  taken, since it would build an array of the keys.
 
 Layout: an owned slot pointing to a header that `std/rt` allocates, holding the live count, the
 number of positions used, the entries `{hash, key}` in the order of addition, an index table, and

@@ -751,7 +751,8 @@ printf("\n");                          // 0:20 1:40 2:60
   struct's array field or a row. It is evaluated once, before the first iteration; an array
   returned by a function call is freed after the loop, as are the structs and literals given to
   that call as arguments.
-- The loop variable has no type written, but one of `copy`, `@` or `@!` is required. `copy a` is
+- The loop variable has no type written, but one of `copy`, `@` or `@!` is required (except over a
+  dictionary's keys alone; see [Dictionaries](#dictionaries-t)). `copy a` is
   a copy of the element (an owned struct or array is copied deeply and freed at the end of each
   iteration). `@a` and `@!a` are the element itself, read-only and writable: `a` stands for
   `arr[i]` wherever it is written (`0 -> a`, `a.x`, `a[j]`, `a.push(1)`), so it is given to a
@@ -2253,7 +2254,7 @@ all of them after `->`. A function with the same parameter types as one of them 
   if `k` is not there, also in a release build; ask with `has` first. `x` is evaluated before `k` is
   added: `len(@d) -> d["n"]` stores the count without `"n"`.
 - Adding or removing a key can move or free the values, so a borrow of one (`@!d[k]`) must not be
-  kept across it. This is not checked.
+  kept across it (see [Borrow Lifetimes](#borrow-lifetimes)).
 
 **Literals.** `{"a": 1, K: 2}` gives keys and values. A key is a string literal or a string
 [constant](#constant-declarations), whose value is the key; any other key is added with `x -> d[k]`.
@@ -2268,6 +2269,15 @@ the dictionary's own copy of the key: a read-only `@[]uint8`, valid only for the
 written without a type. The body cannot add or remove a key of `d`, nor store whole into it
 (`x -> d[k]`, as it may add a key): that is a compile error, checked as for a `[+]T`'s length.
 Writing through `@!v` or into a field (`1 -> d[k].x`) is fine.
+
+`for k in keys(@d)` (or `for k in d -> keys()`) visits the keys alone, in the same order, without
+taking the values: `k` is written without `copy` or `@` and is the key as above. Nothing is copied or
+allocated, and the body cannot add or remove a key of `d`. `keys` here is not a function: it names
+the loop's range only, and `d` must be a dictionary.
+
+```palan
+for k in keys(@d) { printf("%s\n", k); }
+```
 
 **Ownership and values.** A dictionary is owned, copied, moved with `->>`, passed, returned and
 borrowed (`@[""]T`, `@![""]T`) as a `[+]T` is. A value can be anything a `[+]T`'s element can, and a
