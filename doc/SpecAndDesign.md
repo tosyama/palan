@@ -14,6 +14,7 @@ version: 0.3.1 — memory safety checks
 - A field or element given away is followed by its path, as a variable is (3.13, doc/Issues.md #3).
 - A type marked `&` holds a value wherever it can be seen from outside (3.13).
 - What palan-sa cannot decide is a warning, which `#allow(<kind>)` silences (3.13, 5.2).
+- A missing `;` is reported as such (3.2).
 
 Out of scope: `&` on a borrow; checks at run time; doc/Issues.md #5.
 
@@ -90,6 +91,13 @@ Design:
  hold `link` statements, and must hold `built` and `target` statements of the tools' version and the target. `--interface`
  writes the module's own declarations in that form; merging a library's modules is `--lib`'s.
  `libpath "dir";` is recorded in ast.json as an absolute path, and is rejected in a `.pai`.
+ On a syntax error at the first token of a line the AST generator parses the file again with a `;`
+ inserted before that token; if that parse gets past the token, the error is `missing ';'` just after
+ the previous token. Inside a line a `;` is rarely what was left out, and inserting one lets a word
+ meant as a keyword parse as a statement of its own (`construct T(...)`). The tables cannot tell this: a statement may end without `;` at the end of its list,
+ so the parser reduces it before seeing the next token, and LALR shares an expression's states across
+ contexts, so `;` would be expected inside `f(1 2)` too; `glr2.cc` does not show its stack to the error
+ report. Only a failing parse pays for the second one.
 
 ### 3.3 C-to-AST Translator (palan-c2ast)
 Responsibility:

@@ -585,3 +585,40 @@ TEST(gen_ast_error, union_syntax) {
 		EXPECT_NE(out.find("m.pa" + expected), string::npos) << src << out;
 	}
 }
+
+TEST(gen_ast_error, missing_semicolon) {
+	const pair<string, string> missing[] = {
+		{"int32 a = 1\nint32 b = 2;\n", ":1:12: "},
+		{"func f() {\n\tint32 a = 1\n\ta -> b\n}\n", ":2:13: "},
+		{"{\n\tint32 a = 1;\n\tint32 b = 2\n\tb -> a\n}\n", ":3:13: "},
+		{"int32 a = 1\nfunc f() { }\n", ":1:12: "},
+		{"type X { int32 a\n};\n", ":1:17: "},
+		{"import \"a.pa\"\nint32 x;\n", ":1:14: "},
+		{"type E enum { A, B }\nint32 x;\n", ":1:21: "},
+	};
+	for (auto& [src, location] : missing) {
+		cleanTestEnv();
+		ofstream("out/m.pa") << src;
+		string out = execTestCommand("palan-gen-ast out/m.pa");
+		EXPECT_NE(out.find("m.pa" + location + "error: missing ';'."), string::npos) << src << out;
+	}
+
+	// The token is on the same line, or inserting ';' does not get past it: the message stays.
+	const pair<string, string> others[] = {
+		{"int32 a, b;\na -> b a;\n", ":2:8: error: syntax error, unexpected identifier"},
+		{"type X { int32 a };\n", ":1:18: error: syntax error, unexpected '}'"},
+		{"int32 a = 1\n);\n", ":2:1: error: syntax error, unexpected ')'"},
+		{"type X { int32 a\n\tint32 b; };\n", ":2:8: error: syntax error, unexpected identifier"},
+		{"int32 a = 1 );\n", ":1:13: error: syntax error, unexpected ')'"},
+		{"f(1 2);\n", ":1:5: error: syntax error, unexpected integer"},
+		{"type X { int32 a\n\tfunc f(); };\n", ":2:2: error: syntax error, unexpected func"},
+		{"int32 a = 1;\n);\n", ":2:1: error: syntax error, unexpected ')'"},
+		{"type X { int32 a\n", ":2:1: error: syntax error, unexpected end of file"},
+	};
+	for (auto& [src, expected] : others) {
+		cleanTestEnv();
+		ofstream("out/m.pa") << src;
+		string out = execTestCommand("palan-gen-ast out/m.pa");
+		EXPECT_NE(out.find("m.pa" + expected), string::npos) << src << out;
+	}
+}

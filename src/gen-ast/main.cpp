@@ -23,6 +23,30 @@ namespace fs = std::filesystem;
 using namespace std;
 using namespace palan;
 
+static int parse(const string& file, const string& target, json& ast, MacroTable& macros, int semicolonBefore)
+{
+	PlnLexer lexer(file);
+	lexer.semicolonBefore = semicolonBefore;
+	CStateHistory cState;
+	PlnParser parser(lexer, ast, macros, cState, target);
+	return parser.parse();
+}
+
+// Whether the parse gets past the token it failed at once ';' is inserted before that token.
+static bool passesWithSemicolon(const string& file, const string& target, int token)
+{
+	json ast;
+	MacroTable macros;
+	try {
+		parse(file, target, ast, macros, token);
+	} catch (PlnSyntaxError& e) {
+		return e.token > token + 1;
+	} catch (runtime_error&) {
+		return false;
+	}
+	return true;
+}
+
 int main(int argc, char* argv[])
 {
 	struct option long_options[] = {
@@ -80,14 +104,19 @@ int main(int argc, char* argv[])
 	fs::path input_file = fs::weakly_canonical(argv[optind]);
 
 	try {
-		PlnLexer lexer(input_file.string());
 		json ast;
 		MacroTable macros;
-		CStateHistory cState;
-		PlnParser parser(lexer, ast, macros, cState, target);
-
 		int ret;
-		ret = parser.parse();
+		try {
+			ret = parse(input_file.string(), target, ast, macros, 0);
+		} catch (PlnSyntaxError& e) {
+			// A ';' left out is at a line's end; inserting one inside a line also lets a word
+			// written as a keyword (`construct T(...)`) parse as a statement of its own.
+			if (e.at.line == e.prevEnd.line || !passesWithSemicolon(input_file.string(), target, e.token))
+				throw;
+			throw runtime_error(PlnGenAstMessage::locatedError(input_file.string(),
+				e.prevEnd.line, e.prevEnd.column, PlnGenAstMessage::getMessage(E_MissingSemicolon)));
+		}
 		ast["original"] = input_file;
 		ast["target"] = target;
 		if (ret == 0) {

@@ -67,6 +67,9 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 			BOOST_ASSERT(arg1 != "\x01");
 			return "syntax error, unexpected string after '" + arg1 + "'.";
 
+		case E_MissingSemicolon:
+			return "missing ';'.";
+
 		case E_LibpathInInterface:
 			return "an interface file cannot hold 'libpath'; the program's libpaths find what it imports.";
 

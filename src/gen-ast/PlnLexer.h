@@ -11,6 +11,9 @@ class PlnLexer : public yyFlexLexer {
 	std::ifstream inStream;
 public:
 	std::string inputFile;
+	int tokenCount = 0;
+	int semicolonBefore = 0;	// the token number to insert ';' before; 0: none
+	palan::position prevEnd;
 
 	PlnLexer(const std::string& input_file);
 	int yylex(

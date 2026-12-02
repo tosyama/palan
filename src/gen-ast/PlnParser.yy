@@ -121,6 +121,17 @@ struct BodyList {
 };
 }
 
+%code provides
+{
+	// Thrown instead of printed so that palan-gen-ast can try the parse again with ';' inserted.
+	struct PlnSyntaxError : std::runtime_error {
+		int token;	// the token number the error is at
+		palan::position at, prevEnd;
+		PlnSyntaxError(const std::string& message, int token, const palan::position& at, const palan::position& prevEnd)
+			: std::runtime_error(message), token(token), at(at), prevEnd(prevEnd) {}
+	};
+}
+
 %code
 {
 	#include <set>
@@ -141,6 +152,11 @@ struct BodyList {
 		palan::PlnParser::location_type* location,
 		PlnLexer& lexer)
 	{
+		lexer.prevEnd = location->end;
+		if (++lexer.tokenCount == lexer.semicolonBefore) {
+			location->begin = location->end;
+			return ';';
+		}
 		return lexer.yylex(*yylval, *location);
 	}
 
@@ -1848,6 +1864,7 @@ fptr_ret: /* empty */ %prec FPTR_NORET
 
 void palan::PlnParser::error(const location_type& l, const string& m)
 {
-	cerr << PlnGenAstMessage::locatedError(lexer.inputFile, l.begin.line, l.begin.column, m) << endl;
+	throw PlnSyntaxError(PlnGenAstMessage::locatedError(lexer.inputFile, l.begin.line, l.begin.column, m),
+		lexer.tokenCount, l.begin, lexer.prevEnd);
 }
 
