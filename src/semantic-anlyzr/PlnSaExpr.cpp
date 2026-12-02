@@ -19,6 +19,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 		const json* vt = lookupVar(varName, obj);
 		if (!vt)
 			undefinedNameError(obj, obj, E_UndefinedVariable);
+		checkNotFreed(obj, *vt, false);
 		if (!isStructPntr(*vt)) {
 			cerr << locPrefix(obj) << PlnSaMessage::getMessage(E_FieldAccessOnNonStruct) << endl;
 			exit(1);
@@ -34,6 +35,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 		json sa_idx = sa_expr_arr_index(obj, forWrite);
 		requireOwnedBase(sa_idx, obj);
 		const json& vt = sa_idx["value-type"];
+		checkNotFreed(obj, vt, false);
 		if (vt.value("type-kind","") != "pntr" || vt["base-type"].value("type-kind","") != "struct") {
 			cerr << locPrefix(obj) << PlnSaMessage::getMessage(E_FieldAccessOnNonStruct) << endl;
 			exit(1);
@@ -69,6 +71,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 	string fn = obj["field"].get<string>();
 	const FieldLayout* it = &findFieldOrExit(base.structName, fn, obj, forWrite);
 	checkVariant(base, *it);
+	if (it->typeKind == "raw-ptr") checkNotFreed(obj, it->type, false);
 	if (it->typeKind == "prim" || it->typeKind == "embed-varr" || (it->typeKind == "owned" && !isStructPntr(it->type))) {
 		cerr << locPrefix(obj) << PlnSaMessage::getMessage(E_FieldAccessOnNonStruct) << endl;
 		exit(1);
@@ -109,7 +112,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 // a call returns, and a borrow of a temp given to the call outlives that temp.
 void PlnSemanticAnalyzer::requireOwnedBase(const json& saBase, const json& locNode)
 {
-	if (mayBeTemp(resultOrigins(saBase))) {
+	if (holdsTempBorrow(saBase)) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
 		exit(1);
 	}
@@ -259,7 +262,7 @@ json PlnSemanticAnalyzer::holdTestedUnion(json saX, const json& x, json& decls, 
 		return sa_expression({{"expr-type","id"},{"name",held}});
 	}
 	// LCOV_EXCL_BR_STOP
-	if (mayBeTemp(resultOrigins(saX))) {
+	if (holdsTempBorrow(saX)) {
 		cerr << locPrefix(x) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
 		exit(1);
 	}
@@ -1169,6 +1172,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		const json* varType = expr.contains("c-name") ? lookupCGlobal(name, expr) : lookupVar(name, expr);
 		if (varType != nullptr) {
 			checkHolderFilled(expr);
+			checkNotFreed(expr, *varType, true);
 			sa_expr["var-type"]   = *varType;
 			sa_expr["value-type"] = *varType;
 			if (isOwnedVar(expr["name"].get<string>()))
@@ -1312,12 +1316,16 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		if (!enumerator.is_null()) return enumerator;
 		checkPathNotGiven(expr);
 		checkHolderFilled(expr);
-		return sa_expr_field_access(expr, /*forWrite=*/false);
+		json field = sa_expr_field_access(expr, /*forWrite=*/false);
+		checkNotFreed(expr, field["value-type"], true);
+		return field;
 
 	} else if (expr_type == "arr-index") {
 		checkPathNotGiven(expr);
 		checkHolderFilled(expr);
-		return sa_expr_arr_index(expr);
+		json elem = sa_expr_arr_index(expr);
+		checkNotFreed(expr, elem["value-type"], true);
+		return elem;
 	}
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE
@@ -1666,11 +1674,6 @@ void PlnSemanticAnalyzer::checkPtrPermission(const json& locNode, const json& fr
 void PlnSemanticAnalyzer::checkBorrowSource(const json& locNode, const json& saValue,
 		const json& dstType)
 {
-	set<Origin> origins = resultOrigins(saValue);
-	if (mayBeTemp(origins)) {
-		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
-		exit(1);
-	}
 	if (isVarrPntr(dstType) && isPtrBorrow(dstType) && isVarrStorage(saValue["value-type"])) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_VarrBorrowNeedsAddrOf) << endl;
 		exit(1);
@@ -1685,7 +1688,7 @@ void PlnSemanticAnalyzer::checkBorrowSource(const json& locNode, const json& saV
 	}
 	if (!isStructBorrow(dstType) || !isStructStorage(saValue["value-type"]))
 		return;
-	if (isTemp(origins)) {
+	if (isExpiringOwned(saValue)) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_ExpiringStructToBorrow) << endl;
 		exit(1);
 	}

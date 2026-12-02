@@ -78,6 +78,7 @@ void PlnSemanticAnalyzer::enterScope()
 
 void PlnSemanticAnalyzer::leaveScope()
 {
+	endScopeOrigins(varScopes.back());
 	for (auto& [name, type] : varScopes.back()) {
 		forgetGivenPaths(name);
 		given_.written.erase(name);

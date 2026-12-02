@@ -1,0 +1,2 @@
+type P { int64 x; };
+func f() -> @P { @P b; { P t; @t -> b; } return b; }

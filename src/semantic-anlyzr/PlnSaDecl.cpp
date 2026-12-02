@@ -445,10 +445,28 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 		}
 		for (auto& s : sa_resolved_var_decl(one, {storage[i]}))
 			result.push_back(move(s));
+		if (vars[i].value("ownership-transfer", false)) noteTakenOver(vars[i]["init"], vars[i]["name"]);
 	}
 	return result;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
+
+// A borrow viewed as the owner `b` takes over (`T b <<= p as T`) points into
+// b from then on.
+void PlnSemanticAnalyzer::noteTakenOver(const json& init, const string& name)
+{
+	const json* src = &init;
+	while (src->value("expr-type", "") == "cast") src = &(*src)["src"];
+	optional<GivenPath> p = givenPath(*src, true);
+	if (!p) return;
+	bool borrow;
+	{
+		struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
+		findingOrigins_ = true;
+		borrow = isBorrowValue(operandValueType(*src));
+	}
+	if (borrow) setOrigins(p->key, {{Origin::Kind::Own, name}});
+}
 
 json PlnSemanticAnalyzer::takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre)
 {
@@ -1985,10 +2003,12 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 		json copySrc;        // stays null unless `var` is initialized by copying another struct
 		json returned;       // stays null unless a call returns `var`'s value into it
 		json takenOver;      // stays null unless `var` takes over a block given by `<<=`
+		set<Origin> origins;
 		if (var.contains("init")) {
 			// Evaluate before declareVar: the initializer must not see the
 			// variable it is initializing (same rule as sa_var_decl).
 			json userInit = sa_expression_for(literalConversion(var["init"], pntr_type), pntr_type);
+			if (mayHoldBorrow(pntr_type)) origins = originsOf(var["init"], &userInit, true);
 			bool sameStruct = userInit.contains("value-type")
 				&& userInit["value-type"].value("base-type", json()) == pntr_type["base-type"];
 			if (isStructRetCall(userInit) && sameStruct) {
@@ -2006,6 +2026,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 			}
 		}
 		declareVar(name, pntr_type, &stmt);
+		setOrigins(name, move(origins));
 		json var_id = {{"expr-type","id"},{"name",name},{"var-type",pntr_type},{"value-type",pntr_type}};
 
 		json init;

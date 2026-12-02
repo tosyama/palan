@@ -57,6 +57,13 @@ string PlnSaMessage::getMessage(PlnSaMessageCode msg_code, string arg1, string a
 	return dropTypeModules(format(msg_code, arg1, arg2, arg3));
 }
 
+// A storage a borrow pointed into, now freed: a variable, or "" for a temporary.
+static string freedStorage(const string& var)
+{
+	return var.empty() ? "a temporary freed at the end of its statement"
+	                   : "'" + var + "', freed at the end of its scope";
+}
+
 string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2, string arg3)
 {
 	switch (msg_code) {
@@ -1233,6 +1240,14 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' cannot be rebound: the function is declared '-> " + arg1
 			       + "' and returns what it was given.";
+
+		case E_UseAfterFreed:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' points into " + freedStorage(arg2) + ".";
+
+		case W_MaybeFreed:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' may point into " + freedStorage(arg2) + ".";
 
 		case W_AliasedArg:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");

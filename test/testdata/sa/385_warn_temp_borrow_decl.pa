@@ -3,3 +3,4 @@ func sub(@vec3 a, @vec3 b) -> vec3 { return [a.x - b.x, a.y - b.y]; }
 func scale(@!vec3 v, flo32 f) -> @!vec3 { return v; }
 vec3 a = [3, 4];
 @!vec3 p = scale(@!sub(@a, @a), 2);
+flo32 x = p.x;

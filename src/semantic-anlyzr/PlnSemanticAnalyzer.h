@@ -305,16 +305,21 @@ class PlnSemanticAnalyzer {
 	};
 	// A storage a borrow may point into: the function's own (a local or an
 	// owned parameter, at `path`), the caller's reached through a parameter,
-	// a global, a temporary, or one not known. `maybe`: only a candidate, as
-	// a call's result may point into what it was given.
+	// a global, a temporary of the statement, one not known, or one freed
+	// (the function's own at `path`, or a temporary). `maybe`: only a
+	// candidate, as a call's result may point into what it was given.
 	struct Origin {
-		enum class Kind { Own, Param, Global, Temp, Unknown } kind; string path; bool maybe = false;
+		enum class Kind { Own, Param, Global, Temp, Unknown, Freed } kind; string path; bool maybe = false;
 		auto operator<=>(const Origin&) const = default;
 	};
 	// `origins`: by the path of what holds borrows (a borrow, or a struct or
 	// array holding them), the origins of those borrows. A record holds for
-	// the paths below it in its own storage.
-	struct GivenFlow { map<string, GivenState> paths; bool reachable = true; map<string, set<Origin>> origins; };
+	// the paths below it in its own storage. `originsSince`: the loop entry
+	// count when each record was set, as GivenState::since.
+	struct GivenFlow {
+		map<string, GivenState> paths; bool reachable = true; map<string, set<Origin>> origins;
+		map<string, int> originsSince;
+	};
 	// A use whose check is repeated when its loop ends, with the warnings
 	// allowed where it is.
 	struct GivenUse { json loc; set<string> allowed; };
@@ -325,6 +330,10 @@ class PlnSemanticAnalyzer {
 		GivenFlow entry_flow, back{{}, false}, exit{{}, false};
 		vector<string> steps;       // variables the loop writes before each next iteration
 		string forIndex;            // a 'for' index, a different value in each iteration
+		// A first use of a borrow reaching the head, with the origins it took from this
+		// iteration, which a later one has too.
+		struct BorrowUse { GivenUse use; string shown; set<Origin> fromIteration; bool whole; };
+		map<string, BorrowUse> exposedBorrow;
 	};
 	// A path given away, filled, or lent writable to a call, which may fill
 	// what is below it. `maybe`: a fill with a value that may be empty, or a
@@ -496,7 +505,7 @@ class PlnSemanticAnalyzer {
 	json        writtenTypeAt(const json& location) const;
 	optional<GivenPath> givenPath(const json& location, bool untracked = false);
 	bool        mayHoldBorrow(const json& vt) const;
-	static set<Origin> resultOrigins(const json& sa);
+	static set<Origin> resultOrigins(const json& sa, bool copied = false);
 	static set<Origin> keptOrigins(const json& call);
 	set<Origin> argOriginsOf(const json& argAst, const json& saArg);
 	bool        storageMayMove(const json& vt) const;
@@ -508,10 +517,17 @@ class PlnSemanticAnalyzer {
 	set<Origin> storageOrigins(const json& location);
 	set<Origin> valueOrigins(const json& location, bool copied = false);
 	set<Origin> originsAt(const string& path) const;
+	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
+	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
+	void        checkNotFreed(const json& location, const json& vt, bool whole);
+	void        judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,
+	                       const set<string>& allowed);
+	void        endOrigins(const function<bool(const Origin&)>& ends);
+	void        endScopeOrigins(const map<string, json>& vars);
+	void        checkRetsOrigins(const json& locNode);
 	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType);
 	void        setOrigins(const string& path, set<Origin> origins);
-	static bool mayBeTemp(const set<Origin>& origins);
-	static bool isTemp(const set<Origin>& origins);
+	bool        holdsTempBorrow(const json& sa);
 	optional<string> givenIndexStep(const json& index, string& shown);
 	void        noteGiven(GivenEvent::Kind kind, const json& location);
 	void        noteVarWritten(GivenFlow& flow, const string& name);
@@ -1074,9 +1090,10 @@ class PlnSemanticAnalyzer {
 	bool isGlobalName(const string& name) const;
 	// `T b <<= v`: the initializer as a pinned value b takes over; its evaluation goes to pre.
 	json takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre);
+	void noteTakenOver(const json& init, const string& name);
 	// `value ->> target`: releases what target holds, stores, and resets the source.
 	json transferStmts(const json& stmt, json targetRelease, json store, const json& value);
-	void checkReturnedOrigins(const json& stmt, const json& valueAst, const json* saValue = nullptr);
+	void checkReturnedOrigins(const json& stmt, const json& valueAst, const json* saValue, const json& retType);
 	json sa_return_stmt(const json& stmt);
 	json bindReturnValueToTemp(const json& stmt, json& ret);
 	json bindReturnLit(json& stmt);

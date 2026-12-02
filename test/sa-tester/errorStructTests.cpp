@@ -1086,7 +1086,7 @@ TEST(sa_error, ret_param)
 		{"error_1492_ret_param_variadic.pa", ":1:1: error: '-> v': a variadic parameter cannot be returned itself."},
 		// The result points where its argument does.
 		{"error_1493_return_ret_param_own.pa", ":3:25: error: a borrow of the storage of 'loc' cannot be returned; it ends with the function."},
-		{"error_1494_ret_param_temp.pa", ":4:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
+		{"error_1494_ret_param_temp.pa", ":5:11: error: 'r' points into a temporary freed at the end of its statement."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1124,6 +1124,66 @@ TEST(sa, aliased_arg_warning)
 	}
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/384_aliased_arg_silenced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+TEST(sa_error, use_after_freed)
+{
+	auto freed = [](const string& at, const string& borrow, const string& var) {
+		return at + ": error: '" + borrow + "' points into '" + var + "', freed at the end of its scope.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1495_freed_scope_end.pa", freed(":4:11", "p", "s")},
+		{"error_1496_freed_named_return.pa", ":2:1: error: a borrow of the storage of 'loc' cannot be returned; it ends with the function."},
+		{"error_1497_freed_take_over.pa", freed(":5:11", "p", "b")},
+		// The next iteration reaches the use with what the body left.
+		{"error_1498_freed_next_iteration.pa", freed(":5:25", "q", "t")},
+		{"error_1499_freed_break.pa", freed(":4:11", "q", "t")},
+		{"error_1500_freed_return_inner.pa", freed(":2:42", "b", "t")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa, maybe_freed_warning)
+{
+	auto warning = [](const string& at, const string& borrow, const string& var) {
+		return at + ": warning: '" + borrow + "' may point into "
+		       + (var.empty() ? string("a temporary freed at the end of its statement")
+		                      : "'" + var + "', freed at the end of its scope") + ". [maybe_freed]";
+	};
+	const pair<string, vector<string>> cases[] = {
+		{"385_warn_temp_borrow_decl.pa", {warning(":6:11", "p", "")}},
+		{"386_warn_lit_arg_borrow.pa", {warning(":5:11", "q", "")}},
+		{"387_warn_chain_borrow.pa", {warning(":5:11", "p", "")}},
+		{"388_warn_temp_borrow_assign.pa", {warning(":7:11", "p", "")}},
+		{"389_warn_temp_borrow_return.pa", {warning(":5:29", "the returned value", "")}},
+		{"390_warn_temp_borrow_field.pa", {warning(":8:11", "h.p", "")}},
+		{"391_warn_temp_borrow_slot.pa", {warning(":7:11", "arr[0]", "")}},
+		{"392_warn_temp_borrow_nested.pa", {warning(":6:11", "p", "")}},
+		{"393_warn_temp_borrow_prim.pa", {warning(":7:11", "x", "")}},
+		{"394_warn_temp_borrow_tapple.pa", {warning(":7:11", "p", "")}},
+		{"395_warn_freed_one_branch.pa", {warning(":6:11", "q", "t")}},
+		{"396_warn_freed_struct_result.pa", {warning(":7:11", "x.f", "")}},
+		{"397_warn_freed_return.pa", {warning(":4:45", "b", "loc"), warning(":5:75", "b", "loc"),
+		                              warning(":6:63", "bs[0]", "loc")}},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_EQ(sa.rfind(":", 0), 0u) << file << ": " << sa;
+		for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), (long)expected.size()) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/398_freed_not_used.pa -o out/test.ast.json"), "");
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 

@@ -4,3 +4,4 @@ func scale(@!vec3 v, flo32 f) -> @!vec3 { return v; }
 vec3 a = [3, 4];
 [2]@vec3 arr;
 scale(@!sub(@a, @a), 2) -> arr[0];
+flo32 x = arr[0].x;

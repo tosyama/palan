@@ -1,0 +1,4 @@
+type P { int64 x; int64 y; };
+@!int64 p;
+{ P s; 5 -> s.x; @!s.x -> p; }
+int64 n = p[0];

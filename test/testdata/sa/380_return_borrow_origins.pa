@@ -4,12 +4,9 @@ type S { @P f; };
 type U union { Null; P p; };
 global P G for glob;
 func id(@P p) -> @P { return p; }
-// A call's result, the caller's storage, a global, or only a candidate.
-func call() -> @P { P loc; @P b = id(@loc); return b; }
+// The caller's storage, a global, or what a binding points into.
 func param(@P a) -> @P { @P b = a; return b; }
-func oneBranch(@P a, bool c) -> @P { P loc; @P b = a; if c { @loc -> b; } return b; }
 func glob() -> @P { @P b = G; return b; }
 func range(@[2]P a) -> @P { for @e in a { return @e; } return NULL; }
 func bound(@U u) -> @P { if u is @p { return @p; } return NULL; }
 func held(S s) -> @P { return s.f; }
-func anyElem(int64 i) -> @P { P loc; [2]@P bs; @loc -> bs[i]; return bs[0]; }

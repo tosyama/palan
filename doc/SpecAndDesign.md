@@ -817,6 +817,18 @@ after all of its origins have ended on a path is an error; after some of them, `
 - What holds borrows is recorded by its path, in the flow that follows gives, so branches and loops
   join the sets as they join gives. A store into an element at an index known only at run time adds
   candidates to its array's.
+- An origin that ends is kept as freed, so a later variable of the same name is not taken for it,
+  and joining a path where it ended with one where it did not leaves both. A use in a loop is
+  checked again when the loop ends, against what its iterations leave; a borrow made again before
+  its use in each iteration is not.
+- A temporary ends with its statement. Storing a borrow that may point into one is decided where it
+  is used, as any origin is, so a `-> a` function given it is an error there and any other call a
+  `maybe_freed`. A value the rest of the same statement uses (a field read through it, a value
+  pinned for a later part) stays an error where it is made, as the temporary is released once that
+  value is evaluated.
+- A borrow viewed as an owner (`T b <<= p as T`) points into `b` from then on.
+- A value returned is used after the function's own storage ends: on every path an error, on some
+  of them or only as a candidate `maybe_freed`.
 
 **Across calls.** A caller sees only declarations: an imported module's bodies are not analyzed with
 it, a `.pai` has none, and circular imports leave no order to analyze them in. A function returning a

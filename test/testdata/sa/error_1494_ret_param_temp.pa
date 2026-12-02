@@ -2,3 +2,4 @@ type P { int64 x; };
 func id(@P p) -> p { }
 func mk() -> P { P p; return p; }
 @P r = id(@mk());
+int64 x = r.x;

@@ -7,9 +7,6 @@ func set(@!P p, int64 x) -> p {
 }
 func keep(P p) -> p { 1 -> p.x; }
 func pass(@!P a) -> @P { return set(a, 1); }
-// The result may point into either argument, which is not known to end.
-func either(@P a, @P b) -> @P { return a; }
-func cand() -> @P { P l1; P l2; return either(@l1, @l2); }
 P t;
 @P r = set(set(@!t, 1), 2);
 P k = keep(t);
