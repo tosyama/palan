@@ -288,7 +288,8 @@ SA-annotated statements.
 - export - `true` for an exported function, for a type's `->`, for an opaque type's release
   function and for the module's `..init`, which codegen makes global
 - parameters\* - Parameter list (Palan parameter: name, var-type; empty array when no parameters)
-- ret-type - Return variable type (single-return functions only)
+- ret-type - Return variable type (single-return functions only); for `ret-param`, the parameter's
+  type, `ret-param` itself being dropped
 - rets - Return value list (multi-return functions only)
 - ret-slot - Present when the single return value is a struct (not an opaque type, which is
   returned as its owner, a pointer): `{"name":<variable>,"size":<bytes>,

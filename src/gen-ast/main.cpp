@@ -23,26 +23,27 @@ namespace fs = std::filesystem;
 using namespace std;
 using namespace palan;
 
-static int parse(const string& file, const string& target, json& ast, MacroTable& macros, int semicolonBefore)
+static int parse(PlnLexer& lexer, const string& target, json& ast, MacroTable& macros)
 {
-	PlnLexer lexer(file);
-	lexer.semicolonBefore = semicolonBefore;
 	CStateHistory cState;
 	PlnParser parser(lexer, ast, macros, cState, target);
 	return parser.parse();
 }
 
 // Whether the parse gets past the token it failed at once ';' is inserted before that token.
+// An action's error after the parser has read beyond that token counts as getting past it.
 static bool passesWithSemicolon(const string& file, const string& target, int token)
 {
+	PlnLexer lexer(file);
+	lexer.semicolonBefore = token;
 	json ast;
 	MacroTable macros;
 	try {
-		parse(file, target, ast, macros, token);
+		parse(lexer, target, ast, macros);
 	} catch (PlnSyntaxError& e) {
 		return e.token > token + 1;
 	} catch (runtime_error&) {
-		return false;
+		return lexer.tokenCount > token + 1;
 	}
 	return true;
 }
@@ -108,7 +109,8 @@ int main(int argc, char* argv[])
 		MacroTable macros;
 		int ret;
 		try {
-			ret = parse(input_file.string(), target, ast, macros, 0);
+			PlnLexer lexer(input_file.string());
+			ret = parse(lexer, target, ast, macros);
 		} catch (PlnSyntaxError& e) {
 			// A ';' left out is at a line's end; inserting one inside a line also lets a word
 			// written as a keyword (`construct T(...)`) parse as a statement of its own.

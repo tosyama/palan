@@ -1229,6 +1229,8 @@ TEST(sa, maybe_changed_warning)
 		{"403_warn_changed_given_to_call.pa", warning(":6:11", "e", "s")},
 		{"404_warn_aliased_values.pa", ":4:1: warning: the call is given '@!v' and 'v', which points inside it, "
 		                               "so it may move what 'v' points to. [aliased_arg]"},
+		{"406_warn_changed_for_range.pa", ":5:1: warning: the 'for' over 'v' reads its next element after 'v' "
+		                                  "may have changed, moving or freeing its elements. [maybe_freed]"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1241,6 +1243,10 @@ TEST(sa, maybe_changed_warning)
 	}
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/405_changed_not_used.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+	// A borrow of a global's field outlives the function.
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/407_return_global_field_borrow.pa -o out/test.ast.json"), "");
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 

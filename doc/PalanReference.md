@@ -76,6 +76,11 @@ release build leaves out the checks of the writer's errors (a negative array siz
 (`out of memory`) is checked in either. `--debug` and `--release` choose the mode either way. A
 library keeps the checks of the mode it was built in.
 
+What the compiler cannot decide about memory safety is a warning,
+`<file>:<line>:<col>: warning: <message> [<kind>]`, and the build goes on (see
+[Warnings and `#allow`](#warnings-and-allow)). A module whose earlier result is reused is not
+analyzed again, so its warnings are not shown again.
+
 The environment variable `PALAN_WORK` names another directory for the intermediate files, in place
 of `~/.palan/work/`. `--clean` removes only what `palan` put there.
 
@@ -868,6 +873,28 @@ Types and consts declared inside a block follow the same rules (see [Declaration
 Blocks and the statements holding them (`if`, `while`, `for`) nest up to about 3000 levels; a
 deeper source fails to parse with "memory exhausted".
 
+### Warnings and `#allow`
+
+A warning names its kind:
+
+| Kind | Given when |
+|------|------------|
+| `maybe_empty` | a field or element that may have been given away is used, or a value that may be NULL is given where `&` requires one (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)) |
+| `maybe_freed` | a borrow is used whose storage may have been freed or moved (see [Borrow Lifetimes](#borrow-lifetimes)) |
+| `aliased_arg` | a call is given `@!v` and also a borrow of something inside `v` (see [Borrow Lifetimes](#borrow-lifetimes)) |
+
+No warning is given where the code shows the value is there: inside `if x != NULL { }`, in the
+`else` of `if x == NULL { }`, and after an `if x == NULL { }` that returns. Elsewhere,
+`#allow(<kind>, ...)` before a statement silences those kinds in it and in the statements inside
+it; before a function, in the whole function. An unknown kind is a compile error.
+
+```palan
+#allow(maybe_empty) a[j].x -> n;
+
+#allow(maybe_freed, aliased_arg)
+func fill(@![+]P v) { ... }
+```
+
 ### Optional Semicolons
 
 The semicolon at the end of the last statement in a block (or at top level) may be omitted. Statements ending with `}` (`if`, `while`, standalone block) never require a trailing semicolon. Other statements require a semicolon when followed by another statement.
@@ -876,6 +903,9 @@ The semicolon at the end of the last statement in a block (or at top level) may 
 int64 x = 5;
 int64 y = x + 1     // semicolon optional here (last statement)
 ```
+
+A semicolon left out between two statements on different lines is reported as `missing ';'` at
+the end of the first.
 
 ```palan
 cinclude <stdio.h>;
@@ -944,6 +974,20 @@ func range(int32 from) -> int32 lo = from, int32 hi = from + 10 { }
 ```
 
 A struct-type named return is allocated at function entry and can't have an initializer. Declaring it again in the body is an error.
+
+### Returning a Parameter
+
+A function that returns one of its parameters itself writes the parameter's name as its return:
+
+```palan
+func first(@!S s) -> s { }
+func scaled(P p) -> p { p.x * 2 -> p.x; }
+```
+
+The parameter is returned at the end, as a named return is, so the body writes only `return;`; it
+cannot give the parameter away or, for a borrow, bind it to another storage. For a borrow, the
+caller then knows what the result points into (see [Borrow Lifetimes](#borrow-lifetimes)). A
+variadic parameter cannot be returned this way.
 
 ### Default Arguments
 
@@ -1315,10 +1359,9 @@ cinclude <stdio.h>;
 
 type tally { int64 sum; int32 count; };
 
-func <<(@!tally t, int64 x) -> @!tally {
+func <<(@!tally t, int64 x) -> t {
     t.sum + x -> t.sum;
     t.count + 1 -> t.count;
-    return t;
 }
 
 tally t;
@@ -1326,9 +1369,10 @@ t << 3 << 4 + 5;
 printf("%ld %d\n", t.sum, t.count);   // 12 2
 ```
 
-- The function is `<<(@!T s, X x) -> @!T`: two parameters, the first a `@!` borrow of a struct, the
-  second anything but `@!`, and it returns `@!T` of the same `T`. By contract it returns `s`
-  itself, so that `s << a << b` appends both to `s`; the compiler cannot check that.
+- The function is `<<(@!T s, X x) -> s`: two parameters, the first a `@!` borrow of a struct, the
+  second anything but `@!`, and it returns `s` itself ([Returning a Parameter](#returning-a-parameter)),
+  so that `s << a << b` appends both to `s`. It may also return `@!T` of the same `T`; returning
+  `s` is then a contract the compiler cannot check.
 - The left operand is what a method-form call's receiver may be (`s.f()`, see
   [Method-Form Calls](#method-form-calls)), passed as `@!s` without writing `@!`: a variable, a field or an
   element, or a `@!T` borrow; also a call returning `@!T`, which is how `s << a << b` continues.
@@ -1856,30 +1900,52 @@ len(@a);                     // 3
   if s.p != NULL { s.p.x -> n; }   // inside, s.p is filled
   ```
 
-- What is below `v` is not checked after `@!v` is given to a call, nor at all once a writable borrow
-  of `v` is stored, since either may fill it. A global is not checked.
-- A field or element marked `&` (`&P p;`, `[4]&P slots;`) must be filled again before what holds it
-  can be seen from outside: given to a call (a borrow of it too), stored, copied or returned, or lent
-  by the caller when the function returns. While `a[i]` of such elements is given away, no element
-  that may be it (`a[j]`, `a[0]`) is used.
-
-  ```palan
-  func take(@!S b) { P q; b.p ->> q; }      // error when S is { &P p; }: b.p is left NULL
-  ```
-
-- What may or may not be empty is a warning (`maybe_empty`), and the program still builds: using
-  an element that may be one given away (`a[j]` after `a[i] ->> v`, or `a[i]` in a `while` that
-  moves `i`; a `for` index names another element in each iteration), and giving `&` a value that
-  may be empty (a parameter or return value without `&`, a field or element reached through a
-  borrow or lent to a call), or lending `&` elements to `@!` without their `&`. Inside
-  `if x != NULL { }` no warning is given for `x`; elsewhere, `#allow(maybe_empty)` before a
-  statement silences it there, and in the statements inside it.
+- An element that may be one given away is a warning (`maybe_empty`), and the program still builds:
+  `a[j]` after `a[i] ->> v`, or `a[i]` in a `while` that moves `i`. A `for` index names another
+  element in each iteration, so a `for` giving each element away is not warned.
 
   ```palan
   a[i] ->> q;
   a[j].x -> n;                         // warning: may be a[i] [maybe_empty]
-  #allow(maybe_empty) a[j].x -> n;     // no warning
   ```
+
+- What is below `v` is not checked after `@!v` is given to a call, nor at all once a writable borrow
+  of `v` is stored, since either may fill it. A global is not checked.
+- A field or element without `&` may be emptied through a borrow (`b.p ->> q` with `@!S b`), so
+  nothing is assumed of it across a call. One marked `&` is filled wherever it can be seen from
+  outside ([Guaranteed Values](#guaranteed-values-t)).
+
+#### Guaranteed Values (`&T`)
+
+`&` before an owned struct, array (`[n]T`, `[+]T`, `[""]T`) or union type marks a value that is
+never NULL where it can be seen from outside. It can be written wherever such a type is: a field,
+an element (`[4]&P`), a variable, a parameter, a return value.
+
+```palan
+type Node { &P head; [4]&P slots; [+]P rest; };   // head and every slot hold a value
+```
+
+- A `&` value may be given away for a while, but must be filled again before what holds it can be
+  seen from outside: given to a call (a borrow of it too), stored, copied or returned, or, for one
+  reached through a parameter, when the function returns. A local owner freed at the end of its
+  scope may stay empty. While `a[i]` of `&` elements is given away, no element that may be it
+  (`a[j]`, `a[0]`) is used.
+
+  ```palan
+  type S { &P p; };
+  func take(@!S b) { P q; b.p ->> q; }   // error: 'b.p' is marked '&' but was given away
+  ```
+
+- A caller assumes a `&` value is filled after a call.
+- A value given where `&T` is required (an argument, a returned value, a store) must hold one: one
+  given away is an error; one known to be there (just declared, itself `&`, or inside
+  `if x != NULL { }`) is fine; any other (a parameter or return value without `&`, a field or
+  element without `&` reached through a borrow or after a call) is a warning, `maybe_empty`. `&T`
+  is always given where `T` is.
+- A writable borrow without the elements' `&` (`@![4]P` of `[4]&P`) may empty them, so they are
+  `maybe_empty` after it is given or stored; one with it (`@![4]&P`) keeps them filled.
+- `&` does not tell overloads apart: `f(P)` and `f(&P)` are one function. A `$T`, a primitive, an
+  enum or a borrow cannot be marked, nor a `[]T` parameter.
 
 #### Ownership Across C Functions
 
@@ -3010,11 +3076,69 @@ int64 x = 42;
   struct `w` into the pointee (only through `@!T`), and `@p[i]`/`@!p[i]` borrows the element.
 - The pointer returned by `@`/`@!` is a borrowed reference: taking it never allocates or frees
   anything, and the storage it points into keeps its own ownership and free timing unchanged.
-  Nothing checks that the pointer does not outlive that storage — if it escapes the scope that
-  owns the storage (e.g. assigned to a variable declared in an outer block), reading through it
-  after the storage is freed is undefined behavior, not a compile error. See `doc/Issues.md`
-  for a worked example. For a stack (`$`) variable this includes returning such a pointer
-  from the function: the frame it points into is gone once the function returns.
+  Using it after that storage is freed or moved is checked as [Borrow Lifetimes](#borrow-lifetimes)
+  describes.
+
+### Borrow Lifetimes
+
+A borrow, and a struct holding one, is followed to the storage it points into: a variable or a
+field or element of one, a parameter, a global, or a temporary. Assigning it, storing it in a
+field or element, `as`, an `is` binding and a `for` variable carry this on. Using a borrow after
+its storage has ended is a compile error:
+
+```palan
+@!int64 p;
+{
+    Point s;
+    @!s.x -> p;
+}
+int64 n = p[0];       // error: 'p' points into 's', freed at the end of its scope
+```
+
+```palan
+[+]int64 v = [1, 2, 3];
+@!int64 e = @!v[0];
+v.push(4);
+int64 n = e[0];       // error: 'e' points into 'v', which has changed since
+```
+
+- Storage ends at the end of its scope, and what is below a storage ends when that storage
+  changes: `push`, `resize`, `pop`, `remove` and `clear`; adding or removing a dictionary's key;
+  changing a union's variant; copying into it (`w -> v`) when it can move (a `[+]T`, a `[""]T`, a
+  union, or a struct owning one), as a copy may move or free what it held; and `->>` into it. A
+  borrow of the storage itself (`@!v`) stays valid.
+- A temporary ends with its statement.
+- Giving storage away does not move it: after `v ->> w`, a borrow into `v` points into `w`. After
+  `T b <<= p as T`, `p` points into `b`.
+- `for` reads its range's elements at the start of each iteration, and a `[]T` given an array
+  points to them, so changing the array ends them; changing one element does not.
+- A path that may or may not end the storage is a warning, `maybe_freed`: it ended on only some
+  paths; a call was given `@!v` of storage that can move (the call may change it); `x -> d[k]`
+  (the key may be there already); a borrow a call returns (below).
+- A borrow, or a struct holding one, that a call returns may point into any argument given as a
+  borrow, so using it after one of those ends is `maybe_freed`. A function that returns a
+  parameter itself ([Returning a Parameter](#returning-a-parameter)) gives the result exactly that
+  argument's storage, so using it after that ends is an error:
+
+  ```palan
+  func first(@!S s) -> s { }
+  func pick(@!S a, @!S b) -> @!P { return @!a.p; }
+  @!S r;
+  @!P q;
+  {
+      S s;
+      S t;
+      first(@!s) -> r;
+      pick(@!s, @!t) -> q;
+  }
+  int64 n = r.p.x;    // error: 'r' points into 's'
+  q.x -> n;           // warning: 'q' may point into 's' or 't' [maybe_freed]
+  ```
+
+- A call given `@!v` of storage that can move and also a borrow of something inside `v`
+  (`grow(@!v, @!v[0])`) is a warning, `aliased_arg`: the call may move what the second points to.
+- Returning a borrow of the function's own storage (a local variable or a by-value parameter)
+  is an error on every path, and `maybe_freed` on some of them.
 
 ### Restrictions
 
@@ -3040,11 +3164,8 @@ to its storage, so `@s`/`@!s` and `@arr`/`@!arr` borrow it as it is (see
   exception, as a call argument only (`f(@g())`); see
   [Struct types in function signatures](#struct-types-in-function-signatures).
 - `return @x` (or `@x.f`, `@x[i]`) of a function's own variable or by-value parameter is a compile error,
-  as what it points to ends with the function. One reached through a borrow (`@p.f` for `@T p`, a
-  `@T` field) or of a `global` is fine. The same holds for a borrow carried on into a variable, a
-  field, an element, a `for` or `is` binding, or a struct returned by value, when on every path it
-  points to the function's own (`@P b = @loc; return b;`). A borrow a call returns is not
-  checked.
+  as what it points to ends with the function; one reached through a borrow (`@p.f` for `@T p`, a
+  `@T` field) or of a `global` is fine (see [Borrow Lifetimes](#borrow-lifetimes)).
 
 ---
 

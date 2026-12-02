@@ -1,0 +1,16 @@
+type Q { int64 x; };
+type P { Q p; };
+func look(@P p) { }
+[4]&P a;
+P q;
+int64 i = 0;
+int64 j = 1;
+while i < 4 {
+	Q r;
+	r ->> a[j].p;
+	look(@a[j]);
+	P t;
+	t ->> a[i];
+	a[i] ->> q;
+	i + 1 -> i;
+}

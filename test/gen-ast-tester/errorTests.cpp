@@ -595,6 +595,7 @@ TEST(gen_ast_error, missing_semicolon) {
 		{"type X { int32 a\n};\n", ":1:17: "},
 		{"import \"a.pa\"\nint32 x;\n", ":1:14: "},
 		{"type E enum { A, B }\nint32 x;\n", ":1:21: "},
+		{"int32 a = 1\nlink \"m\";\n", ":1:12: "},	// the next statement is an error of its own
 	};
 	for (auto& [src, location] : missing) {
 		cleanTestEnv();

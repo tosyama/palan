@@ -65,6 +65,8 @@ Function definition model
        `ret-type`: a return type written as a bare name that a parameter of the declaration has
      - release - Boolean, true when marked `release`, as the function releasing an opaque type
        (SpecAndDesign.md 3.7; omitted when false)
+     - allow - Warning kind string list from a `#allow` before the function (omitted when none),
+       as on a statement
      - block\* - Block object (function body; see Block object below). Absent for a function a
        `.pai` declares (SpecAndDesign.md 3.7): an exported one, or a type's `->`, which a `.pai`
        writes unexported

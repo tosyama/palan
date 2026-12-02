@@ -545,7 +545,7 @@ alone when they differ, which a three-way comparison cannot use.
   `int64(a) == int64(b)`; no operator is added for it.
 
 **Append operator `<<`.** The function must return `@!T` of its own `T`, so `s << a << b` always
-chains; that it returns `s` itself is a contract the compiler cannot check (doc/Issues.md #1). The
+chains; that it returns `s` itself is checked when it is declared `-> s` (3.13), and a contract otherwise. The
 left operand is what a method-form receiver may be, or a call returning `@!T`: appending to a
 temporary would be lost. `[+]T` gets none for now: `[+]uint8 << "abc"` would not say whether it
 adds one element or the bytes.
@@ -741,128 +741,73 @@ PalanStdLibReference.md states what it does; this section keeps why.
 
 ### 3.13 Memory Safety Checks
 
-PalanReference.md states the rules; this section keeps the design and why.
+PalanReference.md states the rules (Using a Variable After It Is Given Away, Guaranteed Values,
+Borrow Lifetimes, Warnings and `#allow`); this section keeps the design and why.
 
-**Errors and warnings.** What goes wrong on a path the analysis follows is an error, as a use of a
-given-away variable is. What it cannot decide (whether two indices name one element, which of several
-storages a borrow points into, what a call does with what it is given) is a warning, and the program
-builds: rejecting it would take away what C allows. Checking at run time was not taken.
+**Errors and warnings.** What goes wrong on a path the analysis follows is an error; what it cannot
+decide (whether two indices name one element, which of several storages a borrow points into, what a
+call does with what it is given) is a warning, and the program builds: rejecting it would take away
+what C allows. Checking at run time was not taken.
 
-- A warning is not given where the code shows it cannot happen: inside `if x != NULL { }`, `x` is
-  filled. Where nothing can show it, `#allow(<kind>)` before the statement the warning points to
-  silences that kind there; an unknown kind is an error. `#` is used nowhere else, so no word is
-  reserved, and naming the kind keeps the others visible. Not taken: a keyword silencing every
-  warning of a statement; a directive in a comment; a command-line switch per kind, which covers a
-  whole file.
-- Kinds: `maybe_empty` (a value that may be empty is used, or given where `&` is required),
-  `maybe_freed` (a borrow whose storage may be gone is used), `aliased_arg` (a call is given `@!v`
-  and a borrow from inside `v`).
+- A warning is silenced where the code shows it cannot happen (a `NULL` comparison), else by
+  `#allow(<kind>)`. `#` is used nowhere else, so no word is reserved, and naming the kind keeps the
+  others visible. Not taken: a keyword silencing every warning of a statement; a directive in a
+  comment; a command-line switch per kind, which covers a whole file.
 
-**Guaranteed values (`&`).** `&T` is a `T` that holds a value wherever it can be seen from outside the
-code holding it. `T` is a struct, an array (`[n]T`, `[+]T`, `[""]T`) or a union, owned, and `&` can be
-written wherever such a type is: a field, an element (`[n]&T`), a variable, a parameter, a return
-value. A `$T`, a primitive or a borrow cannot take it.
+**Guaranteed values (`&`).** A value without `&` may be empty as before, and nothing is assumed of it
+across a call: the guarantee is the writer's choice, and C's flexibility is kept. Not taken: every
+value non-empty and a mark (`?T`) on those that may be, which would rewrite code taking elements out
+(`xs[i] ->> v`) and, extended to borrows, make every C pointer one to compare before use.
 
-- Without `&`, a value may be empty as before, and nothing is assumed of it across a call: the
-  guarantee is the writer's choice, and C's flexibility is kept. Not taken: every value non-empty and
-  a mark (`?T`) on those that may be, which would rewrite code taking elements out (`xs[i] ->> v`)
-  and, extended to borrows, make every C pointer one to compare before use.
-- A `&` value may be emptied for a while, but filled again before it can be seen from outside:
-  `return`, passing what holds it (or a borrow of that) to a call, or storing (a global too),
-  returning or copying what holds it. A local owner freed at the end of its scope may stay empty, as
-  nothing sees it. A call is assumed to leave a `&` value filled. After an element is emptied by an
-  index known only at run time, no other element of that array is used until it is filled again.
-- `T` to `&T`: an empty value is an error; one known to be filled (just declared, `&` itself, narrowed
-  by a `NULL` comparison) is given; any other (a parameter or return value without `&`, a field or
-  element without `&` reached through a borrow or after a call) is `maybe_empty`. `&T` to `T` is
-  always allowed. A writable borrow without the `&` of the elements it reaches (`@![4]P` of
-  `[4]&P`) may empty them, so they are `maybe_empty` after it is given or stored; one with it
-  (`@![4]&P`) keeps them filled.
+- The deadline is "before it can be seen from outside", not "before the function returns": a local
+  owner freed at the end of its scope may stay empty, as nothing sees it.
 - `&` is written as C++ writes a reference that cannot be null; `!` would read as `@!`, and `+` as
-  `[+]`. It is a promise about what holds a value (a variable, field, element, parameter or return
-  value), not about a value read from it, which may be empty for a while: whether that is filled is
-  followed by the analysis, as C drops `const` from a value read. So palan-sa keeps the levels
-  marked `&` beside each declaration's type, which stays the one representation of the layout,
-  ownership and permissions compared everywhere, and `&` does not tell overloads apart (`f(P)` and
-  `f(&P)` are one function). Not taken: `&` in palan-sa's types, which would make every comparison
-  of them ignore it.
-- `&` on a borrow (`@&T`, never `NULL`) is left for later (doc/Issues.md).
+  `[+]`.
+- It is a promise about what holds a value, not about a value read from it, which may be empty for a
+  while, as C drops `const` from a value read. So palan-sa keeps the levels marked `&` beside each
+  declaration's type (`given_.written`, `FieldLayout::written`), which stays the one representation
+  of layout, ownership and permissions compared everywhere. Not taken: `&` in palan-sa's types,
+  which would make every comparison of them ignore it.
+- A writable borrow without the elements' `&` is allowed and warned after, as matching the inner
+  levels would be C's `T**` to `const T**` rule, rejecting what is only undecided.
 
-**Paths.** A give is followed per path: a variable followed by fields and indices, a variable being the
-path of length 0, so one analysis serves both. Two paths are the same when their fields and constant
-indices are, and their index variables are and are not written in between. A give or a fill of a path
-does the same to the paths below it; filling one below does not fill it. Using a path emptied on a
-path of control the analysis follows is an error; one that may be the same as an emptied one (`a[j]`
-after `a[i] ->> v`) is `maybe_empty`, or an error for a `&` element. A `for` index is never written
-in the body and differs in each iteration, so `a[i]` emptied in one iteration is not the `a[i]` of the
-next: a `for` giving each element away is not warned, a `while` doing it is.
+**Paths.** A give is followed per path, a variable being the path of length 0, so one analysis serves
+variables, fields and elements. A `for` index differs in each iteration, so a `for` giving each element
+away is not warned and needs no `#allow`.
 
-- Giving away through a borrow (`b.p ->> q` with `@!S b`) is allowed, to take a value out and put
-  another in. For a field without `&`, nothing is checked when the borrow is let go, and the caller
-  assumes nothing of it after the call. Not taken: forbidding it; treating every field of `s` as
-  possibly empty after `@!s` is passed, which would warn at nearly every use.
-- Until borrows carry their origins, what is below `X` is not known after `@!X` is given to a call,
-  nor below a variable at all once a writable borrow of it is stored: either may be filled through
-  the borrow. A borrow variable's own paths (`b.p`) are followed as any variable's. In a statement,
-  what it gives takes effect before what it stores (`p.a ->> grow() ->> p.a`), and that before
-  what a call it lends `@!X` to may fill (`h.own ->> ps[steal(@!h)]`).
-- Inside `if x != NULL { }`, or the `else` of `if x == NULL`, `x` is filled, as the code shows; an
-  early `return` in `if x == NULL { }` leaves it filled after the `if`.
+- Giving away through a borrow (`b.p ->> q`) is allowed, to take a value out and put another in. Not
+  taken: forbidding it; treating every field of `s` as possibly empty after `@!s` is passed, which
+  would warn at nearly every use.
+- In a statement, what it gives takes effect before what it stores (`p.a ->> grow() ->> p.a`), and
+  that before what a call it lends `@!X` to may fill (`h.own ->> ps[steal(@!h)]`).
 
-**Origins.** A borrow, and a struct holding one, carries the set of storages it may point into: a
-variable or a path below it, a parameter, a temporary, or a global. Assigning it, storing it into a
-field, `as`, an `is` binding and a `for` variable carry the set on. An origin ends at the end of its
-scope, at `push` and `resize` (for a borrow of an element), when a dictionary's key is added or
-removed, when a union's variant changes, and when it is given away or overwritten. Using a borrow
-after all of its origins have ended on a path is an error; after some of them, `maybe_freed`.
+**Origins.** A borrow, and a struct holding one, carries the set of storages it may point into,
+recorded by its holder's path in the flow that follows gives, so branches and loops join the sets as
+they join gives and a loop is still analyzed once.
 
-- Origins are followed in the pass that follows gives, so a loop is still analyzed once. Not taken:
-  lifetimes written in the program, or forbidding changes while a borrow lives, as Rust does;
-  following only what outlives its storage and leaving changes for later, which would rebuild the
-  origins then; counting borrows at run time.
-- The checks that exist (a borrow of the function's own storage returned, a borrow of a temporary
-  escaping, and the like) are decided from origins, so one representation serves them all.
-- What holds borrows is recorded by its path, in the flow that follows gives, so branches and loops
-  join the sets as they join gives. A store into an element at an index known only at run time adds
-  candidates to its array's.
-- An origin that ends is kept as freed, so a later variable of the same name is not taken for it,
-  and joining a path where it ended with one where it did not leaves both. A use in a loop is
-  checked again when the loop ends, against what its iterations leave; a borrow made again before
-  its use in each iteration is not.
-- A temporary ends with its statement. Storing a borrow that may point into one is decided where it
-  is used, as any origin is, so a `-> a` function given it is an error there and any other call a
-  `maybe_freed`. A value the rest of the same statement uses (a field read through it, a value
-  pinned for a later part) stays an error where it is made, as the temporary is released once that
-  value is evaluated.
-- A borrow viewed as an owner (`T b <<= p as T`) points into `b` from then on.
-- A change ends what is below the storage it changes; a borrow of the storage itself (`@!v`) stays.
-  `push`, `resize`, `pop`, `remove` and `clear` do it, and so does a store: a copy into a `[+]T`
-  moves its elements once it grows past its room and frees the ones it drops, a union's contents
-  are freed when its variant changes, and `->>` frees what the target held. That a copy sometimes
-  stays in place is the allocator's doing, not a promise. A call given `@!v` of storage that can
-  move, and `x -> d[k]` (k may be there already), may do it.
-- Below a borrow, a path goes on where it points: `@!q[0]` with `q = @!v` points into `v[0]`, and
-  an `is` binding into the variant below its union. A `for` reads its range's values at the head of
-  each iteration, and a `[]T` given an array points to them; they are below the array as a whole,
-  so changing it ends them and changing an element does not.
-- Giving storage away does not move it: what pointed into it points into the target, or may be
-  freed when the target is not followed (a call).
-- A value returned is used after the function's own storage ends: on every path an error, on some
-  of them or only as a candidate `maybe_freed`.
+- Not taken: lifetimes written in the program, or forbidding changes while a borrow lives, as Rust
+  does; following only what outlives its storage and leaving changes for later, which would rebuild
+  the origins then; counting borrows at run time.
+- The checks that existed (a borrow of the function's own storage returned, a borrow of a temporary
+  escaping) are decided from origins, so one representation serves them all.
+- An origin that ends is kept as ended, so a later variable of the same name is not taken for it,
+  and joining a path where it ended with one where it did not gives a warning.
+- Storing a borrow that may point into a temporary is decided where it is used, as any origin is.
+  A value the rest of the same statement uses stays an error where it is made, as the temporary is
+  released once that value is evaluated.
+- A borrow viewed as an owner (`T b <<= p as T`) points into `b`: `b` is the owner, and the other way
+  round could not say that `p` dangles once `b` is freed.
+- A copy into storage that can move ends what is below it: that the copy sometimes stays in place
+  is the allocator's doing, not a promise. Giving storage away does not move it, so what pointed
+  into it points into the target. Not taken: ending it at the give, which would reject safe uses
+  while the target lives.
 
 **Across calls.** A caller sees only declarations: an imported module's bodies are not analyzed with
-it, a `.pai` has none, and circular imports leave no order to analyze them in. A function returning a
-parameter itself names it as its return value (`func f(@!S s) -> s { }`), looked up among the
-parameters before the types. The body returns it implicitly and cannot give it away. The result's
-origins are that argument's, so using it after they end is an error, and the declaration carries this
-into a `.pai` unchanged. Any other borrow, or struct holding one, that a Palan or C function returns
-may point into any argument given as a borrow, and using it after one of those ends is
-`maybe_freed`. Not taken: inferring it from the body, which a caller in another module cannot see; a
-lifetime naming the parameter (`-> @P from a`).
+it, a `.pai` has none, and circular imports leave no order to analyze them in. So a function returning
+a parameter itself declares it (`-> a`), and the declaration carries this into a `.pai` unchanged; any
+other returned borrow is a candidate of every borrowed argument. Not taken: inferring it from the
+body; a lifetime naming the parameter (`-> @P from a`).
 
-- A call given `@!v` of a type whose storage can move (`[+]T`, `[""]T`, a union, or a struct owning
-  one) and also a borrow from inside `v` is `aliased_arg`: the callee may move what the second points
-  into, but need not.
 - The name is told from a type by the parameters of the same declaration alone, so gen-ast records
   it (`ret-param`) and palan-sa gives the function that parameter's type as its return type. As a
   named return, the body writes only `return;`; a borrow parameter is not rebound, as the result

@@ -671,6 +671,8 @@ TEST(sa_error, guaranteed_left_empty)
 		{"error_1476_guaranteed_elem_maybe.pa", ":6:11:" + maybe("x.slots[i]")},
 		{"error_1477_guaranteed_elem_const.pa", ":6:11:" + maybe("x.slots[i]")},
 		{"error_1478_guaranteed_elem_pass.pa", ":6:4:" + left("a[i]")},
+		// a[j] is used after something below it is filled, so only the next iteration reaches its use.
+		{"error_1512_guaranteed_elem_next_iteration.pa", ":10:8:" + maybe("a[i]")},
 		// Giving '&' an empty value is a use of it.
 		{"error_1479_guaranteed_param_given.pa",
 		 ":5:3: error: 'q' was given away and is NULL here; fill it with '->>' before using it."},

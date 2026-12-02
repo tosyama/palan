@@ -790,17 +790,7 @@ void PlnSemanticAnalyzer::checkSeenFilled(const string& path, const json& locNod
 // The caller sees what it lent the function, and the named return values.
 void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode)
 {
-	for (auto& name : given_.seenAtExit) {
-		checkSeenFilled(name, locNode);
-		json id = {{"expr-type","id"},{"name",name}};
-		if (given_.flow.reachable && writtenTypeAt(id).value("guaranteed", false)) {
-			optional<GivenPath> p = givenPath(id);
-			auto st = p ? given_.flow.paths.find(p->key) : given_.flow.paths.end();
-			if (st != given_.flow.paths.end() && st->second.maybe)
-				warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeEmptyGuarantee,
-					typeDisplayName(writtenTypeAt(id))));
-		}
-	}
+	for (auto& name : given_.seenAtExit) checkSeenFilled(name, locNode);
 }
 
 // The type written for a local location, with its '&' marks; an empty object
