@@ -1,8 +1,10 @@
 palan (0.3.1-1) noble; urgency=medium
 
   * Check borrow lifetimes and uses of given-away fields and elements.
+  * Report a missing ';' as such.
+  * Loop over a dictionary's keys alone with 'for k in keys(@d)'.
 
- -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Mon, 30 Nov 2026 12:00:00 +0000
+ -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Wed, 02 Dec 2026 23:50:55 +0000
 
 palan (0.3.0-1) noble; urgency=medium
 
