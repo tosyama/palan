@@ -294,9 +294,10 @@ enum PlnSaMessageCode {
 class PlnSaMessage
 {
 public:
-	static string getMessage(PlnSaMessageCode msg_code,
-	                         string arg1="\x01", string arg2="\x01",
-	                         string arg3="\x01");
+	// A default argument is built at each call, and its exception path is counted here.
+	static string getMessage(PlnSaMessageCode msg_code, // LCOV_EXCL_BR_LINE
+	                         string arg1="\x01", string arg2="\x01", // LCOV_EXCL_BR_LINE
+	                         string arg3="\x01"); // LCOV_EXCL_BR_LINE
 	// The program-wide name of a Palan struct/enum; seq is a block's order, 0
 	// at the top level. A message shows it as written.
 	static string typeIdentity(const string& moduleId, int seq, const string& name);
