@@ -818,9 +818,11 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 	if (sa_expr.contains("value-type") && sa_expr["value-type"].value("type-kind","") == "pntr")
 		sa_expr["category"] = "expiring";
 	markStructRet(sa_expr, expr);
+	vector<set<Origin>> argOrigins;
 	sa_expr["args"] = analyzedArgs
-		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName, writtenParamsOf(def))
-		: saCallArgs(expr, expr["args"], def["parameters"], callee.isC, writtenName, writtenParamsOf(def));
+		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName, writtenParamsOf(def), &argOrigins)
+		: saCallArgs(expr, expr["args"], def["parameters"], callee.isC, writtenName, writtenParamsOf(def), &argOrigins);
+	keepResultOrigins(sa_expr, def["parameters"], def.value("ret-param", ""), argOrigins);
 	if (def.value("inline", false)) return arrLenOf(sa_expr["args"][0], expr);
 	// A builtin's generated function also takes the lengths the element's type gives.
 	if (def.contains("len-args"))
@@ -977,7 +979,9 @@ json PlnSemanticAnalyzer::sa_expr_call_ptr(const json& expr, json callee, const 
 		sa_expr["value-type"] = func["ret-type"];
 	if (isOwnedBlock(func["ret-type"])) sa_expr["category"] = "expiring";
 	markStructRet(sa_expr, expr);
-	sa_expr["args"] = saCallArgs(expr, expr["args"], func["parameters"], false, funcName);
+	vector<set<Origin>> argOrigins;
+	sa_expr["args"] = saCallArgs(expr, expr["args"], func["parameters"], false, funcName, nullptr, &argOrigins);
+	keepResultOrigins(sa_expr, func["parameters"], "", argOrigins);
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE
 
@@ -1145,7 +1149,8 @@ json PlnSemanticAnalyzer::sa_expr_call(const json& expr)
 // only part of this loop, silently dropping variadic promotion for an
 // aliased call like `S.printf("%f\n", someFlo32)`.
 json PlnSemanticAnalyzer::saCallArgs(const json& locNode, const json& args, const json& funcParams,
-                                      bool isCFunc, const string& funcName, const json* writtenParams)
+                                      bool isCFunc, const string& funcName, const json* writtenParams,
+                                      vector<set<Origin>>* argOrigins)
 {
 	checkSpreadPlace(locNode, args, funcParams, funcName);
 	bool isVariadic = palanVariadicParam(funcParams) || isCVariadicSig(funcParams);
@@ -1163,7 +1168,7 @@ json PlnSemanticAnalyzer::saCallArgs(const json& locNode, const json& args, cons
 	} // LCOV_EXCL_LINE -- only cleanup skipped by exit(1) is attributed here
 
 	vector<CallArg> callArgs = analyzeCallArgs(args);
-	return bindCallArgs(locNode, callArgs, funcParams, isCFunc, funcName, writtenParams);
+	return bindCallArgs(locNode, callArgs, funcParams, isCFunc, funcName, writtenParams, argOrigins);
 }
 
 // Analyzes the arguments, left to right, before any parameter is known.
@@ -1445,8 +1450,14 @@ void PlnSemanticAnalyzer::checkGivenOwners(const json& locNode, const vector<jso
 // argument is analyzed now with its parameter's type, then each is checked
 // and converted.
 json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& args, const json& funcParams,
-                                        bool isCFunc, const string& funcName, const json* writtenParams)
+                                        bool isCFunc, const string& funcName, const json* writtenParams,
+                                        vector<set<Origin>>* argOrigins)
 {
+	// By argument: what the borrows it gives may point into.
+	auto noteArgOrigins = [&](const json* paramVT, const json& argAst, const json& saArg) {
+		if (argOrigins)
+			argOrigins->push_back(paramVT && mayHoldBorrow(*paramVT) ? argOriginsOf(argAst, saArg) : set<Origin>{});
+	};
 	auto writtenParam = [&](size_t i) {
 		return writtenParams && i < writtenParams->size() ? (*writtenParams)[i] : json::object();
 	};
@@ -1472,6 +1483,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		if (ca.spread) {
 			argAsts.push_back(ca.ast);
 			saArgs.push_back(spreadArrayArg(locNode, ca, elemParam["var-type"], spreadCount));
+			noteArgOrigins(nullptr, ca.ast, saArgs.back());
 			continue;
 		}
 		const json* param = argIdx < fixedCount ? &funcParams[argIdx] : palanVariadic ? &elemParam : nullptr;
@@ -1497,6 +1509,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		if (ownedParam) {
 			checkGuaranteedGiven(writtenParam(argIdx), arg, locNode);
 			saArgs.push_back(ownedBlockArg(locNode, arg, ca, *param, argIdx, funcName));
+			noteArgOrigins(paramVT, argAst, saArgs.back());
 			continue;
 		}
 		// A returned value chained as '@v' is borrowed as it was analyzed: an
@@ -1548,9 +1561,11 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 				}
 			}
 		}
+		noteArgOrigins(paramVT, argAst, saArg);
 		saArgs.push_back(saArg);
 	}
 	checkGivenOwners(locNode, argAsts, saArgs);
+	if (argOrigins) checkAliasedArgs(locNode, argAsts, saArgs, *argOrigins);
 	if (!spreadCount.is_null()) {
 		saArgs.push_back(move(spreadCount));
 	} else if (palanVariadic) {

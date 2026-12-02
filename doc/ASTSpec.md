@@ -39,6 +39,7 @@ An exported type is not listed here: its `struct-def`/`type-alias`/`enum-def` st
 - parameters\* - Parameter list
 - ret-type - Return variable type (single-return; omitted for void and multi-return)
 - rets - Return value list (multi-return; omitted for single-return and void)
+- ret-param - Name of the parameter returned itself (as in the Function definition model)
 - syscall-number - Expression node (see Function definition model below; func-type "syscall" only)
 
 AST model
@@ -60,6 +61,8 @@ Function definition model
      - parameters\* - Parameter list (Palan parameter, see below; empty array when no parameters)
      - ret-type - Return variable type (unnamed single return only; omitted for void and named returns)
      - rets - Named return list (Palan parameter, see below; omitted for an unnamed return and void)
+     - ret-param - Name of the parameter the function returns itself (`-> a`), in place of
+       `ret-type`: a return type written as a bare name that a parameter of the declaration has
      - release - Boolean, true when marked `release`, as the function releasing an opaque type
        (SpecAndDesign.md 3.7; omitted when false)
      - block\* - Block object (function body; see Block object below). Absent for a function a

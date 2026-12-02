@@ -1430,6 +1430,23 @@ TEST(gen_ast, guaranteed_type) {
 	EXPECT_EQ(f["ret-type"], p);
 }
 
+// A return written as a parameter's name returns that parameter, before any type of the name.
+TEST(gen_ast, ret_param) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/178_ret_param.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json ast = json::parse(output)["ast"];
+	const json& f = ast["functions"];
+	ASSERT_EQ(f.size(), 4u);
+	EXPECT_EQ(f[0]["ret-param"], "p");
+	EXPECT_FALSE(f[0].contains("ret-type"));
+	EXPECT_EQ(f[1]["ret-param"], "P");
+	EXPECT_EQ(f[2]["ret-type"]["type-name"], "P");
+	EXPECT_FALSE(f[2].contains("ret-param"));
+	EXPECT_EQ(f[3]["ret-type"]["guaranteed"], true);
+	EXPECT_FALSE(f[3].contains("ret-param"));
+}
+
 TEST(gen_ast, empty_dict_lit) {
 	cleanTestEnv();
 	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/170_empty_dict_lit.pa");

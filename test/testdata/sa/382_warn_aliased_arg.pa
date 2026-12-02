@@ -1,0 +1,4 @@
+type P { int64 x; };
+func f(@![+]P v, @!P e) { }
+[+]P v; P t; v.push(t);
+f(@!v, @!v[0]);

@@ -475,6 +475,7 @@ class PlnSemanticAnalyzer {
 
 	void        declareVar(const string& name, const json& type, const json* loc_node = nullptr);
 	const json* findVar(const string& name) const;
+	bool isRetParam(const string& name) const;
 	// findVar, or else a C global, which the current function then binds.
 	// `use` is false only for the variable `->>` fills.
 	const json* lookupVar(const string& name, const json& locNode, bool use = true);
@@ -496,6 +497,13 @@ class PlnSemanticAnalyzer {
 	optional<GivenPath> givenPath(const json& location, bool untracked = false);
 	bool        mayHoldBorrow(const json& vt) const;
 	static set<Origin> resultOrigins(const json& sa);
+	static set<Origin> keptOrigins(const json& call);
+	set<Origin> argOriginsOf(const json& argAst, const json& saArg);
+	bool        storageMayMove(const json& vt) const;
+	void        checkAliasedArgs(const json& locNode, const vector<json>& argAsts, const json& saArgs,
+	                             const vector<set<Origin>>& argOrigins);
+	void        keepResultOrigins(json& call, const json& params, const string& retParam,
+	                              const vector<set<Origin>>& argOrigins) const;
 	set<Origin> originsOf(const json& ast, const json* sa, bool copied = false);
 	set<Origin> storageOrigins(const json& location);
 	set<Origin> valueOrigins(const json& location, bool copied = false);
@@ -708,7 +716,8 @@ class PlnSemanticAnalyzer {
 	json tappleCallExpr(const json& stmt);
 	// Analyze a call's argument list against the callee's parameter list.
 	json saCallArgs(const json& locNode, const json& args, const json& funcParams,
-	                bool isCFunc, const string& funcName, const json* writtenParams = nullptr);
+	                bool isCFunc, const string& funcName, const json* writtenParams = nullptr,
+	                vector<set<Origin>>* argOrigins = nullptr);
 	bool takesExpectedType(const json& expr);
 	json knownValueType(const json& expr);
 	vector<CallArg> analyzeCallArgs(const json& args);
@@ -722,7 +731,8 @@ class PlnSemanticAnalyzer {
 	void checkSpreadPlace(const json& locNode, const json& args, const json& funcParams, const string& funcName);
 	json spreadArrayArg(const json& locNode, CallArg& ca, const json& elemVT, json& count);
 	json bindCallArgs(const json& locNode, vector<CallArg>& args, const json& funcParams,
-	                  bool isCFunc, const string& funcName, const json* writtenParams = nullptr);
+	                  bool isCFunc, const string& funcName, const json* writtenParams = nullptr,
+	                  vector<set<Origin>>* argOrigins = nullptr);
 	[[noreturn]] void reportDiag(const json& locNode, const SaDiag& diag) const;
 	optional<SaDiag> ptrPermissionMismatch(const json& from, const json& to);
 	void checkPtrPermission(const json& locNode, const json& from, const json& to);
@@ -1066,7 +1076,7 @@ class PlnSemanticAnalyzer {
 	json takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre);
 	// `value ->> target`: releases what target holds, stores, and resets the source.
 	json transferStmts(const json& stmt, json targetRelease, json store, const json& value);
-	void checkReturnedOrigins(const json& stmt, const json& valueAst);
+	void checkReturnedOrigins(const json& stmt, const json& valueAst, const json* saValue = nullptr);
 	json sa_return_stmt(const json& stmt);
 	json bindReturnValueToTemp(const json& stmt, json& ret);
 	json bindReturnLit(json& stmt);

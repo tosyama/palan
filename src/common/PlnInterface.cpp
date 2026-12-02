@@ -171,6 +171,7 @@ string Writer::funcDecl(const json& f, bool exported) const
 		+ "(" + vars(f, f["parameters"], false) + ")";
 	if (f.contains("rets")) s += " -> " + vars(f, f["rets"], true);
 	else if (f.contains("ret-type")) s += " -> " + type(f["ret-type"]);
+	else if (f.contains("ret-param")) s += " -> " + f["ret-param"].get<string>();
 	if (isSyscall) s += " = " + expr(f["syscall-number"]);
 	if (f.value("release", false)) s += " release";
 	return s + ";\n";

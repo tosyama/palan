@@ -275,9 +275,14 @@ enum PlnSaMessageCode {
 	E_GuaranteedLeftEmpty,	// arg1: path given away
 	E_GuaranteedMaybeGiven,	// arg1: path given away
 	E_UnknownWarningKind,	// arg1: kind written in '#allow'
+	E_RetParamVariadic,	// arg1: parameter name
+	E_RetParamBareReturn,	// arg1: parameter name
+	E_RetParamGiven,	// arg1: parameter name
+	E_RetParamRebound,	// arg1: parameter name
 	W_MaybeGivenElem,	// arg1: path given away
 	W_MaybeEmptyGuarantee,	// arg1: '&' type display name
 	W_MaybeEmptyLent,	// arg1: path lent
+	W_AliasedArg,	// arg1: the argument lent '@!', arg2: the argument from inside it
 };
 
 class PlnSaMessage

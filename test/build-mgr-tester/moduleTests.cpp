@@ -1021,6 +1021,22 @@ TEST(build_mgr, lib_parameter_defaults) {
 		"export func put(@!Box b, int32 v = K * 10, Mode m = Mode.Slow, @[]uint8 tag = \"none\");\n");
 }
 
+// A function returning its parameter says so in the interface, as written.
+TEST(build_mgr, lib_ret_param) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(libBuild("ret_param.pa")), "");
+	EXPECT_EQ(fileText(string(libOut) + "demo/ret_param.pai"),
+		"library demo;\nbuilt \"" PALAN_VERSION "\";\ntarget \"" PALAN_TARGET "\";\n"
+		"export type P {\n\tint64 x;\n};\n"
+		"export func set(@!P p, int64 x) -> p;\n"
+		"export func keep(P p) -> p;\n");
+}
+
+// An owned parameter returned itself goes back to the caller, not freed by the function.
+TEST(build_mgr, ret_param_mtrace) {
+	expectMtraceRun("488_ret_param_mtrace", "2 3 2 3 4\n", 5);
+}
+
 TEST(build_mgr, lib_library_module_has_its_own_allocators) {
 	expectMtraceRun("398_library_allocators", "1 3\n", 13);
 	string dir = fs::weakly_canonical("../test/testdata/build-mgr").string();

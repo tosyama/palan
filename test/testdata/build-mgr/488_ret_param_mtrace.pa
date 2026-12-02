@@ -1,0 +1,18 @@
+import "lib_build/ret_param.pa" as R;
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+func grow([+]int64 v, int64 n) -> v {
+	if n < 0 { return; }
+	v.push(n);
+}
+mtrace();
+{
+	R.P t;
+	@!R.P q = R.set(R.set(@!t, 1), 2);
+	R.P k = R.keep(t);
+	[+]int64 a;
+	grow(a>>, 3) ->> a;
+	grow(a>>, -1) ->> a;
+	grow(a>>, 4) ->> a;
+	printf("%ld %ld %ld %ld %ld\n", q.x, k.x, len(@a), a[0], a[1]);
+}

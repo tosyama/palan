@@ -1,0 +1,4 @@
+library demo;
+export type P { int64 x; };
+export func set(@!P p, int64 x) -> p { x -> p.x; }
+export func keep(P p) -> p { p.x + 1 -> p.x; }

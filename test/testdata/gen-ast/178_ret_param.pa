@@ -1,0 +1,4 @@
+func set(@!P p, int64 x) -> p { x -> p.x; }
+func same(@P P) -> P { }
+func other(@P p) -> P { }
+func marked(P p) -> &p { }

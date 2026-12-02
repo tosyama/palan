@@ -401,6 +401,17 @@ struct BodyList {
 			fn["rets"] = rejectUnimplemented(ret["rets"].get<vector<json>>());
 		else if (ret.contains("ret-type"))
 			fn["ret-type"] = ret["ret-type"];
+		// A name is a parameter before it is a type (`-> a` returns parameter a).
+		if (fn.contains("ret-type") && fn["func-type"] == "palan") {
+			const json& rt = fn["ret-type"];
+			bool bare = rt.value("type-kind", "") == "prim" && !rt.contains("guaranteed");
+			for (auto& p : fn["parameters"])
+				if (bare && p.value("name", "") == rt["type-name"].get<string>()) {
+					fn["ret-param"] = p["name"];
+					fn.erase("ret-type");
+					break;
+				}
+		}
 		if (release) fn["release"] = true;
 		LOC(fn, loc); // LCOV_EXCL_BR_LINE
 		if (exported) {

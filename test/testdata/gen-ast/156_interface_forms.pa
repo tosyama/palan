@@ -41,3 +41,4 @@ export type Kept = opaque;
 type Hidden = opaque;
 export func done(Kept k) release;
 export func forms([]$[4]int32 a, []int32 b, @[A]int32 c) -> @!Forms;
+export func set(@!Forms Forms, int32 x) -> Forms;

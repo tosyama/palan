@@ -1050,6 +1050,15 @@ json PlnSemanticAnalyzer::resolveSigTypes(const json& f) const
 		for (auto& r : sig["rets"])
 			r["var-type"] = resolveKnownType(f, r["var-type"]);
 	if (sig.contains("ret-type")) sig["ret-type"] = resolveKnownType(f, sig["ret-type"]);
+	if (sig.contains("ret-param"))
+		for (auto& p : sig["parameters"])
+			if (p["name"] == sig["ret-param"]) {
+				if (isVariadicAstType(p["var-type"])) {
+					cerr << locPrefix(f) << PlnSaMessage::getMessage(E_RetParamVariadic, p["name"].get<string>()) << endl;
+					exit(1);
+				}
+				sig["ret-type"] = p["var-type"];
+			}
 	return sig;
 }
 
@@ -1524,6 +1533,13 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	for (auto& lib : linkLibs_) sa["libs"].push_back(lib);
 	for (auto& obj : linkObjs_) sa["objs"].push_back(obj);
 	leaveScope();
+	// What a call keeps for the analysis (keepResultOrigins) is not for codegen.
+	function<void(json&)> strip = [&](json& j) {
+		if (j.is_object()) j.erase("_origins");
+		if (j.is_structured())
+			for (auto& v : j) strip(v);
+	};
+	strip(sa);
 }
 
 const json& PlnSemanticAnalyzer::result()

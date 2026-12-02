@@ -1217,6 +1217,28 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "unknown warning kind '" + arg1 + "' in '#allow': the kinds are maybe_empty, maybe_freed "
 			       "and aliased_arg.";
 
+		case E_RetParamVariadic:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'-> " + arg1 + "': a variadic parameter cannot be returned itself.";
+
+		case E_RetParamBareReturn:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "a function declared '-> " + arg1 + "' returns '" + arg1 + "'; write 'return;'.";
+
+		case E_RetParamGiven:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' cannot be given away: the function is declared '-> " + arg1 + "' and returns it.";
+
+		case E_RetParamRebound:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' cannot be rebound: the function is declared '-> " + arg1
+			       + "' and returns what it was given.";
+
+		case W_AliasedArg:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the call is given '" + arg1 + "' and '" + arg2 + "', which points inside it, "
+			       "so it may move what '" + arg2 + "' points to.";
+
 		case W_MaybeGivenElem:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "this may be '" + arg1 + "', which was given away and is NULL until filled with '->>'.";

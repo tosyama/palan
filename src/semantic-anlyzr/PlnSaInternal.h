@@ -438,21 +438,6 @@ inline bool returnsBorrow(const json& call)
 			retBorrow = retBorrow || isPtrBorrow(t);
 	return retBorrow;
 }
-// A call returning a borrow that may point to a temp struct given as one of its
-// arguments, directly or through a nested call of the same kind. A temp holding
-// a call (a chained call's return values) may hold the temps it was given.
-inline bool holdsCallTemps(const json& v)
-{
-	string et = v.value("expr-type", "");
-	if (et == "temp")
-		return v["value"].value("expr-type", "") == "call" && returnsBorrow(v["value"]);
-	if (et != "call" || !v.contains("args") || !returnsBorrow(v))
-		return false;
-	for (auto& a : v["args"])
-		if (a.value("expr-type", "") == "temp" || holdsCallTemps(a))
-			return true;
-	return false;
-}
 // An assignment node: a statement, or the value of another assignment or of a
 // chained call when the assignments chain.
 inline bool isStoreStmt(const json& e)

@@ -1076,6 +1076,57 @@ TEST(sa_error, return_own_borrow_held)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+TEST(sa_error, ret_param)
+{
+	const pair<string, string> cases[] = {
+		{"error_1488_ret_param_return_value.pa", ":2:22: error: a function declared '-> p' returns 'p'; write 'return;'."},
+		{"error_1489_ret_param_given.pa", ":2:25: error: 'p' cannot be given away: the function is declared '-> p' and returns it."},
+		{"error_1490_ret_param_given_arg.pa", ":3:25: error: 'p' cannot be given away: the function is declared '-> p' and returns it."},
+		{"error_1491_ret_param_rebound.pa", ":2:29: error: 'p' cannot be rebound: the function is declared '-> p' and returns what it was given."},
+		{"error_1492_ret_param_variadic.pa", ":1:1: error: '-> v': a variadic parameter cannot be returned itself."},
+		// The result points where its argument does.
+		{"error_1493_return_ret_param_own.pa", ":3:25: error: a borrow of the storage of 'loc' cannot be returned; it ends with the function."},
+		{"error_1494_ret_param_temp.pa", ":4:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	json sa = run_sa("../test/testdata/sa/381_ret_param.pa");
+	ASSERT_TRUE(sa.contains("functions"));
+	for (auto& fn : sa["functions"])
+		EXPECT_FALSE(fn.contains("ret-param")) << fn["name"];
+	EXPECT_EQ(sa.dump().find("_origins"), string::npos);
+}
+
+TEST(sa, aliased_arg_warning)
+{
+	auto warning = [](const string& at, const string& lent, const string& inside) {
+		return at + ": warning: the call is given '" + lent + "' and '" + inside + "', which points inside it, "
+		       "so it may move what '" + inside + "' points to. [aliased_arg]";
+	};
+	const pair<string, string> cases[] = {
+		{"382_warn_aliased_arg.pa", warning(":4:1", "@!v", "@!v[0]")},
+		{"383_warn_aliased_arg_owner.pa", warning(":5:1", "@!s", "@s.ps[0]")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_EQ(sa.rfind(":", 0), 0u) << file << ": " << sa;
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/384_aliased_arg_silenced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 TEST(sa_error, frame_var)
 {
 	const pair<string, string> cases[] = {
