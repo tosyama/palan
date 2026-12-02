@@ -10,13 +10,13 @@ This document specifies the goals, scope, architecture, and requirements for the
 version: 0.3.1 — memory safety checks
 
 - palan-sa follows what a borrow points into and reports a use after that storage is freed, moved
-  or changed (3.13, doc/Issues.md #1).
-- A field or element given away is followed by its path, as a variable is (3.13, doc/Issues.md #3).
+  or changed (3.13).
+- A field or element given away is followed by its path, as a variable is (3.13).
 - A type marked `&` holds a value wherever it can be seen from outside (3.13).
 - What palan-sa cannot decide is a warning, which `#allow(<kind>)` silences (3.13, 5.2).
 - A missing `;` is reported as such (3.2).
 
-Out of scope: `&` on a borrow; checks at run time; doc/Issues.md #5.
+Out of scope: `&` on a borrow; checks at run time; doc/Issues.md #4.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -421,7 +421,7 @@ its layout or its module.
   neither the release function nor the user checks for one.
 - Not taken: rejecting a value not explicitly closed (a linear type), which the flow analysis of
   given-away variables (4) could find for a variable but not for fields and elements (doc/Issues.md
-  #3); a borrowed handle only, released explicitly as C's `DIR`, which leaves the user to free.
+  #1); a borrowed handle only, released explicitly as C's `DIR`, which leaves the user to free.
 
 **Module initialization.** Every module has a hidden function `<module>..init`, which no written
 function's symbol can be (theirs end in a parameter list or `.v`), not written in a `.pai`. It calls
@@ -642,7 +642,7 @@ and are reached by a scan, since that is what a text type means by a position, r
 - The functions changing `s` return `@!utf8` because each was decided to chain; it is not a rule of
   the library. A character is not appended with `<<`, since `s << n` for an integer would do it.
 - Left out: functions doing what a shorter form does (`isEmpty`, `clear`), `trimStart`/`trimEnd`, a
-  copying or counted `replace`, case mapping and normalization (Unicode data, doc/Issues.md #4),
+  copying or counted `replace`, case mapping and normalization (Unicode data, doc/Issues.md #3),
   conversion with numbers (a formatting module's, such as `std/fmt`), compound assignment, `[]`
   indexing.
 
