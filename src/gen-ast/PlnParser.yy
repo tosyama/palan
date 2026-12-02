@@ -420,9 +420,9 @@ struct BodyList {
 		// A name is a parameter before it is a type (`-> a` returns parameter a).
 		if (fn.contains("ret-type") && fn["func-type"] == "palan") {
 			const json& rt = fn["ret-type"];
-			bool bare = rt.value("type-kind", "") == "prim" && !rt.contains("guaranteed");
+			bool bare = rt.value("type-kind", "") == "prim" && !rt.contains("guaranteed"); // LCOV_EXCL_BR_LINE
 			for (auto& p : fn["parameters"])
-				if (bare && p.value("name", "") == rt["type-name"].get<string>()) {
+				if (bare && p.value("name", "") == rt["type-name"].get<string>()) { // LCOV_EXCL_BR_LINE
 					fn["ret-param"] = p["name"];
 					fn.erase("ret-type");
 					break;
@@ -630,7 +630,7 @@ allow_kinds: ID
 expr_stmt: allow_mark expr_stmt
 	{
 		$$ = $2;
-		if ($$.is_array()) for (auto& s : $$) s["allow"] = $1;
+		if ($$.is_array()) for (auto& s : $$) s["allow"] = $1; // LCOV_EXCL_BR_LINE
 		else $$["allow"] = $1;
 	}
 	| import

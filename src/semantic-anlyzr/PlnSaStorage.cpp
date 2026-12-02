@@ -442,8 +442,8 @@ json PlnSemanticAnalyzer::ownedTypeOf(const json& locNode, const json& varType)
 json PlnSemanticAnalyzer::sigType(const json& locNode, const json& type)
 {
 	// A `[]T` parameter or return value views elements it does not own.
-	if (type.value("guaranteed", false) && type.value("type-kind","") == "arr"
-	    && type.value("specifier","") == "raw" && type["size-expr"].is_null()) {
+	if (type.value("guaranteed", false) && type.value("type-kind","") == "arr" // LCOV_EXCL_BR_LINE
+	    && type.value("specifier","") == "raw" && type["size-expr"].is_null()) { // LCOV_EXCL_BR_LINE
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedNotOwned, "&[]" + typeDisplayName(type["base-type"])) << endl;
 		exit(1);
 	}

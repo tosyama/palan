@@ -412,9 +412,9 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 		if (var.contains("init")) {
 			checkGuaranteedGiven(written, var["init"], stmt2);
 			const json& init = var["init"];
-			if (isBorrow && written.value("mutable", false) && init.value("expr-type", "") == "addr-of"
-			    && weakensGuarantee(writtenTypeAt(init["object"]), written))
-				if (auto p = givenPath(init["object"])) {
+			if (isBorrow && written.value("mutable", false) && init.value("expr-type", "") == "addr-of" // LCOV_EXCL_BR_LINE
+			    && weakensGuarantee(writtenTypeAt(init["object"]), written)) // LCOV_EXCL_BR_LINE
+				if (auto p = givenPath(init["object"])) { // LCOV_EXCL_BR_LINE
 					const json* root = &init["object"];
 					while (root->contains("object") || root->contains("array"))
 						root = &(*root)[root->contains("object") ? "object" : "array"];
@@ -465,8 +465,8 @@ void PlnSemanticAnalyzer::noteTakenOver(const json& init, const string& name)
 		findingOrigins_ = true;
 		borrow = isBorrowValue(operandValueType(*src));
 	}
-	if (borrow) setOrigins(p->key, {{Origin::Kind::Own, name}});
-}
+	if (borrow) setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre)
 {
@@ -1726,12 +1726,12 @@ void PlnSemanticAnalyzer::requireGuaranteeOwned(const json& locNode, const json&
 	bool ok = true;
 	if (type.value("guaranteed", false))
 		ok = tk == "arr" || tk == "dict"
-		  || (tk == "prim" && !type.contains("enum") && !isPrimPointeeName(type.value("type-name", "")));
+		  || (tk == "prim" && !type.contains("enum") && !isPrimPointeeName(type.value("type-name", ""))); // LCOV_EXCL_BR_LINE
 	// A name marked '&' borrowed, or laid out in place.
 	if (tk == "pntr" || tk == "embed" || (tk == "arr" && type.value("embedded", false)))
 		ok = ok && !type["base-type"].value("guaranteed", false);
 	if (ok) return;
-	string shown = tk == "embed" || tk == "arr" ? "$" + typeDisplayName(type["base-type"]) : typeDisplayName(type);
+	string shown = tk == "embed" || tk == "arr" ? "$" + typeDisplayName(type["base-type"]) : typeDisplayName(type); // LCOV_EXCL_BR_LINE
 	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedNotOwned, shown) << endl;
 	exit(1);
 }

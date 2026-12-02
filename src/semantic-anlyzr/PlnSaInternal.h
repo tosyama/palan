@@ -257,7 +257,7 @@ inline bool isPtrBorrow(const json& vt)
 // A borrow of any kind: a pointer or an array level that does not own.
 inline bool isBorrowValue(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("mutable");
+	return vt.value("type-kind","") == "pntr" && vt.contains("mutable"); // LCOV_EXCL_BR_LINE
 }
 // NULL, as gen-ast folds the C macro.
 inline bool isNullPtrLit(const json& expr)

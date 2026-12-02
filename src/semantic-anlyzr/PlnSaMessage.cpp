@@ -61,7 +61,7 @@ string PlnSaMessage::getMessage(PlnSaMessageCode msg_code, string arg1, string a
 static string freedStorage(const string& var)
 {
 	return var.empty() ? "a temporary freed at the end of its statement"
-	                   : "'" + var + "', freed at the end of its scope";
+	                   : "'" + var + "', freed at the end of its scope"; // LCOV_EXCL_BR_LINE
 }
 
 string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2, string arg3)

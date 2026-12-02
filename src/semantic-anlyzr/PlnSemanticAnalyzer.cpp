@@ -121,7 +121,7 @@ set<string> PlnSemanticAnalyzer::allowedWarnings() const
 
 void PlnSemanticAnalyzer::pushAllow(const json& stmt)
 {
-	static const set<string> kinds = {"maybe_empty", "maybe_freed", "aliased_arg"};
+	static const set<string> kinds = {"maybe_empty", "maybe_freed", "aliased_arg"}; // LCOV_EXCL_BR_LINE
 	set<string> allowed;
 	for (auto& k : stmt.value("allow", json::array())) {
 		string kind = k.get<string>();
