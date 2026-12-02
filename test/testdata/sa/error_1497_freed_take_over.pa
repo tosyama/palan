@@ -1,0 +1,5 @@
+type P { int64 x; };
+P a;
+@!P p = @!a;
+{ P b <<= p as P; }
+int64 n = p.x;

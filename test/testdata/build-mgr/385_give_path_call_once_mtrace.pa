@@ -12,7 +12,7 @@ mtrace();
 	[2]S arr = [[1], [2]];
 	H hh = {a: [[3], [4]]};
 	printf("%d\n", f(arr[k()]>>));
-	S b <<= arr[k()];
+	#allow(maybe_empty) S b <<= arr[k()];
 	printf("%d\n", f(h(@!hh).a[0]>>));
 	S c <<= h(@!hh).a[k() - 1];
 	printf("%d %d %d %d %d\n", b.n, c.n, kc, hc, arr[0] == NULL && arr[1] == NULL && hh.a[0] == NULL && hh.a[1] == NULL);

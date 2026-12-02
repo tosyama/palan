@@ -1,0 +1,42 @@
+cinclude <stdio.h>;
+type P { int64 x; };
+type S { P p; [2]P ps; int64 y; };
+func fill(@!S s) { }
+func f(int64 n) -> int64 {
+	S s; P q; P t; int64 y;
+	s.p ->> q;
+	if s.p == NULL { return 0; }
+	s.p.x -> y;
+	s.p ->> q;
+	if s.p != NULL { s.p.x -> y; }
+	t ->> s.p;
+	s.p.x -> y;
+	[3]P a;
+	int64 i = 1;
+	a[i] ->> q;
+	i + 1 -> i;
+	a[i].x -> y;
+	a[0] ->> q;
+	a[1].x -> y;
+	int64 j = 2;
+	a[j] ->> q;
+	P u;
+	u ->> a[i];
+	a[j].x -> y;
+	s.ps[0] ->> q;
+	fill(@!s);
+	s.ps[0].x -> y;
+	s.p ->> q;
+	@!S b = @!s;
+	P v;
+	v ->> b.p;
+	s.p.x -> y;
+	while n > 0 {
+		a[i].x -> y;
+		a[i] ->> q;
+		i + 1 -> i;
+		n - 1 -> n;
+	}
+	return y;
+}
+f(1);

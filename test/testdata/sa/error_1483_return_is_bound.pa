@@ -1,0 +1,4 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type U union { Null; P p; };
+func f() -> @P { U u; if u is @p { @P b = @p; return b; } return NULL; }

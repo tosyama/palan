@@ -270,14 +270,35 @@ enum PlnSaMessageCode {
 	E_UnionLitNoConversion,	// arg1: "[..]" or "{..}", arg2: union type name
 	E_SubscriptFuncSig,
 	E_PutFuncSig,
+	E_GuaranteedNotOwned,	// arg1: type display name
+	E_GuaranteedCastTarget,	// arg1: type display name
+	E_GuaranteedLeftEmpty,	// arg1: path given away
+	E_GuaranteedMaybeGiven,	// arg1: path given away
+	E_UnknownWarningKind,	// arg1: kind written in '#allow'
+	E_RetParamVariadic,	// arg1: parameter name
+	E_RetParamBareReturn,	// arg1: parameter name
+	E_RetParamGiven,	// arg1: parameter name
+	E_RetParamRebound,	// arg1: parameter name
+	E_UseAfterFreed,	// arg1: the borrow used, arg2: the variable freed, or "" for a temporary
+	E_UseAfterChanged,	// arg1: the borrow used, arg2: the variable changed
+	E_ForRangeChanged,	// arg1: the range, arg2: the variable changed
+	W_MaybeGivenElem,	// arg1: path given away
+	W_MaybeEmptyGuarantee,	// arg1: '&' type display name
+	W_MaybeEmptyLent,	// arg1: path lent
+	W_AliasedArg,	// arg1: the argument lent '@!', arg2: the argument from inside it
+	W_MaybeFreed,	// arg1: the borrow used, arg2: the variable freed, or "" for a temporary
+	W_MaybeChanged,	// arg1: the borrow used, arg2: the variable changed
+	W_MaybeForRangeChanged,	// arg1: the range, arg2: the variable changed
+	E_ForKeysNotDict,	// arg1: the range's type display name
 };
 
 class PlnSaMessage
 {
 public:
-	static string getMessage(PlnSaMessageCode msg_code,
-	                         string arg1="\x01", string arg2="\x01",
-	                         string arg3="\x01");
+	// A default argument is built at each call, and its exception path is counted here.
+	static string getMessage(PlnSaMessageCode msg_code, // LCOV_EXCL_BR_LINE
+	                         string arg1="\x01", string arg2="\x01", // LCOV_EXCL_BR_LINE
+	                         string arg3="\x01"); // LCOV_EXCL_BR_LINE
 	// The program-wide name of a Palan struct/enum; seq is a block's order, 0
 	// at the top level. A message shows it as written.
 	static string typeIdentity(const string& moduleId, int seq, const string& name);

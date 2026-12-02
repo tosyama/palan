@@ -1,0 +1,6 @@
+type P { int64 x; };
+func id(@P p) -> @P { return p; }
+// Only a candidate, or on some of the paths.
+func call() -> @P { P loc; @P b = id(@loc); return b; }
+func oneBranch(@P a, bool c) -> @P { P loc; @P b = a; if c { @loc -> b; } return b; }
+func anyElem(int64 i) -> @P { P loc; [2]@P bs; @loc -> bs[i]; return bs[0]; }

@@ -1,0 +1,9 @@
+type P { int64 x; };
+type S { &P p; int64 n; };
+func g(@S s) { }
+S s; P q; int64 i = 0;
+while i < 3 {
+	g(@s);
+	if i == 2 { s.p ->> q; }
+	i + 1 -> i;
+}

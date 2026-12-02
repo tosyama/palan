@@ -1,0 +1,2 @@
+type P { int64 x; };
+func f(bool c) -> @P { P l1; P l2; @P b = @l1; if c { @l2 -> b; } return b; }

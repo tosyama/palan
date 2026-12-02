@@ -1,0 +1,4 @@
+[+]int64 v;
+v.push(0);
+@![+]int64 q = @!v;
+for copy a in v { q.push(1); }

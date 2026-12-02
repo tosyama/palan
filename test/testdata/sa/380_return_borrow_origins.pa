@@ -1,0 +1,12 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type S { @P f; };
+type U union { Null; P p; };
+global P G for glob;
+func id(@P p) -> @P { return p; }
+// The caller's storage, a global, or what a binding points into.
+func param(@P a) -> @P { @P b = a; return b; }
+func glob() -> @P { @P b = G; return b; }
+func range(@[2]P a) -> @P { for @e in a { return @e; } return NULL; }
+func bound(@U u) -> @P { if u is @p { return @p; } return NULL; }
+func held(S s) -> @P { return s.f; }

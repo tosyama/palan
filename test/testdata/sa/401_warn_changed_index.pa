@@ -1,0 +1,6 @@
+type S { [+]int64 xs; };
+[2]S v; int64 i = 0; int64 j = 1;
+v[j].xs.push(0);
+@!int64 e = @!v[j].xs[0];
+v[i].xs.push(1);
+int64 n = e[0];

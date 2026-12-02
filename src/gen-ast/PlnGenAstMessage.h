@@ -33,6 +33,7 @@ enum PlnMessageCode {
 	E_NestedImportExport,
 	E_ExportImportAlias,
 	E_UnexpectedString,		// the identifier before it
+	E_MissingSemicolon,
 	E_LibpathInInterface,
 	E_BadLibraryImport,		// the path as written
 	E_DerivedCompareFunc,	// operator, the operator it is derived from
@@ -48,6 +49,7 @@ enum PlnMessageCode {
 	E_FrameParamOrRet,
 	E_DictKeyTypeNotEmpty,
 	E_ExpectedIsBinding,	// the variant, the word before it
+	E_MisplacedGuaranteed,
 };
 
 class PlnGenAstMessage

@@ -99,6 +99,11 @@ inline NodeRef leafNode(json j) { return std::make_shared<const LazyNode>(LazyNo
 inline NodeRef blockStmtNode(const PList<NodeRef>& body) {
 	return std::make_shared<const LazyNode>(LazyNode{ {{"stmt-type", "block"}}, {}, {{"body", body}} }); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
+inline NodeRef withAllow(const NodeRef& stmt, const json& kinds) {
+	LazyNode n = *stmt;
+	n.self["allow"] = kinds;
+	return std::make_shared<const LazyNode>(std::move(n));
+}
 
 // A `global` declaration with a `for` list is two statements (a json array).
 inline PList<NodeRef> pushStmt(const PList<NodeRef>& list, json stmt) {
@@ -114,6 +119,17 @@ struct BodyList {
 		return std::make_shared<const LazyNode>(LazyNode{ json::object(), {}, {{"functions", functions}, {"body", body}} }); // LCOV_EXCL_BR_LINE
 	} // LCOV_EXCL_BR_LINE
 };
+}
+
+%code provides
+{
+	// Thrown instead of printed so that palan-gen-ast can try the parse again with ';' inserted.
+	struct PlnSyntaxError : std::runtime_error {
+		int token;	// the token number the error is at
+		palan::position at, prevEnd;
+		PlnSyntaxError(const std::string& message, int token, const palan::position& at, const palan::position& prevEnd)
+			: std::runtime_error(message), token(token), at(at), prevEnd(prevEnd) {}
+	};
 }
 
 %code
@@ -136,6 +152,11 @@ struct BodyList {
 		palan::PlnParser::location_type* location,
 		PlnLexer& lexer)
 	{
+		lexer.prevEnd = location->end;
+		if (++lexer.tokenCount == lexer.semicolonBefore) {
+			location->begin = location->end;
+			return ';';
+		}
 		return lexer.yylex(*yylval, *location);
 	}
 
@@ -174,6 +195,31 @@ struct BodyList {
 			(Current).begin = (Current).end = YYRHSLOC(Rhs, 0).end;       \
 		}                                                                 \
 	} while (false)
+
+	// A loop variable written bare is taken only over a dictionary's keys,
+	// `keys(@d)` or `d -> keys()`, which becomes a for without elem over d.
+	static json keysLoop(const string& file, const json& elem, json range)
+	{
+		const json* d = nullptr;
+		string et = range.value("expr-type", "");
+		if (et == "call" && range["name"] == "keys" && range["args"].size() == 1
+				&& range["args"][0].value("expr-type", "") == "addr-of" && !range["args"][0].value("mutable", false)) // LCOV_EXCL_BR_LINE
+			d = &range["args"][0]["object"];
+		else if (et == "chain-call" && range["call"].value("expr-type", "") == "call" // LCOV_EXCL_BR_LINE
+				&& range["call"]["name"] == "keys" && range["call"]["args"].empty()) // LCOV_EXCL_BR_LINE
+			d = &range["value"];
+		if (!d)
+			throw runtime_error(PlnGenAstMessage::locatedError(file, elem["loc"][0], elem["loc"][1],
+				PlnGenAstMessage::getMessage(E_ForElemNoMode, elem["name"].get<string>())));
+		return {{"stmt-type", "for"}, {"index", elem["name"]}, {"range", *d}}; // LCOV_EXCL_BR_LINE
+	} // LCOV_EXCL_BR_LINE
+
+	static void requireMode(const string& file, const json& elem)
+	{
+		if (elem.value("bare", false))
+			throw runtime_error(PlnGenAstMessage::locatedError(file, elem["loc"][0], elem["loc"][1],
+				PlnGenAstMessage::getMessage(E_ForElemNoMode, elem["name"].get<string>())));
+	}
 
 	// Only a single typed variable can be global; anything else stays
 	// unimplemented for SA to report.
@@ -285,6 +331,26 @@ struct BodyList {
 				PlnGenAstMessage::getMessage(E_ChainAfterReceive)));
 	}
 
+	// A value in place or a borrow is not what '&' guarantees; checked here,
+	// as '[n]$' folds the '$' node away.
+	static json guaranteedTypeExpr(PlnLexer& lexer, json t, const palan::PlnParser::location_type& loc)
+	{
+		string kind = t.value("type-kind", "");
+		if (kind == "embed" || kind == "pntr" || t.value("guaranteed", false))
+			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, loc.begin.line, loc.begin.column,
+				PlnGenAstMessage::getMessage(E_MisplacedGuaranteed)));
+		t["guaranteed"] = true;
+		return t;
+	}
+
+	static json notGuaranteed(PlnLexer& lexer, json t, const palan::PlnParser::location_type& loc)
+	{
+		if (t.value("guaranteed", false))
+			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, loc.begin.line, loc.begin.column,
+				PlnGenAstMessage::getMessage(E_MisplacedGuaranteed)));
+		return t;
+	}
+
 	[[noreturn]] static void variadicNotLast(PlnLexer& lexer, const palan::PlnParser::location_type& loc)
 	{
 		throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, loc.begin.line, loc.begin.column,
@@ -376,6 +442,17 @@ struct BodyList {
 			fn["rets"] = rejectUnimplemented(ret["rets"].get<vector<json>>());
 		else if (ret.contains("ret-type"))
 			fn["ret-type"] = ret["ret-type"];
+		// A name is a parameter before it is a type (`-> a` returns parameter a).
+		if (fn.contains("ret-type") && fn["func-type"] == "palan") {
+			const json& rt = fn["ret-type"];
+			bool bare = rt.value("type-kind", "") == "prim" && !rt.contains("guaranteed"); // LCOV_EXCL_BR_LINE
+			for (auto& p : fn["parameters"])
+				if (bare && p.value("name", "") == rt["type-name"].get<string>()) { // LCOV_EXCL_BR_LINE
+					fn["ret-param"] = p["name"];
+					fn.erase("ret-type");
+					break;
+				}
+		}
 		if (release) fn["release"] = true;
 		LOC(fn, loc); // LCOV_EXCL_BR_LINE
 		if (exported) {
@@ -427,6 +504,7 @@ struct BodyList {
 %token KW_BREAK	"break"
 %token KW_CONTINUE	"continue"
 %token KW_SYSCALL	"syscall"
+%token DIR_ALLOW	"#allow"
 %token KW_SIZEOF	"sizeof"
 %token KW_TRUE	"true"
 %token KW_FALSE	"false"
@@ -452,7 +530,8 @@ struct BodyList {
 %type <PList<NodeRef>>	stmt_list_e stmt_list_b
 %type <BodyList>	body_list_e body_list_b
 %type <json>	import cinclude import_path
-%type <PList<string>>	import_ids link_libs c_type_names cinclude_export
+%type <PList<string>>	import_ids link_libs c_type_names cinclude_export allow_kinds
+%type <json>	allow_mark
 %type <vector<string>>	link_clause
 %type <string>	field_name import_as func_name op_func_name library_decl library_name
 %type <json>	expression value term store_loc argument
@@ -556,9 +635,30 @@ block_stmt: standalone_block
 	{ $$ = $1; }
 	| if_stmt
 	{ $$ = $1; }
+	| allow_mark block_stmt
+	{ $$ = withAllow($2, $1); }
 	;
 
-expr_stmt: import
+allow_mark: DIR_ALLOW '(' allow_kinds ')'
+	{
+		$$ = json::array();
+		for (auto& k : $3.toVector()) $$.push_back(k);
+	}
+	;
+
+allow_kinds: ID
+	{ $$ = PList<string>().push($1); }
+	| allow_kinds ',' ID
+	{ $$ = $1.push($3); }
+	;
+
+expr_stmt: allow_mark expr_stmt
+	{
+		$$ = $2;
+		if ($$.is_array()) for (auto& s : $$) s["allow"] = $1; // LCOV_EXCL_BR_LINE
+		else $$["allow"] = $1;
+	}
+	| import
 	{
 		$$ = move($1);
 		$$["stmt-type"] = "import";
@@ -1502,6 +1602,8 @@ op_func_name: '+' { $$ = "+"; }
 
 func_item: func_def
 	{ $$ = $1; }
+	| allow_mark func_item
+	{ $$ = withAllow($2, $1); }
 	| syscall_decl
 	{ $$ = $1; }
 	;
@@ -1589,18 +1691,21 @@ return: KW_RETURN
 
 for_loop: KW_FOR for_elem KW_IN expression block
 	{
-		json f = {{"stmt-type", "for"}, {"elem", move($2)}, {"range", move($4)}}; // LCOV_EXCL_BR_LINE
+		json f = $2.value("bare", false) ? keysLoop(lexer.inputFile, $2, $4) // LCOV_EXCL_BR_LINE
+			: json{{"stmt-type", "for"}, {"elem", $2}, {"range", $4}}; // LCOV_EXCL_BR_LINE
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
 		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $5}} }); // LCOV_EXCL_BR_LINE
 	}
 	| KW_FOR for_elem ',' ID KW_IN expression block
 	{
+		requireMode(lexer.inputFile, $2);
 		json f = {{"stmt-type", "for"}, {"elem", move($2)}, {"index", $4}, {"range", move($6)}}; // LCOV_EXCL_BR_LINE
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
 		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $7}} }); // LCOV_EXCL_BR_LINE
 	}
 	| KW_FOR for_elem ',' type_expr ID KW_IN expression block
 	{
+		requireMode(lexer.inputFile, $2);
 		json f = {{"stmt-type", "for"}, {"elem", move($2)}, {"index", $5}, {"index-type", move($4)}, {"range", move($7)}}; // LCOV_EXCL_BR_LINE
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
 		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $8}} }); // LCOV_EXCL_BR_LINE
@@ -1608,12 +1713,10 @@ for_loop: KW_FOR for_elem KW_IN expression block
 	;
 
 // 'copy' stays an identifier elsewhere, like 'in'. A bare loop variable is
-// rejected so a write meant for the element never lands in a silent copy.
+// rejected, except over a dictionary's keys, so a write meant for the element
+// never lands in a silent copy.
 for_elem: ID
-	{
-		throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @1.begin.line, @1.begin.column,
-			PlnGenAstMessage::getMessage(E_ForElemNoMode, $1)));
-	}
+	{ $$ = {{"name", $1}, {"bare", true}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| ID ID
 	{
 		if ($1 != "copy")
@@ -1714,9 +1817,9 @@ type_expr: ID
 	| ID '.' ID
 	{ $$ = {{"type-kind","prim"},{"type-name",$1 + "." + $3}}; } // LCOV_EXCL_BR_LINE
 	| '@' type_expr
-	{ $$ = pntrTypeExpr(move($2), false); }
+	{ $$ = pntrTypeExpr(notGuaranteed(lexer, move($2), @1), false); }
 	| AT_EXCL type_expr
-	{ $$ = pntrTypeExpr(move($2), true); }
+	{ $$ = pntrTypeExpr(notGuaranteed(lexer, move($2), @1), true); }
 	| '@' KW_VOID
 	{ $$ = pntrTypeExpr(voidTypeExpr(), false); }
 	| AT_EXCL KW_VOID
@@ -1726,7 +1829,9 @@ type_expr: ID
 	| AT_EXCL KW_FUNC '(' fptr_params ')' fptr_ret
 	{ $$ = pntrTypeExpr(funcTypeExpr($4.toVector(), move($6)), true); }
 	| '$' type_expr
-	{ $$ = {{"type-kind","embed"},{"base-type",move($2)}}; } // LCOV_EXCL_BR_LINE
+	{ $$ = {{"type-kind","embed"},{"base-type",notGuaranteed(lexer, move($2), @1)}}; } // LCOV_EXCL_BR_LINE
+	| '&' type_expr
+	{ $$ = guaranteedTypeExpr(lexer, move($2), @1); }
 	| '[' expression ']' type_expr
 	{
 		// `[""]T` is read by this rule: a rule of its own would parse the same
@@ -1785,6 +1890,7 @@ fptr_ret: /* empty */ %prec FPTR_NORET
 
 void palan::PlnParser::error(const location_type& l, const string& m)
 {
-	cerr << PlnGenAstMessage::locatedError(lexer.inputFile, l.begin.line, l.begin.column, m) << endl;
+	throw PlnSyntaxError(PlnGenAstMessage::locatedError(lexer.inputFile, l.begin.line, l.begin.column, m),
+		lexer.tokenCount, l.begin, lexer.prevEnd);
 }
 

@@ -55,6 +55,11 @@ void Writer::fail(const json& node, const string& what) const
 string Writer::type(const json& t) const
 {
 	if (t.contains("not-impl")) fail(t, "this type");
+	if (t.value("guaranteed", false)) {
+		json unmarked = t;
+		unmarked.erase("guaranteed");
+		return "&" + type(unmarked);
+	}
 	string kind = t["type-kind"];
 	if (kind == "prim") return t["type-name"];
 	if (kind == "embed") return "$" + type(t["base-type"]);
@@ -166,6 +171,7 @@ string Writer::funcDecl(const json& f, bool exported) const
 		+ "(" + vars(f, f["parameters"], false) + ")";
 	if (f.contains("rets")) s += " -> " + vars(f, f["rets"], true);
 	else if (f.contains("ret-type")) s += " -> " + type(f["ret-type"]);
+	else if (f.contains("ret-param")) s += " -> " + f["ret-param"].get<string>();
 	if (isSyscall) s += " = " + expr(f["syscall-number"]);
 	if (f.value("release", false)) s += " release";
 	return s + ";\n";

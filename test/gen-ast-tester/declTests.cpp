@@ -1384,6 +1384,69 @@ TEST(gen_ast, dict_type) {
 	EXPECT_EQ(h["ret-type"]["type-kind"], "dict");
 }
 
+// '#allow' puts its kinds on the statement or function it is written before.
+TEST(gen_ast, allow) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/177_allow.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json ast = json::parse(output)["ast"];
+	const json& stmts = ast["statements"];
+	ASSERT_EQ(stmts.size(), 2);
+	EXPECT_EQ(stmts[0]["allow"], json::parse(R"(["maybe_empty"])"));
+	EXPECT_EQ(stmts[0]["loc"][1], 21);
+	EXPECT_EQ(stmts[1]["stmt-type"], "if");
+	EXPECT_EQ(stmts[1]["allow"], json::parse(R"(["maybe_empty", "aliased_arg"])"));
+	EXPECT_EQ(stmts[1]["then"]["body"][0]["allow"], json::parse(R"(["maybe_freed"])"));
+	EXPECT_EQ(ast["functions"][0]["allow"], json::parse(R"(["maybe_empty"])"));
+}
+
+// '&' marks the node of the type it is written before.
+TEST(gen_ast, guaranteed_type) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/176_guaranteed.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json ast = json::parse(output)["ast"];
+	const json& stmts = ast["statements"];
+	ASSERT_EQ(stmts.size(), 5);
+
+	const json p = json::parse(R"({"type-kind": "prim", "type-name": "P", "guaranteed": true})");
+	const json& fields = stmts[1]["fields"];
+	EXPECT_EQ(fields[0]["var-type"], p);
+	EXPECT_EQ(fields[1]["var-type"]["base-type"], p);
+	EXPECT_FALSE(fields[1]["var-type"].contains("guaranteed"));
+	EXPECT_EQ(fields[2]["var-type"]["guaranteed"], true);
+	EXPECT_EQ(fields[2]["var-type"]["specifier"], "variable");
+	EXPECT_EQ(fields[3]["var-type"]["type-kind"], "dict");
+	EXPECT_EQ(fields[3]["var-type"]["base-type"], p);
+	EXPECT_EQ(stmts[2]["vars"][0]["var-type"], p);
+	const json& a = stmts[3]["vars"][0]["var-type"];
+	EXPECT_EQ(a["guaranteed"], true);
+	EXPECT_FALSE(a["base-type"].contains("guaranteed"));
+	// '[]' followed by '&' as an operator stays an array literal.
+	EXPECT_EQ(stmts[4]["value"]["expr-type"], "bitand");
+
+	const json& f = ast["functions"][0];
+	EXPECT_EQ(f["parameters"][0]["var-type"], p);
+	EXPECT_EQ(f["ret-type"], p);
+}
+
+// A return written as a parameter's name returns that parameter, before any type of the name.
+TEST(gen_ast, ret_param) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/178_ret_param.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json ast = json::parse(output)["ast"];
+	const json& f = ast["functions"];
+	ASSERT_EQ(f.size(), 4u);
+	EXPECT_EQ(f[0]["ret-param"], "p");
+	EXPECT_FALSE(f[0].contains("ret-type"));
+	EXPECT_EQ(f[1]["ret-param"], "P");
+	EXPECT_EQ(f[2]["ret-type"]["type-name"], "P");
+	EXPECT_FALSE(f[2].contains("ret-param"));
+	EXPECT_EQ(f[3]["ret-type"]["guaranteed"], true);
+	EXPECT_FALSE(f[3].contains("ret-param"));
+}
+
 TEST(gen_ast, empty_dict_lit) {
 	cleanTestEnv();
 	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/170_empty_dict_lit.pa");

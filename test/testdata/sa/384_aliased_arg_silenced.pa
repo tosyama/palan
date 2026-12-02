@@ -1,0 +1,10 @@
+type P { int64 x; };
+func f(@![+]P v, @!P e) { }
+func g(@[+]P v, @P e) { }
+func h(@![4]P v, @!P e) { }
+[+]P v; P t; v.push(t); [4]P a;
+#allow(aliased_arg) f(@!v, @!v[0]);
+// A read-only borrow cannot move what is inside, and a fixed array does not move.
+g(@v, @v[0]);
+h(@!a, @!a[0]);
+f(@!v, @!t);

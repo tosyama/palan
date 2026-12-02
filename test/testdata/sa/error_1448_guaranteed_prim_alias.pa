@@ -1,0 +1,2 @@
+type I = int64;
+type S { &I i; };

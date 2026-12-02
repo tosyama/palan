@@ -1,0 +1,4 @@
+type P { int64 x; };
+@P q;
+while true { P t; @t -> q; break; }
+int64 n = q.x;

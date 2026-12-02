@@ -1,0 +1,2 @@
+[+]int64 v;
+for k in keys(@v) { }

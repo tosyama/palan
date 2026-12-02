@@ -1,0 +1,22 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type I { @P f; int64 n; };
+P a;
+@P q;
+int32 i = 0;
+// A borrow made again in each iteration.
+while i < 3 { P t; @t -> q; int64 n = q.x; i + 1 -> i; }
+// Rebound, or only compared with NULL, after what it pointed into is freed.
+@P r;
+{ P t; @t -> r; }
+if r != NULL { }
+@a -> r;
+int64 m = r.x;
+// A field that is not a borrow.
+I h;
+{ P t; @t -> h.f; }
+int64 k = h.n;
+@P s = id(@mk());
+#allow(maybe_freed) int64 j = s.x;
+func mk() -> P { P p; return p; }
+func id(@P p) -> @P { return p; }

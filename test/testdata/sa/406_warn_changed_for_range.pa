@@ -1,0 +1,5 @@
+func grow(@![+]int64 v) { v.push(1); }
+[+]int64 v;
+v.push(0);
+@![+]int64 q = @!v;
+for copy a in v { grow(q); }

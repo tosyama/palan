@@ -1,0 +1,8 @@
+type vec3 { flo32 x; flo32 y; };
+func sub(@vec3 a, @vec3 b) -> vec3 { return [a.x - b.x, a.y - b.y]; }
+func scale(@!vec3 v, flo32 f) -> @!vec3 { return v; }
+vec3 a = [3, 4];
+type H { @vec3 p; };
+H h;
+scale(@!sub(@a, @a), 2) -> h.p;
+flo32 x = h.p.x;

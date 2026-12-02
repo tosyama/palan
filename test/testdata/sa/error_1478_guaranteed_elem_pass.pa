@@ -1,0 +1,6 @@
+type P { int64 x; };
+type S { &P p; int64 n; };
+func g(@[4]P a) { }
+[4]&P a; P q; int64 i = 1;
+a[i] ->> q;
+g(@a);

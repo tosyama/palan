@@ -424,6 +424,37 @@ TEST(gen_ast_error, invalid_code_point_escape) {
 	}
 }
 
+TEST(gen_ast_error, misplaced_guaranteed) {
+	const string rule = ": error: '&' marks an owned struct, array or union, and cannot be written with '$', '@', '@!' or another '&'.";
+	const pair<string, string> cases[] = {
+		{"error_040_guaranteed_embed.pa", ":2:1" + rule},
+		{"error_041_guaranteed_embed_elem.pa", ":2:4" + rule},
+		{"error_042_embed_guaranteed.pa", ":2:1" + rule},
+		{"error_043_borrow_guaranteed.pa", ":2:1" + rule},
+		{"error_044_guaranteed_borrow.pa", ":2:1" + rule},
+		{"error_045_guaranteed_twice.pa", ":2:1" + rule},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string out = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/" + file);
+		EXPECT_EQ(out.rfind("return1::", 0), 0u) << out;
+		EXPECT_NE(out.find(expected), string::npos) << out;
+	}
+}
+
+TEST(gen_ast_error, misplaced_allow) {
+	const pair<string, string> cases[] = {
+		{"error_046_allow_no_stmt.pa", ":3:1: error: syntax error, unexpected end of file"},
+		{"error_047_allow_no_paren.pa", ":1:8: error: syntax error, unexpected identifier, expecting '('"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string out = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/" + file);
+		EXPECT_EQ(out.rfind("return1::", 0), 0u) << out;
+		EXPECT_NE(out.find(expected), string::npos) << out;
+	}
+}
+
 TEST(gen_ast_error, invalid_number_literal) {
 	cleanTestEnv();
 	const char* cases[][2] = {
@@ -486,6 +517,14 @@ TEST(gen_ast_error, for_elem_mode) {
 	const pair<string, string> cases[] = {
 		{"error_022_for_bare_elem.pa", ":1:5: error: The loop variable 'a' needs 'copy', '@' or '@!': 'copy a' copies each element, '@a'/'@!a' is the element itself."},
 		{"error_023_for_expected_copy.pa", ":1:5: error: Expected 'copy', '@' or '@!' before the loop variable, but found 'cpy'."},
+		{"error_048_for_keys_no_borrow.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_049_for_keys_writable.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_050_for_keys_index.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_051_for_keys_other_func.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_052_for_keys_extra_arg.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_053_for_keys_chain_arg.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_054_for_keys_chain_other_func.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
+		{"error_055_for_keys_chain_method.pa", ":1:5: error: The loop variable 'k' needs 'copy', '@' or '@!'"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -548,6 +587,44 @@ TEST(gen_ast_error, union_syntax) {
 		{"int32 j;\nwhile j is { i { } }\n", ":2:12: error: syntax error, unexpected '{'"},
 	};
 	for (auto& [src, expected] : cases) {
+		cleanTestEnv();
+		ofstream("out/m.pa") << src;
+		string out = execTestCommand("palan-gen-ast out/m.pa");
+		EXPECT_NE(out.find("m.pa" + expected), string::npos) << src << out;
+	}
+}
+
+TEST(gen_ast_error, missing_semicolon) {
+	const pair<string, string> missing[] = {
+		{"int32 a = 1\nint32 b = 2;\n", ":1:12: "},
+		{"func f() {\n\tint32 a = 1\n\ta -> b\n}\n", ":2:13: "},
+		{"{\n\tint32 a = 1;\n\tint32 b = 2\n\tb -> a\n}\n", ":3:13: "},
+		{"int32 a = 1\nfunc f() { }\n", ":1:12: "},
+		{"type X { int32 a\n};\n", ":1:17: "},
+		{"import \"a.pa\"\nint32 x;\n", ":1:14: "},
+		{"type E enum { A, B }\nint32 x;\n", ":1:21: "},
+		{"int32 a = 1\nlink \"m\";\n", ":1:12: "},	// the next statement is an error of its own
+	};
+	for (auto& [src, location] : missing) {
+		cleanTestEnv();
+		ofstream("out/m.pa") << src;
+		string out = execTestCommand("palan-gen-ast out/m.pa");
+		EXPECT_NE(out.find("m.pa" + location + "error: missing ';'."), string::npos) << src << out;
+	}
+
+	// The token is on the same line, or inserting ';' does not get past it: the message stays.
+	const pair<string, string> others[] = {
+		{"int32 a, b;\na -> b a;\n", ":2:8: error: syntax error, unexpected identifier"},
+		{"type X { int32 a };\n", ":1:18: error: syntax error, unexpected '}'"},
+		{"int32 a = 1\n);\n", ":2:1: error: syntax error, unexpected ')'"},
+		{"type X { int32 a\n\tint32 b; };\n", ":2:8: error: syntax error, unexpected identifier"},
+		{"int32 a = 1 );\n", ":1:13: error: syntax error, unexpected ')'"},
+		{"f(1 2);\n", ":1:5: error: syntax error, unexpected integer"},
+		{"type X { int32 a\n\tfunc f(); };\n", ":2:2: error: syntax error, unexpected func"},
+		{"int32 a = 1;\n);\n", ":2:1: error: syntax error, unexpected ')'"},
+		{"type X { int32 a\n", ":2:1: error: syntax error, unexpected end of file"},
+	};
+	for (auto& [src, expected] : others) {
 		cleanTestEnv();
 		ofstream("out/m.pa") << src;
 		string out = execTestCommand("palan-gen-ast out/m.pa");

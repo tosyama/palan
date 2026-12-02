@@ -1552,3 +1552,26 @@ TEST(build_mgr, subscript_func_mtrace) {
 TEST(build_mgr, union_hex_paths_mtrace) {
 	expectMtraceRun("484_union_hex_paths_mtrace", "5\n1 2\n7\n2\n15\nbool\nhex\n", 29);
 }
+
+// A field given away and filled again runs as the analysis follows it.
+TEST(build_mgr, given_field_refill) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/485_given_field_refill.pa");
+	ASSERT_EQ(output, "empty 3 7 7\n");
+}
+
+// A warning is shown and the program still builds and runs. A fresh work
+// directory, as a build reusing the module's analysis does not show it again.
+TEST(build_mgr, warning_builds) {
+	cleanTestEnv();
+	string output = execTestCommand("PALAN_WORK=out/work bin/palan ../test/testdata/build-mgr/487_warning_builds.pa");
+	EXPECT_EQ(output.rfind("5\n:", 0), 0u) << output;
+	EXPECT_NE(output.find("487_warning_builds.pa:4:33: warning: a value that may be NULL is given where '&P' "
+	                      "requires one; compare it with NULL or fill it first. [maybe_empty]"), string::npos) << output;
+}
+
+TEST(build_mgr, guaranteed_refill) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/486_guaranteed_refill.pa");
+	ASSERT_EQ(output, "3 7\n");
+}

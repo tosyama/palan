@@ -1,0 +1,6 @@
+type P { int64 x; };
+P a;
+bool c = true;
+@P q;
+if c { @a -> q; } else { P t; @t -> q; }
+int64 n = q.x;

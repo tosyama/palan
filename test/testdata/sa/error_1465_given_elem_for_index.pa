@@ -1,0 +1,6 @@
+type P { int64 x; };
+[3]P a; [3]P b; P q; int64 y;
+for @e, i in a {
+	b[i] ->> q;
+	b[i].x -> y;
+}

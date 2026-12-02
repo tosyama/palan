@@ -788,6 +788,11 @@ TEST(build_mgr, dict_for_mtrace) {
 		"e=5 a=1 d=4 b=2 \ne=30 a=22 d=8 b=4 64\ne=30 a=22 d=8 b=4 k18=18 k19=19 \none=1 two=2 three=3 \n1 11 2 21 \n", 58);
 }
 
+// A loop over the keys alone copies no value.
+TEST(build_mgr, for_keys_mtrace) {
+	expectMtraceRun("489_for_keys_mtrace", "b c 2\n", 19);
+}
+
 // A literal initializes, replaces with '->', is returned and is given as an
 // argument; a key may be a string constant, and overloads tell a dictionary
 // literal from a struct one.

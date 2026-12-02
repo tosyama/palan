@@ -1,0 +1,4 @@
+type P { int64 x; };
+[3]P a; P q; int64 y;
+a[2] ->> q;
+a[2].x -> y;

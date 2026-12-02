@@ -1,0 +1,5 @@
+type P { int64 x; };
+type S { [+]P ps; int64 n; };
+func f(@!S s, @P e) { }
+S s; P t; s.ps.push(t);
+f(@!s, @s.ps[0]);

@@ -1,0 +1,58 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type S { &P p; int64 n; };
+type T { P p; };
+type A { [4]&P slots; };
+func g(@S s) { }
+func gt(@T t) { }
+func ga(@A a) { }
+
+// Filled again before it is seen.
+func swap(@!S b, &P n) -> P {
+	P q;
+	b.p ->> q;
+	n ->> b.p;
+	return q;
+}
+func refillIfEmpty(@!S b) {
+	P q;
+	b.p ->> q;
+	if b.p == NULL { P n; n ->> b.p; }
+}
+func elems(@![4]&P a, int64 i) {
+	P q;
+	a[i] ->> q;
+	q ->> a[i];
+}
+// A local freed at the end of its scope may stay empty.
+func local() {
+	S s; P q;
+	s.p ->> q;
+}
+// Without '&', a field may be left empty.
+func takeUnmarked(@!T b) {
+	P q;
+	b.p ->> q;
+}
+{ S s; P q; s.p ->> q; }
+T t; P q;
+t.p ->> q;
+gt(@t);
+A x; int64 i = 1;
+x.slots[i] ->> q;
+q ->> x.slots[i];
+int64 y = x.slots[2].x;
+elems(@!x.slots, 1);
+// Another constant index is another element.
+P r;
+x.slots[1] ->> r;
+int64 z = x.slots[0].x;
+r ->> x.slots[1];
+ga(@x);
+S s; P u;
+s.p ->> u;
+s.n + 1 -> s.n;
+u ->> s.p;
+S s2;
+s -> s2;
+g(@s2);

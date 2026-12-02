@@ -1,0 +1,3 @@
+type P { int64 x; };
+type S { @P f; };
+func f() -> S { P loc; S s; @loc -> s.f; return s; }

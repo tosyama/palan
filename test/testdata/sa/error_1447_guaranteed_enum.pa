@@ -1,0 +1,2 @@
+type E enum { A, B };
+func f(&E e) { }

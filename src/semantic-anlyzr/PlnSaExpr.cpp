@@ -19,6 +19,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 		const json* vt = lookupVar(varName, obj);
 		if (!vt)
 			undefinedNameError(obj, obj, E_UndefinedVariable);
+		checkNotFreed(obj, *vt, false);
 		if (!isStructPntr(*vt)) {
 			cerr << locPrefix(obj) << PlnSaMessage::getMessage(E_FieldAccessOnNonStruct) << endl;
 			exit(1);
@@ -30,9 +31,11 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 		return {false, varName, 0, {}, (*vt)["base-type"]["type-name"].get<string>()};
 	}
 	if (obj.value("expr-type","") == "arr-index") {
+		checkPathNotGiven(obj);
 		json sa_idx = sa_expr_arr_index(obj, forWrite);
 		requireOwnedBase(sa_idx, obj);
 		const json& vt = sa_idx["value-type"];
+		checkNotFreed(obj, vt, false);
 		if (vt.value("type-kind","") != "pntr" || vt["base-type"].value("type-kind","") != "struct") {
 			cerr << locPrefix(obj) << PlnSaMessage::getMessage(E_FieldAccessOnNonStruct) << endl;
 			exit(1);
@@ -63,10 +66,12 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 		string structName = vt["base-type"]["type-name"].get<string>();
 		return {true, "", 0, move(saBase), structName};
 	}
+	checkPathNotGiven(obj);
 	FieldChain base = resolveObjectChain(obj["object"], forWrite);
 	string fn = obj["field"].get<string>();
 	const FieldLayout* it = &findFieldOrExit(base.structName, fn, obj, forWrite);
 	checkVariant(base, *it);
+	if (it->typeKind == "raw-ptr") checkNotFreed(obj, it->type, false);
 	if (it->typeKind == "prim" || it->typeKind == "embed-varr" || (it->typeKind == "owned" && !isStructPntr(it->type))) {
 		cerr << locPrefix(obj) << PlnSaMessage::getMessage(E_FieldAccessOnNonStruct) << endl;
 		exit(1);
@@ -107,7 +112,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 // a call returns, and a borrow of a temp given to the call outlives that temp.
 void PlnSemanticAnalyzer::requireOwnedBase(const json& saBase, const json& locNode)
 {
-	if (holdsCallTemps(saBase)) {
+	if (holdsTempBorrow(saBase)) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
 		exit(1);
 	}
@@ -257,7 +262,7 @@ json PlnSemanticAnalyzer::holdTestedUnion(json saX, const json& x, json& decls, 
 		return sa_expression({{"expr-type","id"},{"name",held}});
 	}
 	// LCOV_EXCL_BR_STOP
-	if (holdsCallTemps(saX)) {
+	if (holdsTempBorrow(saX)) {
 		cerr << locPrefix(x) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
 		exit(1);
 	}
@@ -320,7 +325,9 @@ json PlnSemanticAnalyzer::isBindingTest(const json& expr, const StructDef& def, 
 
 	string ptr = expr["ptr-var"];
 	json ptrType = {{"type-kind","pntr"},{"mutable",mut},{"base-type",saX["value-type"]["base-type"]}};
+	set<Origin> origins = borrow ? variantOrigins(x, variant) : containerOrigins(x);
 	declareVar(ptr, ptrType);
+	setOrigins(ptr, move(origins));
 	isScope_->prefix.push_back({{"stmt-type","var-decl"},{"vars",json::array({{{"name",ptr},{"var-type",ptrType},
 		{"init",{{"expr-type","lit-int"},{"value","0"},{"value-type",ptrType}}}}})}});
 	body.push_back({{"stmt-type","assign"},{"name",ptr},{"value",move(saX)}});
@@ -353,7 +360,7 @@ json PlnSemanticAnalyzer::isBindingTest(const json& expr, const StructDef& def, 
 			copyType = *findVar(copy);
 			copied.push_back({{"stmt-type","assign"},{"name",copy},{"value",move(src)}});
 		}
-		given_.pending.push_back({copy, false});
+		given_.pending.push_back({GivenEvent::Kind::Fill, copy, copy});
 		json yes = {{"expr-type","lit-int"},{"value","1"},{"value-type",{{"type-kind","prim"},{"type-name","bool"}}}};
 		json made = {{"expr-type","temp"},{"body",move(copied)},{"release",json::array()},
 		             {"value-type",yes["value-type"]},{"value",yes}};
@@ -539,6 +546,8 @@ json PlnSemanticAnalyzer::sa_expr_addr_of(const json& expr)
 	string obj_type = obj.value("expr-type", "");
 	if (isMutable)
 		checkRangeChange(expr, obj, RangeChange::Borrow);
+	if (obj_type != "id") checkPathNotGiven(obj);
+	checkHolderFilled(obj);
 
 	// A literal operand is accepted only as a call argument (sa_lit_arg).
 	if (isAggregateLit(obj))
@@ -843,7 +852,7 @@ const json* PlnSemanticAnalyzer::lenOperand(const json& expr)
 			exit(1);
 		}
 		// A constant length reads nothing, but the variable holds no array.
-		checkRootNotGiven(*arr);
+		checkPathNotGiven(*arr);
 		return arr;
 	}
 	if (isArrLevel(vt) || isVarrPntr(vt) || isDictPntr(vt) || userLenExists()) return nullptr;
@@ -1162,6 +1171,8 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		const string& name = expr["name"].get_ref<const string&>();
 		const json* varType = expr.contains("c-name") ? lookupCGlobal(name, expr) : lookupVar(name, expr);
 		if (varType != nullptr) {
+			checkHolderFilled(expr);
+			checkNotFreed(expr, *varType, true);
 			sa_expr["var-type"]   = *varType;
 			sa_expr["value-type"] = *varType;
 			if (isOwnedVar(expr["name"].get<string>()))
@@ -1303,10 +1314,18 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		if (!variant.is_null()) return variant;
 		json enumerator = resolveEnumerator(expr);
 		if (!enumerator.is_null()) return enumerator;
-		return sa_expr_field_access(expr, /*forWrite=*/false);
+		checkPathNotGiven(expr);
+		checkHolderFilled(expr);
+		json field = sa_expr_field_access(expr, /*forWrite=*/false);
+		checkNotFreed(expr, field["value-type"], true);
+		return field;
 
 	} else if (expr_type == "arr-index") {
-		return sa_expr_arr_index(expr);
+		checkPathNotGiven(expr);
+		checkHolderFilled(expr);
+		json elem = sa_expr_arr_index(expr);
+		checkNotFreed(expr, elem["value-type"], true);
+		return elem;
 	}
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE
@@ -1456,10 +1475,11 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 		const json& operand = folded[i];
 		if (isAggregateLit(operand) || operand.value("expr-type", "") == "lit-int") continue; // LCOV_EXCL_BR_LINE
 		// Whether a variable is NULL may be asked after it gave its value away.
-		bool saved = nullCompare_;
-		nullCompare_ = nullOperand && (op == "==" || op == "!=") && operand.value("expr-type", "") == "id";
+		string saved = notUsePath_;
+		optional<GivenPath> tested = nullOperand && (op == "==" || op == "!=") ? givenPath(operand) : nullopt;
+		notUsePath_ = tested ? tested->key : "";
 		probes[i] = sa_expression(expr[i ? "right" : "left"]);
-		nullCompare_ = saved;
+		notUsePath_ = saved;
 		structOperand = structOperand || isStructPntr(probes[i]["value-type"]);
 	}
 	if (structOperand && !nullOperand)
@@ -1606,6 +1626,7 @@ json PlnSemanticAnalyzer::convertForBinding(const json& locNode, json value,
 		const PlnType* toType, const json& toTypeJson)
 {
 	noteEscape(value);
+	untrackWritableTargets(value);
 	if (takesVarrData(value["value-type"], &toTypeJson, false)) value = varrData(move(value));
 	if (value["value-type"] == toTypeJson) return value;
 	const PlnType* fromType = registry_.fromJson(value["value-type"]);
@@ -1653,10 +1674,6 @@ void PlnSemanticAnalyzer::checkPtrPermission(const json& locNode, const json& fr
 void PlnSemanticAnalyzer::checkBorrowSource(const json& locNode, const json& saValue,
 		const json& dstType)
 {
-	if (holdsCallTemps(saValue)) {
-		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
-		exit(1);
-	}
 	if (isVarrPntr(dstType) && isPtrBorrow(dstType) && isVarrStorage(saValue["value-type"])) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_VarrBorrowNeedsAddrOf) << endl;
 		exit(1);
@@ -1843,6 +1860,11 @@ json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving)
 {
 	if (expr["src"].value("expr-type", "") == "transfer") {
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_TransferCast) << endl;
+		exit(1);
+	}
+	if (expr["target-type"].value("guaranteed", false)) {
+		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_GuaranteedCastTarget,
+			typeDisplayName(expr["target-type"])) << endl;
 		exit(1);
 	}
 	json src = sa_expression(expr["src"]);
@@ -2073,11 +2095,15 @@ json PlnSemanticAnalyzer::makeFieldAccess(const FieldChain& chain, const FieldLa
 // What `arr[i]` indexes, as a write through it needs it.
 json PlnSemanticAnalyzer::sa_index_base(const json& arr, bool forWrite)
 {
+	checkPathNotGiven(arr);
 	string arr_kind = arr.value("expr-type", "");
+	optional<GivenPath> through = givenPath(arr);
+	string savedThrough = exchange(throughPath_, through ? through->key : "");
 	json sa_array = !forWrite ? sa_expression(arr)
 		: arr_kind == "field-access" ? sa_expr_field_access(arr, true)
 		: arr_kind == "arr-index"    ? sa_expr_arr_index(arr, true)
 		: sa_expression(arr);
+	throughPath_ = savedThrough;
 	requireOwnedBase(sa_array, arr);
 	return sa_array;
 }

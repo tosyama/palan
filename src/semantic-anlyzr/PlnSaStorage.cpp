@@ -441,6 +441,12 @@ json PlnSemanticAnalyzer::ownedTypeOf(const json& locNode, const json& varType)
 // A parameter's or return value's type as the function and its callers see it.
 json PlnSemanticAnalyzer::sigType(const json& locNode, const json& type)
 {
+	// A `[]T` parameter or return value views elements it does not own.
+	if (type.value("guaranteed", false) && type.value("type-kind","") == "arr" // LCOV_EXCL_BR_LINE
+	    && type.value("specifier","") == "raw" && type["size-expr"].is_null()) { // LCOV_EXCL_BR_LINE
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedNotOwned, "&[]" + typeDisplayName(type["base-type"])) << endl;
+		exit(1);
+	}
 	// Each argument is given as a parameter of the element type is, so the
 	// element is that parameter's type.
 	if (isVariadicAstType(type)) {
@@ -967,7 +973,7 @@ json varrBuiltinDefs(const json& varr, const AllocShapeRef* impl, const string& 
 	};
 	json defs = json::array();
 	auto add = [&](const string& name, json params, const json* ret) {
-		json def = {{"name",name},{"func-type","palan"},{"parameters",move(params)}};
+		json def = {{"name",name},{"func-type","palan"},{"parameters",move(params)},{"builtin",true}};
 		if (name == "len") {
 			def["inline"] = true;
 		} else if (impl) {
@@ -998,7 +1004,7 @@ json dictBuiltinDefs(const json& dict, const AllocShapeRef* impl, const string& 
 	};
 	json defs = json::array();
 	auto add = [&](const string& name, json params, const json* ret) {
-		json def = {{"name",name},{"func-type","palan"},{"parameters",move(params)}};
+		json def = {{"name",name},{"func-type","palan"},{"parameters",move(params)},{"builtin",true}};
 		if (name == "len") {
 			def["inline"] = true;
 		} else if (impl) {

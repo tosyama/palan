@@ -1129,7 +1129,6 @@ TEST(sa_error, lit_arg)
 		{"error_501_lit_arg_unsized.pa", ":2:5: error: parameter 'a' of type '[?]int32' cannot take an array literal: only a struct or fixed-size array parameter can."},
 		{"error_502_lit_arg_ptr_slot.pa", ":4:5: error: array 'a' cannot be given an array literal: only numeric and struct element types are supported."},
 		{"error_503_lit_borrow_not_arg.pa", ":3:9: error: an array literal can only be used as"},
-		{"error_504_lit_arg_borrow_escapes.pa", ":4:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
 		{"error_505_lit_arg_read_only.pa", ":4:1: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_614_arr_lit_scalar_param.pa", ":2:4: error: parameter 'a' of type 'int32' cannot take an array literal: only a struct or fixed-size array parameter can."},
 		{"error_615_arr_lit_ptr_param.pa", ":2:6: error: parameter 'p' of type '@!int32' cannot take an array literal: only a struct or fixed-size array parameter can."},
@@ -1198,7 +1197,6 @@ TEST(sa_error, chain_call)
 		{"error_516_chain_void_value.pa", ":3:1: error: Void function call cannot be used as a value."},
 		{"error_518_chain_method_ro_recv.pa", ":4:7: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_519_chain_multi_to_tapple.pa", ":3:1: error: the return values of a '->' chain whose value is evaluated first"},
-		{"error_520_chain_multi_borrow_escapes.pa", ":4:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
 		{"error_719_chain_method_not_mutable.pa", ":5:6: error: 'getx' cannot be called as a method: its first parameter must be a writable borrow ('@!')."},
 		{"error_720_chain_method_too_many.pa", ":4:6: error: function 'set' takes 2 argument(s), but 3 given."},
 		{"error_721_chain_method_type.pa", ":4:6: error: cannot convert 'V' to 'int32'."},
@@ -1706,6 +1704,33 @@ TEST(sa_error, union) {
 		{"error_1427_if_is_bind_readonly.pa", ":2:35: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		// The union tested is reached through a borrow the temporary may hold.
 		{"error_1428_is_temp_escapes.pa", ":6:4: error: a borrow returned by a call given a temporary struct may point to that struct"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa_error, guaranteed) {
+	const string guaranteedRule = "': '&' marks an owned struct, array or union; it cannot mark a primitive, "
+		"an enum, a borrow, a value laid out in place, or an array a function does not own.";
+	const pair<string, string> cases[] = {
+		{"error_1446_guaranteed_prim.pa", ":2:1: error: '&int32" + guaranteedRule},
+		{"error_1447_guaranteed_enum.pa", ":2:1: error: '&E" + guaranteedRule},
+		{"error_1448_guaranteed_prim_alias.pa", ":2:1: error: '&int64" + guaranteedRule},
+		// What a name stands for is known only to palan-sa.
+		{"error_1449_guaranteed_borrow_alias.pa", ":3:1: error: '&@P" + guaranteedRule},
+		{"error_1450_borrow_of_guaranteed_alias.pa", ":3:1: error: '@&P" + guaranteedRule},
+		{"error_1454_embed_guaranteed_alias.pa", ":3:1: error: '$&P" + guaranteedRule},
+		{"error_1455_embed_elem_guaranteed_alias.pa", ":3:1: error: '$&P" + guaranteedRule},
+		{"error_1451_guaranteed_unsized_param.pa", ":1:1: error: '&[]int32" + guaranteedRule},
+		{"error_1452_guaranteed_cast.pa", ":3:7: error: cannot cast to '&P': '&' marks what holds a value, not a value."},
+		// A call cannot tell them apart: no value carries '&'.
+		{"error_1453_guaranteed_overload.pa", ":3:1: error: Function 'f' is already defined."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

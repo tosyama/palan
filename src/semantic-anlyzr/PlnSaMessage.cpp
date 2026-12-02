@@ -57,6 +57,13 @@ string PlnSaMessage::getMessage(PlnSaMessageCode msg_code, string arg1, string a
 	return dropTypeModules(format(msg_code, arg1, arg2, arg3));
 }
 
+// A storage a borrow pointed into, now freed: a variable, or "" for a temporary.
+static string freedStorage(const string& var)
+{
+	return var.empty() ? "a temporary freed at the end of its statement"
+	                   : "'" + var + "', freed at the end of its scope"; // LCOV_EXCL_BR_LINE
+}
+
 string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2, string arg3)
 {
 	switch (msg_code) {
@@ -1197,6 +1204,93 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_PutFuncSig:
 			return "'->[]' must be 'func ->[](V v, @!T t, K k)' of a struct or union T, with 'v' and 'k' not '@!' "
 			       "and no return value.";
+
+		case E_GuaranteedNotOwned:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "': '&' marks an owned struct, array or union; it cannot mark a primitive, an enum, "
+			       "a borrow, a value laid out in place, or an array a function does not own.";
+
+		case E_GuaranteedCastTarget:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "cannot cast to '" + arg1 + "': '&' marks what holds a value, not a value.";
+
+		case E_GuaranteedLeftEmpty:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' is marked '&' but was given away and is NULL here; "
+			       "fill it with '->>' before what holds it can be seen from outside.";
+
+		case E_UnknownWarningKind:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "unknown warning kind '" + arg1 + "' in '#allow': the kinds are maybe_empty, maybe_freed "
+			       "and aliased_arg.";
+
+		case E_RetParamVariadic:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'-> " + arg1 + "': a variadic parameter cannot be returned itself.";
+
+		case E_RetParamBareReturn:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "a function declared '-> " + arg1 + "' returns '" + arg1 + "'; write 'return;'.";
+
+		case E_RetParamGiven:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' cannot be given away: the function is declared '-> " + arg1 + "' and returns it.";
+
+		case E_RetParamRebound:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' cannot be rebound: the function is declared '-> " + arg1
+			       + "' and returns what it was given.";
+
+		case E_UseAfterFreed:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' points into " + freedStorage(arg2) + ".";
+
+		case W_MaybeFreed:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' may point into " + freedStorage(arg2) + ".";
+
+		case E_UseAfterChanged:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' points into '" + arg2 + "', which has changed since, moving or freeing what it held.";
+
+		case W_MaybeChanged:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' may point into '" + arg2 + "', which may have changed since, moving or freeing what it held.";
+
+		case E_ForRangeChanged:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the 'for' over '" + arg1 + "' reads its next element after '" + arg2 + "' changed, moving or freeing its elements.";
+
+		case W_MaybeForRangeChanged:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the 'for' over '" + arg1 + "' reads its next element after '" + arg2 + "' may have changed, moving or freeing its elements.";
+
+		case E_ForKeysNotDict:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'for k in keys(...)' goes over a dictionary's keys; '" + arg1 + "' is not a dictionary.";
+
+		case W_AliasedArg:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the call is given '" + arg1 + "' and '" + arg2 + "', which points inside it, "
+			       "so it may move what '" + arg2 + "' points to.";
+
+		case W_MaybeGivenElem:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "this may be '" + arg1 + "', which was given away and is NULL until filled with '->>'.";
+
+		case W_MaybeEmptyGuarantee:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "a value that may be NULL is given where '" + arg1 + "' requires one; compare it with NULL "
+			       "or fill it first.";
+
+		case W_MaybeEmptyLent:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' was lent as '@!' without its elements' '&', so they may be NULL here.";
+
+		case E_GuaranteedMaybeGiven:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' is marked '&' and was given away; nothing that may be it can be used "
+			       "until it is filled with '->>'.";
 
 		default:
 			BOOST_ASSERT(false);

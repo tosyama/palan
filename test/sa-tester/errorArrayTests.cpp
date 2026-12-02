@@ -3,6 +3,7 @@
 /// @file errorArrayTests.cpp
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include "../test-base/testBase.h"
 
@@ -427,16 +428,8 @@ TEST(sa_error, arr_lit_assign)
 		{"error_483_call_borrow_decl.pa", ":3:8: error: a struct or array returned by a call has no owner to borrow from"},
 		{"error_484_call_borrow_ro_to_mut.pa", ":4:1: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_485_call_borrow_not_struct.pa", ":3:3: error: cannot take the address of this expression"},
-		{"error_486_temp_borrow_decl.pa", ":5:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
-		{"error_487_temp_borrow_assign.pa", ":6:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
-		{"error_488_temp_borrow_return.pa", ":5:29: error: a borrow returned by a call given a temporary struct may point to that struct"},
-		{"error_489_temp_borrow_field.pa", ":7:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
-		{"error_490_temp_borrow_slot.pa", ":6:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
-		{"error_491_temp_borrow_nested.pa", ":5:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
-		{"error_492_temp_borrow_prim.pa", ":6:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
-		{"error_493_temp_borrow_tapple.pa", ":6:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
-		{"error_494_member_call_borrow_not_arg.pa", ":4:9: error: a struct or array returned by a call has no owner to borrow from"},
 		{"error_653_temp_borrow_pinned.pa", ":6:1: error: a borrow returned by a call given a temporary struct may point to that struct"},
+		{"error_494_member_call_borrow_not_arg.pa", ":4:9: error: a struct or array returned by a call has no owner to borrow from"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -621,6 +614,134 @@ TEST(sa_error, use_after_given)
 	}
 }
 
+// A field or an element is followed by its path, as a variable is.
+TEST(sa_error, use_after_given_path)
+{
+	auto given = [](const string& path) {
+		return " error: '" + path + "' was given away and is NULL here; fill it with '->>' before using it.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1456_given_field.pa", ":5:1:" + given("s.p")},
+		{"error_1457_given_field_copy_into.pa", ":5:6:" + given("s.p")},
+		// The index variable is not written in between, so it is the same element.
+		{"error_1458_given_elem_same_index.pa", ":5:1:" + given("a[i]")},
+		{"error_1459_given_elem_const.pa", ":4:1:" + given("a[2]")},
+		{"error_1460_given_field_in_if.pa", ":5:1:" + given("s.p")},
+		{"error_1461_given_field_prev_iteration.pa", ":5:2:" + given("s.p")},
+		// Filling a field of a struct given away writes through NULL.
+		{"error_1462_given_parent.pa", ":5:7:" + given("s")},
+		{"error_1463_given_through_borrow.pa", ":6:2:" + given("b.p")},
+		{"error_1464_given_field_borrowed.pa", ":5:9:" + given("s.p")},
+		{"error_1465_given_elem_for_index.pa", ":5:2:" + given("b[i]")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+// A '&' value must be filled again before what holds it can be seen from
+// outside; while an element at a run-time index is empty, no element that
+// may be it is used.
+TEST(sa_error, guaranteed_left_empty)
+{
+	auto left = [](const string& path) {
+		return " error: '" + path + "' is marked '&' but was given away and is NULL here; "
+		       "fill it with '->>' before what holds it can be seen from outside.";
+	};
+	auto maybe = [](const string& path) {
+		return " error: '" + path + "' is marked '&' and was given away; nothing that may be it can be used "
+		       "until it is filled with '->>'.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1466_guaranteed_return_end.pa", ":3:1:" + left("b.p")},
+		{"error_1467_guaranteed_return.pa", ":6:9:" + left("b.p")},
+		{"error_1468_guaranteed_pass.pa", ":7:5:" + left("s.p")},
+		{"error_1469_guaranteed_copy.pa", ":5:1:" + left("s.p")},
+		{"error_1470_guaranteed_store.pa", ":5:1:" + left("s.p")},
+		{"error_1471_guaranteed_named_ret.pa", ":3:1:" + left("s.p")},
+		{"error_1472_guaranteed_return_value.pa", ":6:9:" + left("s.p")},
+		{"error_1473_guaranteed_one_path.pa", ":3:1:" + left("b.p")},
+		{"error_1474_guaranteed_next_iteration.pa", ":6:5:" + left("s.p")},
+		{"error_1475_guaranteed_borrow_stored.pa", ":5:9:" + left("s.p")},
+		{"error_1476_guaranteed_elem_maybe.pa", ":6:11:" + maybe("x.slots[i]")},
+		{"error_1477_guaranteed_elem_const.pa", ":6:11:" + maybe("x.slots[i]")},
+		{"error_1478_guaranteed_elem_pass.pa", ":6:4:" + left("a[i]")},
+		// a[j] is used after something below it is filled, so only the next iteration reaches its use.
+		{"error_1512_guaranteed_elem_next_iteration.pa", ":10:8:" + maybe("a[i]")},
+		// Giving '&' an empty value is a use of it.
+		{"error_1479_guaranteed_param_given.pa",
+		 ":5:3: error: 'q' was given away and is NULL here; fill it with '->>' before using it."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+// What cannot be decided is a warning, which leaves sa.json to be written.
+TEST(sa, maybe_empty_warning)
+{
+	auto warning = [](const string& at, const string& message) {
+		return at + ": warning: " + message + " [maybe_empty]";
+	};
+	auto elem = [](const string& path) {
+		return "this may be '" + path + "', which was given away and is NULL until filled with '->>'.";
+	};
+	const string required = "a value that may be NULL is given where '&P' requires one; compare it with NULL or fill it first.";
+	const string lent = "'x.slots' was lent as '@!' without its elements' '&', so they may be NULL here.";
+	const pair<string, string> cases[] = {
+		{"368_warn_elem.pa", warning(":6:6", elem("a[i]"))},
+		// The loop's index is written by its body, so it may come back to an element.
+		{"369_warn_elem_while.pa", warning(":6:20", elem("a[i]"))},
+		{"370_warn_elem_after_for.pa", warning(":7:6", elem("a[i]"))},
+		{"371_warn_param.pa", warning(":5:17", required)},
+		{"372_warn_borrow_field.pa", warning(":6:18", required)},
+		{"373_warn_call_result.pa", warning(":6:3", required)},
+		{"374_warn_init.pa", warning(":4:22", required)},
+		{"375_warn_return.pa", warning(":4:28", required)},
+		{"376_warn_after_lend.pa", warning(":9:3", required)},
+		{"377_warn_lent.pa", warning(":9:4", lent)},
+		{"378_warn_lent_stored.pa", warning(":8:4", lent)},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		EXPECT_EQ(sa.rfind(":", 0), 0u) << file << ": " << sa;
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+}
+
+TEST(sa, maybe_empty_silenced)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"palan-gen-ast ../test/testdata/sa/379_maybe_empty_silenced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+TEST(sa_error, allow_unknown_kind)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"palan-gen-ast ../test/testdata/sa/error_1480_allow_unknown_kind.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	EXPECT_NE(sa.find(":2:20: error: unknown warning kind 'maybe_null' in '#allow': the kinds are maybe_empty, "
+	                  "maybe_freed and aliased_arg."), string::npos) << sa;
+}
+
 TEST(sa_error, dict)
 {
 	const pair<string, string> cases[] = {
@@ -635,6 +756,8 @@ TEST(sa_error, dict)
 		{"error_1162_dict_builtin_redefined.pa", ":1:1: error: Function 'has' is already defined."},
 		{"error_1163_dict_field_write_through_borrow.pa", ":3:7: error: cannot write through read-only pointer '@T'"},
 		{"error_1164_dict_for_remove.pa", ":2:22: error: cannot change what a 'for' loop iterates over ('d')."},
+		{"error_1514_for_keys_remove.pa", ":2:21: error: cannot change what a 'for' loop iterates over ('d')."},
+		{"error_1513_for_keys_not_dict.pa", ":2:16: error: 'for k in keys(...)' goes over a dictionary's keys; '[+]int64' is not a dictionary."},
 		{"error_1165_dict_for_clear.pa", ":2:21: error: cannot change what a 'for' loop iterates over ('d')."},
 		{"error_1166_dict_for_store.pa", ":2:19: error: cannot change what a 'for' loop iterates over ('d')."},
 		{"error_1167_dict_for_store_key.pa", ":2:22: error: cannot change what a 'for' loop iterates over ('d')."},

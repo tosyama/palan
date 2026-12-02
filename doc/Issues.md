@@ -4,31 +4,35 @@ Open issues and topics for future consideration.
 
 ---
 
-## 1. Borrowed Pointer Lifetimes Are Unchecked
+## 1. What a Call or a Stored Borrow Does Is Not Followed
 
-**Summary:** The address-of operators (`@`/`@!`) produce a borrowed pointer that is never allocated and never freed on its own — the object it points into keeps its own ownership and free timing unchanged. There is currently no check that the pointer does not outlive that object. A pointer taken from a struct field or array element inside a block can be assigned to a variable declared outside the block; once the block ends and the owning variable is freed, the outer pointer is left dangling with no diagnostic, e.g.:
+**Summary:** palan-sa follows a field or element given away by its path, and a borrow to the storage it points into (v0.3.1; PalanReference.md, Using a Variable After It Is Given Away and Borrow Lifetimes). A caller sees only a function's declaration, though, which says what the function returns (`-> a`) but not where it stores what it is given or what it empties through a borrow. So two kinds of use go undetected.
+
+A function keeping a borrow argument in another argument's field or in a global leaves the caller's copy unchecked; a C function keeping a pointer it is given (a callback's user data), and a borrow stored as a dictionary's value, are the same:
 
 ```
-type Point { int64 x; int64 y; };
+type P { int64 x; };
+type H { @P p; };
+func keep(@!H h, @P p) { p -> h.p; }
 
-@!int64 p;
+H h;
 {
-    Point s;
-    5 -> s.x;
-    @!s.x -> p;
+    P s;
+    keep(@!h, @s);
 }
-printf("%ld\n", p[0]);
+printf("%ld\n", h.p.x);   // s is freed; not detected
 ```
 
-Reading through `p` after the block exits reads freed memory — undefined behavior, observed to print a garbage value rather than crash. Detecting this requires a borrow-lifetime/escape analysis, which is out of scope for the address-of/dereference work that introduced general `@`/`@!` — no such analysis is implemented today. A stack variable (`$Point s;`) widens the reach of the same gap: a pointer into it that is returned from the function points into a frame that no longer exists. A returned borrow may likewise point to the function's own storage through a local borrow variable (`@P b = @loc; return b;`) or a named return value; `return @loc` itself is a compile error (v0.2.8).
+What is below `v` is not followed after `@!v` is given to a call, nor at all once a writable borrow of `v` is stored, since either may fill it; nor what is below a global:
 
-A variable-length array (v0.2.1) adds a shorter-lived case: `push` and `resize` can move its elements, so a borrow of an element (`@!v[i]`) or the elements given to a `[]T` parameter dangles after the length changes, within the same block. A `for` loop holds its array's storage and length until it ends, and its body may not change them through the name the loop was given (v0.2.2); a borrow made before the loop (`@![+]int64 q = @!v;` and then `q.push(1)` in `for copy a in v { }`) or a pointer stored elsewhere changes the array unnoticed, and the loop then reads freed or moved elements. A dictionary (v0.2.7) is the same: adding or removing a key can move or free the values and the keys, so a borrow of either (`@!d[k]`, a `for`'s `k` kept after its iteration) dangles.
+```
+S s;
+@!S b = @!s;
+s.p ->> q;
+s.p.x -> n;     // s.p is NULL; not detected
+```
 
-A tagged union (v0.2.8) is the same: while `is` borrows a variant's contents (`if j is @s { }`), its body may not change `j`'s variant through `j`, but a change through another borrow releases the contents unnoticed and the binding dangles.
-
-A struct a call returns may hold a borrow of a temporary given to the call (`I x = it(@mk());` where `it` keeps its argument in a `@T` field): the temporary is freed with the statement and the field dangles. A call returning a borrow itself is rejected there, and the call of a `for`'s range has its temporaries held until the loop ends (v0.2.7), but a struct is not followed to what its fields borrow.
-
-A pointer viewed as an owner (`T b <<= p as T;`) stays a borrow, usable while `b` lives, and dangles once `b` is freed.
+Following either needs a declaration to say what a function does with a borrow it is given, as `-> a` does for what it returns.
 
 ---
 
@@ -38,24 +42,19 @@ A pointer viewed as an owner (`T b <<= p as T;`) stays a borrow, usable while `b
 
 ---
 
-## 3. Using a Field or Element After It Is Given Away
-
-**Summary:** Giving away a field or an element (`s.p ->> q`, `f(a[i]>>)`) leaves it NULL, and nothing stops it from being used afterwards: `s.p.x` dereferences NULL and the program crashes, and `r -> s.p` copies into a NULL struct. Using a variable after it gives its value away is a compile error (v0.2.6), but that check follows variables only. A field or element is reached by a path whose indices are often known only at run time, and can be filled again through another path or a borrow, so following it needs more than the variables' flow.
-
----
-
-## 4. Case Mapping and Normalization
+## 3. Case Mapping and Normalization
 
 **Summary:** `std/utf8` compares and searches by bytes, so `"é"` as one code point and as `e` with a combining accent differ, and it has no conversion to upper or lower case. Both need Unicode's data (and case mapping, in part, the language of the text), as grapheme clusters (v0.2.7) do; the tables would be generated as theirs are.
 
 ---
 
-## 5. A Borrow of a Sized Array as an Element or Pointee
+## 4. A Borrow of a Sized Array as an Element or Pointee
 
 **Summary:** `[2]@[3]int32`, `[+]@[3]int32` and `@@[3]int32` are compile errors, while `@[]T`, `@[+]T` and `@[""]T` can be an element or what a pointer points to. palan-sa types a row of a borrowed array (`@[2][3]T`) and a borrow held as an element (`@[2]@[3]T`) the same way, so it would copy the contents where the element should be bound again, and replace the element's own permission by the outer borrow's. Supporting it needs the two told apart in the type, and every place that takes a level of an array for owned rows to be revisited.
 
 ---
 
-## 6. A Loop over a Dictionary's Keys Alone
+## 5. `&` on a Borrow
 
-**Summary:** `for` over a dictionary always takes the value, the key being its second variable, so a loop needing only the keys names a value it does not use (`for @v, k in d`; with `copy` it also copies each value). A form for the keys alone, `for k in keys(@d) { }` (also `for k in d -> keys()`), would be the range of a `for` only and allocate nothing: `k`, without `copy` or `@`, would be what the second variable is now, the dictionary's own copy valid for the iteration, and the body could not add or remove a key of `d`.
+**Summary:** `&` marks an owned value that is never NULL where it can be seen (v0.3.1), but a borrow (`@T`) may always be NULL, and reading through a NULL borrow is not checked. `@&T`, a borrow that is never NULL, would use the same mark: a C function's pointers would stay `@T`, and only giving one where `@&T` is required would need a `NULL` comparison or a cast.
+

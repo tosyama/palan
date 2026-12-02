@@ -67,6 +67,9 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 			BOOST_ASSERT(arg1 != "\x01");
 			return "syntax error, unexpected string after '" + arg1 + "'.";
 
+		case E_MissingSemicolon:
+			return "missing ';'.";
+
 		case E_LibpathInInterface:
 			return "an interface file cannot hold 'libpath'; the program's libpaths find what it imports.";
 
@@ -158,6 +161,9 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 
 		case E_DictKeyTypeNotEmpty:
 			return "a dictionary type is written '[\"\"]T': its key is a C string, which has no type name to write.";
+
+		case E_MisplacedGuaranteed:
+			return "'&' marks an owned struct, array or union, and cannot be written with '$', '@', '@!' or another '&'.";
 
 		case E_ExpectedIsBinding:
 			BOOST_ASSERT(arg1 != "\x01");

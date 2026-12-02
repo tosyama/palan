@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <fstream>
+#include <functional>
 #include <map>
 #include "../test-base/testBase.h"
 #include "saTestUtil.h"
@@ -1929,4 +1931,51 @@ TEST(sa, numeric_literal_conversion)
 	// A string const converts as the literal does.
 	ASSERT_EQ(funcName(stmts[15]["body"]["name"]), "name");
 	ASSERT_EQ(stmts[15]["body"]["ret-dest"]["name"], "n");
+}
+
+// '&' is a promise about what holds a value, which only the checks read: the
+// program analyzed is the same without it.
+TEST(sa, guaranteed_changes_nothing)
+{
+	cleanTestEnv();
+	const string marked = "../test/testdata/sa/365_guaranteed.pa";
+	json withMark = run_sa(marked);
+	ASSERT_TRUE(withMark.is_object());
+
+	ifstream in(marked);
+	string text((istreambuf_iterator<char>(in)), istreambuf_iterator<char>());
+	text.erase(remove(text.begin(), text.end(), '&'), text.end());
+	ofstream("out/365_guaranteed.pa") << text;
+	json without = run_sa("out/365_guaranteed.pa");
+	ASSERT_TRUE(without.is_object());
+
+	function<void(json&)> dropLoc = [&](json& j) {
+		if (j.is_object()) j.erase("loc");
+		if (j.is_structured()) for (auto& child : j) dropLoc(child);
+	};
+	for (json* j : {&withMark, &without}) {
+		j->erase("original");
+		dropLoc(*j);
+	}
+	EXPECT_EQ(withMark, without);
+}
+
+// What a fill, a NULL comparison, a written index, another constant index or
+// a writable borrow leaves possibly filled is not an error; an element that
+// may be one given away is a warning.
+TEST(sa, given_paths_refilled)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/366_given_paths.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	EXPECT_EQ(sa.rfind(":", 0), 0u) << sa;
+	for (const char* at : {":18:2:", ":19:2:", ":20:2:", ":22:2:", ":25:2:", ":35:3:"})
+		EXPECT_NE(sa.find(string(at) + " warning: this may be"), string::npos) << at << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 6) << sa;
+}
+
+TEST(sa, guaranteed_refilled)
+{
+	cleanTestEnv();
+	EXPECT_TRUE(run_sa("../test/testdata/sa/367_guaranteed_refill.pa").is_object());
 }

@@ -11,7 +11,7 @@ mtrace();
     P q;
     2 -> ps[1].x;
     ps[idx(1)] ->> h.p;
-    mk(3) -> ps[idx(0)] -> q;
+    #allow(maybe_empty) mk(3) -> ps[idx(0)] -> q;
     mk(4) ->> ps[idx(1)];
     printf("%d %d %d\n", h.p.x, q.x, ps[1].x);
 }

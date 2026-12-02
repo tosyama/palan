@@ -1,10 +1,13 @@
 Palan Semantic Analyzer JSON Specification
 ==========================================
 
-ver. 0.3.0
+ver. 0.3.1
 
 Output of palan-sa. Extends the AST JSON format (see ASTSpec.md) with resolved
 type information and pre-collected literal tables.
+
+A type's `guaranteed` (`&`) is not in sa.json: it is a promise about what holds a value, which
+palan-sa checks, and the code is the same without it. So it does not tell overloads apart either.
 
 \* - Required
 
@@ -285,7 +288,8 @@ SA-annotated statements.
 - export - `true` for an exported function, for a type's `->`, for an opaque type's release
   function and for the module's `..init`, which codegen makes global
 - parameters\* - Parameter list (Palan parameter: name, var-type; empty array when no parameters)
-- ret-type - Return variable type (single-return functions only)
+- ret-type - Return variable type (single-return functions only); for `ret-param`, the parameter's
+  type, `ret-param` itself being dropped
 - rets - Return value list (multi-return functions only)
 - ret-slot - Present when the single return value is a struct (not an opaque type, which is
   returned as its owner, a pointer): `{"name":<variable>,"size":<bytes>,

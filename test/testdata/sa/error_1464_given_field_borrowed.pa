@@ -1,0 +1,5 @@
+type P { int64 x; };
+type S { P p; };
+S s; P q;
+s.p ->> q;
+@P b = @s.p;

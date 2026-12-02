@@ -404,6 +404,25 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	for (auto& var : stmt2["vars"]) {
 		storage.push_back(takeVarStorage(var["var-type"]));
 		var["var-type"] = resolveKnownType(stmt2, var["var-type"]);
+		const json& written = var["var-type"];
+		given_.written[var["name"].get<string>()] = written;
+		bool isBorrow = written.value("type-kind", "") == "pntr";
+		bool maybe = var.contains("init") && valueMayBeEmpty(var["init"]);
+		given_.declaredMaybe[var["name"].get<string>()] = {maybe && !written.value("guaranteed", false), maybe || isBorrow};
+		if (var.contains("init")) {
+			checkGuaranteedGiven(written, var["init"], stmt2);
+			const json& init = var["init"];
+			if (isBorrow && written.value("mutable", false) && init.value("expr-type", "") == "addr-of" // LCOV_EXCL_BR_LINE
+			    && weakensGuarantee(writtenTypeAt(init["object"]), written)) // LCOV_EXCL_BR_LINE
+				if (auto p = givenPath(init["object"])) { // LCOV_EXCL_BR_LINE
+					const json* root = &init["object"];
+					while (root->contains("object") || root->contains("array"))
+						root = &(*root)[root->contains("object") ? "object" : "array"];
+					GivenState& st = given_.flow.paths[(*root)["name"].get<string>()];
+					st.maybeGuaranteed = true;
+					st.shown = p->shown;
+				}
+		}
 		if (var.contains("init")) var["init"] = strLitAsBytes(var["init"], var["var-type"], var["name"]);
 		takes = takes || var.value("ownership-transfer", false);
 	}
@@ -426,9 +445,27 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 		}
 		for (auto& s : sa_resolved_var_decl(one, {storage[i]}))
 			result.push_back(move(s));
+		if (vars[i].value("ownership-transfer", false)) noteTakenOver(vars[i]["init"], vars[i]["name"]);
 	}
 	return result;
 	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// A borrow viewed as the owner `b` takes over (`T b <<= p as T`) points into
+// b from then on.
+void PlnSemanticAnalyzer::noteTakenOver(const json& init, const string& name)
+{
+	const json* src = &init;
+	while (src->value("expr-type", "") == "cast") src = &(*src)["src"];
+	optional<GivenPath> p = givenPath(*src, true);
+	if (!p) return;
+	bool borrow;
+	{
+		struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
+		findingOrigins_ = true;
+		borrow = isBorrowValue(operandValueType(*src));
+	}
+	if (borrow) setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre)
@@ -570,6 +607,7 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 		json sa_var = var;
 		json varType = deepNormalizePrimToStruct(stmt2, reshaped ? borrowType : var["var-type"]);
 		sa_var["var-type"] = varType;
+		set<Origin> origins;
 		if (var.contains("init")) {
 			// Evaluate init before declaring the variable so that the variable
 			// itself is not in scope during its own initializer (e.g. `int32 z = z+1`
@@ -583,9 +621,11 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			checkBorrowSource(stmt2, init, varType);
 			checkPtrPermission(stmt2, init["value-type"], varType);
 			checkRangeBorrowBinding(stmt2, var["init"], varType);
+			if (mayHoldBorrow(varType)) origins = originsOf(var["init"], &init, isOwnedBlock(varType));
 			sa_var["init"] = init;
 		}
 		declareVar(name, varType, &stmt2);
+		setOrigins(name, move(origins));
 		sa_stmt["vars"].push_back(sa_var);
 	}
 	return json::array({sa_stmt}); // LCOV_EXCL_BR_LINE
@@ -1261,6 +1301,9 @@ json PlnSemanticAnalyzer::sa_struct_def(const json& stmt)
 	resolveFieldTypes(stmt, fields);
 	StructDef def = buildStructDef(name, fields, stmt);
 	if (copyFuncStructs_.count(&stmt)) def.copyFunc = copyFuncSymbol(name);
+	for (auto& f : fields)
+		for (auto& fl : def.fields)
+			if (fl.name == f.value("name", "")) fl.written = f["var-type"];
 	for (auto& f : fields) {
 		if (!f.contains("access")) continue;
 		if (!stmt.value("export", false)) {
@@ -1659,7 +1702,10 @@ json PlnSemanticAnalyzer::resolveWrittenType(const json& locNode, const json& ty
 		string tname = type.value("type-name", "");
 		requireWritableTypeName(locNode, tname);
 		const json* bound = findTypeBinding(tname);
-		return bound ? *bound : type;
+		json resolved = bound ? *bound : type;
+		if (type.value("guaranteed", false)) resolved["guaranteed"] = true;
+		requireGuaranteeOwned(locNode, resolved);
+		return resolved;
 	}
 	json resolved = type;
 	if ((tk == "pntr" || tk == "arr" || tk == "dict" || tk == "embed") && type.contains("base-type"))
@@ -1668,7 +1714,26 @@ json PlnSemanticAnalyzer::resolveWrittenType(const json& locNode, const json& ty
 		for (auto& p : resolved["parameters"]) p["var-type"] = resolveWrittenType(locNode, p["var-type"]);
 		resolved["ret-type"] = resolveWrittenType(locNode, resolved["ret-type"]);
 	}
+	requireGuaranteeOwned(locNode, resolved);
 	return resolved;
+}
+
+// gen-ast rejects what is written next to '&'; what a name stands for is
+// known only here.
+void PlnSemanticAnalyzer::requireGuaranteeOwned(const json& locNode, const json& type) const
+{
+	string tk = type.value("type-kind", "");
+	bool ok = true;
+	if (type.value("guaranteed", false))
+		ok = tk == "arr" || tk == "dict"
+		  || (tk == "prim" && !type.contains("enum") && !isPrimPointeeName(type.value("type-name", ""))); // LCOV_EXCL_BR_LINE
+	// A name marked '&' borrowed, or laid out in place.
+	if (tk == "pntr" || tk == "embed" || (tk == "arr" && type.value("embedded", false)))
+		ok = ok && !type["base-type"].value("guaranteed", false);
+	if (ok) return;
+	string shown = tk == "embed" || tk == "arr" ? "$" + typeDisplayName(type["base-type"]) : typeDisplayName(type); // LCOV_EXCL_BR_LINE
+	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedNotOwned, shown) << endl;
+	exit(1);
 }
 
 json PlnSemanticAnalyzer::resolveKnownType(const json& locNode, const json& type) const
@@ -1938,10 +2003,12 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 		json copySrc;        // stays null unless `var` is initialized by copying another struct
 		json returned;       // stays null unless a call returns `var`'s value into it
 		json takenOver;      // stays null unless `var` takes over a block given by `<<=`
+		set<Origin> origins;
 		if (var.contains("init")) {
 			// Evaluate before declareVar: the initializer must not see the
 			// variable it is initializing (same rule as sa_var_decl).
 			json userInit = sa_expression_for(literalConversion(var["init"], pntr_type), pntr_type);
+			if (mayHoldBorrow(pntr_type)) origins = originsOf(var["init"], &userInit, true);
 			bool sameStruct = userInit.contains("value-type")
 				&& userInit["value-type"].value("base-type", json()) == pntr_type["base-type"];
 			if (isStructRetCall(userInit) && sameStruct) {
@@ -1959,6 +2026,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 			}
 		}
 		declareVar(name, pntr_type, &stmt);
+		setOrigins(name, move(origins));
 		json var_id = {{"expr-type","id"},{"name",name},{"var-type",pntr_type},{"value-type",pntr_type}};
 
 		json init;

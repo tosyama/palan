@@ -1,7 +1,7 @@
 Palan Abstract Syntax Tree Json Specification
 ============================================
 
-ver. 0.3.0
+ver. 0.3.1
 
 \* - Required
 
@@ -39,6 +39,7 @@ An exported type is not listed here: its `struct-def`/`type-alias`/`enum-def` st
 - parameters\* - Parameter list
 - ret-type - Return variable type (single-return; omitted for void and multi-return)
 - rets - Return value list (multi-return; omitted for single-return and void)
+- ret-param - Name of the parameter returned itself (as in the Function definition model)
 - syscall-number - Expression node (see Function definition model below; func-type "syscall" only)
 
 AST model
@@ -60,8 +61,12 @@ Function definition model
      - parameters\* - Parameter list (Palan parameter, see below; empty array when no parameters)
      - ret-type - Return variable type (unnamed single return only; omitted for void and named returns)
      - rets - Named return list (Palan parameter, see below; omitted for an unnamed return and void)
+     - ret-param - Name of the parameter the function returns itself (`-> a`), in place of
+       `ret-type`: a return type written as a bare name that a parameter of the declaration has
      - release - Boolean, true when marked `release`, as the function releasing an opaque type
        (SpecAndDesign.md 3.7; omitted when false)
+     - allow - Warning kind string list from a `#allow` before the function (omitted when none),
+       as on a statement
      - block\* - Block object (function body; see Block object below). Absent for a function a
        `.pai` declares (SpecAndDesign.md 3.7): an exported one, or a type's `->`, which a `.pai`
        writes unexported
@@ -306,6 +311,10 @@ Variable type
   qualifier (`const T *`) is emitted on `pntr`'s `base-type`. SA folds pointee `const` into
   `mutable` (below) on any `pntr` reached from a `cinclude`d function signature, so only
   `mutable` reaches sa.json for those pointers — see SASpec.md.
+- guaranteed - Boolean, true for a type written `&T` (omitted when false), on the node of `T`: a
+  name (`prim`), an `arr` or a `dict`. gen-ast rejects it next to `$`, `@`, `@!` or another `&`;
+  SA rejects it on a name that is not an owned struct, union or opaque type, and on a `[]T`
+  parameter or return value.
   1. prim - Primitive type
     - type-name\* - Type name string
       - Integer: "int8" "int16" "int32" "int64" "uint8" "uint16" "uint32" "uint64"
@@ -453,6 +462,9 @@ Statement model
 ---------------
 - stmt-type\* - Statement type: "import" "cinclude" "expr" "var-decl" "assign" "arr-assign" "struct-def" "type-alias" "const-decl" "field-assign" "return" "tapple-decl" "tapple-assign" "block" "if" "while" "for" "break" "continue" "not-impl" "enum-def" "global-permit" "opaque-def" "union-def" "if-is"
 - loc\* - Location Array
+- allow - Warning kind string list from `#allow(<kind>, ...)` written before the statement
+  (omitted when none); palan-sa checks the kinds and does not emit it. A `#allow` before a
+  function puts the list on its Function definition model as `allow`
   1. import - import module statement
     - path-type\* - Path type string: "src" "inc"
     - path\* - Path string, as in the import file list
@@ -560,7 +572,8 @@ Statement model
     - body\* - Statement model list (raw array, no block wrapper)
   17. for - loop over an array's elements, or over a struct by its type's `iter` and `next`
       (`for copy a, i in arr { ... }`; SA lowers it to a block holding a while)
-    - elem\* - The loop variable
+    - elem - The loop variable; omitted for a loop over a dictionary's keys alone
+      (`for k in keys(@d)` or `for k in d -> keys()`), where index is `k` and range is `d`
       - name\* - Variable name string
       - borrow\* - Boolean, true for `@a`/`@!a` (the element itself, read-only or writable) and false for `copy a` (a copy)
       - mutable - Boolean, true for `@!a`; present only when borrow is true

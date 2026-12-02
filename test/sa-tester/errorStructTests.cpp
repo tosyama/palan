@@ -1049,6 +1049,207 @@ TEST(sa_error, return_own_borrow)
 	ASSERT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// A borrow carries where it points through what holds it.
+TEST(sa_error, return_own_borrow_held)
+{
+	auto own = [](const string& at, const string& name) {
+		return at + ": error: a borrow of the storage of '" + name + "' cannot be returned; it ends with the function.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1481_return_borrow_var.pa", own(":2:38", "loc")},
+		{"error_1482_return_struct_holding.pa", own(":3:42", "loc")},
+		{"error_1483_return_is_bound.pa", own(":4:47", "u")},
+		{"error_1484_return_for_elem.pa", own(":3:40", "a")},
+		{"error_1485_return_both_branches.pa", own(":2:67", "l1")},
+		{"error_1486_return_borrow_as.pa", own(":2:41", "loc")},
+		{"error_1487_return_borrow_elem.pa", own(":2:50", "loc")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/380_return_borrow_origins.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+TEST(sa_error, ret_param)
+{
+	const pair<string, string> cases[] = {
+		{"error_1488_ret_param_return_value.pa", ":2:22: error: a function declared '-> p' returns 'p'; write 'return;'."},
+		{"error_1489_ret_param_given.pa", ":2:25: error: 'p' cannot be given away: the function is declared '-> p' and returns it."},
+		{"error_1490_ret_param_given_arg.pa", ":3:25: error: 'p' cannot be given away: the function is declared '-> p' and returns it."},
+		{"error_1491_ret_param_rebound.pa", ":2:29: error: 'p' cannot be rebound: the function is declared '-> p' and returns what it was given."},
+		{"error_1492_ret_param_variadic.pa", ":1:1: error: '-> v': a variadic parameter cannot be returned itself."},
+		// The result points where its argument does.
+		{"error_1493_return_ret_param_own.pa", ":3:25: error: a borrow of the storage of 'loc' cannot be returned; it ends with the function."},
+		{"error_1494_ret_param_temp.pa", ":5:11: error: 'r' points into a temporary freed at the end of its statement."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	json sa = run_sa("../test/testdata/sa/381_ret_param.pa");
+	ASSERT_TRUE(sa.contains("functions"));
+	for (auto& fn : sa["functions"])
+		EXPECT_FALSE(fn.contains("ret-param")) << fn["name"];
+	EXPECT_EQ(sa.dump().find("_origins"), string::npos);
+}
+
+TEST(sa, aliased_arg_warning)
+{
+	auto warning = [](const string& at, const string& lent, const string& inside) {
+		return at + ": warning: the call is given '" + lent + "' and '" + inside + "', which points inside it, "
+		       "so it may move what '" + inside + "' points to. [aliased_arg]";
+	};
+	const pair<string, string> cases[] = {
+		{"382_warn_aliased_arg.pa", warning(":4:1", "@!v", "@!v[0]")},
+		{"383_warn_aliased_arg_owner.pa", warning(":5:1", "@!s", "@s.ps[0]")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_EQ(sa.rfind(":", 0), 0u) << file << ": " << sa;
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/384_aliased_arg_silenced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+TEST(sa_error, use_after_freed)
+{
+	auto freed = [](const string& at, const string& borrow, const string& var) {
+		return at + ": error: '" + borrow + "' points into '" + var + "', freed at the end of its scope.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1495_freed_scope_end.pa", freed(":4:11", "p", "s")},
+		{"error_1496_freed_named_return.pa", ":2:1: error: a borrow of the storage of 'loc' cannot be returned; it ends with the function."},
+		{"error_1497_freed_take_over.pa", freed(":5:11", "p", "b")},
+		// The next iteration reaches the use with what the body left.
+		{"error_1498_freed_next_iteration.pa", freed(":5:25", "q", "t")},
+		{"error_1499_freed_break.pa", freed(":4:11", "q", "t")},
+		{"error_1500_freed_return_inner.pa", freed(":2:42", "b", "t")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa, maybe_freed_warning)
+{
+	auto warning = [](const string& at, const string& borrow, const string& var) {
+		return at + ": warning: '" + borrow + "' may point into "
+		       + (var.empty() ? string("a temporary freed at the end of its statement")
+		                      : "'" + var + "', freed at the end of its scope") + ". [maybe_freed]";
+	};
+	const pair<string, vector<string>> cases[] = {
+		{"385_warn_temp_borrow_decl.pa", {warning(":6:11", "p", "")}},
+		{"386_warn_lit_arg_borrow.pa", {warning(":5:11", "q", "")}},
+		{"387_warn_chain_borrow.pa", {warning(":5:11", "p", "")}},
+		{"388_warn_temp_borrow_assign.pa", {warning(":7:11", "p", "")}},
+		{"389_warn_temp_borrow_return.pa", {warning(":5:29", "the returned value", "")}},
+		{"390_warn_temp_borrow_field.pa", {warning(":8:11", "h.p", "")}},
+		{"391_warn_temp_borrow_slot.pa", {warning(":7:11", "arr[0]", "")}},
+		{"392_warn_temp_borrow_nested.pa", {warning(":6:11", "p", "")}},
+		{"393_warn_temp_borrow_prim.pa", {warning(":7:11", "x", "")}},
+		{"394_warn_temp_borrow_tapple.pa", {warning(":7:11", "p", "")}},
+		{"395_warn_freed_one_branch.pa", {warning(":6:11", "q", "t")}},
+		{"396_warn_freed_struct_result.pa", {warning(":7:11", "x.f", "")}},
+		{"397_warn_freed_return.pa", {warning(":4:45", "b", "loc"), warning(":5:75", "b", "loc"),
+		                              warning(":6:63", "bs[0]", "loc")}},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_EQ(sa.rfind(":", 0), 0u) << file << ": " << sa;
+		for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), (long)expected.size()) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/398_freed_not_used.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+TEST(sa_error, use_after_changed)
+{
+	auto changed = [](const string& at, const string& borrow, const string& var) {
+		return at + ": error: '" + borrow + "' points into '" + var + "', which has changed since, moving or freeing what it held.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1501_changed_push.pa", changed(":5:11", "e", "v")},
+		{"error_1502_changed_for_range.pa",
+		 ":4:1: error: the 'for' over 'v' reads its next element after 'v' changed, moving or freeing its elements."},
+		{"error_1503_changed_dict_remove.pa", changed(":5:11", "x", "d")},
+		{"error_1504_changed_variant.pa", changed(":4:31", "xs", "j")},
+		{"error_1505_changed_copy.pa", changed(":5:11", "e", "v")},
+		{"error_1506_changed_transfer.pa", changed(":5:11", "e", "v")},
+		{"error_1507_changed_through_borrow.pa", changed(":6:11", "e", "v")},
+		{"error_1508_changed_param_elem.pa", changed(":5:12", "e", "v")},
+		{"error_1509_changed_values_borrow.pa", changed(":5:11", "a", "v")},
+		{"error_1510_changed_given_owner_freed.pa", ":5:11: error: 'e' points into 'w', freed at the end of its scope."},
+		{"error_1511_changed_through_struct_borrow.pa", changed(":7:11", "e", "s")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa, maybe_changed_warning)
+{
+	auto warning = [](const string& at, const string& borrow, const string& var) {
+		return at + ": warning: '" + borrow + "' may point into '" + var
+		       + "', which may have changed since, moving or freeing what it held. [maybe_freed]";
+	};
+	const pair<string, string> cases[] = {
+		{"399_warn_changed_call.pa", warning(":6:11", "e", "v")},
+		{"400_warn_changed_dict_put.pa", warning(":5:11", "x", "d")},
+		{"401_warn_changed_index.pa", warning(":6:11", "e", "v")},
+		{"402_warn_changed_call_result.pa", warning(":6:11", "p", "v")},
+		{"403_warn_changed_given_to_call.pa", warning(":6:11", "e", "s")},
+		{"404_warn_aliased_values.pa", ":4:1: warning: the call is given '@!v' and 'v', which points inside it, "
+		                               "so it may move what 'v' points to. [aliased_arg]"},
+		{"406_warn_changed_for_range.pa", ":5:1: warning: the 'for' over 'v' reads its next element after 'v' "
+		                                  "may have changed, moving or freeing its elements. [maybe_freed]"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_EQ(sa.rfind(":", 0), 0u) << file << ": " << sa;
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/405_changed_not_used.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+	// A borrow of a global's field outlives the function.
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/407_return_global_field_borrow.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 TEST(sa_error, frame_var)
 {
 	const pair<string, string> cases[] = {

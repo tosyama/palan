@@ -1,0 +1,5 @@
+type P { int64 x; };
+P a;
+@P q = @a;
+int32 i = 0;
+while i < 3 { int64 n = q.x; P t; @t -> q; i + 1 -> i; }

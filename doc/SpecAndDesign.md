@@ -6,15 +6,18 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-11-28)
-version: 0.3.0 — installing with apt from a Launchpad PPA
+### 2.1 Iteration Goal (2026-11-30)
+version: 0.3.1 — memory safety checks
 
-- The build needs no network: googletest and nlohmann/json come from the system, not from
-  FetchContent and a submodule (6.2).
-- `debian/` builds the package `palan`, running every tester (6.2).
-- The release job uploads it to the PPA for each supported Ubuntu release from noble on (6.2).
+- palan-sa follows what a borrow points into and reports a use after that storage is freed, moved
+  or changed (3.13).
+- A field or element given away is followed by its path, as a variable is (3.13).
+- A type marked `&` holds a value wherever it can be seen from outside (3.13).
+- What palan-sa cannot decide is a warning, which `#allow(<kind>)` silences (3.13, 5.2).
+- A missing `;` is reported as such (3.2).
+- A loop over a dictionary's keys alone (3.10).
 
-Out of scope: architectures other than amd64; versions side by side through apt.
+Out of scope: `&` on a borrow (doc/Issues.md #5); checks at run time; doc/Issues.md #4.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -89,6 +92,13 @@ Design:
  hold `link` statements, and must hold `built` and `target` statements of the tools' version and the target. `--interface`
  writes the module's own declarations in that form; merging a library's modules is `--lib`'s.
  `libpath "dir";` is recorded in ast.json as an absolute path, and is rejected in a `.pai`.
+ On a syntax error at the first token of a line the AST generator parses the file again with a `;`
+ inserted before that token; if that parse gets past the token, the error is `missing ';'` just after
+ the previous token. Inside a line a `;` is rarely what was left out, and inserting one lets a word
+ meant as a keyword parse as a statement of its own (`construct T(...)`). The tables cannot tell this: a statement may end without `;` at the end of its list,
+ so the parser reduces it before seeing the next token, and LALR shares an expression's states across
+ contexts, so `;` would be expected inside `f(1 2)` too; `glr2.cc` does not show its stack to the error
+ report. Only a failing parse pays for the second one.
 
 ### 3.3 C-to-AST Translator (palan-c2ast)
 Responsibility:
@@ -412,7 +422,7 @@ its layout or its module.
   neither the release function nor the user checks for one.
 - Not taken: rejecting a value not explicitly closed (a linear type), which the flow analysis of
   given-away variables (4) could find for a variable but not for fields and elements (doc/Issues.md
-  #3); a borrowed handle only, released explicitly as C's `DIR`, which leaves the user to free.
+  #1); a borrowed handle only, released explicitly as C's `DIR`, which leaves the user to free.
 
 **Module initialization.** Every module has a hidden function `<module>..init`, which no written
 function's symbol can be (theirs end in a parameter list or `.v`), not written in a `.pai`. It calls
@@ -536,7 +546,7 @@ alone when they differ, which a three-way comparison cannot use.
   `int64(a) == int64(b)`; no operator is added for it.
 
 **Append operator `<<`.** The function must return `@!T` of its own `T`, so `s << a << b` always
-chains; that it returns `s` itself is a contract the compiler cannot check (doc/Issues.md #1). The
+chains; that it returns `s` itself is checked when it is declared `-> s` (3.13), and a contract otherwise. The
 left operand is what a method-form receiver may be, or a call returning `@!T`: appending to a
 temporary would be lost. `[+]T` gets none for now: `[+]uint8 << "abc"` would not say whether it
 adds one element or the bytes.
@@ -633,7 +643,7 @@ and are reached by a scan, since that is what a text type means by a position, r
 - The functions changing `s` return `@!utf8` because each was decided to chain; it is not a rule of
   the library. A character is not appended with `<<`, since `s << n` for an integer would do it.
 - Left out: functions doing what a shorter form does (`isEmpty`, `clear`), `trimStart`/`trimEnd`, a
-  copying or counted `replace`, case mapping and normalization (Unicode data, doc/Issues.md #4),
+  copying or counted `replace`, case mapping and normalization (Unicode data, doc/Issues.md #3),
   conversion with numbers (a formatting module's, such as `std/fmt`), compound assignment, `[]`
   indexing.
 
@@ -668,6 +678,11 @@ rules wherever a type may appear.
 - In a literal, taking a bare name as the key's text, as JavaScript does, was not taken: a constant
   meant as the key would pass silently. gen-ast cannot tell `{x: 1}` for a struct from one for a
   dictionary, so it emits one braced literal and palan-sa decides by the type it is given to.
+- A loop over the keys alone, `for k in keys(@d)` (or `d -> keys()`), has a loop variable without
+  `copy` or `@`, which gen-ast accepts only with that range and turns into a `for` without `elem`
+  over `d`; palan-sa runs it as `for @v, k in d` with `v` hidden, so no value is copied and nothing is
+  allocated. `keys` is not reserved: with `copy` or `@`, it is an ordinary call. A function was not
+  taken, since it would build an array of the keys.
 
 Layout: an owned slot pointing to a header that `std/rt` allocates, holding the live count, the
 number of positions used, the entries `{hash, key}` in the order of addition, an index table, and
@@ -730,6 +745,83 @@ PalanStdLibReference.md states what it does; this section keeps why.
 - NaN and infinity are a runtime error when written: writing `null` would lose the value silently.
 - JSONTestSuite is run as test data, the `y_` cases holding `\u0000` listed as exceptions.
 
+### 3.13 Memory Safety Checks
+
+PalanReference.md states the rules (Using a Variable After It Is Given Away, Guaranteed Values,
+Borrow Lifetimes, Warnings and `#allow`); this section keeps the design and why.
+
+**Errors and warnings.** What goes wrong on a path the analysis follows is an error; what it cannot
+decide (whether two indices name one element, which of several storages a borrow points into, what a
+call does with what it is given) is a warning, and the program builds: rejecting it would take away
+what C allows. Checking at run time was not taken.
+
+- A warning is silenced where the code shows it cannot happen (a `NULL` comparison), else by
+  `#allow(<kind>)`. `#` is used nowhere else, so no word is reserved, and naming the kind keeps the
+  others visible. Not taken: a keyword silencing every warning of a statement; a directive in a
+  comment; a command-line switch per kind, which covers a whole file.
+
+**Guaranteed values (`&`).** A value without `&` may be empty as before, and nothing is assumed of it
+across a call: the guarantee is the writer's choice, and C's flexibility is kept. Not taken: every
+value non-empty and a mark (`?T`) on those that may be, which would rewrite code taking elements out
+(`xs[i] ->> v`) and, extended to borrows, make every C pointer one to compare before use.
+
+- The deadline is "before it can be seen from outside", not "before the function returns": a local
+  owner freed at the end of its scope may stay empty, as nothing sees it.
+- `&` is written as C++ writes a reference that cannot be null; `!` would read as `@!`, and `+` as
+  `[+]`.
+- It is a promise about what holds a value, not about a value read from it, which may be empty for a
+  while, as C drops `const` from a value read. So palan-sa keeps the levels marked `&` beside each
+  declaration's type (`given_.written`, `FieldLayout::written`), which stays the one representation
+  of layout, ownership and permissions compared everywhere. Not taken: `&` in palan-sa's types,
+  which would make every comparison of them ignore it.
+- A writable borrow without the elements' `&` is allowed and warned after, as matching the inner
+  levels would be C's `T**` to `const T**` rule, rejecting what is only undecided.
+
+**Paths.** A give is followed per path, a variable being the path of length 0, so one analysis serves
+variables, fields and elements. A `for` index differs in each iteration, so a `for` giving each element
+away is not warned and needs no `#allow`.
+
+- Giving away through a borrow (`b.p ->> q`) is allowed, to take a value out and put another in. Not
+  taken: forbidding it; treating every field of `s` as possibly empty after `@!s` is passed, which
+  would warn at nearly every use.
+- In a statement, what it gives takes effect before what it stores (`p.a ->> grow() ->> p.a`), and
+  that before what a call it lends `@!X` to may fill (`h.own ->> ps[steal(@!h)]`).
+
+**Origins.** A borrow, and a struct holding one, carries the set of storages it may point into,
+recorded by its holder's path in the flow that follows gives, so branches and loops join the sets as
+they join gives and a loop is still analyzed once.
+
+- Not taken: lifetimes written in the program, or forbidding changes while a borrow lives, as Rust
+  does; following only what outlives its storage and leaving changes for later, which would rebuild
+  the origins then; counting borrows at run time.
+- The checks that existed (a borrow of the function's own storage returned, a borrow of a temporary
+  escaping) are decided from origins, so one representation serves them all.
+- An origin that ends is kept as ended, so a later variable of the same name is not taken for it,
+  and joining a path where it ended with one where it did not gives a warning.
+- Storing a borrow that may point into a temporary is decided where it is used, as any origin is.
+  A value the rest of the same statement uses stays an error where it is made, as the temporary is
+  released once that value is evaluated.
+- A borrow viewed as an owner (`T b <<= p as T`) points into `b`: `b` is the owner, and the other way
+  round could not say that `p` dangles once `b` is freed.
+- A copy into storage that can move ends what is below it: that the copy sometimes stays in place
+  is the allocator's doing, not a promise. Giving storage away does not move it, so what pointed
+  into it points into the target. Not taken: ending it at the give, which would reject safe uses
+  while the target lives.
+
+**Across calls.** A caller sees only declarations: an imported module's bodies are not analyzed with
+it, a `.pai` has none, and circular imports leave no order to analyze them in. So a function returning
+a parameter itself declares it (`-> a`), and the declaration carries this into a `.pai` unchanged; any
+other returned borrow is a candidate of every borrowed argument. Not taken: inferring it from the
+body; a lifetime naming the parameter (`-> @P from a`).
+
+- The name is told from a type by the parameters of the same declaration alone, so gen-ast records
+  it (`ret-param`) and palan-sa gives the function that parameter's type as its return type. As a
+  named return, the body writes only `return;`; a borrow parameter is not rebound, as the result
+  would then be another storage.
+- A call's result origins are found as its arguments are bound to the parameters: palan-sa's
+  output of an argument (`@s.p` laid out as an offset) names no path. They are kept on the call
+  while it is analyzed, and not written to sa.json, which codegen reads.
+
 ## 4. Expression Value Categories
 
 palan-sa marks an expression whose value has, or needs, an owner with a `category` (SASpec.md's
@@ -746,8 +838,8 @@ are:
   twice: a use is recorded for each loop it reaches from the head without a fill, and checked when
   the loop ends against what its iterations leave. A give takes effect when its statement ends,
   since a store may be analyzed twice (`pending-alias`) and the arguments after `v>>` may borrow
-  `v`; a use later in the same statement is not found. Only variables are followed, not a field
-  or element given away (doc/Issues.md #3).
+  `v`; a use later in the same statement is not found. A field or element is followed by its path
+  in the same pass (3.13).
 - Ownership is part of a function pointer type, and only a C function named in a cast may change it,
   as C's types say nothing about it: ownership leaves or enters Palan only where the call says so.
 - An array does not carry its lengths: a variable keeps those its type leaves to run time, and a
@@ -804,6 +896,10 @@ executable, is kept per entry, so programs in one directory can run at the same 
 ### 5.2 Error Output Format
 
 All tools write error messages to **stderr** and exit with code **1** on error.
+palan-sa writes a warning as `<source_file>:<line>:<col>: warning: <message> [<kind>]` to stderr and goes on,
+exiting with **0** if nothing else fails. The build manager passes its tools' stderr through, so a
+warning is shown as the module is analyzed; a build skipping palan-sa for a module whose result is
+still valid (5.1) does not show it again.
 
 | Tool | Error format |
 |------|-------------|

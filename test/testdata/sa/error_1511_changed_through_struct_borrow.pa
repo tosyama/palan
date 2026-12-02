@@ -1,0 +1,7 @@
+type S { [+]int64 xs; };
+S s; S r;
+s.xs.push(0);
+@!S p = @!s;
+@!int64 e = @!s.xs[0];
+r -> p[0];
+int64 n = e[0];

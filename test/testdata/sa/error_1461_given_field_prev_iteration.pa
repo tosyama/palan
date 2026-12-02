@@ -1,0 +1,7 @@
+type P { int64 x; };
+type S { P p; };
+S s; P q; int64 y; bool c = true;
+while c {
+	s.p.x -> y;
+	s.p ->> q;
+}

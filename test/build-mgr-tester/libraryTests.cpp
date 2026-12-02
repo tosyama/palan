@@ -18,12 +18,12 @@ namespace fs = std::filesystem;
 static const char VEC_SOURCE[] = R"(library geo;
 cinclude <math.h> link "m";
 export type Vec { flo64 x; flo64 y; };
-export type Poly { [2]Vec pts; [+]int32 tags; int32 n; };
+export type Poly { &[2]&Vec pts; [+]int32 tags; int32 n; };
 export func vec(flo64 x, flo64 y) -> Vec v { x -> v.x; y -> v.y; }
 export func +(@Vec a, @Vec b) -> Vec v { a.x + b.x -> v.x; a.y + b.y -> v.y; }
 export func <<(@!Vec a, @Vec b) -> @!Vec { a.x + b.x -> a.x; a.y + b.y -> a.y; return a; }
 export func norm(@Vec a) -> flo64 { return sqrt(a.x * a.x + a.y * a.y); }
-export func makePoly(int32 n) -> Poly p { n -> p.n; p.tags.resize(3); }
+export func makePoly(int32 n) -> &Poly p { n -> p.n; p.tags.resize(3); }
 export func tagCount(@Poly p) -> int64 { return len(@p.tags); }
 )";
 

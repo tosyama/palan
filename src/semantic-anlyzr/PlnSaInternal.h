@@ -254,6 +254,11 @@ inline bool isPtrBorrow(const json& vt)
 	return vt.value("type-kind","") == "pntr" && vt.contains("mutable")
 	    && !vt.contains("arr-size") && !vt.contains("unsized");
 }
+// A borrow of any kind: a pointer or an array level that does not own.
+inline bool isBorrowValue(const json& vt)
+{
+	return vt.value("type-kind","") == "pntr" && vt.contains("mutable"); // LCOV_EXCL_BR_LINE
+}
 // NULL, as gen-ast folds the C macro.
 inline bool isNullPtrLit(const json& expr)
 {
@@ -438,21 +443,6 @@ inline bool returnsBorrow(const json& call)
 			retBorrow = retBorrow || isPtrBorrow(t);
 	return retBorrow;
 }
-// A call returning a borrow that may point to a temp struct given as one of its
-// arguments, directly or through a nested call of the same kind. A temp holding
-// a call (a chained call's return values) may hold the temps it was given.
-inline bool holdsCallTemps(const json& v)
-{
-	string et = v.value("expr-type", "");
-	if (et == "temp")
-		return v["value"].value("expr-type", "") == "call" && returnsBorrow(v["value"]);
-	if (et != "call" || !v.contains("args") || !returnsBorrow(v))
-		return false;
-	for (auto& a : v["args"])
-		if (a.value("expr-type", "") == "temp" || holdsCallTemps(a))
-			return true;
-	return false;
-}
 // An assignment node: a statement, or the value of another assignment or of a
 // chained call when the assignments chain.
 inline bool isStoreStmt(const json& e)
@@ -477,6 +467,13 @@ inline bool hasCall(const json& e)
 			if (hasCall(v)) return true;
 	}
 	return false;
+}
+// What varrData makes of a `[+]T` or `[""]T`: the pointer to its values.
+inline bool isValuesData(const json& sa)
+{
+	if (!sa.contains("ptr-expr")) return false;
+	const json& from = sa["ptr-expr"].value("value-type", json::object());
+	return isVarrPntr(from) || isDictPntr(from);
 }
 inline bool isLocationExpr(const json& e)
 {
@@ -741,6 +738,11 @@ inline string PlnSemanticAnalyzer::structDisplayName(const string& structName) c
 inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (!t.is_object() || !t.contains("type-kind")) // LCOV_EXCL_BR_LINE -- no real producer emits this
 		return "malformed type"; // LCOV_EXCL_LINE
+	if (t.value("guaranteed", false)) {
+		json unmarked = t;
+		unmarked.erase("guaranteed");
+		return "&" + typeDisplayName(unmarked);
+	}
 	const string kind = t["type-kind"].get<string>();
 	if (kind == "prim") {
 		if (t.contains("enum")) return t["enum"].get<string>();

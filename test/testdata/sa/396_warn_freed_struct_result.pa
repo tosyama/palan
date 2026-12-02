@@ -1,0 +1,7 @@
+type P { int64 x; };
+type I { @P f; int64 n; };
+func mk() -> P { P p; return p; }
+func it(@P p) -> I { I i; p -> i.f; return i; }
+I x = it(@mk());
+int64 n = x.n;
+int64 m = x.f.x;
