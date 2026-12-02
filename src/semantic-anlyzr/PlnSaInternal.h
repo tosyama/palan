@@ -468,6 +468,13 @@ inline bool hasCall(const json& e)
 	}
 	return false;
 }
+// What varrData makes of a `[+]T` or `[""]T`: the pointer to its values.
+inline bool isValuesData(const json& sa)
+{
+	if (!sa.contains("ptr-expr")) return false;
+	const json& from = sa["ptr-expr"].value("value-type", json::object());
+	return isVarrPntr(from) || isDictPntr(from);
+}
 inline bool isLocationExpr(const json& e)
 {
 	string et = e.value("expr-type", "");

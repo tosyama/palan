@@ -823,6 +823,7 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName, writtenParamsOf(def), &argOrigins)
 		: saCallArgs(expr, expr["args"], def["parameters"], callee.isC, writtenName, writtenParamsOf(def), &argOrigins);
 	keepResultOrigins(sa_expr, def["parameters"], def.value("ret-param", ""), argOrigins);
+	endChangedByCall(def["parameters"], argOrigins, def.value("builtin", false));
 	if (def.value("inline", false)) return arrLenOf(sa_expr["args"][0], expr);
 	// A builtin's generated function also takes the lengths the element's type gives.
 	if (def.contains("len-args"))
@@ -982,6 +983,7 @@ json PlnSemanticAnalyzer::sa_expr_call_ptr(const json& expr, json callee, const 
 	vector<set<Origin>> argOrigins;
 	sa_expr["args"] = saCallArgs(expr, expr["args"], func["parameters"], false, funcName, nullptr, &argOrigins);
 	keepResultOrigins(sa_expr, func["parameters"], "", argOrigins);
+	endChangedByCall(func["parameters"], argOrigins, false);
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE
 
@@ -1456,7 +1458,8 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 	// By argument: what the borrows it gives may point into.
 	auto noteArgOrigins = [&](const json* paramVT, const json& argAst, const json& saArg) {
 		if (argOrigins)
-			argOrigins->push_back(paramVT && mayHoldBorrow(*paramVT) ? argOriginsOf(argAst, saArg) : set<Origin>{});
+			argOrigins->push_back((paramVT && mayHoldBorrow(*paramVT)) || isValuesData(saArg)
+			                      ? argOriginsOf(argAst, saArg) : set<Origin>{});
 	};
 	auto writtenParam = [&](size_t i) {
 		return writtenParams && i < writtenParams->size() ? (*writtenParams)[i] : json::object();

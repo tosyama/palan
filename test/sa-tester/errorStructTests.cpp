@@ -1187,6 +1187,63 @@ TEST(sa, maybe_freed_warning)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+TEST(sa_error, use_after_changed)
+{
+	auto changed = [](const string& at, const string& borrow, const string& var) {
+		return at + ": error: '" + borrow + "' points into '" + var + "', which has changed since, moving or freeing what it held.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1501_changed_push.pa", changed(":5:11", "e", "v")},
+		{"error_1502_changed_for_range.pa",
+		 ":4:1: error: the 'for' over 'v' reads its next element after 'v' changed, moving or freeing its elements."},
+		{"error_1503_changed_dict_remove.pa", changed(":5:11", "x", "d")},
+		{"error_1504_changed_variant.pa", changed(":4:31", "xs", "j")},
+		{"error_1505_changed_copy.pa", changed(":5:11", "e", "v")},
+		{"error_1506_changed_transfer.pa", changed(":5:11", "e", "v")},
+		{"error_1507_changed_through_borrow.pa", changed(":6:11", "e", "v")},
+		{"error_1508_changed_param_elem.pa", changed(":5:12", "e", "v")},
+		{"error_1509_changed_values_borrow.pa", changed(":5:11", "a", "v")},
+		{"error_1510_changed_given_owner_freed.pa", ":5:11: error: 'e' points into 'w', freed at the end of its scope."},
+		{"error_1511_changed_through_struct_borrow.pa", changed(":7:11", "e", "s")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa, maybe_changed_warning)
+{
+	auto warning = [](const string& at, const string& borrow, const string& var) {
+		return at + ": warning: '" + borrow + "' may point into '" + var
+		       + "', which may have changed since, moving or freeing what it held. [maybe_freed]";
+	};
+	const pair<string, string> cases[] = {
+		{"399_warn_changed_call.pa", warning(":6:11", "e", "v")},
+		{"400_warn_changed_dict_put.pa", warning(":5:11", "x", "d")},
+		{"401_warn_changed_index.pa", warning(":6:11", "e", "v")},
+		{"402_warn_changed_call_result.pa", warning(":6:11", "p", "v")},
+		{"403_warn_changed_given_to_call.pa", warning(":6:11", "e", "s")},
+		{"404_warn_aliased_values.pa", ":4:1: warning: the call is given '@!v' and 'v', which points inside it, "
+		                               "so it may move what 'v' points to. [aliased_arg]"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_EQ(sa.rfind(":", 0), 0u) << file << ": " << sa;
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/405_changed_not_used.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 TEST(sa_error, frame_var)
 {
 	const pair<string, string> cases[] = {

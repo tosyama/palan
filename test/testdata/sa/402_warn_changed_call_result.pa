@@ -1,0 +1,6 @@
+func first(@![+]int64 v) -> @!int64 { return @!v[0]; }
+[+]int64 v;
+v.push(0);
+@!int64 p = first(@!v);
+v.push(1);
+int64 n = p[0];

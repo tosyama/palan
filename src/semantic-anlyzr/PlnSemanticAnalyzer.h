@@ -305,11 +305,14 @@ class PlnSemanticAnalyzer {
 	};
 	// A storage a borrow may point into: the function's own (a local or an
 	// owned parameter, at `path`), the caller's reached through a parameter,
-	// a global, a temporary of the statement, one not known, or one freed
-	// (the function's own at `path`, or a temporary). `maybe`: only a
-	// candidate, as a call's result may point into what it was given.
+	// a global, a temporary of the statement, one not known, one freed (the
+	// function's own at `path`, or a temporary), or one changed since (at
+	// `path`), which may have moved or freed it. `maybe`: only a candidate, as
+	// a call's result may point into what it was given; `within`: it may point
+	// below `path` too.
 	struct Origin {
-		enum class Kind { Own, Param, Global, Temp, Unknown, Freed } kind; string path; bool maybe = false;
+		enum class Kind { Own, Param, Global, Temp, Unknown, Freed, Changed } kind; string path; bool maybe = false;
+		bool within = false;
 		auto operator<=>(const Origin&) const = default;
 	};
 	// `origins`: by the path of what holds borrows (a borrow, or a struct or
@@ -332,7 +335,8 @@ class PlnSemanticAnalyzer {
 		string forIndex;            // a 'for' index, a different value in each iteration
 		// A first use of a borrow reaching the head, with the origins it took from this
 		// iteration, which a later one has too.
-		struct BorrowUse { GivenUse use; string shown; set<Origin> fromIteration; bool whole; };
+		// `range`: what a 'for' reads its elements from, at the head of each iteration.
+		struct BorrowUse { GivenUse use; string shown; set<Origin> fromIteration; bool whole; bool range = false; };
 		map<string, BorrowUse> exposedBorrow;
 	};
 	// A path given away, filled, or lent writable to a call, which may fill
@@ -371,6 +375,9 @@ class PlnSemanticAnalyzer {
 	string throughPath_;  // the path being analyzed is only reached through, to an element of it
 	// Origins are being found: what that analyzes again was used already.
 	bool findingOrigins_ = false;
+	// What the statement gives away from locations, by their storages, which
+	// a store keeps under its target.
+	vector<set<Origin>> givenSources_;
 	// Registered struct type definitions
 	map<string, StructDef> structDefs_;
 	// C struct tag -> the typedef name messages call it by (from c2ast).
@@ -521,9 +528,18 @@ class PlnSemanticAnalyzer {
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
 	void        checkNotFreed(const json& location, const json& vt, bool whole);
 	void        judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,
-	                       const set<string>& allowed);
+	                       const set<string>& allowed, bool range = false);
 	void        endOrigins(const function<bool(const Origin&)>& ends);
 	void        endScopeOrigins(const map<string, json>& vars);
+	void        endChanged(const set<Origin>& changed, bool exact, bool itself = false);
+	void        endChangedByStore(const json& stmt, const json& target);
+	void        endGivenSources();
+	set<Origin> containerOrigins(const json& location);
+	set<Origin> variantOrigins(const json& location, const string& variant);
+	static set<Origin> originsBelow(const set<Origin>& origins, const string& step);
+	bool        holdsMovable(const json& vt) const;
+	void        endChangedByCall(const json& params, const vector<set<Origin>>& argOrigins, bool exact);
+	void        moveOrigins(const Origin& from, const Origin& to);
 	void        checkRetsOrigins(const json& locNode);
 	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType);
 	void        setOrigins(const string& path, set<Origin> origins);
@@ -1050,6 +1066,7 @@ class PlnSemanticAnalyzer {
 	void sa_function(const json& funcDef, bool topLevel = false);
 	json sa_store_scope(const json& stmt);  // returns json::array()
 	json sa_store_stmt(const json& stmt, json* litAddr = nullptr);  // returns json::array()
+	json storeInto(const json& stmt, const json& target, json* litAddr);
 	void hoistStores(json& value, json& body);
 	json sa_store_steps(const json& stmt, json& body, bool readBack);
 	json storeTargetType(const json& stmt);

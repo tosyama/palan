@@ -1,0 +1,5 @@
+[+]int64 v; [+]int64 w;
+v.push(0);
+@!int64 e = @!v[0];
+w ->> v;
+int64 n = e[0];

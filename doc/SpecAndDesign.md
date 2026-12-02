@@ -827,6 +827,18 @@ after all of its origins have ended on a path is an error; after some of them, `
   pinned for a later part) stays an error where it is made, as the temporary is released once that
   value is evaluated.
 - A borrow viewed as an owner (`T b <<= p as T`) points into `b` from then on.
+- A change ends what is below the storage it changes; a borrow of the storage itself (`@!v`) stays.
+  `push`, `resize`, `pop`, `remove` and `clear` do it, and so does a store: a copy into a `[+]T`
+  moves its elements once it grows past its room and frees the ones it drops, a union's contents
+  are freed when its variant changes, and `->>` frees what the target held. That a copy sometimes
+  stays in place is the allocator's doing, not a promise. A call given `@!v` of storage that can
+  move, and `x -> d[k]` (k may be there already), may do it.
+- Below a borrow, a path goes on where it points: `@!q[0]` with `q = @!v` points into `v[0]`, and
+  an `is` binding into the variant below its union. A `for` reads its range's values at the head of
+  each iteration, and a `[]T` given an array points to them; they are below the array as a whole,
+  so changing it ends them and changing an element does not.
+- Giving storage away does not move it: what pointed into it points into the target, or may be
+  freed when the target is not followed (a call).
 - A value returned is used after the function's own storage ends: on every path an error, on some
   of them or only as a candidate `maybe_freed`.
 

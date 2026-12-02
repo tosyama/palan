@@ -325,7 +325,7 @@ json PlnSemanticAnalyzer::isBindingTest(const json& expr, const StructDef& def, 
 
 	string ptr = expr["ptr-var"];
 	json ptrType = {{"type-kind","pntr"},{"mutable",mut},{"base-type",saX["value-type"]["base-type"]}};
-	set<Origin> origins = storageOrigins(x);
+	set<Origin> origins = borrow ? variantOrigins(x, variant) : containerOrigins(x);
 	declareVar(ptr, ptrType);
 	setOrigins(ptr, move(origins));
 	isScope_->prefix.push_back({{"stmt-type","var-decl"},{"vars",json::array({{{"name",ptr},{"var-type",ptrType},

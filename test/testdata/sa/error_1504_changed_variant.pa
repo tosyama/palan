@@ -1,0 +1,4 @@
+type U union { Null; int64 i; [+]int32 a; };
+U j; U z;
+@!U k = @!j;
+if j is @!xs = a { z -> k[0]; xs.push(1); }

@@ -1,0 +1,6 @@
+type P { int64 x; };
+func take(P p) { }
+P s;
+@!int64 e = @!s.x;
+take(s>>);
+int64 n = e[0];

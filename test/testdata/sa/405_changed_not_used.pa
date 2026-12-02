@@ -1,0 +1,21 @@
+func grow(@![+]int64 v) { v.push(1); }
+[+]int64 v;
+v.push(0);
+@![+]int64 q = @!v;
+v.push(1);
+q.push(2);
+// A borrow made again in each iteration.
+while len(@v) < 5 { @!int64 e = @!v[0]; int64 m = e[0]; v.push(3); }
+// Storage given to a live owner stays where it is.
+@!int64 e = @!v[0];
+[+]int64 w;
+v ->> w;
+int64 n = e[0];
+// A copy into a fixed-length array moves nothing.
+[2]int64 a; [2]int64 b;
+@!int64 f = @!a[0];
+b -> a;
+int64 k = f[0];
+@!int64 g = @!w[0];
+grow(@!w);
+#allow(maybe_freed) int64 h = g[0];

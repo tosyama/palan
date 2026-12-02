@@ -1,0 +1,6 @@
+func f(@![+]int64 v)
+{
+	@!int64 e = @!v[0];
+	v.push(1);
+	int64 n = e[0];
+}

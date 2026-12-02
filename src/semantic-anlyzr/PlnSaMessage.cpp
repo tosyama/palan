@@ -1249,6 +1249,22 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "'" + arg1 + "' may point into " + freedStorage(arg2) + ".";
 
+		case E_UseAfterChanged:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' points into '" + arg2 + "', which has changed since, moving or freeing what it held.";
+
+		case W_MaybeChanged:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' may point into '" + arg2 + "', which may have changed since, moving or freeing what it held.";
+
+		case E_ForRangeChanged:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the 'for' over '" + arg1 + "' reads its next element after '" + arg2 + "' changed, moving or freeing its elements.";
+
+		case W_MaybeForRangeChanged:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the 'for' over '" + arg1 + "' reads its next element after '" + arg2 + "' may have changed, moving or freeing its elements.";
+
 		case W_AliasedArg:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "the call is given '" + arg1 + "' and '" + arg2 + "', which points inside it, "

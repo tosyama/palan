@@ -136,6 +136,7 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 			exit(1);
 		}
 		applyPendingGiven();
+		endGivenSources();
 		endOrigins([](const Origin& o) { return o.kind == Origin::Kind::Temp; });
 	}
 	return result;
@@ -254,6 +255,15 @@ static void aliasName(json& node, const string& name, const json& elem)
 	if (!node.is_object()) return;
 	if (node.value("expr-type", "") == "id" && node["name"] == name) {
 		json e = elem;
+		// A hidden variable it reads through is reported as the name written.
+		string et = e.value("expr-type", "");
+		if (et == "field-access" || et == "arr-index") {
+			json& hidden = e[et == "field-access" ? "object" : "array"];
+			if (hidden.value("expr-type", "") == "id") {
+				hidden["shown"] = name;
+				if (node.contains("loc")) hidden["loc"] = node["loc"];
+			}
+		}
 		if (node.contains("loc")) e["loc"] = node["loc"];
 		node = move(e);
 		return;
@@ -430,7 +440,9 @@ json PlnSemanticAnalyzer::sa_if_is_stmt(const json& stmt)
 		block.push_back({{"stmt-type","var-decl"},{"vars",json::array({{{"name",name},{"var-type",type},{"init",move(init)}}})}});
 		return json{{"expr-type","id"},{"name",name},{"var-type",type},{"value-type",type}};
 	};
+	set<Origin> unionOrigins = containerOrigins(x);
 	json base = ptrDecl("__is_" + to_string(tempVarCounter_++), writes, saX);
+	setOrigins(base["name"], unionOrigins);
 
 	GivenFlow before = given_.flow;
 	GivenFlow after{{}, false};
@@ -461,6 +473,7 @@ json PlnSemanticAnalyzer::sa_if_is_stmt(const json& stmt)
 		bool mut = borrow && bind["mutable"];
 		string ptr = "__is_" + to_string(tempVarCounter_++);
 		ptrDecl(ptr, mut, base);
+		setOrigins(ptr, borrow ? variantOrigins(x, variant) : unionOrigins);
 		knownVariants_.insert(ptr);
 		json contents = {{"expr-type","field-access"},{"object",{{"expr-type","id"},{"name",ptr}}},{"field",variant}};
 		size_t pins = pinnedRanges_.size();
@@ -574,6 +587,10 @@ static string pointeeVar(const json& v);
 namespace {
 // Separates a path's steps; no name or step holds it (a step's JSON escapes it).
 const char GivenStepSep = '\x1f';
+// The step of an origin path naming an array's values as a whole: what a
+// `for` reads and a `[]T` points to. A change of the array moves them, but no
+// change of an element is one of them.
+const char* const ValuesStep = "#";
 
 vector<string> givenSteps(const string& path)
 {
@@ -832,7 +849,7 @@ optional<PlnSemanticAnalyzer::GivenPath> PlnSemanticAnalyzer::givenPath(const js
 	if (et == "id") {
 		const string& name = location["name"].get_ref<const string&>();
 		if (!findVar(name) || isGlobalName(name)) return nullopt;
-		return GivenPath{name, name};
+		return GivenPath{name, location.value("shown", name)};
 	}
 	bool field = et == "field-access";
 	if (!field && et != "arr-index") return nullopt;
@@ -896,7 +913,7 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::keptOrigins(const json& ca
 {
 	set<Origin> origins;
 	for (auto& o : call.value("_origins", json::array()))
-		origins.insert({static_cast<Origin::Kind>(o[0].get<int>()), o[1].get<string>(), o[2].get<bool>()});
+		origins.insert({static_cast<Origin::Kind>(o[0].get<int>()), o[1].get<string>(), o[2].get<bool>(), o[3].get<bool>()});
 	return origins;
 }
 
@@ -925,12 +942,13 @@ void PlnSemanticAnalyzer::keepResultOrigins(json& call, const json& params, cons
 		if (!retParam.empty() && !returned) continue;
 		for (Origin o : argOrigins[i]) {
 			o.maybe = o.maybe || !returned;
+			o.within = o.within || !returned;
 			origins.insert(o);
 		}
 	}
 	if (origins.empty()) return;
 	json kept = json::array();
-	for (auto& o : origins) kept.push_back({static_cast<int>(o.kind), o.path, o.maybe}); // LCOV_EXCL_BR_LINE
+	for (auto& o : origins) kept.push_back({static_cast<int>(o.kind), o.path, o.maybe, o.within}); // LCOV_EXCL_BR_LINE
 	call["_origins"] = move(kept);
 }
 
@@ -938,10 +956,17 @@ void PlnSemanticAnalyzer::keepResultOrigins(json& call, const json& params, cons
 // through it: a `[+]T`, a `[""]T` or a union, or what owns one.
 bool PlnSemanticAnalyzer::storageMayMove(const json& vt) const
 {
+	string tk = vt.value("type-kind", "");
+	return vt.value("mutable", false) && (tk == "pntr" || tk == "arr") && holdsMovable(vt["base-type"]);
+}
+
+// Whether the type is, or owns, storage that may move when changed.
+bool PlnSemanticAnalyzer::holdsMovable(const json& vt) const
+{
 	set<string> seen;
 	function<bool(const json&)> moves = [&](const json& t) {
 		string tk = t.value("type-kind", "");
-		if (tk == "varr" || tk == "dict") return true;
+		if (tk == "varr" || tk == "strdict") return true;
 		if ((tk == "pntr" && !t.contains("mutable")) || tk == "arr") return moves(t["base-type"]);
 		if (tk != "struct") return false;
 		const string& name = t["type-name"].get_ref<const string&>();
@@ -953,8 +978,7 @@ bool PlnSemanticAnalyzer::storageMayMove(const json& vt) const
 				return true;
 		return false;
 	};
-	string tk = vt.value("type-kind", "");
-	return vt.value("mutable", false) && (tk == "pntr" || tk == "arr") && moves(vt["base-type"]);
+	return moves(vt);
 }
 
 // A call given `@!v`, whose storage may move, and a borrow into what is below
@@ -991,9 +1015,14 @@ void PlnSemanticAnalyzer::checkAliasedArgs(const json& locNode, const vector<jso
 set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsOf(const json& ast, const json* sa, bool copied)
 {
 	using K = Origin::Kind;
+	string et = ast.value("expr-type", "");
+	const json& located = et == "addr-of" ? ast["object"] : ast;
+	// An array given as its elements (`[]T`) points below it.
+	if (sa && isValuesData(*sa) && isLocationExpr(located)) return originsBelow(containerOrigins(located), ValuesStep);
+	// A dictionary's value is reached by a call, which is not what is borrowed.
+	if (et == "addr-of" && isLocationExpr(located)) return storageOrigins(located);
 	if (sa)
 		if (set<Origin> result = resultOrigins(*sa, copied); !result.empty()) return result;
-	string et = ast.value("expr-type", "");
 	if (et == "cast") return originsOf(ast["src"], sa && sa->contains("src") ? &(*sa)["src"] : nullptr, copied);
 	if (et == "pinned") return ast["sa"].value("expr-type", "") == "id" ? valueOrigins(ast["sa"], copied) : set<Origin>{};
 	if (et == "addr-of") return storageOrigins(ast["object"]);
@@ -1009,6 +1038,26 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::storageOrigins(const json&
 	using K = Origin::Kind;
 	struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
 	findingOrigins_ = true;
+	// Below a borrow, the steps after it go below where it points, so a
+	// borrow of an element is told from one of the whole. `p[0]` of a borrow
+	// of a struct or a primitive is what it points to.
+	auto throughBorrow = [&](const json& borrow) {
+		set<Origin> origins = valueOrigins(borrow);
+		optional<GivenPath> to = givenPath(location, true), from = givenPath(borrow, true);
+		if (!to || !from || !isBelowPath(to->key, from->key)) return origins;
+		string steps = to->key.substr(from->key.size());
+		string pointee = operandValueType(borrow).value("base-type", json::object()).value("type-kind", "");
+		if ((pointee == "struct" || pointee == "prim") && steps.compare(1, 1, "[") == 0) {
+			size_t next = steps.find(GivenStepSep, 1);
+			steps = next == string::npos ? "" : steps.substr(next);
+		}
+		set<Origin> below;
+		for (Origin o : origins) {
+			if ((o.kind == K::Own || o.kind == K::Param) && !o.path.empty()) o.path += steps;
+			below.insert(move(o));
+		}
+		return below;
+	};
 	const json* at = &location;
 	while (at->value("expr-type", "") != "id") {
 		string et = at->value("expr-type", "");
@@ -1016,7 +1065,7 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::storageOrigins(const json&
 		at = &(*at)[et == "arr-index" ? "array" : "object"];
 		if (at->value("expr-type", "") == "id" && !findVar((*at)["name"])) return {{K::Global}};
 		json vt = operandValueType(*at);
-		if (!isOwnedBlock(vt) || vt.contains("mutable")) return valueOrigins(*at);
+		if (!isOwnedBlock(vt) || vt.contains("mutable")) return throughBorrow(*at);
 	}
 	const string& name = (*at)["name"].get_ref<const string&>();
 	const json* vt = findVar(name);
@@ -1158,17 +1207,21 @@ void PlnSemanticAnalyzer::checkNotFreed(const json& location, const json& vt, bo
 // Every storage the borrow may point into freed is an error; some of them, or
 // one it is only a candidate for, is a warning.
 void PlnSemanticAnalyzer::judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,
-                                     const set<string>& allowed)
+                                     const set<string>& allowed, bool range)
 {
 	using K = Origin::Kind;
-	auto freed = find_if(origins.begin(), origins.end(), [](const Origin& o) { return o.kind == K::Freed; });
-	if (freed == origins.end()) return;
-	string var = freed->path.empty() ? "" : givenSteps(freed->path)[0];
-	if (all_of(origins.begin(), origins.end(), [](const Origin& o) { return o.kind == K::Freed && !o.maybe; })) {
-		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UseAfterFreed, shown, var) << endl;
+	auto ended = [](const Origin& o) { return o.kind == K::Freed || o.kind == K::Changed; };
+	auto first = find_if(origins.begin(), origins.end(), ended);
+	if (first == origins.end()) return;
+	string var = first->path.empty() ? "" : givenSteps(first->path)[0];
+	bool changed = first->kind == K::Changed;
+	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ended(o) && !o.maybe; })) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(range ? E_ForRangeChanged : changed ? E_UseAfterChanged
+		                                                       : E_UseAfterFreed, shown, var) << endl;
 		exit(1);
 	}
-	warn("maybe_freed", locNode, PlnSaMessage::getMessage(W_MaybeFreed, shown, var), &allowed);
+	warn("maybe_freed", locNode, PlnSaMessage::getMessage(range ? W_MaybeForRangeChanged : changed ? W_MaybeChanged
+	                                                      : W_MaybeFreed, shown, var), &allowed);
 }
 
 // The storage of the variables of a scope being left is freed.
@@ -1184,7 +1237,7 @@ void PlnSemanticAnalyzer::endOrigins(const function<bool(const Origin&)>& ends)
 	auto end = [&](GivenFlow& flow) {
 		for (auto& [path, origins] : flow.origins) {
 			set<Origin> now;
-			for (auto& o : origins) now.insert(ends(o) ? Origin{Origin::Kind::Freed, o.path, o.maybe} : o);
+			for (auto& o : origins) now.insert(ends(o) ? Origin{Origin::Kind::Freed, o.path, o.maybe, o.within} : o);
 			origins = move(now);
 		}
 	};
@@ -1195,6 +1248,143 @@ void PlnSemanticAnalyzer::endOrigins(const function<bool(const Origin&)>& ends)
 	}
 }
 
+
+// A change of the storages `changed` may move or free what is below them:
+// with `exact` it does, unless an index makes it uncertain which. A borrow of a
+// storage itself (`@!v`) stays, but a call's result `within` it may point
+// below. Flows a 'break' or 'continue' carried out earlier did not see it.
+void PlnSemanticAnalyzer::endChanged(const set<Origin>& changed, bool exact, bool itself)
+{
+	using K = Origin::Kind;
+	auto reached = [&](const Origin& o) -> optional<bool> {
+		optional<bool> certain;
+		if (o.kind != K::Own && o.kind != K::Param) return certain;
+		vector<string> steps = givenSteps(o.path);
+		for (auto& c : changed) {
+			if (c.kind != o.kind || c.path.empty()) continue;
+			vector<string> cs = givenSteps(c.path);
+			size_t common = min(cs.size(), steps.size());
+			if (cs[0] != steps[0] || !equal(cs.begin() + 1, cs.begin() + common, steps.begin() + 1, mayBeSameStep))
+				continue;
+			bool below = steps.size() > cs.size();
+			if (!below && !o.within && !(itself && steps.size() == cs.size())) continue;
+			bool sure = (below || itself) && exact && !c.maybe && !o.within
+			         && none_of(cs.begin() + 1, cs.end(), [](const string& st) { return st == "[]"; })
+			         && equal(cs.begin() + 1, cs.end(), steps.begin() + 1);
+			certain = certain.value_or(false) || sure;
+		}
+		return certain;
+	};
+	for (auto& [path, origins] : given_.flow.origins) {
+		set<Origin> now;
+		for (auto& o : origins) {
+			optional<bool> certain = reached(o);
+			now.insert(certain ? Origin{K::Changed, o.path, o.maybe || !*certain} : o);
+		}
+		origins = move(now);
+	}
+}
+
+// A parameter taking a writable borrow of storage that may move may change
+// what it is given: a builtin's (push, remove and the like) does.
+void PlnSemanticAnalyzer::endChangedByCall(const json& params, const vector<set<Origin>>& argOrigins, bool exact)
+{
+	for (size_t i = 0; i < argOrigins.size() && i < params.size(); i++)
+		if (storageMayMove(params[i].value("var-type", json::object())))
+			endChanged(argOrigins[i], exact);
+}
+
+// Storage given away keeps its place under its new owner.
+void PlnSemanticAnalyzer::moveOrigins(const Origin& from, const Origin& to)
+{
+	for (auto& [path, origins] : given_.flow.origins) {
+		set<Origin> now;
+		for (Origin o : origins) {
+			if (o.kind == from.kind && (o.path == from.path || isBelowPath(o.path, from.path))) {
+				o.kind = to.kind;
+				o.path = to.path + o.path.substr(from.path.size());
+			}
+			now.insert(move(o));
+		}
+		origins = move(now);
+	}
+}
+
+// The storages a location of a container names: where it points for a borrow.
+set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::containerOrigins(const json& location)
+{
+	struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
+	findingOrigins_ = true;
+	json vt = operandValueType(location);
+	return !isOwnedBlock(vt) || vt.contains("mutable") ? valueOrigins(location) : storageOrigins(location);
+}
+
+// A borrow of a variant's contents points below the union, so changing the
+// variant ends it.
+set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::variantOrigins(const json& location, const string& variant)
+{
+	return originsBelow(containerOrigins(location), "." + variant);
+}
+
+// The origins one step below those given, where that step can be followed.
+set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsBelow(const set<Origin>& origins, const string& step)
+{
+	set<Origin> below;
+	for (Origin o : origins) {
+		if ((o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param) && !o.path.empty())
+			o.path += string(1, GivenStepSep) + step;
+		below.insert(move(o));
+	}
+	return below;
+}
+
+// A store replaces what was below its target, and changing a union's variant
+// what was below the union; a key a dictionary may gain may move its values.
+// What the store was given keeps its place under the target.
+void PlnSemanticAnalyzer::endChangedByStore(const json& stmt, const json& target)
+{
+	using K = Origin::Kind;
+	if (!given_.flow.reachable) return;
+	string t = stmt["stmt-type"];
+	bool transfer = stmt.value("ownership-transfer", false);
+	auto typeOf = [&](const json& location) {
+		struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
+		findingOrigins_ = true;
+		return operandValueType(location);
+	};
+	if (t != "assign") {
+		const json& owner = target[t == "arr-assign" ? "array" : "object"];
+		json ownerType = typeOf(owner);
+		const json& base = ownerType.value("type-kind", "") == "pntr" ? ownerType["base-type"] : ownerType;
+		if (isDictPntr(ownerType)) endChanged(containerOrigins(owner), false);
+		if (base.value("type-kind", "") == "struct" && structDefs_.count(base["type-name"].get<string>())
+		    && structDefs_.at(base["type-name"].get<string>()).isTagged)
+			endChanged(containerOrigins(owner), true);
+	}
+	// '->>' frees the storage the target held; a copy may move what it holds.
+	const json* named = t == "assign" ? findVar(stmt["name"].get<string>()) : nullptr;
+	json vt = named ? *named : t == "assign" ? json::object() : typeOf(target);
+	bool owned = !vt.contains("mutable") && isOwnedBlock(vt);
+	set<Origin> to = owned ? storageOrigins(target) : set<Origin>{};
+	if (owned && (transfer || holdsMovable(vt))) endChanged(to, true, transfer);
+	if (!transfer) return;
+	bool kept = to.size() == 1 && !to.begin()->maybe && !to.begin()->path.empty()
+	         && (to.begin()->kind == K::Own || to.begin()->kind == K::Param);
+	for (auto& given : givenSources_)
+		for (auto& from : given) {
+			bool tracked = !from.maybe && !from.path.empty() && (from.kind == K::Own || from.kind == K::Param);
+			if (kept && tracked) moveOrigins(from, *to.begin());
+			else endChanged({from}, false, true);
+		}
+	givenSources_.clear();
+}
+
+// What was given away to anything but a store's target may be freed.
+void PlnSemanticAnalyzer::endGivenSources()
+{
+	for (auto& given : givenSources_) endChanged(given, false, true);
+	givenSources_.clear();
+}
 
 // An index as a step of a path: a constant, a computation of local variables
 // and constants (the same element while none of them is written), or "[]".
@@ -1544,7 +1734,7 @@ void PlnSemanticAnalyzer::leaveGivenLoop()
 		if (!loop.back.reachable) break;
 		set<Origin> origins = originsIn(loop.back, path, b.whole);
 		origins.insert(b.fromIteration.begin(), b.fromIteration.end());
-		judgeFreed(origins, b.shown, b.use.loc, b.use.allowed);
+		judgeFreed(origins, b.shown, b.use.loc, b.use.allowed, b.range);
 	}
 	given_.flow = move(loop.entry_flow);
 	mergeGivenFlow(given_.flow, loop.back);
@@ -1781,9 +1971,19 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	if (pinned) pinnedRanges_.push_back({move(path), isDict || isVarrPntr(arrType), !viaAddrOf && rangeBorrow});
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
+	// The loop reads the range's elements at the head of each iteration, so a
+	// change through another borrow ends what it reads.
+	const json& rangeLoc = viaAddrOf ? rangeAst["object"] : rangeAst;
+	string held = "__for_held_" + to_string(tempVarCounter_++);
+	setOrigins(held, isLocationExpr(rangeLoc) ? originsBelow(containerOrigins(rangeLoc), ValuesStep) : set<Origin>{});
 	enterGivenLoop({idx, idxName}, idxName);
+	optional<GivenPath> shownRange = isLocationExpr(rangeLoc) ? givenPath(rangeLoc, true) : nullopt;
+	given_.loops.back().exposedBorrow.emplace(held, GivenLoop::BorrowUse{{stmt, allowedWarnings()},
+		shownRange ? shownRange->shown : "", {}, false, true});
 	json body = sa_loop_body(astBody, heads, move(step));
 	leaveGivenLoop();
+	given_.flow.origins.erase(held);
+	given_.flow.originsSince.erase(held);
 	forIndexVars_.erase(idxName);
 	if (pinned) pinnedRanges_.pop_back();
 	block.push_back({{"stmt-type","while"},{"cond",move(cond)},{"body",move(body)},{"loc",loc}});
@@ -2610,6 +2810,14 @@ json PlnSemanticAnalyzer::sa_store_stmt(const json& stmt, json* litAddr)
 	checkRangeChange(stmt, target, stmt.value("ownership-transfer", false) ? RangeChange::Transfer : RangeChange::Copy);
 	if (stmt.contains("owner-view-type"))
 		return sa_transfer_to_owner_view(stmt, target);
+	json result = storeInto(stmt, target, litAddr);
+	endChangedByStore(stmt, target);
+	return result;
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::storeInto(const json& stmt, const json& target, json* litAddr)
+{
+	string t = stmt["stmt-type"];
 	// A whole union written from its own parts: the generated store releases
 	// another variant's contents before copying.
 	string root = astRoot(target);
@@ -3246,6 +3454,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 	}
 	const json& src = stmt["value"];
 	checkRangeChange(stmt, src, RangeChange::Give);
+	if (isLocationExpr(src)) givenSources_.push_back(storageOrigins(src));
 	string et = src.value("expr-type", "");
 	auto nullOf = [](const json& vt) -> json {
 		return {{"expr-type","lit-int"},{"value","0"},{"value-type",vt}}; // LCOV_EXCL_BR_LINE
@@ -3358,7 +3567,9 @@ void PlnSemanticAnalyzer::checkReturnedOrigins(const json& stmt, const json& val
 	bool copied = isOwnedBlock(retType);
 	if (copied ? !mayHoldBorrow(retType) : retType.value("type-kind", "") != "pntr") return;
 	set<Origin> origins = originsOf(valueAst, saValue, copied);
-	auto ends = [](const Origin& o) { return o.kind == K::Own || o.kind == K::Temp || o.kind == K::Freed; };
+	auto ends = [](const Origin& o) {
+		return o.kind == K::Own || o.kind == K::Temp || o.kind == K::Freed || o.kind == K::Changed;
+	};
 	auto ended = find_if(origins.begin(), origins.end(), ends);
 	if (ended == origins.end()) return;
 	string var = ended->path.empty() ? "" : givenSteps(ended->path)[0];
@@ -3371,10 +3582,12 @@ void PlnSemanticAnalyzer::checkReturnedOrigins(const json& stmt, const json& val
 		}
 		cerr << locPrefix(stmt) << (ended->kind == K::Own ? PlnSaMessage::getMessage(E_ReturnOwnBorrow, var)
 		                          : ended->kind == K::Temp ? PlnSaMessage::getMessage(E_BorrowOfTempEscapes)
+		                          : ended->kind == K::Changed ? PlnSaMessage::getMessage(E_UseAfterChanged, shown, var)
 		                          : PlnSaMessage::getMessage(E_UseAfterFreed, shown, var)) << endl;
 		exit(1);
 	}
-	warn("maybe_freed", stmt, PlnSaMessage::getMessage(W_MaybeFreed, shown, var));
+	bool changed = any_of(origins.begin(), origins.end(), [](const Origin& o) { return o.kind == K::Changed; });
+	warn("maybe_freed", stmt, PlnSaMessage::getMessage(changed ? W_MaybeChanged : W_MaybeFreed, shown, var));
 }
 
 // Named return values are seen by the caller as they are when the function returns.

@@ -973,7 +973,7 @@ json varrBuiltinDefs(const json& varr, const AllocShapeRef* impl, const string& 
 	};
 	json defs = json::array();
 	auto add = [&](const string& name, json params, const json* ret) {
-		json def = {{"name",name},{"func-type","palan"},{"parameters",move(params)}};
+		json def = {{"name",name},{"func-type","palan"},{"parameters",move(params)},{"builtin",true}};
 		if (name == "len") {
 			def["inline"] = true;
 		} else if (impl) {
@@ -1004,7 +1004,7 @@ json dictBuiltinDefs(const json& dict, const AllocShapeRef* impl, const string& 
 	};
 	json defs = json::array();
 	auto add = [&](const string& name, json params, const json* ret) {
-		json def = {{"name",name},{"func-type","palan"},{"parameters",move(params)}};
+		json def = {{"name",name},{"func-type","palan"},{"parameters",move(params)},{"builtin",true}};
 		if (name == "len") {
 			def["inline"] = true;
 		} else if (impl) {

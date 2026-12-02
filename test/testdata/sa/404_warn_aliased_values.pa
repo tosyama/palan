@@ -1,0 +1,4 @@
+func f([]int64 a, @![+]int64 w) { w.push(1); }
+[+]int64 v;
+v.push(0);
+f(v, @!v);
