@@ -775,6 +775,7 @@ json PlnSemanticAnalyzer::sa_lit_arg(const json& arg, const json* paramVT, const
 		checkArrLitCount(lit, lit["items"], paramName, shape);
 		emitArrLitAssigns(target, shape, values, body);
 	}
+	noteLitOrigins(name, lit, varType);
 	argAst = isAddrOf ? json{{"expr-type","addr-of"},{"object",target},{"mutable",arg["mutable"]},{"loc",arg.value("loc", json::array())}}
 	                  : target;
 	json saArg = sa_expression(argAst);

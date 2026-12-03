@@ -811,7 +811,6 @@ TEST(sa_error, field_init)
 		{"error_949_field_init_compare.pa", ":1:19: error: the initializer of field 'b' must be a compile-time constant."},
 		{"error_950_field_arr_init_not_lit.pa", ":1:23: error: the array literal's dimensions do not match array 'x'."},
 		{"error_1142_field_init_nested_not_const.pa", ":2:21: error: the initializer of field 'a' must be a compile-time constant."},
-		{"error_1143_field_init_ptr_arr.pa", ":2:25: error: array 'ps' cannot be given an array literal: only numeric and struct element types are supported."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1141,6 +1140,9 @@ TEST(sa_error, use_after_freed)
 		{"error_1499_freed_break.pa", freed(":4:11", "q", "t")},
 		{"error_1500_freed_return_inner.pa", freed(":2:42", "b", "t")},
 		{"error_1518_dict_value_freed.pa", freed(":7:11", "d[\"k\"]", "x")},
+		// A literal's borrows are followed where it is written.
+		{"error_1537_arr_lit_borrow_freed.pa", freed(":4:11", "a[0]", "s")},
+		{"error_1538_struct_lit_borrow_freed.pa", freed(":6:11", "r.p", "s")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1149,6 +1151,14 @@ TEST(sa_error, use_after_freed)
 		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
 		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+}
+
+// A field's initializer may be an array literal of borrows.
+TEST(sa, field_init_borrow_arr)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1540_field_init_borrow_arr.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 TEST(sa, maybe_freed_warning)
@@ -1173,6 +1183,7 @@ TEST(sa, maybe_freed_warning)
 		{"396_warn_freed_struct_result.pa", {warning(":7:11", "x.f", "")}},
 		{"397_warn_freed_return.pa", {warning(":4:45", "b", "loc"), warning(":5:75", "b", "loc"),
 		                              warning(":6:63", "bs[0]", "loc")}},
+		{"1539_arr_lit_borrow_maybe_freed.pa", {warning(":8:11", "b[1]", "s"), warning(":11:5", "k.ps[0]", "s")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

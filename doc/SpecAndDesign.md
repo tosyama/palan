@@ -876,7 +876,8 @@ and filling it by the deadline `&` has; allowing it only on variables, parameter
 - `resize` of an array of `@&T` elements, or of structs holding one, is an error, as it makes
   elements with nothing to point to.
 - An array literal holds borrows as it holds numbers (`[2]@P a = [@x, @y];`), the elements' origins
-  joined, so an array of `@&T` has a declaration that gives it.
+  joined, so an array of `@&T` has a declaration that gives it. A struct literal's borrow fields join
+  theirs the same way, wherever the literal is written: a declaration, `->`, or an argument.
 
 ## 4. Expression Value Categories
 

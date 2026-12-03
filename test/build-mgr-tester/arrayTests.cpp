@@ -793,6 +793,12 @@ TEST(build_mgr, for_keys_mtrace) {
 	expectMtraceRun("489_for_keys_mtrace", "b c 2\n", 19);
 }
 
+// An array literal of borrows initializes, replaces with '->', fills a struct
+// literal's field and is given as an argument; it frees no element.
+TEST(build_mgr, borrow_arr_lit_mtrace) {
+	expectMtraceRun("490_borrow_arr_lit_mtrace", "4 5 2 10 1 3\n", 15);
+}
+
 // A literal initializes, replaces with '->', is returned and is given as an
 // argument; a key may be a string constant, and overloads tell a dictionary
 // literal from a struct one.

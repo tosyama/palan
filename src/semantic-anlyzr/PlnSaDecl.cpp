@@ -789,6 +789,7 @@ json PlnSemanticAnalyzer::sa_arr_lit_var_decl(const json& stmt, VarStorage stora
 	json result = sa_arr_var_decl(declStmt, storage, st, isVarr);
 	if (!staticArrLitData(result, declVar["name"], shape, values))
 		emitArrLitAssigns({{"expr-type", "id"}, {"name", declVar["name"]}}, shape, values, result); // LCOV_EXCL_BR_LINE
+	noteLitOrigins(declVar["name"], var["init"], *findVar(declVar["name"]));
 	return result;
 } // LCOV_EXCL_BR_LINE
 
@@ -863,7 +864,7 @@ PlnSemanticAnalyzer::ArrLitShape PlnSemanticAnalyzer::arrLitShape(const json& lo
 		shape.structDef = &requireCompleteStruct(leaf["base-type"]["type-name"].get<string>(), locNode);
 	else if (leafKind == "struct")
 		shape.structDef = &requireCompleteStruct(leaf["type-name"].get<string>(), locNode);
-	else if (leafKind != "prim") {
+	else if (leafKind != "prim" && !isPtrBorrow(leaf)) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_ArrLitElemType, name) << endl;
 		exit(1);
 	}
@@ -896,8 +897,13 @@ json PlnSemanticAnalyzer::sa_arr_lit_values(const json& lit, const ArrLitShape& 
 		} else if (shape.structDef) {
 			values.push_back(sa_struct_lit(item, *shape.structDef));
 		} else {
-			json value = sa_expression_for(literalConversion(item, shape.leaf), shape.leaf);
-			values.push_back(convertForBinding(item, value, elemType, shape.leaf));
+			json value = typedNull(sa_expression_for(literalConversion(item, shape.leaf), shape.leaf), shape.leaf);
+			value = convertForBinding(item, value, elemType, shape.leaf);
+			if (isPtrBorrow(shape.leaf)) {
+				checkBorrowSource(item, value, shape.leaf);
+				checkPtrPermission(item, value["value-type"], shape.leaf);
+			}
+			values.push_back(move(value));
 		}
 	}
 	if (isDict) return {{"keys", dictLitKeys(lit)}, {"values", move(values)}}; // LCOV_EXCL_BR_LINE
@@ -999,6 +1005,7 @@ json PlnSemanticAnalyzer::sa_struct_lit_var_decl(const json& stmt, VarStorage st
 	declStmt["vars"][0].erase("init");
 	json result = sa_var_decl_group(declStmt, storage);
 	emitStructLitAssigns({{"expr-type", "id"}, {"name", var["name"]}}, def, values, result); // LCOV_EXCL_BR_LINE
+	noteLitOrigins(var["name"], var["init"], *findVar(var["name"]));
 	return result;
 } // LCOV_EXCL_BR_LINE
 
@@ -1019,6 +1026,7 @@ json PlnSemanticAnalyzer::sa_dict_lit_var_decl(const json& stmt, VarStorage stor
 	declStmt["vars"][0].erase("init");
 	json result = sa_var_decl_group(declStmt, storage);
 	emitArrLitAssigns({{"expr-type", "id"}, {"name", name}}, shape, values, result);
+	noteLitOrigins(name, lit, *findVar(name));
 	return result;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE

@@ -827,7 +827,8 @@ class PlnSemanticAnalyzer {
 	json structInitStmt(const string& name, const json& type);
 	json returnIntoSlot(const json& stmt, json& ret, const string& returned);
 	json heapStructRet(json value, json& pre);
-	json sa_arr_lit_var_decl(const json& stmt, VarStorage storage);   // single var; returns array of statements
+	json sa_arr_lit_var_decl(const json& stmt, VarStorage storage);
+	void noteLitOrigins(const string& path, const json& lit, const json& vt);   // single var; returns array of statements
 	json sa_arr_copy_var_decl(const json& stmt, VarStorage storage);  // single var; returns array of statements
 	json sa_struct_lit_var_decl(const json& stmt, VarStorage storage); // single var; returns array of statements
 	json sa_dict_lit_var_decl(const json& stmt, VarStorage storage);   // single var; returns array of statements

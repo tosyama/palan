@@ -1,0 +1,6 @@
+type P { int64 x; };
+type R { @P p; };
+P keep;
+R r = {p: @keep};
+{ P s; {p: @s} -> r; }
+int64 n = r.p.x;

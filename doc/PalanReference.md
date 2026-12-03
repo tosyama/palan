@@ -2412,8 +2412,8 @@ In a comma-separated declaration, each initializer belongs to its own variable:
 - A given dimension, or every size of the target of `->`, must be a compile-time constant that
   matches the literal's element or row count, and every row of a 2D literal must have the same length.
 - A string can be given for a `uint8` array or row (see [String literals](#2-lexical-rules)).
-- Only numeric (integer and float) and struct element types are supported. Arrays of pointers
-  and arrays of three or more dimensions cannot be initialized with a literal.
+- The elements may be numbers, structs or borrows (`[2]@P a = [@x, @y];`, `NULL` included).
+  Arrays of three or more dimensions cannot be initialized with a literal.
 - A `{name: value}` literal can only be used as a struct value (an element of an array literal, or
   a [struct literal](#struct-literals)).
 - Omitting only the inner dimension (`[2][]T`, `[2]$[]T`) is not supported.
@@ -3136,6 +3136,8 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
   union, or a struct owning one), as a copy may move or free what it held; and `->>` into it. A
   borrow of the storage itself (`@!v`) stays valid.
 - A temporary ends with its statement.
+- An array or dictionary literal's borrows are followed together: each element may point into
+  any of the storages they point into. A struct literal's fields are followed each on its own.
 - Giving storage away does not move it: after `v ->> w`, a borrow into `v` points into `w`. After
   `T b <<= p as T`, `p` points into `b`.
 - `for` reads its range's elements at the start of each iteration, and a `[]T` given an array

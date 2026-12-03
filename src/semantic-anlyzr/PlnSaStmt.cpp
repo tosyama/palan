@@ -1189,6 +1189,15 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsOf(const json& ast,
 	if (et == "pinned") return ast["sa"].value("expr-type", "") == "id" ? valueOrigins(ast["sa"], copied) : set<Origin>{}; // LCOV_EXCL_BR_LINE
 	if (et == "addr-of") return storageOrigins(ast["object"]); // LCOV_EXCL_BR_LINE
 	if (et == "id" || et == "field-access" || et == "arr-index") return valueOrigins(ast, copied);
+	// A literal holds what its elements, or its struct's fields, point into.
+	if (et == "arr-lit" || et == "dict-lit") {
+		set<Origin> joined;
+		for (auto& item : ast["items"]) {
+			set<Origin> o = originsOf(et == "dict-lit" ? item["value"] : item, nullptr, true);
+			joined.insert(o.begin(), o.end());
+		}
+		return joined;
+	}
 	if (hasCall(ast)) return {{K::Unknown}}; // LCOV_EXCL_BR_LINE
 	return {};
 } // LCOV_EXCL_BR_LINE
@@ -1333,6 +1342,28 @@ void PlnSemanticAnalyzer::setOrigins(const string& path, set<Origin> origins)
 	given_.flow.originsSince[at] = given_.seq;
 	if (origins.empty()) records.erase(at);
 	else records[at] = move(origins);
+}
+
+// What a literal writes holds what its borrows point into: a struct's
+// fields each their own, an array's or a dictionary's elements all of theirs.
+void PlnSemanticAnalyzer::noteLitOrigins(const string& path, const json& lit, const json& vt)
+{
+	if (!mayHoldBorrow(vt)) return;
+	if (!isStructStorage(vt) || lit.value("expr-type", "") != "dict-lit") {
+		setOrigins(path, originsOf(lit, nullptr, true));
+		return;
+	}
+	setOrigins(path, {});
+	const StructDef& def = structDefs_.at(vt["base-type"]["type-name"].get<string>());
+	for (auto& item : lit["items"])
+		for (auto& f : def.fields)
+			if (f.name == item["name"].get<string>()) {
+				string at = path + GivenStepSep + "." + f.name;
+				json ft = fieldValueType(f);
+				string et = item["value"].value("expr-type", "");
+				if (et == "arr-lit" || et == "dict-lit") noteLitOrigins(at, item["value"], ft);
+				else if (mayHoldBorrow(ft)) setOrigins(at, originsOf(item["value"], nullptr, isOwnedBlock(ft)));
+			}
 }
 
 // Candidates a call may have stored, beside what the path held.
@@ -3531,22 +3562,36 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 		body.push_back(makeCopyStmt(stmt, {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}}, v, CopyInto::New));
 		return name;
 	};
-	function<void(json&)> bindLeaves = [&](json& vals) { // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+	// A value bound by the type it is written to: a struct is copied, a
+	// borrow kept as the pointer it is.
+	auto bindLeaf = [&](json& v, bool structValue) {
+		string name = structValue ? bindStructTemp(move(v)) : bindTemp(move(v));
+		const json type = *findVar(name);
+		v = {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}};
+	};
+	function<void(json&, const StructDef&)> bindStruct;
+	function<void(json&, const ArrLitShape&, size_t)> bindArr = [&](json& vals, const ArrLitShape& sh, size_t depth) {
+		if (isDictLitValues(vals)) {
+			bindArr(vals["values"], sh, depth);
+			return;
+		}
 		for (auto& v : vals) {
-			if (v.is_array()) {
-				bindLeaves(v);
-				continue;
-			}
-			if (isDictLitValues(v)) {
-				bindLeaves(v["values"]);
-				continue;
-			}
-			string name = isStructPntr(v["value-type"]) ? bindStructTemp(move(v)) : bindTemp(move(v));
-			const json type = *findVar(name);
-			v = {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}};
+			if (depth + 1 < sh.levels.size()) bindArr(v, sh, depth + 1);
+			else if (sh.structDef && !v.is_object()) bindStruct(v, *sh.structDef);
+			else bindLeaf(v, sh.structDef != nullptr);
 		}
 	};
-	bindLeaves(values);
+	bindStruct = [&](json& vals, const StructDef& d) {
+		for (size_t k = 0; k < d.fields.size(); k++) {
+			const FieldLayout& f = d.fields[k];
+			if (f.typeKind == "prim" || f.typeKind == "raw-ptr") bindLeaf(vals[k], false);
+			else if (isLitArrField(f)) bindArr(vals[k], arrLitShape(stmt, f.name, fieldValueType(f), true), 0);
+			else if (vals[k].is_object()) bindLeaf(vals[k], true);
+			else bindStruct(vals[k], requireCompleteStruct(fieldStructName(f), stmt));
+		}
+	};
+	if (isStruct) bindStruct(values, *def);
+	else bindArr(values, shape, 0);
 	json target = {{"expr-type", "id"},
 	               {"name", bindTemp(sa_expression({{"expr-type", "addr-of"}, {"mutable", true}, {"object", targetAst}}))}};
 	if (isStruct) {
@@ -3556,6 +3601,8 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 	} else {
 		emitArrLitAssigns(target, shape, values, body);
 	}
+	if (optional<GivenPath> p = litAddr ? nullopt : givenPath(targetAst, true))
+		noteLitOrigins(p->key, stmt["value"], targetType);
 	// The caller's scope holds the temps and releases them.
 	if (litAddr) {
 		const json type = *findVar(target["name"].get<string>());
