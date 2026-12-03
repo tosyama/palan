@@ -6,18 +6,18 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-11-30)
-version: 0.3.1 — memory safety checks
+### 2.1 Iteration Goal (2026-12-03)
+version: 0.3.2 — what calls do, borrows never NULL, position-independent executables
 
-- palan-sa follows what a borrow points into and reports a use after that storage is freed, moved
-  or changed (3.13).
-- A field or element given away is followed by its path, as a variable is (3.13).
-- A type marked `&` holds a value wherever it can be seen from outside (3.13).
-- What palan-sa cannot decide is a warning, which `#allow(<kind>)` silences (3.13, 5.2).
-- A missing `;` is reported as such (3.2).
-- A loop over a dictionary's keys alone (3.10).
+- A call may store a borrow it is given in a writable borrow's storage or in a global, and may
+  leave what is below a borrow it is given empty; palan-sa follows both from declarations (3.13).
+- What a stored writable borrow or a dictionary's borrow value reaches, and what is below a global,
+  is followed (3.13).
+- A borrow marked `&` (`@&T`) is never NULL (3.13); an array literal can hold borrows (3.13).
+- Executables are position-independent (3.1, 3.5).
 
-Out of scope: `&` on a borrow (doc/Issues.md #5); checks at run time; doc/Issues.md #4.
+Out of scope: a C function keeping a borrow where no argument shows it; checks at run time;
+doc/Issues.md #3, #4.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -35,7 +35,7 @@ Design:
  is the entry. The allocators the modules need are generated as one more module (see 3.6). The entry
  is chosen only at link time: `palan-codegen --entry` emits a `_start` calling the given module's
  initialization function and then its top-level function, and all object files and the archives of the libraries used are linked with
- `ld` to create the final executable. Two modules with one identity are reported here, before `ld`.
+ `ld -pie` to create the final executable, position-independent as distributions build theirs. Two modules with one identity are reported here, before `ld`.
  The target is decided once, here. It is passed to palan-gen-ast, which records it in ast.json for
  the rest of the pipeline, and to `palan-codegen --entry`, which has no such file to read.
  Options are read only before the source file; every argument after it goes to the program.
@@ -240,6 +240,13 @@ Design:
  Static variables (SASpec.md) are local `.bss` slots and blocks (`.data` for a block with initial
  values), a C global the C library's own symbol. Every access goes to memory, since a call may
  change the variable.
+
+ The code is position-independent, as `gcc -fPIE` emits it: every symbol is reached relative to
+ `%rip`, and a C function is called through the PLT. A C function's address is read from the GOT
+ (`sym@GOTPCREL(%rip)`), as a shared library's function has no fixed offset from the executable;
+ `ld` turns it back into `lea` for one linked statically. A C global is read in place, `ld`
+ copying it into the executable. Not taken: reading C globals through the GOT too, which adds a
+ load to every access; an option to build without PIE, which nothing needs.
 
  A string literal may hold any bytes, but JSON holds only valid UTF-8 text, so the literal's
  value travels through ast.json, sa.json and a module's interface as one escaped text
@@ -821,6 +828,41 @@ body; a lifetime naming the parameter (`-> @P from a`).
 - A call's result origins are found as its arguments are bound to the parameters: palan-sa's
   output of an argument (`@s.p` laid out as an offset) names no path. They are kept on the call
   while it is analyzed, and not written to sa.json, which codegen reads.
+- A call given `@!h` may store in it a borrow given to the same call: a borrow below `h` that its
+  type can hold takes every such argument's origins as candidates, and a global that can hold one
+  does too. Nothing is written for it, as for a returned borrow. Not taken: naming the target on
+  the parameter (`@P p -> h.p`), which reads as a statement the call runs; it can still come later
+  to turn candidates into exact origins. A C function keeping a borrow where no argument shows it
+  (a callback's user data) is not followed.
+- What is below a borrow parameter is filled when the function returns, `&` or not, or a warning,
+  `left_empty`; the caller assumes it filled. Leaving it empty is a problem only if the caller uses
+  it, so it is not an error, and the warning comes once, at the function that empties it. Not
+  taken: an error, which forbids taking a value out through a borrow and leaving `NULL`; warning
+  at the caller's uses after `@!v` is given, which warns at nearly every use.
+- A global is, seen from a function, what a borrow parameter is: what is below it is followed in
+  the function as a variable's is, assumed filled where the function starts and after each call,
+  and must be filled before a return or a call, which may read it, or `left_empty`.
+
+**Stored writable borrows.** A writable borrow stored in a variable or a field points into storage
+its origin names. A give or fill through it is a give or fill of that storage's path when the origin
+is exact, and makes what is below each candidate unknown when it is not; a borrow stored as a
+dictionary's value carries its origin as any element does. Not taken: leaving the storage
+unfollowed once a writable borrow of it is stored, which hides `s.p ->> q; s.p.x` behind `b`.
+
+**Borrows never NULL (`@&T`).** `&` marks a borrow as it marks an owned value, and a borrow is given
+where it is declared: a variable's initializer, a struct literal's field, an array literal's element.
+A borrow has no value to start from as an owned value does, so allowing it empty for a while would
+leave every declaration without one to be checked until it is seen. Not taken: starting it empty
+and filling it by the deadline `&` has; allowing it only on variables, parameters and return values.
+
+- What is given where `@&T` is required follows `&`: a borrow known `NULL` is an error; `@x`, one
+  marked `@&` and one inside `if p != NULL { }` hold one; any other (a C function's result, a `@T`
+  parameter or field) is `maybe_empty`. `p as @&T` states it, without a warning. `@&T` is given
+  wherever `@T` is, and does not tell overloads apart.
+- `resize` of an array of `@&T` elements, or of structs holding one, is an error, as it makes
+  elements with nothing to point to.
+- An array literal holds borrows as it holds numbers (`[2]@P a = [@x, @y];`), the elements' origins
+  joined, so an array of `@&T` has a declaration that gives it.
 
 ## 4. Expression Value Categories
 
