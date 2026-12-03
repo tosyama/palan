@@ -11,6 +11,7 @@ func show(@J j) {
 	printf("%d %d %d %d %d %d %d %d\n", j.a == NULL, j.v == NULL, j.d == NULL, j.s == NULL, j.m == NULL, j.r == NULL, j.rl == NULL, j.vl == NULL);
 	if j.a != NULL { printf("  %d %d %d %d %d %d %d\n", j.a[0], j.v[0].x, j.d["x"], j.s.x, j.m.l.x, j.r[1], j.rl[1].x); }
 }
+#allow(left_empty)
 func empty(@!J j) {
 	[+]int32 a; [+]L v; [""]int32 d; L s; M m; [2]int32 r; [2]L rl; [+]$L vl;
 	j.a ->> a; j.v ->> v; j.d ->> d; j.s ->> s; j.m ->> m; j.r ->> r; j.rl ->> rl; j.vl ->> vl;

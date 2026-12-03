@@ -1221,8 +1221,8 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_UnknownWarningKind:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "unknown warning kind '" + arg1 + "' in '#allow': the kinds are maybe_empty, maybe_freed "
-			       "and aliased_arg.";
+			return "unknown warning kind '" + arg1 + "' in '#allow': the kinds are maybe_empty, maybe_freed, "
+			       "aliased_arg and left_empty.";
 
 		case E_RetParamVariadic:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1286,6 +1286,11 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case W_MaybeEmptyLent:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' was lent as '@!' without its elements' '&', so they may be NULL here.";
+
+		case W_LeftEmpty:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' " + (arg2 == "may" ? "may have been" : "was") + " given away and is not filled "
+			       "again before the function returns; the caller takes it as filled.";
 
 		case E_GuaranteedMaybeGiven:
 			BOOST_ASSERT(arg1 != "\x01");

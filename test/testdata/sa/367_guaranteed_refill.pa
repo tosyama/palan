@@ -29,7 +29,8 @@ func local() {
 	S s; P q;
 	s.p ->> q;
 }
-// Without '&', a field may be left empty.
+// Without '&', a field left empty is a warning only.
+#allow(left_empty)
 func takeUnmarked(@!T b) {
 	P q;
 	b.p ->> q;

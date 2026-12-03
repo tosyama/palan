@@ -715,8 +715,6 @@ TEST(sa, maybe_empty_warning)
 		{"373_warn_call_result.pa", warning(":6:3", required)},
 		{"374_warn_init.pa", warning(":4:22", required)},
 		{"375_warn_return.pa", warning(":4:28", required)},
-		{"376_warn_after_lend.pa", warning(":9:3", required)},
-		{"377_warn_lent.pa", warning(":9:4", lent)},
 		{"378_warn_lent_stored.pa", warning(":8:4", lent)},
 	};
 	for (auto& [file, expected] : cases) {
@@ -729,6 +727,30 @@ TEST(sa, maybe_empty_warning)
 		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
 	}
+}
+
+// What is below a borrow parameter is left as the caller lent it: filled.
+TEST(sa, left_empty_warning)
+{
+	auto warning = [](const string& at, const string& was) {
+		return at + ": warning: 'b.p' " + was + " given away and is not filled again before the function returns; "
+		       "the caller takes it as filled. [left_empty]";
+	};
+	const pair<string, string> cases[] = {
+		{"1521_left_empty.pa", warning(":4:1", "was")},
+		{"1522_left_empty_maybe.pa", warning(":4:1", "may have been")},
+		{"1523_left_empty_return.pa", warning(":7:9", "was")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1524_left_filled.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 TEST(sa, maybe_empty_silenced)
@@ -746,7 +768,7 @@ TEST(sa_error, allow_unknown_kind)
 		"palan-gen-ast ../test/testdata/sa/error_1480_allow_unknown_kind.pa -o out/test.ast.json"), "");
 	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
 	EXPECT_NE(sa.find(":2:20: error: unknown warning kind 'maybe_null' in '#allow': the kinds are maybe_empty, "
-	                  "maybe_freed and aliased_arg."), string::npos) << sa;
+	                  "maybe_freed, aliased_arg and left_empty."), string::npos) << sa;
 }
 
 TEST(sa_error, dict)

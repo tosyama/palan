@@ -1,0 +1,4 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type S { P p; };
+func take(@!S b) { P q; b.p ->> q; }

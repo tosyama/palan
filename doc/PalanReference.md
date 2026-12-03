@@ -883,6 +883,7 @@ A warning names its kind:
 | `maybe_empty` | a field or element that may have been given away is used, or a value that may be NULL is given where `&` requires one (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)) |
 | `maybe_freed` | a borrow is used whose storage may have been freed or moved (see [Borrow Lifetimes](#borrow-lifetimes)) |
 | `aliased_arg` | a call is given `@!v` and also a borrow of something inside `v` (see [Borrow Lifetimes](#borrow-lifetimes)) |
+| `left_empty` | a function returns with what is below a borrow parameter given away (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away)) |
 
 No warning is given where the code shows the value is there: inside `if x != NULL { }`, in the
 `else` of `if x == NULL { }`, and after an `if x == NULL { }` that returns. Elsewhere,
@@ -1910,11 +1911,17 @@ len(@a);                     // 3
   a[j].x -> n;                         // warning: may be a[i] [maybe_empty]
   ```
 
-- What is below `v` is not checked after `@!v` is given to a call, nor at all once a writable borrow
-  of `v` is stored, since either may fill it. A global is not checked.
-- A field or element without `&` may be emptied through a borrow (`b.p ->> q` with `@!S b`), so
-  nothing is assumed of it across a call. One marked `&` is filled wherever it can be seen from
-  outside ([Guaranteed Values](#guaranteed-values-t)).
+- What is below `v` is taken as filled after `@!v` is given to a call. A borrow pointing into `v`
+  reaches the same `s.p` as `v` does: `b.p ->> q` with `@!S b = @!s` gives `s.p` away. Through a
+  borrow that may point into one of several (a call's result), what is below each is no longer
+  checked. A global is not checked.
+- A function leaving what is below a borrow parameter given away when it returns is a warning
+  (`left_empty`), since its caller takes it as filled; one marked `&` is an error
+  ([Guaranteed Values](#guaranteed-values-t)).
+
+  ```palan
+  func take(@!S b) { P q; b.p ->> q; }   // warning: 'b.p' was given away ... [left_empty]
+  ```
 
 #### Guaranteed Values (`&T`)
 
@@ -1943,8 +1950,9 @@ type Node { &P head; [4]&P slots; [+]P rest; };   // head and every slot hold a 
   `if x != NULL { }`) is fine; any other (a parameter or return value without `&`, a field or
   element without `&` reached through a borrow or after a call) is a warning, `maybe_empty`. `&T`
   is always given where `T` is.
-- A writable borrow without the elements' `&` (`@![4]P` of `[4]&P`) may empty them, so they are
-  `maybe_empty` after it is given or stored; one with it (`@![4]&P`) keeps them filled.
+- A writable borrow without the elements' `&` (`@![4]P` of `[4]&P`) stored may empty them, so they
+  are `maybe_empty` after it; one with it (`@![4]&P`) keeps them filled. Given to a call, it leaves
+  them filled, as any borrow parameter.
 - `&` does not tell overloads apart: `f(P)` and `f(&P)` are one function. A `$T`, a primitive, an
   enum or a borrow cannot be marked, nor a `[]T` parameter.
 

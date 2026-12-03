@@ -1,6 +1,7 @@
 cinclude <stdio.h>;
 type P { int64 x; };
 type S { P p; [2]P ps; };
+#allow(left_empty)
 func take(@!S s) -> int64 {
 	P q;
 	s.p ->> q;

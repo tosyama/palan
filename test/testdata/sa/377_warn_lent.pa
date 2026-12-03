@@ -1,9 +1,0 @@
-cinclude <stddef.h>;
-type P { int64 x; };
-func use(@P p) { }
-type A { [4]&P slots; };
-func g(@![4]P b) { }
-func h(@A a) { }
-A x;
-g(@!x.slots);
-h(@x);

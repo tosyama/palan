@@ -341,11 +341,11 @@ class PlnSemanticAnalyzer {
 	};
 	// A path given away, filled, or lent writable to a call, which may fill
 	// what is below it. `maybe`: a fill with a value that may be empty, or a
-	// lend after which what is below may be; `weakens`: the lend is without
-	// the '&' of elements below.
+	// lend after which what is below may be (a write through a borrow to one
+	// of several storages).
 	struct GivenEvent {
 		enum class Kind { Give, Fill, Lend } kind; string path; string shown; bool guaranteed = false;
-		bool maybe = false, weakens = false;
+		bool maybe = false;
 	};
 	struct GivenPath { string key; string shown; };
 	struct GivenTracking {
@@ -358,6 +358,8 @@ class PlnSemanticAnalyzer {
 		// the '&' marks, and what the caller sees when the function returns.
 		map<string, json> written;
 		vector<string> seenAtExit;
+		// What the caller lent: it takes what is below filled when the function returns.
+		vector<string> lentAtExit;
 		// What declareVar records of a variable about to be declared: whether
 		// it, and what is below it, may be empty.
 		map<string, pair<bool, bool>> declaredMaybe;

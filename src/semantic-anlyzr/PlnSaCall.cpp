@@ -1551,9 +1551,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 			saArg["struct-arg"] = {{"size", def.totalSize}, {"align", def.maxAlign}, {"eightbytes", eightbytesJson(def, structDefs_, false)}}; // LCOV_EXCL_BR_LINE
 		} else {
 			noteEscape(saArg);
-			// The callee may fill what it is lent.
-			// What has no '&' may be left empty, and what has it too when the
-			// borrow does not keep the mark.
+			// The callee may fill what it is lent, and leaves it filled.
 			if (saArg.value("value-type", json()).value("mutable", false)) {
 				bool addrOf = ca.ast.value("expr-type", "") == "addr-of";
 				const json& lent = addrOf ? ca.ast["object"] : ca.ast;
@@ -1562,11 +1560,6 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 				// A borrow passed on lends where it points.
 				if (!addrOf && isLocationExpr(lent) && given_.pending.size() > before)
 					noteGivenThrough(GivenEvent::Kind::Lend, valueOrigins(lent), given_.pending.back().shown);
-				bool weakens = weakensGuarantee(writtenTypeAt(lent), writtenParam(argIdx));
-				for (size_t i = before; i < given_.pending.size(); i++) {
-					given_.pending[i].maybe = true;
-					given_.pending[i].weakens = weakens;
-				}
 			}
 		}
 		noteArgOrigins(paramVT, argAst, saArg);

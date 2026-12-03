@@ -791,6 +791,13 @@ void PlnSemanticAnalyzer::checkSeenFilled(const string& path, const json& locNod
 void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode)
 {
 	for (auto& name : given_.seenAtExit) checkSeenFilled(name, locNode);
+	if (!given_.flow.reachable) return;
+	for (auto& name : given_.lentAtExit)
+		for (auto& [path, st] : given_.flow.paths)
+			if (st.given && !st.guaranteed && isBelowPath(path, name)) {
+				warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmpty, st.shown, st.maybe ? "may" : ""));
+				break;
+			}
 }
 
 // The type written for a local location, with its '&' marks; an empty object
@@ -1622,11 +1629,7 @@ void PlnSemanticAnalyzer::applyPendingGiven()
 				for (auto& [path, at] : changed) makeUncertain(paths, path, at);
 			}
 			if (ev.kind == GivenEvent::Kind::Lend) {
-				if (!ev.maybe && !ev.weakens) continue;
-				GivenState& st = paths[ev.path];
-				st.maybeBelow = st.maybeBelow || ev.maybe;
-				st.maybeGuaranteed = st.maybeGuaranteed || ev.weakens;
-				if (ev.weakens) st.shown = ev.shown;
+				if (ev.maybe) paths[ev.path].maybeBelow = true;
 				continue;
 			}
 			GivenState& st = paths[ev.path];
@@ -2339,7 +2342,10 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 				continue;
 			}
 			if (isOwnedBlock(vt)) ownedParams.push_back(p["name"]);
-			else given_.seenAtExit.push_back(p["name"]);
+			else {
+				given_.seenAtExit.push_back(p["name"]);
+				given_.lentAtExit.push_back(p["name"]);
+			}
 			given_.written[p["name"]] = p["var-type"];
 			bool marked = p["var-type"].value("guaranteed", false);
 			given_.declaredMaybe[p["name"]] = {isOwnedBlock(vt) && !marked, true};

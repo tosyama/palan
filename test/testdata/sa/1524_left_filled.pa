@@ -1,0 +1,22 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type S { P p; };
+type A { [4]&P slots; };
+#allow(left_empty)
+func take(@!S b) { P q; b.p ->> q; }
+func refill(@!S b) { P q; b.p ->> q; q ->> b.p; }
+func refillNull(@!S b) {
+	P q;
+	b.p ->> q;
+	if b.p == NULL { P r; r ->> b.p; }
+}
+func g(&P p) { }
+func h(@A a) { }
+func slots(@![4]P b) { }
+// What a call is lent is filled when it returns, '&' or not.
+S s;
+take(@!s);
+g(s.p);
+A x;
+slots(@!x.slots);
+h(@x);
