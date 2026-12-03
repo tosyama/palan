@@ -315,6 +315,14 @@ class PlnSemanticAnalyzer {
 		bool within = false;
 		auto operator<=>(const Origin&) const = default;
 	};
+	// What a call's arguments give: by argument, what the borrows it gives may
+	// point into; and each argument pointing into storage, with the type
+	// pointed to, which a writable one lets the callee store a borrow in.
+	struct CallArgOrigins {
+		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; };
+		vector<set<Origin>> byArg;
+		vector<Pointing> pointing;
+	};
 	// `origins`: by the path of what holds borrows (a borrow, or a struct or
 	// array holding them), the origins of those borrows. A record holds for
 	// the paths below it in its own storage. `originsSince`: the loop entry
@@ -511,6 +519,10 @@ class PlnSemanticAnalyzer {
 	void        checkSeenFilled(const string& path, const json& locNode);
 	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
 	void        noteCallReadsGlobals(const json& locNode);
+	void        noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing);
+	void        borrowSlots(const json& vt, const string& at, vector<pair<string, json>>& out, set<string>& open) const;
+	void        reachableTypes(const json& vt, set<string>& out, set<string>& seen) const;
+	void        addOrigins(const string& path, const set<Origin>& origins);
 	const GivenState* givenAtOrBelow(const string& path) const;
 	int         givenSince(const string& path, bool below) const;
 	json        writtenTypeAt(const json& location) const;
@@ -755,7 +767,7 @@ class PlnSemanticAnalyzer {
 	// Analyze a call's argument list against the callee's parameter list.
 	json saCallArgs(const json& locNode, const json& args, const json& funcParams,
 	                bool isCFunc, const string& funcName, const json* writtenParams = nullptr,
-	                vector<set<Origin>>* argOrigins = nullptr);
+	                CallArgOrigins* argOrigins = nullptr);
 	bool takesExpectedType(const json& expr);
 	json knownValueType(const json& expr);
 	vector<CallArg> analyzeCallArgs(const json& args);
@@ -770,7 +782,7 @@ class PlnSemanticAnalyzer {
 	json spreadArrayArg(const json& locNode, CallArg& ca, const json& elemVT, json& count);
 	json bindCallArgs(const json& locNode, vector<CallArg>& args, const json& funcParams,
 	                  bool isCFunc, const string& funcName, const json* writtenParams = nullptr,
-	                  vector<set<Origin>>* argOrigins = nullptr);
+	                  CallArgOrigins* argOrigins = nullptr);
 	[[noreturn]] void reportDiag(const json& locNode, const SaDiag& diag) const;
 	optional<SaDiag> ptrPermissionMismatch(const json& from, const json& to);
 	void checkPtrPermission(const json& locNode, const json& from, const json& to);

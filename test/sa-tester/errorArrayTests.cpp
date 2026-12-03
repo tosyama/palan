@@ -798,6 +798,26 @@ TEST(sa, left_empty_toplevel_global)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// A call lent '@!h' may store in it a borrow of a type another argument reaches.
+TEST(sa, call_stores_borrow)
+{
+	auto freed = [](const string& at, const string& path, const string& var) {
+		return at + ": warning: '" + path + "' may point into '" + var + "', freed at the end of its scope. [maybe_freed]";
+	};
+	const string expected[] = {
+		freed(":11:11", "g.p", "s"), freed(":14:11", "h.p", "s"), freed(":17:11", "v[0]", "s"),
+		freed(":20:11", "h2.p", "r"), freed(":23:10", "e", "str"),
+	};
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1534_call_stores_borrow.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 5) << sa;
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1535_call_stores_borrow_fits.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 TEST(sa, maybe_empty_silenced)
 {
 	cleanTestEnv();

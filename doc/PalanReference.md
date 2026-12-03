@@ -3163,6 +3163,22 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
   q.x -> n;           // warning: 'q' may point into 's' or 't' [maybe_freed]
   ```
 
+- A call given `@!h` may store in it a borrow given to the same call, and any call may store one
+  in a global. A borrow below `h` or a global, in its fields and elements, that points to a type
+  another argument points to, or reaches through what it owns or its borrows, may then point into
+  that argument or where its borrows point, so using it after those end is `maybe_freed`. This
+  holds for a C function too; C's `void *` can hold a borrow of anything. A builtin (`push` and
+  the like) is followed exactly instead.
+
+  ```palan
+  type H { @P p; @Q q; };
+  func keep(@!H h, @P p) { p -> h.p; }
+  H h;
+  { P s; keep(@!h, @s); }
+  int64 n = h.p.x;    // warning: 'h.p' may point into 's' [maybe_freed]
+  h.q.y -> n;         // fine: a borrow of a P cannot be stored in 'h.q'
+  ```
+
 - A call given `@!v` of storage that can move and also a borrow of something inside `v`
   (`grow(@!v, @!v[0])`) is a warning, `aliased_arg`: the call may move what the second points to.
 - Returning a borrow of the function's own storage (a local variable or a by-value parameter)

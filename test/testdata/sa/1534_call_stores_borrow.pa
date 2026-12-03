@@ -1,0 +1,23 @@
+cinclude <stdlib.h>;
+type P { int64 x; };
+type H { @P p; };
+type R { @P p; };
+global H g for keepG!;
+func keep(@!H h, @P p) { p -> h.p; }
+func add(@![+]@P v, @P p) { v.push(p); }
+func keepHeld(@!H h, @R r) { r.p -> h.p; }
+func keepG(@P p) { p -> g.p; }
+{ P s; keepG(@s); }
+int64 d = g.p.x;
+H h;
+{ P s; keep(@!h, @s); }
+int64 a = h.p.x;
+[+]@P v;
+{ P s; add(@!v, @s); }
+int64 b = v[0].x;
+H h2;
+{ P s; R r = {p: @s}; keepHeld(@!h2, @r); }
+int64 c = h2.p.x;
+@!int8 e;
+{ [4]int8 str = [49, 0, 0, 0]; strtod(str, @!e); }
+int8 f = e[0];

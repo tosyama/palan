@@ -830,9 +830,13 @@ body; a lifetime naming the parameter (`-> @P from a`).
   while it is analyzed, and not written to sa.json, which codegen reads.
 - A call given `@!h` may store in it a borrow given to the same call: a borrow below `h` that its
   type can hold takes every such argument's origins as candidates, and a global that can hold one
-  does too. Nothing is written for it, as for a returned borrow. Not taken: naming the target on
-  the parameter (`@P p -> h.p`), which reads as a statement the call runs; it can still come later
-  to turn candidates into exact origins. A C function keeping a borrow where no argument shows it
+  does too. A borrow of `B` below `h`, in its fields and elements but not past a borrow it holds
+  (or `h` itself, when it is one), can hold an argument's when `B` is the type the argument points
+  to, or one in what that owns or the borrows it holds point to; it takes, as candidates within
+  them, the argument's origins and those of the borrows it holds. A builtin's call (`push`) is
+  followed exactly instead, and a system call stores none. Nothing is written for it, as for a
+  returned borrow. Not taken: naming the target on the parameter (`@P p -> h.p`), which reads as a
+  statement the call runs; it can still come later to turn candidates into exact origins. A C function keeping a borrow where no argument shows it
   (a callback's user data) is not followed.
 - What is below a borrow parameter is filled when the function returns, `&` or not, or a warning,
   `left_empty`; the caller assumes it filled. Leaving it empty is a problem only if the caller uses

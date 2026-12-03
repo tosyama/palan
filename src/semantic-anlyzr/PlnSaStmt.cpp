@@ -818,6 +818,118 @@ void PlnSemanticAnalyzer::noteCallReadsGlobals(const json& locNode)
 	}
 }
 
+// A call may store a borrow it is given wherever it can write one: below an
+// argument it is lent writable, or in a global. A borrow there whose type is
+// one an argument reaches takes that argument's origins, and those of the
+// borrows it holds, as candidates.
+void PlnSemanticAnalyzer::noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing)
+{
+	using K = Origin::Kind;
+	if (pointing.empty() || !given_.flow.reachable) return;
+	auto storagePaths = [](const set<Origin>& storages) {
+		vector<string> paths;
+		for (auto& o : storages) {
+			if ((o.kind != K::Own && o.kind != K::Param) || o.path.empty()) continue;
+			vector<string> steps = givenSteps(o.path);
+			paths.push_back(joinGivenSteps(vector<string>(steps.begin(), find(steps.begin(), steps.end(), ValuesStep))));
+		}
+		return paths;
+	};
+	struct Source { set<string> reach; set<Origin> candidates; };
+	vector<Source> sources;
+	for (auto& p : pointing) {
+		Source s;
+		set<string> seen;
+		reachableTypes(p.pointee, s.reach, seen);
+		for (auto& o : p.storages) s.candidates.insert({o.kind, o.path, true, true});
+		for (auto& path : storagePaths(p.storages))
+			for (auto& o : originsIn(given_.flow, path, true)) s.candidates.insert({o.kind, o.path, true, true});
+		sources.push_back(move(s));
+	}
+	auto store = [&](const string& path, const json& vt, bool elements, size_t self) {
+		vector<pair<string, json>> slots;
+		set<string> open;
+		borrowSlots(vt, elements ? string(1, GivenStepSep) + "[]" : "", slots, open);
+		for (auto& [at, pointee] : slots) {
+			const json* t = &pointee;
+			while (t->contains("base-type")) t = &(*t)["base-type"];
+			string key = t->value("type-kind", "") + " " + t->value("type-name", "");
+			// C's untyped pointer holds a borrow of anything.
+			bool any = key == "prim void";
+			set<Origin> add;
+			for (size_t j = 0; j < sources.size(); j++)
+				if (j != self && (any ? !sources[j].reach.empty() : sources[j].reach.count(key) > 0))
+					add.insert(sources[j].candidates.begin(), sources[j].candidates.end());
+			if (!add.empty()) addOrigins(path + at, add);
+		}
+	};
+	for (size_t i = 0; i < pointing.size(); i++) {
+		if (!pointing[i].writable) continue;
+		for (auto& path : storagePaths(pointing[i].storages))
+			store(path, pointing[i].pointee, pointing[i].elements, i);
+	}
+	for (auto& name : given_.globals) {
+		auto g = globals_.find(name);
+		const json* vt = g != globals_.end() ? &g->second.type : findVar(name);
+		if (vt) store(name, *vt, false, pointing.size());
+	}
+}
+
+// The borrows a value of the type holds in its own storage, by the steps
+// below it (none for the value itself) and the type each points to.
+void PlnSemanticAnalyzer::borrowSlots(const json& vt, const string& at, vector<pair<string, json>>& out,
+                                      set<string>& open) const
+{
+	string tk = vt.value("type-kind", "");
+	const string elem = string(1, GivenStepSep) + "[]";
+	if (tk == "pntr") {
+		const json& base = vt.value("base-type", json::object());
+		if (vt.contains("mutable")) {
+			out.push_back({at, base});
+			return;
+		}
+		borrowSlots(base, vt.contains("arr-size") || vt.contains("unsized") ? at + elem : at, out, open);
+		return;
+	}
+	if (vt.contains("base-type")) {
+		borrowSlots(vt["base-type"], at + elem, out, open);
+		return;
+	}
+	if (tk != "struct") return;
+	const string& name = vt["type-name"].get_ref<const string&>();
+	auto def = structDefs_.find(name);
+	if (def == structDefs_.end() || !open.insert(name).second) return;
+	for (auto& f : def->second.fields) {
+		if (!f.unsupported.empty() || f.typeKind == "prim") continue;
+		string below = at + GivenStepSep + "." + f.name;
+		if (f.typeKind == "raw-ptr") out.push_back({below, f.type.value("base-type", json::object())});
+		else borrowSlots(fieldValueType(f), below, out, open);
+	}
+	open.erase(name);
+}
+
+// The types a value of the type reaches: itself, what it owns, and where the
+// borrows it holds point. A primitive is named without its 'const'.
+void PlnSemanticAnalyzer::reachableTypes(const json& vt, set<string>& out, set<string>& seen) const
+{
+	string tk = vt.value("type-kind", "");
+	if (tk == "prim") {
+		out.insert("prim " + vt.value("type-name", ""));
+		return;
+	}
+	if (vt.contains("base-type")) {
+		reachableTypes(vt["base-type"], out, seen);
+		return;
+	}
+	if (tk != "struct") return;
+	const string& name = vt["type-name"].get_ref<const string&>();
+	out.insert("struct " + name);
+	auto def = structDefs_.find(name);
+	if (def == structDefs_.end() || !seen.insert(name).second) return;
+	for (auto& f : def->second.fields)
+		if (f.unsupported.empty()) reachableTypes(fieldValueType(f), out, seen);
+}
+
 // The type written for a local location, with its '&' marks; an empty object
 // for any other, or for a part of a type not declared in Palan.
 json PlnSemanticAnalyzer::writtenTypeAt(const json& location) const
@@ -1191,17 +1303,25 @@ int PlnSemanticAnalyzer::originsSetAt(const GivenFlow& flow, const string& path,
 	return since;
 }
 
+// The path up to an index known only at run time, which stands for any element.
+static string certainPrefix(const string& path, bool& cut)
+{
+	vector<string> steps = givenSteps(path);
+	size_t n = 1;
+	for (; n < steps.size(); n++)
+		if (steps[n] == "[]" || steps[n].compare(0, 2, "[=") == 0) break;
+	cut = n < steps.size();
+	return joinGivenSteps(vector<string>(steps.begin(), steps.begin() + n));
+}
+
 // A store replaces what the target held; one into an element at an index
 // known only at run time adds to its array's, as candidates for any element.
 void PlnSemanticAnalyzer::setOrigins(const string& path, set<Origin> origins)
 {
 	auto& records = given_.flow.origins;
-	vector<string> steps = givenSteps(path);
-	size_t n = 1;
-	for (; n < steps.size(); n++)
-		if (steps[n] == "[]" || steps[n].compare(0, 2, "[=") == 0) break;
-	string at = joinGivenSteps(vector<string>(steps.begin(), steps.begin() + n));
-	if (n < steps.size()) {
+	bool cut;
+	string at = certainPrefix(path, cut);
+	if (cut) {
 		for (Origin o : origins) {
 			o.maybe = true;
 			records[at].insert(o);
@@ -1213,6 +1333,15 @@ void PlnSemanticAnalyzer::setOrigins(const string& path, set<Origin> origins)
 	given_.flow.originsSince[at] = given_.seq;
 	if (origins.empty()) records.erase(at);
 	else records[at] = move(origins);
+}
+
+// Candidates a call may have stored, beside what the path held.
+void PlnSemanticAnalyzer::addOrigins(const string& path, const set<Origin>& origins)
+{
+	bool cut;
+	string at = certainPrefix(path, cut);
+	given_.flow.origins[at].insert(origins.begin(), origins.end());
+	given_.flow.originsSince[at] = given_.seq;
 }
 
 void PlnSemanticAnalyzer::noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType)
