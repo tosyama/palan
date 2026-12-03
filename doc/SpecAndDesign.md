@@ -848,6 +848,10 @@ body; a lifetime naming the parameter (`-> @P from a`).
   function reads, which only warns less. A signal handler or another thread may read a global at
   any point, not at a call; changing a global another flow of execution reads is a data race,
   emptying it or not, and guarding it is the writer's part, as in C.
+- The top-level statements are one such function over the module's globals, imported ones too;
+  their end counts as a return, as a function registered with `atexit` may read a global then.
+  Only they can give a global away as a whole: a function sees it as a borrow and cannot replace
+  it, so a call fills again only what is below it.
 
 **Stored writable borrows.** A writable borrow stored in a variable or a field points into storage
 its origin names. A give or fill through it is a give or fill of that storage's path when the origin

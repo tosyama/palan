@@ -883,7 +883,7 @@ A warning names its kind:
 | `maybe_empty` | a field or element that may have been given away is used, or a value that may be NULL is given where `&` requires one (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)) |
 | `maybe_freed` | a borrow is used whose storage may have been freed or moved (see [Borrow Lifetimes](#borrow-lifetimes)) |
 | `aliased_arg` | a call is given `@!v` and also a borrow of something inside `v` (see [Borrow Lifetimes](#borrow-lifetimes)) |
-| `left_empty` | a function returns with what is below a borrow parameter or a global given away, or calls with what is below a global given away (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away)) |
+| `left_empty` | a function returns with what is below a borrow parameter or a global given away, or calls with a global or what is below it given away, or the top-level statements end so (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away)) |
 
 No warning is given where the code shows the value is there: inside `if x != NULL { }`, in the
 `else` of `if x == NULL { }`, and after an `if x == NULL { }` that returns. Elsewhere,
@@ -1926,9 +1926,12 @@ len(@a);                     // 3
 - In a function, a [global variable](#global-variables) is checked as a borrow parameter is, and
   taken as filled where the function starts and after each call. Any call may read it, a C
   function's too, by calling back a function given to it before, so what is below it given away
-  at a call is a warning (`left_empty`) as at a return. A signal handler or another thread reading
-  it is not checked: changing a global another flow of execution reads is a data race, which the
-  program must guard against itself.
+  at a call is a warning (`left_empty`) as at a return. The top-level statements check the
+  module's globals, imported ones too, the same way. Only they can give a global away as a whole,
+  which a call does not fill again. Their end counts as a return, as a function run at exit
+  (`atexit`) may read a global; `#allow` before the last statement covers it. A signal handler or
+  another thread reading it is not checked: changing a global another flow of execution reads is
+  a data race, which the program must guard against itself.
 
 #### Guaranteed Values (`&T`)
 

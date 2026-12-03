@@ -1511,6 +1511,13 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	// 2. Process top-level statements (cinclude/import registered here,
 	//    visible in Palan function bodies processed next).
 	sa["statements"] = sa_statements(ast["ast"]["statements"]);
+	// The end belongs to the last statement, whose '#allow' covers it.
+	if (!ast["ast"]["statements"].empty()) {
+		const json& last = ast["ast"]["statements"].back();
+		pushAllow(last);
+		checkFilledAtExit(last, W_LeftEmptyAtEnd);
+		allowStack_.pop_back();
+	}
 	if (argsUsed_) {
 		json stmts = implicitArgsDecl();
 		for (auto& s : sa["statements"]) stmts.push_back(move(s));

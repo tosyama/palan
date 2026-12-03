@@ -638,6 +638,9 @@ TEST(sa_error, use_after_given_path)
 		{"error_1516_given_through_stored_borrow.pa", ":6:1:" + given("b.p")},
 		{"error_1517_given_read_through_borrow.pa", ":6:1:" + given("s.p")},
 		{"error_1525_global_given.pa", ":4:44:" + given("g.p")},
+		// The top-level statements see a global as a function does; only they can give it all away.
+		{"error_1528_toplevel_global_given.pa", ":6:11:" + given("g.p")},
+		{"error_1529_toplevel_global_whole_given.pa", ":5:11:" + given("g")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -770,6 +773,28 @@ TEST(sa, left_empty_global)
 	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 4) << sa;
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1527_global_filled.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// A call does not fill a global given away as a whole; the end of the top
+// level is a return.
+TEST(sa, left_empty_toplevel_global)
+{
+	auto atCall = [](const string& at, const string& path) {
+		return at + ": warning: '" + path + "' was given away and is not filled again before the call, which may read it. [left_empty]";
+	};
+	const string expected[] = {
+		atCall(":9:1", "g.p"), atCall(":12:1", "g.p"), atCall(":15:1", "h"),
+		":15:1: warning: 'h' was given away and is not filled again at the end of the top-level statements; "
+		"a function run at exit may read it. [left_empty]",
+	};
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1532_toplevel_global_left_empty.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 4) << sa;
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1533_toplevel_global_filled.pa -o out/test.ast.json"), "");
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 

@@ -359,7 +359,7 @@ class PlnSemanticAnalyzer {
 		map<string, json> written;
 		vector<string> seenAtExit;
 		// What the caller lent, and the globals the function sees: they are
-		// taken as filled when the function returns.
+		// taken as filled when the function returns, or the top level ends.
 		vector<string> lentAtExit;
 		// The globals the function sees, followed as a borrow parameter is.
 		set<string> globals;
@@ -509,9 +509,9 @@ class PlnSemanticAnalyzer {
 	bool        weakensGuarantee(const json& from, const json& to) const;
 	void        checkHolderFilled(const json& location);
 	void        checkSeenFilled(const string& path, const json& locNode);
-	void        checkFilledAtExit(const json& locNode);
+	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
 	void        noteCallReadsGlobals(const json& locNode);
-	const GivenState* givenBelow(const string& path) const;
+	const GivenState* givenAtOrBelow(const string& path) const;
 	int         givenSince(const string& path, bool below) const;
 	json        writtenTypeAt(const json& location) const;
 	optional<GivenPath> givenPath(const json& location, bool asStorage = false);
@@ -579,6 +579,7 @@ class PlnSemanticAnalyzer {
 	json        resolveQualifiedGlobals(const json& node) const;
 	void        sa_global_permit(const json& stmt);
 	void        declarePermittedGlobals(const string& funcName, const json& funcDef);
+	void        followGlobal(const string& name);
 	void        emitInitFunc();
 	bool        isLocalVar(const string& name) const;
 	bool        isOwnedVar(const string& name) const;

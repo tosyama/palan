@@ -1491,6 +1491,9 @@ TEST(sa_error, import_global)
 		{"error_1082_export_global_run_size.pa", ":2:1: error: the sizes of exported global 'a' must be constants "
 		 "or its array literal's: an importer cannot know them otherwise."},
 		{"error_1083_import_hidden_global.pa", ":2:1: error: Undefined variable 'hidden'."},
+		// What is given away is followed in an imported global, as in the module's own.
+		{"error_1530_imported_global_given.pa", ":4:17: error: 'G.log' was given away and is NULL here"},
+		{"error_1531_global_imported_in_func_given.pa", ":5:14: error: 'log' was given away and is NULL here"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

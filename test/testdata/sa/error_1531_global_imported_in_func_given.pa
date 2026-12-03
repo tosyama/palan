@@ -1,0 +1,6 @@
+func f() -> uint64 {
+	import "lib_sa_global.pa";
+	[+]int32 x;
+	log ->> x;
+	return len(@log);
+}

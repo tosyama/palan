@@ -1,0 +1,6 @@
+type P { int64 x; };
+type S { P p; };
+global S g;
+P q;
+g.p ->> q;
+int64 n = g.p.x;

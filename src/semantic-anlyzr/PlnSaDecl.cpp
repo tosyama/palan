@@ -2134,6 +2134,9 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	swap(staticBindings_, initBindings_);
 	globalInitTopScope_ = &initVarScopes_[0];
 	globalInitName_ = name;
+	// `..init` runs before the top-level statements, apart from what they give away.
+	GivenFlow topFlow = move(given_.flow);
+	given_.flow = {};
 	bool labeled = false;
 	for (auto& s : sa_var_decl(plain)) {
 		if (!labeled && s.value("stmt-type", "") == "var-decl")
@@ -2150,6 +2153,7 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	}
 	BOOST_ASSERT(labeled);
 	globalInitTopScope_ = nullptr;
+	given_.flow = move(topFlow);
 	optional<ScopeVar> scopeVar;
 	for (auto& v : arrayScopeVars_.back())
 		if (v.name == name) {
@@ -2176,6 +2180,12 @@ void PlnSemanticAnalyzer::bindGlobal(const string& name, const string& label, co
 	declareVar(name, type, locNode);
 	if (scopeVar) arrayScopeVars_.back().push_back(*scopeVar);
 	bindStatic(name, label, type);
+	followGlobal(name);
+}
+
+void PlnSemanticAnalyzer::followGlobal(const string& name)
+{
+	if (given_.globals.insert(name).second) given_.lentAtExit.push_back(name);
 }
 
 // After bindGlobal: a function's view of an owned block depends on its ScopeVar.
@@ -2234,8 +2244,7 @@ void PlnSemanticAnalyzer::declarePermittedGlobals(const string& funcName, const 
 		const json& type = borrowed.is_null() ? g.type : borrowed;
 		declareVar(name, type, &funcDef);
 		bindStatic(name, g.label, type);
-		given_.globals.insert(name);
-		given_.lentAtExit.push_back(name);
+		followGlobal(name);
 		if (!borrowed.is_null()) readOnlyGlobals_[name] = true;
 		else if (!writable) readOnlyGlobals_[name] = false;
 	}

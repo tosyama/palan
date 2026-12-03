@@ -788,20 +788,20 @@ void PlnSemanticAnalyzer::checkSeenFilled(const string& path, const json& locNod
 }
 
 // The caller sees what it lent the function, and the named return values.
-void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode)
+void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty)
 {
 	for (auto& name : given_.seenAtExit) checkSeenFilled(name, locNode);
 	if (!given_.flow.reachable) return;
 	for (auto& name : given_.lentAtExit)
-		if (const GivenState* st = givenBelow(name))
-			warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmpty, st->shown, st->maybe ? "may" : ""));
+		if (const GivenState* st = givenAtOrBelow(name))
+			warn("left_empty", locNode, PlnSaMessage::getMessage(leftEmpty, st->shown, st->maybe ? "may" : ""));
 }
 
-// A path below `path` given away without '&', if one is.
-const PlnSemanticAnalyzer::GivenState* PlnSemanticAnalyzer::givenBelow(const string& path) const
+// `path`, or a path below it, given away without '&', if one is.
+const PlnSemanticAnalyzer::GivenState* PlnSemanticAnalyzer::givenAtOrBelow(const string& path) const
 {
 	for (auto& [p, st] : given_.flow.paths)
-		if (st.given && !st.guaranteed && isBelowPath(p, path)) return &st;
+		if (st.given && !st.guaranteed && (p == path || isBelowPath(p, path))) return &st;
 	return nullptr;
 }
 
@@ -812,7 +812,7 @@ void PlnSemanticAnalyzer::noteCallReadsGlobals(const json& locNode)
 	for (auto& name : given_.globals) {
 		if (!given_.flow.reachable) break;
 		checkSeenFilled(name, locNode);
-		if (const GivenState* st = givenBelow(name))
+		if (const GivenState* st = givenAtOrBelow(name))
 			warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmptyAtCall, st->shown, st->maybe ? "may" : ""));
 		given_.pending.push_back({GivenEvent::Kind::Lend, name, name});
 	}
@@ -3510,8 +3510,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 	if (et == "id" && saValue.value("category", "") == "owned") {
 		stmts.push_back({{"stmt-type", "assign"}, {"name", saValue["name"]}, // LCOV_EXCL_BR_LINE
 		                 {"value", nullOf(saValue["value-type"])}});
-		// Any function may fill a global again.
-		if (!isGlobalName(saValue["name"])) noteGiven(GivenEvent::Kind::Give, src);
+		noteGiven(GivenEvent::Kind::Give, src);
 		return;
 	}
 	if (et == "field-access" || et == "arr-index") {
