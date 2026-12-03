@@ -358,8 +358,11 @@ class PlnSemanticAnalyzer {
 		// the '&' marks, and what the caller sees when the function returns.
 		map<string, json> written;
 		vector<string> seenAtExit;
-		// What the caller lent: it takes what is below filled when the function returns.
+		// What the caller lent, and the globals the function sees: they are
+		// taken as filled when the function returns.
 		vector<string> lentAtExit;
+		// The globals the function sees, followed as a borrow parameter is.
+		set<string> globals;
 		// What declareVar records of a variable about to be declared: whether
 		// it, and what is below it, may be empty.
 		map<string, pair<bool, bool>> declaredMaybe;
@@ -507,6 +510,8 @@ class PlnSemanticAnalyzer {
 	void        checkHolderFilled(const json& location);
 	void        checkSeenFilled(const string& path, const json& locNode);
 	void        checkFilledAtExit(const json& locNode);
+	void        noteCallReadsGlobals(const json& locNode);
+	const GivenState* givenBelow(const string& path) const;
 	int         givenSince(const string& path, bool below) const;
 	json        writtenTypeAt(const json& location) const;
 	optional<GivenPath> givenPath(const json& location, bool asStorage = false);

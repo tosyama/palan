@@ -883,7 +883,7 @@ A warning names its kind:
 | `maybe_empty` | a field or element that may have been given away is used, or a value that may be NULL is given where `&` requires one (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)) |
 | `maybe_freed` | a borrow is used whose storage may have been freed or moved (see [Borrow Lifetimes](#borrow-lifetimes)) |
 | `aliased_arg` | a call is given `@!v` and also a borrow of something inside `v` (see [Borrow Lifetimes](#borrow-lifetimes)) |
-| `left_empty` | a function returns with what is below a borrow parameter given away (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away)) |
+| `left_empty` | a function returns with what is below a borrow parameter or a global given away, or calls with what is below a global given away (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away)) |
 
 No warning is given where the code shows the value is there: inside `if x != NULL { }`, in the
 `else` of `if x == NULL { }`, and after an `if x == NULL { }` that returns. Elsewhere,
@@ -1914,7 +1914,7 @@ len(@a);                     // 3
 - What is below `v` is taken as filled after `@!v` is given to a call. A borrow pointing into `v`
   reaches the same `s.p` as `v` does: `b.p ->> q` with `@!S b = @!s` gives `s.p` away. Through a
   borrow that may point into one of several (a call's result), what is below each is no longer
-  checked. A global is not checked.
+  checked.
 - A function leaving what is below a borrow parameter given away when it returns is a warning
   (`left_empty`), since its caller takes it as filled; one marked `&` is an error
   ([Guaranteed Values](#guaranteed-values-t)).
@@ -1922,6 +1922,13 @@ len(@a);                     // 3
   ```palan
   func take(@!S b) { P q; b.p ->> q; }   // warning: 'b.p' was given away ... [left_empty]
   ```
+
+- In a function, a [global variable](#global-variables) is checked as a borrow parameter is, and
+  taken as filled where the function starts and after each call. Any call may read it, a C
+  function's too, by calling back a function given to it before, so what is below it given away
+  at a call is a warning (`left_empty`) as at a return. A signal handler or another thread reading
+  it is not checked: changing a global another flow of execution reads is a data race, which the
+  program must guard against itself.
 
 #### Guaranteed Values (`&T`)
 

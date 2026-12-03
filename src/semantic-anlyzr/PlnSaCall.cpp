@@ -822,6 +822,7 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 	sa_expr["args"] = analyzedArgs
 		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName, writtenParamsOf(def), &argOrigins)
 		: saCallArgs(expr, expr["args"], def["parameters"], callee.isC, writtenName, writtenParamsOf(def), &argOrigins);
+	if (!def.value("builtin", false) && def.value("func-type", "") != "syscall") noteCallReadsGlobals(expr);
 	keepResultOrigins(sa_expr, def["parameters"], def.value("ret-param", ""), argOrigins);
 	endChangedByCall(def["parameters"], argOrigins, def.value("builtin", false));
 	if (def.value("inline", false)) return arrLenOf(sa_expr["args"][0], expr);
@@ -982,6 +983,7 @@ json PlnSemanticAnalyzer::sa_expr_call_ptr(const json& expr, json callee, const 
 	markStructRet(sa_expr, expr);
 	vector<set<Origin>> argOrigins;
 	sa_expr["args"] = saCallArgs(expr, expr["args"], func["parameters"], false, funcName, nullptr, &argOrigins);
+	noteCallReadsGlobals(expr);
 	keepResultOrigins(sa_expr, func["parameters"], "", argOrigins);
 	endChangedByCall(func["parameters"], argOrigins, false);
 	return sa_expr;

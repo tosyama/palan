@@ -793,11 +793,29 @@ void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode)
 	for (auto& name : given_.seenAtExit) checkSeenFilled(name, locNode);
 	if (!given_.flow.reachable) return;
 	for (auto& name : given_.lentAtExit)
-		for (auto& [path, st] : given_.flow.paths)
-			if (st.given && !st.guaranteed && isBelowPath(path, name)) {
-				warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmpty, st.shown, st.maybe ? "may" : ""));
-				break;
-			}
+		if (const GivenState* st = givenBelow(name))
+			warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmpty, st->shown, st->maybe ? "may" : ""));
+}
+
+// A path below `path` given away without '&', if one is.
+const PlnSemanticAnalyzer::GivenState* PlnSemanticAnalyzer::givenBelow(const string& path) const
+{
+	for (auto& [p, st] : given_.flow.paths)
+		if (st.given && !st.guaranteed && isBelowPath(p, path)) return &st;
+	return nullptr;
+}
+
+// A call may read a global the function sees, through a Palan function it
+// reaches, or one a C function calls back; it leaves it filled.
+void PlnSemanticAnalyzer::noteCallReadsGlobals(const json& locNode)
+{
+	for (auto& name : given_.globals) {
+		if (!given_.flow.reachable) break;
+		checkSeenFilled(name, locNode);
+		if (const GivenState* st = givenBelow(name))
+			warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmptyAtCall, st->shown, st->maybe ? "may" : ""));
+		given_.pending.push_back({GivenEvent::Kind::Lend, name, name});
+	}
 }
 
 // The type written for a local location, with its '&' marks; an empty object
@@ -845,7 +863,7 @@ optional<PlnSemanticAnalyzer::GivenPath> PlnSemanticAnalyzer::givenPath(const js
 	string et = location.value("expr-type", "");
 	if (et == "id") {
 		const string& name = location["name"].get_ref<const string&>();
-		if (!findVar(name) || isGlobalName(name)) return nullopt;
+		if (!findVar(name) || (isGlobalName(name) && !given_.globals.count(name))) return nullopt;
 		return GivenPath{name, location.value("shown", name)}; // LCOV_EXCL_BR_LINE
 	}
 	bool field = et == "field-access";

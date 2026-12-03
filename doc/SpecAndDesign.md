@@ -841,7 +841,13 @@ body; a lifetime naming the parameter (`-> @P from a`).
   at the caller's uses after `@!v` is given, which warns at nearly every use.
 - A global is, seen from a function, what a borrow parameter is: what is below it is followed in
   the function as a variable's is, assumed filled where the function starts and after each call,
-  and must be filled before a return or a call, which may read it, or `left_empty`.
+  and must be filled before a return or a call, which may read it, or `left_empty`. Every call
+  counts, a C function's too, as it may call back a Palan function it was given earlier (`qsort`,
+  `atexit`, a libuv handle). Not taken: counting a C call only where the module gives C a Palan
+  function, which misses one given in another module; a program-wide summary of the globals each
+  function reads, which only warns less. A signal handler or another thread may read a global at
+  any point, not at a call; changing a global another flow of execution reads is a data race,
+  emptying it or not, and guarding it is the writer's part, as in C.
 
 **Stored writable borrows.** A writable borrow stored in a variable or a field points into storage
 its origin names. A give or fill through it is a give or fill of that storage's path when the origin

@@ -290,6 +290,7 @@ enum PlnSaMessageCode {
 	W_MaybeChanged,	// arg1: the borrow used, arg2: the variable changed
 	W_MaybeForRangeChanged,	// arg1: the range, arg2: the variable changed
 	E_ForKeysNotDict,	// arg1: the range's type display name
+	W_LeftEmptyAtCall,	// arg1: path given away below a global, arg2: "may" when it may not be
 	W_LeftEmpty,	// arg1: path given away below a borrow parameter, arg2: "may" when it may not be
 };
 

@@ -1292,6 +1292,11 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "'" + arg1 + "' " + (arg2 == "may" ? "may have been" : "was") + " given away and is not filled "
 			       "again before the function returns; the caller takes it as filled.";
 
+		case W_LeftEmptyAtCall:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' " + (arg2 == "may" ? "may have been" : "was") + " given away and is not filled "
+			       "again before the call, which may read it.";
+
 		case E_GuaranteedMaybeGiven:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' is marked '&' and was given away; nothing that may be it can be used "

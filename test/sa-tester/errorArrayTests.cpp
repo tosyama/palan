@@ -637,6 +637,7 @@ TEST(sa_error, use_after_given_path)
 		{"error_1515_given_stored_borrow_source.pa", ":6:1:" + given("s.p")},
 		{"error_1516_given_through_stored_borrow.pa", ":6:1:" + given("b.p")},
 		{"error_1517_given_read_through_borrow.pa", ":6:1:" + given("s.p")},
+		{"error_1525_global_given.pa", ":4:44:" + given("g.p")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -750,6 +751,25 @@ TEST(sa, left_empty_warning)
 	}
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1524_left_filled.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// A global is, to a function, what a borrow parameter is; any call may read it.
+TEST(sa, left_empty_global)
+{
+	const string given = ": warning: 'g.p' was given away and is not filled again before ";
+	const string atCall = given + "the call, which may read it. [left_empty]";
+	const string expected[] = {
+		":6:1" + given + "the function returns; the caller takes it as filled. [left_empty]",
+		":7:31" + atCall, ":9:32" + atCall, ":10:52" + atCall,
+	};
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1526_global_left_empty.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 4) << sa;
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1527_global_filled.pa -o out/test.ast.json"), "");
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 

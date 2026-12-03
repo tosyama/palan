@@ -1,0 +1,4 @@
+type P { int64 x; };
+type S { P p; };
+global S g for f!;
+func f() -> int64 { P q; g.p ->> q; return g.p.x; }

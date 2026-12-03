@@ -2234,6 +2234,8 @@ void PlnSemanticAnalyzer::declarePermittedGlobals(const string& funcName, const 
 		const json& type = borrowed.is_null() ? g.type : borrowed;
 		declareVar(name, type, &funcDef);
 		bindStatic(name, g.label, type);
+		given_.globals.insert(name);
+		given_.lentAtExit.push_back(name);
 		if (!borrowed.is_null()) readOnlyGlobals_[name] = true;
 		else if (!writable) readOnlyGlobals_[name] = false;
 	}
