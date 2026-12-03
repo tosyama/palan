@@ -4,6 +4,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #include <gtest/gtest.h>
+#include <fstream>
 #include "../test-base/testBase.h"
 #include "buildMgrTestUtil.h"
 
@@ -25,6 +26,16 @@ TEST(build_mgr, code_point_literal) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/404_code_point_literal.pa");
 	ASSERT_EQ(output, "233 128512 8364\n\xE2\x82\xAC\xC3\xA9 3\n");
+}
+
+TEST(build_mgr, pie) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan -o out/hello ../test/testdata/build-mgr/001_helloworld.pa"), "");
+	ifstream f("out/hello", ios::binary);
+	unsigned char hdr[18] = {};
+	f.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+	EXPECT_EQ(hdr[16] | hdr[17] << 8, 3);	// e_type ET_DYN
+	EXPECT_EQ(execTestCommand("out/hello"), "Hello World!\n");
 }
 
 TEST(build_mgr, explicit_target) {

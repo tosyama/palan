@@ -1400,6 +1400,23 @@ TEST(codegen, func_ref) {
     ASSERT_EQ(execTestCommand("as " + asmf + " -o out/074_func_ref.o"), "");
 }
 
+TEST(codegen, func_ref_c) {
+    // A shared library's function has no fixed offset from a PIE executable.
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/084_func_ref_c.sa.json";
+    string asmf = "out/084_func_ref_c.s";
+
+    string err = run_codegen(sa, asmf);
+    ASSERT_EQ(err, "");
+
+    string asm_text = readFile(asmf);
+    ASSERT_EQ(countOccurrences(asm_text, "\tmovq puts@GOTPCREL(%rip), "), 6u);
+    ASSERT_NE(asm_text.find("\tmovq puts@GOTPCREL(%rip), %rax\n\tmovq %rax, -"), string::npos);  // spilled
+    ASSERT_EQ(asm_text.find("leaq puts"), string::npos);
+
+    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/084_func_ref_c.o"), "");
+}
+
 TEST(codegen, syscall) {
     // Raw Linux syscall ABI: number in %rax, the syscall argument table
     // (%r10 in 4th position, never %rcx), and the `syscall` instruction.

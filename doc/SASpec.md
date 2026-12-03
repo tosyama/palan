@@ -1059,8 +1059,8 @@ Same structure as AST expressions (see ASTSpec.md) with the following additions:
     or a non-variadic C function, and every parameter and the return must be a primitive, a
     borrowed pointer, or an owned block (`isFuncSigType`; not a C function's by-value struct,
     which is passed in registers); otherwise E_FuncNotValue (multiple returns, variadic, syscall,
-    or a type that can't pass through a function pointer). Lowered by codegen to the
-    `LeaLabel` of the function's label.
+    or a type that can't pass through a function pointer). Lowered by codegen to the address of
+    the function's label; a C function's (`func-type` `"c"`) is read from the GOT.
   - call-ptr: a call through a function pointer, `{"expr-type":"call-ptr","callee":<expression of
     a function pointer type>,"args":[...],"value-type":R}` (`value-type` absent for a void
     return). A `call` whose name is a function pointer variable, parameter or C global becomes

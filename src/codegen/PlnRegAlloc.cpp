@@ -85,6 +85,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
 
         std::visit(overloaded{
             [&](const LeaLabel& l)  { setDef(l.dst, l.type); },
+            [&](const LoadGotAddr& l) { setDef(l.dst, VRegType::Ptr64); },
             [&](const MovImm& m)    { setDef(m.dst, m.type); },
             [&](const InitVar& v)   { setDef(v.dst, v.type); meta[v.dst].isVar = true; },
             [&](const InitVarF& v)  { setDef(v.dst, v.type); meta[v.dst].isVar = true; },

@@ -1,0 +1,10 @@
+cinclude <stdio.h>;
+cinclude <stdlib.h>;
+// Six addresses live across a call: more than the callee-saved registers, so one stays on the stack.
+@func(@int8) -> int32 p1 = puts;
+@func(@int8) -> int32 p2 = puts;
+@func(@int8) -> int32 p3 = puts;
+@func(@int8) -> int32 p4 = puts;
+@func(@int8) -> int32 p5 = puts;
+@func(@int8) -> int32 p6 = puts;
+p1("1"); p2("2"); p3("3"); p4("4"); p5("5"); p6("6");

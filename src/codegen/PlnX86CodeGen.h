@@ -39,6 +39,7 @@ class PlnX86CodeGen : public PlnCodeGen {
 
     // Per-instruction emit helpers
     void emitInstrLeaLabel(const LeaLabel& i, const RegMap& rm);
+    void emitInstrLoadGotAddr(const LoadGotAddr& i, const RegMap& rm);
     void emitInstrMovImm(const MovImm& i, const RegMap& rm);
     void emitInstrInitVar(const InitVar& i, const RegMap& rm);
     void emitInstrInitVarF(const InitVarF& i, const RegMap& rm);

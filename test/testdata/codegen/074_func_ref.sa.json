@@ -13,7 +13,7 @@
           {"expr-type": "lit-uint", "value": "0", "value-type": {"type-kind": "prim", "type-name": "uint64"}},
           {"expr-type": "lit-uint", "value": "4", "value-type": {"type-kind": "prim", "type-name": "uint64"}},
           {"expr-type": "lit-uint", "value": "4", "value-type": {"type-kind": "prim", "type-name": "uint64"}},
-          {"expr-type": "func-ref", "name": "cmp"}
+          {"expr-type": "func-ref", "name": "cmp", "func-type": "palan"}
         ]
       }
     }

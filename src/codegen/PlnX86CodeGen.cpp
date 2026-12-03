@@ -86,6 +86,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         for (size_t ii = 0; ii < func.instrs.size(); ++ii) {
             auto& instr = func.instrs[ii];
             if      (auto* i  = std::get_if<LeaLabel> (&instr)) emitInstrLeaLabel(*i, rm);
+            else if (auto* i  = std::get_if<LoadGotAddr>(&instr)) emitInstrLoadGotAddr(*i, rm);
             else if (auto* i  = std::get_if<MovImm>   (&instr)) emitInstrMovImm(*i, rm);
             else if (auto* i  = std::get_if<InitVar>  (&instr)) emitInstrInitVar(*i, rm);
             else if (auto* i  = std::get_if<InitVarF> (&instr)) emitInstrInitVarF(*i, rm);
@@ -170,6 +171,19 @@ void PlnX86CodeGen::emitInstrLeaLabel(const LeaLabel& i, const RegMap& rm)
     } else {
         // Spilled dst: load address into scratch %rax then store to stack.
         out << "\tleaq " << i.label << "(%rip), %rax\n";
+        out << "\tmovq %rax, " << srcOperand(loc) << "\n";
+    }
+}
+
+void PlnX86CodeGen::emitInstrLoadGotAddr(const LoadGotAddr& i, const RegMap& rm)
+{
+    if (!rm.count(i.dst)) return;  // dead: result never used
+    const PhysLoc& loc = rm.at(i.dst);
+    string src = i.label + "@GOTPCREL(%rip)";
+    if (!loc.isStack()) {
+        out << "\tmovq " << src << ", " << sizedRegName(loc.base, VRegType::Ptr64) << "\n";
+    } else {
+        out << "\tmovq " << src << ", %rax\n";
         out << "\tmovq %rax, " << srcOperand(loc) << "\n";
     }
 }
