@@ -1140,6 +1140,7 @@ TEST(sa_error, use_after_freed)
 		{"error_1498_freed_next_iteration.pa", freed(":5:25", "q", "t")},
 		{"error_1499_freed_break.pa", freed(":4:11", "q", "t")},
 		{"error_1500_freed_return_inner.pa", freed(":2:42", "b", "t")},
+		{"error_1518_dict_value_freed.pa", freed(":7:11", "d[\"k\"]", "x")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1205,6 +1206,7 @@ TEST(sa_error, use_after_changed)
 		{"error_1509_changed_values_borrow.pa", changed(":5:11", "a", "v")},
 		{"error_1510_changed_given_owner_freed.pa", ":5:11: error: 'e' points into 'w', freed at the end of its scope."},
 		{"error_1511_changed_through_struct_borrow.pa", changed(":7:11", "e", "s")},
+		{"error_1519_dict_value_changed.pa", changed(":7:11", "d[\"k\"]", "a")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

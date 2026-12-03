@@ -1,0 +1,23 @@
+type P { int64 x; };
+type S { P p; };
+func fill(@!S s) { P v; v ->> s.p; }
+func pick(@!S a, @!S c) -> @!S { return a; }
+S s; S t; P q; int64 y;
+// Filled again through the borrow.
+@!S b = @!s;
+s.p ->> q;
+P v;
+v ->> b.p;
+s.p.x -> y;
+// A call lent the borrow may fill where it points.
+s.p ->> q;
+fill(b);
+s.p.x -> y;
+// Pointed elsewhere, the borrow no longer reaches s.
+@!t -> b;
+b.p ->> q;
+s.p.x -> y;
+// Given away through one of two candidates: neither is known empty.
+@!S c = pick(@!s, @!t);
+c.p ->> q;
+s.p.x -> y;

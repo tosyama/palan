@@ -633,6 +633,10 @@ TEST(sa_error, use_after_given_path)
 		{"error_1463_given_through_borrow.pa", ":6:2:" + given("b.p")},
 		{"error_1464_given_field_borrowed.pa", ":5:9:" + given("s.p")},
 		{"error_1465_given_elem_for_index.pa", ":5:2:" + given("b[i]")},
+		// Reached through a borrow, a path is the one of where the borrow points.
+		{"error_1515_given_stored_borrow_source.pa", ":6:1:" + given("s.p")},
+		{"error_1516_given_through_stored_borrow.pa", ":6:1:" + given("b.p")},
+		{"error_1517_given_read_through_borrow.pa", ":6:1:" + given("s.p")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -642,6 +646,9 @@ TEST(sa_error, use_after_given_path)
 		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1520_stored_borrow_followed.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 // A '&' value must be filled again before what holds it can be seen from

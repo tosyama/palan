@@ -354,9 +354,6 @@ class PlnSemanticAnalyzer {
 		// Applied when the statement ends: the same statement may be analyzed
 		// twice (pending-alias), and the arguments after `x>>` may borrow x.
 		vector<GivenEvent> pending;
-		// Variables a writable borrow of has been stored from: what is below
-		// them may be filled through it, unseen.
-		set<string> untracked;
 		// Local variables' types as written and resolved, which alone keep
 		// the '&' marks, and what the caller sees when the function returns.
 		map<string, json> written;
@@ -510,7 +507,9 @@ class PlnSemanticAnalyzer {
 	void        checkFilledAtExit(const json& locNode);
 	int         givenSince(const string& path, bool below) const;
 	json        writtenTypeAt(const json& location) const;
-	optional<GivenPath> givenPath(const json& location, bool untracked = false);
+	optional<GivenPath> givenPath(const json& location, bool asStorage = false);
+	static optional<string> exactStorage(const set<Origin>& origins);
+	void        noteGivenThrough(GivenEvent::Kind kind, const set<Origin>& origins, const string& shown);
 	bool        mayHoldBorrow(const json& vt) const;
 	static set<Origin> resultOrigins(const json& sa, bool copied = false);
 	static set<Origin> keptOrigins(const json& call);
@@ -550,7 +549,6 @@ class PlnSemanticAnalyzer {
 	void        forgetGivenPaths(const string& name);
 	void        noteStoreTarget(const json& stmt, const json& target);
 	void        noteNonNull(const json& cond, bool whenTrue);
-	void        untrackWritableTargets(const json& saValue);
 	void        applyPendingGiven();
 	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
 	void        enterGivenLoop(vector<string> steps = {}, string forIndex = "");

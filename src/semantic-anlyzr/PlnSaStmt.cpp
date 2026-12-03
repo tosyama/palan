@@ -829,11 +829,11 @@ void PlnSemanticAnalyzer::checkPathNotGiven(const json& location)
 		checkNotGiven(p->key, location);
 }
 
-// The path of a location in a local variable; none for any other. A path
-// below a variable a writable borrow was stored from is not followed.
-// `untracked`: also below a variable a writable borrow of has been stored
-// from, as an origin's path, which names a storage and no state of it.
-optional<PlnSemanticAnalyzer::GivenPath> PlnSemanticAnalyzer::givenPath(const json& location, bool untracked)
+// The path of a location in a local variable; none for any other. Reached
+// through a borrow pointing into one storage, it is that storage's path, so
+// the storage has one state however it is reached. `asStorage`: the path as
+// written, as an origin's path, which names where a borrow is kept.
+optional<PlnSemanticAnalyzer::GivenPath> PlnSemanticAnalyzer::givenPath(const json& location, bool asStorage)
 {
 	string et = location.value("expr-type", "");
 	if (et == "id") {
@@ -843,16 +843,51 @@ optional<PlnSemanticAnalyzer::GivenPath> PlnSemanticAnalyzer::givenPath(const js
 	}
 	bool field = et == "field-access";
 	if (!field && et != "arr-index") return nullopt;
-	optional<GivenPath> p = givenPath(location[field ? "object" : "array"], untracked);
-	if (!p || (!untracked && given_.untracked.count(givenSteps(p->key)[0]))) return nullopt;
+	optional<GivenPath> p = givenPath(location[field ? "object" : "array"], true);
+	if (!p) return nullopt;
+	GivenPath at;
 	if (field) {
 		const string& name = location["field"].get_ref<const string&>();
-		return GivenPath{p->key + GivenStepSep + "." + name, p->shown + "." + name}; // LCOV_EXCL_BR_LINE
+		at = {p->key + GivenStepSep + "." + name, p->shown + "." + name}; // LCOV_EXCL_BR_LINE
+	} else {
+		string shown;
+		optional<string> step = givenIndexStep(location["index"], shown);
+		if (!step) return nullopt;
+		at = {p->key + GivenStepSep + *step, p->shown + "[" + shown + "]"}; // LCOV_EXCL_BR_LINE
 	}
-	string shown;
-	optional<string> step = givenIndexStep(location["index"], shown);
-	if (!step) return nullopt;
-	return GivenPath{p->key + GivenStepSep + *step, p->shown + "[" + shown + "]"}; // LCOV_EXCL_BR_LINE
+	if (!asStorage)
+		if (optional<string> storage = exactStorage(storageOrigins(location))) at.key = *storage;
+	return at;
+}
+
+// The one storage the origins name for certain; none for candidates, for what
+// is not the function's or the caller's, or for an array's values as a whole.
+optional<string> PlnSemanticAnalyzer::exactStorage(const set<Origin>& origins)
+{
+	if (origins.size() != 1) return nullopt;
+	const Origin& o = *origins.begin();
+	if ((o.kind != Origin::Kind::Own && o.kind != Origin::Kind::Param) || o.maybe || o.within || o.path.empty()) return nullopt;
+	vector<string> steps = givenSteps(o.path);
+	if (find(steps.begin(), steps.end(), ValuesStep) != steps.end()) return nullopt;
+	return o.path;
+}
+
+// What is written through a borrow happens in the storage it points into, or,
+// when that is not known, may happen in any of the candidates.
+void PlnSemanticAnalyzer::noteGivenThrough(GivenEvent::Kind kind, const set<Origin>& origins, const string& shown)
+{
+	if (optional<string> storage = exactStorage(origins)) {
+		given_.pending.push_back({kind, *storage, shown});
+		return;
+	}
+	for (auto& o : origins) {
+		if ((o.kind != Origin::Kind::Own && o.kind != Origin::Kind::Param) || o.path.empty()) continue;
+		vector<string> steps = givenSteps(o.path);
+		auto values = find(steps.begin(), steps.end(), ValuesStep);
+		GivenEvent ev{GivenEvent::Kind::Lend, joinGivenSteps(vector<string>(steps.begin(), values)), shown};
+		ev.maybe = true;
+		given_.pending.push_back(move(ev));
+	}
 }
 
 // Whether a value of the type may hold a borrow: is one, or owns a struct or
@@ -1431,9 +1466,13 @@ void PlnSemanticAnalyzer::noteGiven(GivenEvent::Kind kind, const json& location)
 		cerr << locPrefix(location) << PlnSaMessage::getMessage(E_RetParamGiven, location["name"].get<string>()) << endl;
 		exit(1);
 	}
-	if (auto p = givenPath(location))
-		given_.pending.push_back({kind, p->key, p->shown,
-		                          kind == GivenEvent::Kind::Give && writtenTypeAt(location).value("guaranteed", false)}); // LCOV_EXCL_BR_LINE
+	optional<GivenPath> p = givenPath(location);
+	if (!p) return;
+	given_.pending.push_back({kind, p->key, p->shown,
+	                          kind == GivenEvent::Kind::Give && writtenTypeAt(location).value("guaranteed", false)}); // LCOV_EXCL_BR_LINE
+	if (location.value("expr-type", "") != "id")
+		if (set<Origin> origins = storageOrigins(location); !exactStorage(origins))
+			noteGivenThrough(kind, origins, p->shown);
 } // LCOV_EXCL_BR_LINE
 
 // Whether a location in a local variable may hold no value, as far as the
@@ -1528,7 +1567,6 @@ void PlnSemanticAnalyzer::forgetGivenPaths(const string& name)
 {
 	eraseBelow(given_.flow.paths, name);
 	given_.flow.paths.erase(name);
-	given_.untracked.erase(name);
 	eraseBelow(given_.flow.origins, name);
 	given_.flow.origins.erase(name);
 	eraseBelow(given_.flow.originsSince, name);
@@ -1553,25 +1591,6 @@ void PlnSemanticAnalyzer::noteNonNull(const json& cond, bool whenTrue)
 	GivenState& st = given_.flow.paths[p->key];
 	st.given = st.maybe = false;
 	st.filled = true;
-}
-
-// What a writable borrow stored here points into may be filled through it.
-void PlnSemanticAnalyzer::untrackWritableTargets(const json& saValue)
-{
-	const json& vt = saValue.value("value-type", json());
-	if (!vt.is_object() || !vt.value("mutable", false)) return; // LCOV_EXCL_BR_LINE
-	auto untrack = [&](const json& v) {
-		string name = pointeeVar(v);
-		if (name.empty() || !findVar(name)) return;
-		given_.untracked.insert(name);
-		eraseBelow(given_.flow.paths, name);
-		given_.flow.paths[name].maybeBelow = true;
-	};
-	untrack(saValue);
-	// A borrow a call returns may point into what the call was lent.
-	if (saValue.value("expr-type", "") == "call")
-		for (auto& arg : saValue.value("args", json::array()))
-			if (arg.value("value-type", json()).value("mutable", false)) untrack(arg);
 }
 
 void PlnSemanticAnalyzer::applyPendingGiven()
@@ -3220,6 +3239,8 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 	store["target"] = {{"expr-type","arr-index"},{"array",pinValue(move(addr), target, body)},
 	                   {"index",{{"expr-type","lit-int"},{"value","0"}}},{"loc",target.value("loc", json::array())}};
 	for (auto& s : sa_arr_assign_stmt(store)) body.push_back(move(s));
+	// The store above writes through the address, which names no key.
+	noteOrigins(target, value, nullptr, elem);
 	return body;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE

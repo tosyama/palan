@@ -1555,12 +1555,17 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 			// What has no '&' may be left empty, and what has it too when the
 			// borrow does not keep the mark.
 			if (saArg.value("value-type", json()).value("mutable", false)) {
-				const json& lent = ca.ast.value("expr-type", "") == "addr-of" ? ca.ast["object"] : ca.ast;
+				bool addrOf = ca.ast.value("expr-type", "") == "addr-of";
+				const json& lent = addrOf ? ca.ast["object"] : ca.ast;
 				size_t before = given_.pending.size();
 				noteGiven(GivenEvent::Kind::Lend, lent);
-				if (given_.pending.size() > before) {
-					given_.pending.back().maybe = true;
-					given_.pending.back().weakens = weakensGuarantee(writtenTypeAt(lent), writtenParam(argIdx));
+				// A borrow passed on lends where it points.
+				if (!addrOf && isLocationExpr(lent) && given_.pending.size() > before)
+					noteGivenThrough(GivenEvent::Kind::Lend, valueOrigins(lent), given_.pending.back().shown);
+				bool weakens = weakensGuarantee(writtenTypeAt(lent), writtenParam(argIdx));
+				for (size_t i = before; i < given_.pending.size(); i++) {
+					given_.pending[i].maybe = true;
+					given_.pending[i].weakens = weakens;
 				}
 			}
 		}

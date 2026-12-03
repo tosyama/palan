@@ -1,0 +1,7 @@
+type P { int64 x; };
+[""]@P d;
+{
+	P x;
+	@x -> d["k"];
+}
+int64 n = d["k"].x;
