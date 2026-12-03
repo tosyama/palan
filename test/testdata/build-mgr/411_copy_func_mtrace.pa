@@ -83,6 +83,6 @@ mtrace();
 
 	// A literal is a new value, which '->' then writes in.
 	[[1, 2], 0] -> a; printf("| %d %d\n", a.mode, a.v[1]);
-	H h; [5, 1] -> h.k; printf("| %d %d\n", h.k.x, h.k.keep);
+	H h; 0 -> h.k.keep; [5, 1] -> h.k; printf("| %d %d\n", h.k.x, h.k.keep);
 }
 muntrace();
