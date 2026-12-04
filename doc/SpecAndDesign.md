@@ -17,7 +17,7 @@ version: 0.3.2 — what calls do, borrows never NULL, position-independent execu
 - Executables are position-independent (3.1, 3.5).
 
 Out of scope: a C function keeping a borrow where no argument shows it; checks at run time;
-doc/Issues.md #3, #4.
+doc/Issues.md #2, #3.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -263,8 +263,7 @@ Design:
  calls taking it), and every object emits `.note.GNU-stack` (otherwise `ld` marks the
  whole binary's stack executable as soon as any note-carrying libc object joins the link).
  Linking with `ld` rather than through `cc` is the design, so the toolchain needs no C compiler: what
- the CRT objects would initialize is supplied here when a program first needs it. Only a
- position-independent executable is open (doc/Issues.md #2).
+ the CRT objects would initialize is supplied here when a program first needs it.
 
 
 ### 3.6 Allocator Generation
@@ -429,8 +428,7 @@ its layout or its module.
   needs nothing more and the user's allocators can call it. It does nothing for an empty value, so
   neither the release function nor the user checks for one.
 - Not taken: rejecting a value not explicitly closed (a linear type), which the flow analysis of
-  given-away variables (4) could find for a variable but not for fields and elements (doc/Issues.md
-  #1); a borrowed handle only, released explicitly as C's `DIR`, which leaves the user to free.
+  given-away variables (4) could find for a variable but not for fields and elements; a borrowed handle only, released explicitly as C's `DIR`, which leaves the user to free.
 
 **Module initialization.** Every module has a hidden function `<module>..init`, which no written
 function's symbol can be (theirs end in a parameter list or `.v`), not written in a `.pai`. It calls
@@ -651,7 +649,7 @@ and are reached by a scan, since that is what a text type means by a position, r
 - The functions changing `s` return `@!utf8` because each was decided to chain; it is not a rule of
   the library. A character is not appended with `<<`, since `s << n` for an integer would do it.
 - Left out: functions doing what a shorter form does (`isEmpty`, `clear`), `trimStart`/`trimEnd`, a
-  copying or counted `replace`, case mapping and normalization (Unicode data, doc/Issues.md #3),
+  copying or counted `replace`, case mapping and normalization (Unicode data, doc/Issues.md #2),
   conversion with numbers (a formatting module's, such as `std/fmt`), compound assignment, `[]`
   indexing.
 
@@ -829,34 +827,26 @@ body; a lifetime naming the parameter (`-> @P from a`).
 - A call's result origins are found as its arguments are bound to the parameters: palan-sa's
   output of an argument (`@s.p` laid out as an offset) names no path. They are kept on the call
   while it is analyzed, and not written to sa.json, which codegen reads.
-- A call given `@!h` may store in it a borrow given to the same call: a borrow below `h` that its
-  type can hold takes every such argument's origins as candidates, and a global that can hold one
-  does too. A borrow of `B` below `h`, in its fields and elements but not past a borrow it holds
-  (or `h` itself, when it is one), can hold an argument's when `B` is the type the argument points
-  to, or one in what that owns or the borrows it holds point to; it takes, as candidates within
-  them, the argument's origins and those of the borrows it holds. A builtin's call (`push`) is
-  followed exactly instead, and a system call stores none. Nothing is written for it, as for a
-  returned borrow. Not taken: naming the target on the parameter (`@P p -> h.p`), which reads as a
-  statement the call runs; it can still come later to turn candidates into exact origins. A C function keeping a borrow where no argument shows it
-  (a callback's user data) is not followed.
+- A call given `@!h` may store in it a borrow given to the same call, and any call one in a global:
+  a borrow below them whose type can hold the argument's takes its origins as candidates, as a
+  returned borrow does, and nothing is written for it. A builtin's call (`push`) is followed
+  exactly, and a system call stores none. Not taken: naming the target on the parameter
+  (`@P p -> h.p`), which reads as a statement the call runs; it can still come later to turn
+  candidates into exact origins. A C function keeping a borrow where no argument shows it (a
+  callback's user data) is not followed (doc/Issues.md #1).
 - What is below a borrow parameter is filled when the function returns, `&` or not, or a warning,
   `left_empty`; the caller assumes it filled. Leaving it empty is a problem only if the caller uses
   it, so it is not an error, and the warning comes once, at the function that empties it. Not
   taken: an error, which forbids taking a value out through a borrow and leaving `NULL`; warning
   at the caller's uses after `@!v` is given, which warns at nearly every use.
-- A global is, seen from a function, what a borrow parameter is: what is below it is followed in
-  the function as a variable's is, assumed filled where the function starts and after each call,
-  and must be filled before a return or a call, which may read it, or `left_empty`. Every call
-  counts, a C function's too, as it may call back a Palan function it was given earlier (`qsort`,
-  `atexit`, a libuv handle). Not taken: counting a C call only where the module gives C a Palan
-  function, which misses one given in another module; a program-wide summary of the globals each
-  function reads, which only warns less. A signal handler or another thread may read a global at
-  any point, not at a call; changing a global another flow of execution reads is a data race,
-  emptying it or not, and guarding it is the writer's part, as in C.
-- The top-level statements are one such function over the module's globals, imported ones too;
-  their end counts as a return, as a function registered with `atexit` may read a global then.
-  Only they can give a global away as a whole: a function sees it as a borrow and cannot replace
-  it, so a call fills again only what is below it.
+- A global is, seen from a function, what a borrow parameter is, and must be filled at a call too,
+  which may read it. Every call counts, a C function's too, as it may call back a Palan function it
+  was given earlier (`qsort`, `atexit`, a libuv handle). Not taken: counting a C call only where the
+  module gives C a Palan function, which misses one given in another module; a program-wide
+  summary of the globals each function reads, which only warns less. A signal handler or another
+  thread reading it is a data race, guarded by the writer, as in C.
+- The top-level statements are one such function over the module's globals, imported ones too.
+  Only they can give a global away as a whole, as a function sees it as a borrow.
 
 **Stored writable borrows.** A writable borrow stored in a variable or a field points into storage
 its origin names. A give or fill through it is a give or fill of that storage's path when the origin
@@ -869,16 +859,7 @@ where it is declared: a variable's initializer, a struct literal's field, an arr
 A borrow has no value to start from as an owned value does, so allowing it empty for a while would
 leave every declaration without one to be checked until it is seen. Not taken: starting it empty
 and filling it by the deadline `&` has; allowing it only on variables, parameters and return values.
-
-- What is given where `@&T` is required follows `&`: a borrow known `NULL` is an error; `@x`, one
-  marked `@&` and one inside `if p != NULL { }` hold one; any other (a C function's result, a `@T`
-  parameter or field) is `maybe_empty`. `p as @&T` states it, without a warning. `@&T` is given
-  wherever `@T` is, and does not tell overloads apart.
-- `resize` of an array of `@&T` elements, or of structs holding one, is an error, as it makes
-  elements with nothing to point to.
-- An array literal holds borrows as it holds numbers (`[2]@P a = [@x, @y];`), the elements' origins
-  joined, so an array of `@&T` has a declaration that gives it. A struct literal's borrow fields join
-  theirs the same way, wherever the literal is written: a declaration, `->`, or an argument.
+An array literal holds borrows so that an array of `@&T` has a declaration that gives it.
 
 ## 4. Expression Value Categories
 

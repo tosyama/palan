@@ -1,6 +1,6 @@
 # Palan Language Reference
 
-**Version:** v0.3.1
+**Version:** v0.3.2
 
 Palan is a compiled systems programming language designed as a simpler, safer, and more enjoyable alternative to C. It targets developers who want low-level control and direct access to C libraries, without the sharp edges of C syntax. Palan code compiles to native x86-64 binaries via AT&T assembly, with no runtime overhead.
 
@@ -65,6 +65,7 @@ palan --clean                    # clean intermediate files
 ```
 
 The build manager (`palan`) orchestrates the full pipeline: parse → semantic analysis → code generation → assemble → link.
+The executable is position-independent (PIE).
 Options go before the source file; everything after it is passed to the program (see
 [Program Structure](#program-structure) for `args`). Without `-o`, the executable is built among
 the intermediate files under `~/.palan/work/`, not in the current directory.
@@ -1963,8 +1964,31 @@ type Node { &P head; [4]&P slots; [+]P rest; };   // head and every slot hold a 
 - A writable borrow without the elements' `&` (`@![4]P` of `[4]&P`) stored may empty them, so they
   are `maybe_empty` after it; one with it (`@![4]&P`) keeps them filled. Given to a call, it leaves
   them filled, as any borrow parameter.
-- `&` does not tell overloads apart: `f(P)` and `f(&P)` are one function. A `$T`, a primitive, an
-  enum or a borrow cannot be marked, nor a `[]T` parameter.
+- `&` does not tell overloads apart: `f(P)` and `f(&P)` are one function. A `$T`, a primitive or
+  an enum cannot be marked, nor a `[]T` parameter, nor a type through a [type alias](#type-aliases)
+  (`&B` with `type B = @P;`, or `@Q` with `type Q = &P;`).
+
+A borrow marked `&` (`@&T`, `@!&T`) is never NULL. It has nothing to point to until it is given
+one, so it is given where it is declared: a variable's initializer, a struct literal's field, an
+array literal's element.
+
+```palan
+type N { @&P p; int32 v; };
+@&P p = @x;
+N n = {p: @x, v: 1};
+[2]@&P a = [@x, @y];
+[+]@&P v;               // starts with no elements
+@P q = p;               // '@&P' is given wherever '@P' is
+```
+
+- A borrow given where `@&T` is required follows the same rule as an owned value: one known to be
+  `NULL` is an error; `@x`, one marked `@&` and one inside `if q != NULL { }` are fine; any other
+  (a `@T` parameter or field, a C function's result) is a warning, `maybe_empty`. `q as @&P` states
+  that it holds one, without a warning.
+- `resize` of an array of `@&T` elements, or of structs holding one, is an error, as the new
+  elements would have nothing to point to; `push` adds them instead.
+- A global's borrow used inside a function, and a C struct's field, are not yet checked when given
+  where `@&T` is required.
 
 #### Ownership Across C Functions
 
