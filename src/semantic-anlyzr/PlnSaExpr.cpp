@@ -1471,7 +1471,13 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 	json folded[2] = {foldConstExpr(expr["left"]), foldConstExpr(expr["right"])}; // LCOV_EXCL_BR_LINE
 	bool structOperand = false, nullOperand = isNullPtrLit(folded[0]) || isNullPtrLit(folded[1]);
 	string op = expr["op"];
-	for (int i : {0, 1}) {
+	// An undefined name may be the NULL that would make the other operand's
+	// comparison no use of it, so it is reported first.
+	auto undefinedName = [&](const json& e) {
+		return e.value("expr-type", "") == "id" && !findVar(e["name"].get<string>());
+	};
+	bool rightFirst = undefinedName(folded[1]) && !undefinedName(folded[0]);
+	for (int i : {rightFirst ? 1 : 0, rightFirst ? 0 : 1}) {
 		const json& operand = folded[i];
 		if (isAggregateLit(operand) || operand.value("expr-type", "") == "lit-int") continue; // LCOV_EXCL_BR_LINE
 		// Whether a variable is NULL may be asked after it gave its value away.

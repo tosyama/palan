@@ -1,0 +1,4 @@
+type P { int64 x; };
+P p; P q;
+p ->> q;
+if p == NULL { }

@@ -604,6 +604,8 @@ TEST(sa_error, use_after_given)
 		{"error_1116_given_continue.pa", ":7:6:" + given},
 		{"error_1117_given_in_cond.pa", ":3:12:" + given},
 		{"error_1118_given_for_range.pa", ":5:14:" + given},
+		// With no cinclude defining NULL, the comparison is not known to be a NULL test.
+		{"error_1558_cmp_null_undefined_given.pa", ":4:9: error: Undefined variable 'NULL'."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
