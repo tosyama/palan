@@ -1143,6 +1143,9 @@ TEST(sa_error, use_after_freed)
 		// A literal's borrows are followed where it is written.
 		{"error_1537_arr_lit_borrow_freed.pa", freed(":4:11", "a[0]", "s")},
 		{"error_1538_struct_lit_borrow_freed.pa", freed(":6:11", "r.p", "s")},
+		{"error_1561_dict_lit_borrow_freed.pa", freed(":4:11", "d[\"a\"]", "s")},
+		{"error_1562_dict_lit_var_borrow_freed.pa", freed(":4:11", "d[\"a\"]", "s")},
+		{"error_1563_struct_dict_lit_borrow_freed.pa", freed(":5:11", "h.m[\"a\"]", "s")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1184,6 +1187,8 @@ TEST(sa, maybe_freed_warning)
 		{"397_warn_freed_return.pa", {warning(":4:45", "b", "loc"), warning(":5:75", "b", "loc"),
 		                              warning(":6:63", "bs[0]", "loc")}},
 		{"1539_arr_lit_borrow_maybe_freed.pa", {warning(":8:11", "b[1]", "s"), warning(":11:5", "k.ps[0]", "s")}},
+		// A call given a dictionary may store the borrows it holds.
+		{"1564_dict_arg_borrow_maybe_freed.pa", {warning(":7:11", "h.p", "s")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

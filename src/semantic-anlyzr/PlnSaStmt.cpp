@@ -1032,7 +1032,8 @@ bool PlnSemanticAnalyzer::mayHoldBorrow(const json& vt) const
 {
 	set<string> seen;
 	function<bool(const json&)> holds = [&](const json& t) {
-		if (t.value("type-kind", "") != "pntr") return false;
+		// A dictionary's level is not a pointer but holds its values below.
+		if (t.value("type-kind", "") != "pntr") return t.contains("base-type") && holds(t["base-type"]);
 		if (t.contains("mutable")) return true;
 		const json& base = t.value("base-type", json::object());
 		if (base.value("type-kind", "") == "struct") {

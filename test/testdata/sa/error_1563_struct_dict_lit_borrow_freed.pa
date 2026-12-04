@@ -1,0 +1,5 @@
+type P { int64 x; };
+type H { [""]@P m; };
+H h;
+{ P s; H k = {m: {"a": @s}}; k -> h; }
+int64 n = h.m["a"].x;
