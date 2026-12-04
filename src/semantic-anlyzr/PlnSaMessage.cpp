@@ -451,7 +451,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_ArrLitElemType:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "array '" + arg1 + "' cannot be given an array literal: only numeric and struct element types are supported.";
+			return "array '" + arg1 + "' cannot be given an array literal: only numeric, struct and borrow element types are supported.";
 
 		case E_ArrLitRowSizeMismatch:
 			BOOST_ASSERT(arg1 != "\x01");

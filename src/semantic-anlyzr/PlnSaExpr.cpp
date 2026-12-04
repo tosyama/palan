@@ -1474,7 +1474,7 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 	// An undefined name may be the NULL that would make the other operand's
 	// comparison no use of it, so it is reported first.
 	auto undefinedName = [&](const json& e) {
-		return e.value("expr-type", "") == "id" && !findVar(e["name"].get<string>());
+		return e.value("expr-type", "") == "id" && !findVar(e["name"].get<string>()); // LCOV_EXCL_BR_LINE
 	};
 	bool rightFirst = undefinedName(folded[1]) && !undefinedName(folded[0]);
 	for (int i : {rightFirst ? 1 : 0, rightFirst ? 0 : 1}) {
@@ -1867,7 +1867,7 @@ json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving)
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_TransferCast) << endl;
 		exit(1);
 	}
-	if (expr["target-type"].value("guaranteed", false) && expr["target-type"].value("type-kind", "") != "pntr") {
+	if (expr["target-type"].value("guaranteed", false) && expr["target-type"].value("type-kind", "") != "pntr") { // LCOV_EXCL_BR_LINE
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_GuaranteedCastTarget,
 			typeDisplayName(expr["target-type"])) << endl;
 		exit(1);

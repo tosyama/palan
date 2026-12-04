@@ -821,6 +821,14 @@ TEST(sa, call_stores_borrow)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// Nothing after a return is reached, so it neither reads a global nor stores a borrow.
+TEST(sa, given_unreachable)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1559_given_unreachable.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 // A '@T' is NULL unless the flow shows what it was given.
 TEST(sa, borrow_guaranteed)
 {

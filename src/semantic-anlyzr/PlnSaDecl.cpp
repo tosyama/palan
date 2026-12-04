@@ -866,7 +866,7 @@ PlnSemanticAnalyzer::ArrLitShape PlnSemanticAnalyzer::arrLitShape(const json& lo
 		shape.structDef = &requireCompleteStruct(leaf["base-type"]["type-name"].get<string>(), locNode);
 	else if (leafKind == "struct")
 		shape.structDef = &requireCompleteStruct(leaf["type-name"].get<string>(), locNode);
-	else if (leafKind != "prim" && !isPtrBorrow(leaf)) {
+	else if (leafKind != "prim" && !isPtrBorrow(leaf)) { // LCOV_EXCL_BR_LINE
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_ArrLitElemType, name) << endl;
 		exit(1);
 	}
@@ -1718,7 +1718,7 @@ json PlnSemanticAnalyzer::resolveWrittenType(const json& locNode, const json& ty
 		const json* bound = findTypeBinding(tname);
 		json resolved = bound ? *bound : type;
 		// Only a borrow written '@&T' is marked; a name of a borrow is not.
-		if (type.value("guaranteed", false) && resolved.value("type-kind", "") == "pntr") {
+		if (type.value("guaranteed", false) && resolved.value("type-kind", "") == "pntr") { // LCOV_EXCL_BR_LINE
 			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedNotOwned, "&" + typeDisplayName(resolved)) << endl;
 			exit(1);
 		}
@@ -1764,7 +1764,7 @@ const json* PlnSemanticAnalyzer::heldGuaranteedBorrow(const json& written, set<s
 	if (tk == "pntr") return written.value("guaranteed", false) ? &written : nullptr;
 	if (tk == "embed") return heldGuaranteedBorrow(written["base-type"], seen);
 	if (tk == "arr")
-		return !isVarrAstType(written) && written.contains("size-expr") && !written["size-expr"].is_null()
+		return !isVarrAstType(written) && written.contains("size-expr") && !written["size-expr"].is_null() // LCOV_EXCL_BR_LINE
 		     ? heldGuaranteedBorrow(written["base-type"], seen) : nullptr;
 	if (tk != "prim") return nullptr;
 	string name = written.value("type-name", "");

@@ -566,7 +566,7 @@ class PlnSemanticAnalyzer {
 	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType);
 	void        setOrigins(const string& path, set<Origin> origins);
 	bool        holdsTempBorrow(const json& sa);
-	optional<string> givenIndexStep(const json& index, string& shown);
+	string givenIndexStep(const json& index, string& shown);
 	void        noteGiven(GivenEvent::Kind kind, const json& location);
 	void        noteVarWritten(GivenFlow& flow, const string& name);
 	void        forgetGivenPaths(const string& name);
@@ -770,8 +770,8 @@ class PlnSemanticAnalyzer {
 	json tappleCallExpr(const json& stmt);
 	// Analyze a call's argument list against the callee's parameter list.
 	json saCallArgs(const json& locNode, const json& args, const json& funcParams,
-	                bool isCFunc, const string& funcName, const json* writtenParams = nullptr,
-	                CallArgOrigins* argOrigins = nullptr);
+	                bool isCFunc, const string& funcName, const json* writtenParams,
+	                CallArgOrigins& argOrigins);
 	bool takesExpectedType(const json& expr);
 	json knownValueType(const json& expr);
 	vector<CallArg> analyzeCallArgs(const json& args);
@@ -785,8 +785,8 @@ class PlnSemanticAnalyzer {
 	void checkSpreadPlace(const json& locNode, const json& args, const json& funcParams, const string& funcName);
 	json spreadArrayArg(const json& locNode, CallArg& ca, const json& elemVT, json& count);
 	json bindCallArgs(const json& locNode, vector<CallArg>& args, const json& funcParams,
-	                  bool isCFunc, const string& funcName, const json* writtenParams = nullptr,
-	                  CallArgOrigins* argOrigins = nullptr);
+	                  bool isCFunc, const string& funcName, const json* writtenParams,
+	                  CallArgOrigins& argOrigins);
 	[[noreturn]] void reportDiag(const json& locNode, const SaDiag& diag) const;
 	optional<SaDiag> ptrPermissionMismatch(const json& from, const json& to);
 	void checkPtrPermission(const json& locNode, const json& from, const json& to);

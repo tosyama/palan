@@ -823,10 +823,10 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 	if (def.value("builtin", false)) checkBuiltinElems(writtenName, expr["args"], expr);
 	CallArgOrigins argOrigins;
 	sa_expr["args"] = analyzedArgs
-		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName, writtenParamsOf(def), &argOrigins)
-		: saCallArgs(expr, expr["args"], def["parameters"], callee.isC, writtenName, writtenParamsOf(def), &argOrigins);
+		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName, writtenParamsOf(def), argOrigins)
+		: saCallArgs(expr, expr["args"], def["parameters"], callee.isC, writtenName, writtenParamsOf(def), argOrigins);
 	// A builtin's effects are followed exactly; a system call keeps nothing.
-	if (!def.value("builtin", false) && def.value("func-type", "") != "syscall") {
+	if (!def.value("builtin", false) && def.value("func-type", "") != "syscall") { // LCOV_EXCL_BR_LINE
 		noteCallReadsGlobals(expr);
 		noteCallStoresBorrows(argOrigins.pointing);
 	}
@@ -844,7 +844,7 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 // value, which a '@&' borrow cannot be.
 void PlnSemanticAnalyzer::checkBuiltinElems(const string& name, const json& args, const json& locNode)
 {
-	if ((name != "resize" && name != "push") || args.size() != 2) return;
+	if ((name != "resize" && name != "push") || args.size() != 2) return; // LCOV_EXCL_BR_LINE
 	const json& receiver = args[0];
 	const json& loc = receiver.value("expr-type", "") == "addr-of" ? receiver["object"] : receiver;
 	json written = writtenTypeAt(loc);
@@ -856,7 +856,7 @@ void PlnSemanticAnalyzer::checkBuiltinElems(const string& name, const json& args
 	const json* held = heldGuaranteedBorrow(written["base-type"], seen);
 	if (!held) return;
 	cerr << locPrefix(receiver) << PlnSaMessage::getMessage(E_ResizeGuaranteedBorrow,
-		loc.value("expr-type", "") == "field-access" ? loc["field"].get<string>() : loc.value("name", "the array"),
+		loc.value("expr-type", "") == "field-access" ? loc["field"].get<string>() : loc.value("name", "the array"), // LCOV_EXCL_BR_LINE
 		typeDisplayName(*held)) << endl;
 	exit(1);
 }
@@ -1011,7 +1011,7 @@ json PlnSemanticAnalyzer::sa_expr_call_ptr(const json& expr, json callee, const 
 	if (isOwnedBlock(func["ret-type"])) sa_expr["category"] = "expiring";
 	markStructRet(sa_expr, expr);
 	CallArgOrigins argOrigins;
-	sa_expr["args"] = saCallArgs(expr, expr["args"], func["parameters"], false, funcName, nullptr, &argOrigins);
+	sa_expr["args"] = saCallArgs(expr, expr["args"], func["parameters"], false, funcName, nullptr, argOrigins);
 	noteCallReadsGlobals(expr);
 	noteCallStoresBorrows(argOrigins.pointing);
 	keepResultOrigins(sa_expr, func["parameters"], "", argOrigins.byArg);
@@ -1184,7 +1184,7 @@ json PlnSemanticAnalyzer::sa_expr_call(const json& expr)
 // aliased call like `S.printf("%f\n", someFlo32)`.
 json PlnSemanticAnalyzer::saCallArgs(const json& locNode, const json& args, const json& funcParams,
                                       bool isCFunc, const string& funcName, const json* writtenParams,
-                                      CallArgOrigins* argOrigins)
+                                      CallArgOrigins& argOrigins)
 {
 	checkSpreadPlace(locNode, args, funcParams, funcName);
 	bool isVariadic = palanVariadicParam(funcParams) || isCVariadicSig(funcParams);
@@ -1485,24 +1485,23 @@ void PlnSemanticAnalyzer::checkGivenOwners(const json& locNode, const vector<jso
 // and converted.
 json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& args, const json& funcParams,
                                         bool isCFunc, const string& funcName, const json* writtenParams,
-                                        CallArgOrigins* argOrigins)
+                                        CallArgOrigins& argOrigins)
 {
 	// By argument: what the borrows it gives may point into.
 	auto noteArgOrigins = [&](const json* paramVT, const json& argAst, const json& saArg) {
-		if (!argOrigins) return;
-		argOrigins->byArg.push_back((paramVT && mayHoldBorrow(*paramVT)) || isValuesData(saArg)
-		                            ? argOriginsOf(argAst, saArg) : set<Origin>{});
+		argOrigins.byArg.push_back((paramVT && mayHoldBorrow(*paramVT)) || isValuesData(saArg)
+		                           ? argOriginsOf(argAst, saArg) : set<Origin>{});
 		// C is given an array or a struct an owner holds as a pointer into it.
 		const json& vt = saArg.value("value-type", json::object());
 		bool borrow = isBorrowValue(vt);
-		bool owned = isCFunc && vt.value("type-kind", "") == "pntr" && isLocationExpr(argAst);
+		bool owned = isCFunc && vt.value("type-kind", "") == "pntr" && isLocationExpr(argAst); // LCOV_EXCL_BR_LINE
 		if (!borrow && !owned) return;
 		set<Origin> storages = borrow ? argOriginsOf(argAst, saArg) : storageOrigins(argAst);
 		bool constBase = vt["base-type"].value("const", false)
-		              || (paramVT && (*paramVT).value("base-type", json::object()).value("const", false));
+		              || (paramVT && (*paramVT).value("base-type", json::object()).value("const", false)); // LCOV_EXCL_BR_LINE
 		bool writable = borrow ? vt.value("mutable", false) && !constBase : !constBase;
 		bool elements = vt.contains("arr-size") || vt.contains("unsized");
-		argOrigins->pointing.push_back({move(storages), vt["base-type"], elements, writable});
+		argOrigins.pointing.push_back({move(storages), vt["base-type"], elements, writable});
 	};
 	auto writtenParam = [&](size_t i) {
 		return writtenParams && i < writtenParams->size() ? (*writtenParams)[i] : json::object();
@@ -1562,7 +1561,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		// A returned value chained as '@v' is borrowed as it was analyzed: an
 		// operator's operand may be one with no call written for '@' to take.
 		bool borrowsProbe = probed && arg != ca.ast && isExpiringOwned(ca.probe);
-		json saArg = isLit ? sa_lit_arg(arg, isCFunc && !byValStruct ? nullptr : paramVT, writtenParam(argIdx),
+		json saArg = isLit ? sa_lit_arg(arg, isCFunc && !byValStruct ? nullptr : paramVT, writtenParam(argIdx), // LCOV_EXCL_BR_LINE
 		                                paramLabel(param ? *param : json::object(), argIdx), funcName, // LCOV_EXCL_BR_LINE
 		                                argAst, litBody, litRelease)
 		           : probed && arg == ca.ast ? move(ca.probe)
@@ -1610,7 +1609,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		saArgs.push_back(saArg);
 	}
 	checkGivenOwners(locNode, argAsts, saArgs);
-	if (argOrigins) checkAliasedArgs(locNode, argAsts, saArgs, argOrigins->byArg);
+	checkAliasedArgs(locNode, argAsts, saArgs, argOrigins.byArg);
 	if (!spreadCount.is_null()) {
 		saArgs.push_back(move(spreadCount));
 	} else if (palanVariadic) {

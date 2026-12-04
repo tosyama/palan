@@ -1765,6 +1765,7 @@ TEST(sa_error, borrow_guaranteed) {
 		{"error_1554_borrow_guaranteed_resize.pa", ":5:17: error: cannot resize 'ns': its new elements would hold "
 			"a '@&P' with nothing to point to; add them with 'push'."},
 		{"error_1555_borrow_guaranteed_overload.pa", ":4:1: error: Function 'f' is already defined."},
+		{"error_1560_borrow_guaranteed_null_writable.pa", ":3:10: error: NULL is given where '@!&P' requires a value."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

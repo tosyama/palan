@@ -177,7 +177,7 @@ void PlnX86CodeGen::emitInstrLeaLabel(const LeaLabel& i, const RegMap& rm)
 
 void PlnX86CodeGen::emitInstrLoadGotAddr(const LoadGotAddr& i, const RegMap& rm)
 {
-    if (!rm.count(i.dst)) return;  // dead: result never used
+    if (!rm.count(i.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
     const PhysLoc& loc = rm.at(i.dst);
     string src = i.label + "@GOTPCREL(%rip)";
     if (!loc.isStack()) {

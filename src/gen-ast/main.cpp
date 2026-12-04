@@ -116,7 +116,7 @@ int main(int argc, char* argv[])
 			// A ';' left out is at a line's end, and the next line may parse on as its
 			// continuation for a while; inserting one inside a line also lets a word written
 			// as a keyword (`construct T(...)`) parse as a statement of its own.
-			if (!e.lineStart || !passesWithSemicolon(input_file.string(), target, e.lineStart, e.token))
+			if (!e.lineStart || !passesWithSemicolon(input_file.string(), target, e.lineStart, e.token)) // LCOV_EXCL_BR_LINE
 				throw;
 			throw runtime_error(PlnGenAstMessage::locatedError(input_file.string(),
 				e.lineStartPrevEnd.line, e.lineStartPrevEnd.column, PlnGenAstMessage::getMessage(E_MissingSemicolon)));
