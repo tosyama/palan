@@ -3,7 +3,7 @@ import "lib_for_struct.pa" as L;
 
 type pt { int64 x; int64 y; };
 type pts { [+]pt v; };
-type ptsit { @!pts p; int64 pos; };
+type ptsit { @!pts p; int64 pos = 0; };
 func iter(@!pts p) -> ptsit { ptsit r; p -> r.p; return r; }
 func next(@!ptsit it) -> bool ok, @!pt e
 {
@@ -15,7 +15,7 @@ func next(@!ptsit it) -> bool ok, @!pt e
 }
 
 type nums { [+]int32 n; };
-type numsit { @nums s; int64 pos; };
+type numsit { @nums s; int64 pos = 0; };
 func iter(@nums s) -> numsit { numsit r; s -> r.s; return r; }
 func next(@!numsit it) -> bool ok, @int32 c
 {

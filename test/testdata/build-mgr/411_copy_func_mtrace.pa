@@ -70,11 +70,11 @@ mtrace();
 	G g1; G g2;
 	g1.a.resize(1); g2.a.resize(1); 1 -> g2.a[0].mode;
 	g1.b.resize(1); g2.b.resize(1); 2 -> g2.b[0].mode;
-	3 -> g2.c[1].mode;
+	0 -> g2.c[0].mode; 3 -> g2.c[1].mode;
 	g1.e[0].resize(1); g2.e[0].resize(1); 4 -> g2.e[0][0].mode;
 	g1.ks.resize(1); g2.ks.resize(1); 5 -> g1.ks[0].x; 7 -> g2.ks[0].keep;
 	// The row g2 gains is copied whole.
-	g1.rows.resize(2); g2.rows.resize(1); 3 -> g1.rows[1][1].x; 4 -> g1.rows[1][1].keep; 8 -> g2.rows[0][1].keep;
+	g1.rows.resize(2); g2.rows.resize(1); 0 -> g1.rows[1][0].keep; 3 -> g1.rows[1][1].x; 4 -> g1.rows[1][1].keep; 0 -> g2.rows[0][0].keep; 8 -> g2.rows[0][1].keep;
 	g1 -> g2; printf("| %d %d %d %d\n", g2.ks[0].x, g2.ks[0].keep, g2.rows[1][1].x, g2.rows[1][1].keep);
 	g1.hs.resize(1); g2.hs.resize(1); 6 -> g1.hs[0].k.x; 7 -> g1.hs[0].n; 9 -> g1.hs[0].r[1]; 1 -> g2.hs[0].k.keep;
 	g1.es.resize(1); g2.es.resize(1); 2 -> g1.es[0].x; 3 -> g2.es[0].keep;
