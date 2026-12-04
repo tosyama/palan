@@ -741,7 +741,10 @@ inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (t.value("guaranteed", false)) {
 		json unmarked = t;
 		unmarked.erase("guaranteed");
-		return "&" + typeDisplayName(unmarked);
+		string shown = typeDisplayName(unmarked);
+		if (t.value("type-kind", "") != "pntr") return "&" + shown;
+		size_t perm = shown.rfind("@!", 0) == 0 ? 2 : 1;
+		return shown.insert(perm, "&");
 	}
 	const string kind = t["type-kind"].get<string>();
 	if (kind == "prim") {

@@ -471,6 +471,7 @@ json PlnSemanticAnalyzer::deepNormalizePrimToStruct(const json& locNode, const j
 	json resolved = type;
 	if (resolved.value("type-kind","") == "pntr") {
 		json t = resolved;
+		t.erase("guaranteed");
 		t["base-type"] = deepNormalizePrimToStruct(locNode, resolved["base-type"]);
 		return t;
 	}

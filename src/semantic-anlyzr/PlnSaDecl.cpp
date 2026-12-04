@@ -407,7 +407,8 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 		const json& written = var["var-type"];
 		given_.written[var["name"].get<string>()] = written;
 		bool isBorrow = written.value("type-kind", "") == "pntr";
-		bool maybe = var.contains("init") && valueMayBeEmpty(var["init"]);
+		if (!var.contains("init")) requireNoGuaranteedBorrow(stmt2, var["name"], written);
+		bool maybe = var.contains("init") ? valueMayBeEmpty(var["init"]) : isBorrow;
 		given_.declaredMaybe[var["name"].get<string>()] = {maybe && !written.value("guaranteed", false), maybe || isBorrow};
 		if (var.contains("init")) {
 			checkGuaranteedGiven(written, var["init"], stmt2);
@@ -772,6 +773,7 @@ json PlnSemanticAnalyzer::sa_arr_lit_var_decl(const json& stmt, VarStorage stora
 	string declared = fillArrLitSizes(stmt, name, declVar["var-type"], items);
 	Storage st = arrVarStorage(stmt, declVar["var-type"]);
 	ArrLitShape shape = arrLitShape(stmt, name, st.type, true);
+	shape.writtenLeaf = writtenLeafOf(writtenTypeAt({{"expr-type","id"},{"name",name}})); // LCOV_EXCL_BR_LINE
 
 	// Elements are analyzed before the variable is declared, so an element
 	// cannot read the array it is initializing.
@@ -902,6 +904,7 @@ json PlnSemanticAnalyzer::sa_arr_lit_values(const json& lit, const ArrLitShape& 
 			if (isPtrBorrow(shape.leaf)) {
 				checkBorrowSource(item, value, shape.leaf);
 				checkPtrPermission(item, value["value-type"], shape.leaf);
+				checkGuaranteedGiven(shape.writtenLeaf, item, item);
 			}
 			values.push_back(move(value));
 		}
@@ -1019,6 +1022,7 @@ json PlnSemanticAnalyzer::sa_dict_lit_var_decl(const json& stmt, VarStorage stor
 	const json& lit = var["init"];
 	string name = var["name"];
 	ArrLitShape shape = arrLitShape(lit, name, dictStorageType(stmt, var["var-type"]), true);
+	shape.writtenLeaf = writtenLeafOf(writtenTypeAt({{"expr-type","id"},{"name",name}}));
 	json values = sa_arr_lit_values(lit, shape, name);
 	checkArrLitCount(lit, lit["items"], name, shape);
 
@@ -1163,6 +1167,7 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 			exit(1);
 		}
 		ArrLitShape shape = arrLitShape(v, f.name, fieldValueType(f), true);
+		shape.writtenLeaf = writtenLeafOf(f.written);
 		json values = sa_arr_lit_values(v, shape, f.name);
 		checkArrLitCount(v, v["items"], f.name, shape);
 		return values;
@@ -1178,6 +1183,7 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 		checkElemShape(v, value, fieldType);
 		checkBorrowSource(v, value, fieldType);
 		checkPtrPermission(v, value["value-type"], fieldType);
+		checkGuaranteedGiven(f.written, v, v);
 	}
 	return value;
 } // LCOV_EXCL_BR_LINE
@@ -1711,6 +1717,11 @@ json PlnSemanticAnalyzer::resolveWrittenType(const json& locNode, const json& ty
 		requireWritableTypeName(locNode, tname);
 		const json* bound = findTypeBinding(tname);
 		json resolved = bound ? *bound : type;
+		// Only a borrow written '@&T' is marked; a name of a borrow is not.
+		if (type.value("guaranteed", false) && resolved.value("type-kind", "") == "pntr") {
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedNotOwned, "&" + typeDisplayName(resolved)) << endl;
+			exit(1);
+		}
 		if (type.value("guaranteed", false)) resolved["guaranteed"] = true;
 		requireGuaranteeOwned(locNode, resolved);
 		return resolved;
@@ -1733,14 +1744,44 @@ void PlnSemanticAnalyzer::requireGuaranteeOwned(const json& locNode, const json&
 	string tk = type.value("type-kind", "");
 	bool ok = true;
 	if (type.value("guaranteed", false))
-		ok = tk == "arr" || tk == "dict"
+		ok = tk == "arr" || tk == "dict" || tk == "pntr"
 		  || (tk == "prim" && !type.contains("enum") && !isPrimPointeeName(type.value("type-name", ""))); // LCOV_EXCL_BR_LINE
-	// A name marked '&' borrowed, or laid out in place.
+	// A name marked '&' borrowed (a borrow is marked only as '@&T'), or laid out in place.
 	if (tk == "pntr" || tk == "embed" || (tk == "arr" && type.value("embedded", false)))
 		ok = ok && !type["base-type"].value("guaranteed", false);
 	if (ok) return;
 	string shown = tk == "embed" || tk == "arr" ? "$" + typeDisplayName(type["base-type"]) : typeDisplayName(type); // LCOV_EXCL_BR_LINE
 	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedNotOwned, shown) << endl;
+	exit(1);
+}
+
+// A '@&' borrow has nothing to point to until it is given one, so what is
+// made without a value must not hold one: a sized array's elements and an
+// owned struct's fields are made with the value they hold.
+const json* PlnSemanticAnalyzer::heldGuaranteedBorrow(const json& written, set<string>& seen) const
+{
+	string tk = written.value("type-kind", "");
+	if (tk == "pntr") return written.value("guaranteed", false) ? &written : nullptr;
+	if (tk == "embed") return heldGuaranteedBorrow(written["base-type"], seen);
+	if (tk == "arr")
+		return !isVarrAstType(written) && written.contains("size-expr") && !written["size-expr"].is_null()
+		     ? heldGuaranteedBorrow(written["base-type"], seen) : nullptr;
+	if (tk != "prim") return nullptr;
+	string name = written.value("type-name", "");
+	auto def = structDefs_.find(name);
+	if (def == structDefs_.end() || !seen.insert(name).second) return nullptr;
+	for (auto& f : def->second.fields)
+		if (f.written.is_object())
+			if (const json* held = heldGuaranteedBorrow(f.written, seen)) return held;
+	return nullptr;
+}
+
+void PlnSemanticAnalyzer::requireNoGuaranteedBorrow(const json& locNode, const string& name, const json& written) const
+{
+	set<string> seen;
+	const json* held = heldGuaranteedBorrow(written, seen);
+	if (!held) return;
+	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedBorrowNoInit, name, typeDisplayName(*held)) << endl;
 	exit(1);
 }
 

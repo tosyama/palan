@@ -1,0 +1,5 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type N { @&P p; };
+type M { [+]N ns; };
+func f(@!M m) { m.ns.resize(2); }

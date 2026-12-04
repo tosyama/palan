@@ -293,6 +293,9 @@ enum PlnSaMessageCode {
 	W_LeftEmptyAtCall,	// arg1: path given away at or below a global, arg2: "may" when it may not be
 	W_LeftEmpty,	// arg1: path given away below a borrow parameter, arg2: "may" when it may not be
 	W_LeftEmptyAtEnd,	// arg1: path given away at or below a global, arg2: "may" when it may not be
+	E_NullToGuaranteedBorrow,	// arg1: '@&' type display name
+	E_GuaranteedBorrowNoInit,	// arg1: variable name, arg2: the '@&' type it holds
+	E_ResizeGuaranteedBorrow,	// arg1: the array's name, arg2: the '@&' type its elements hold
 };
 
 class PlnSaMessage

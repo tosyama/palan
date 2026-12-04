@@ -1,0 +1,5 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type N { [2]@&P ps; };
+type M { N n; };
+[2]M a;

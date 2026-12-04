@@ -819,6 +819,28 @@ TEST(sa, call_stores_borrow)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// A '@T' is NULL unless the flow shows what it was given.
+TEST(sa, borrow_guaranteed)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1541_borrow_guaranteed.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1556_warn_borrow_guaranteed.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; compare it "
+		"with NULL or fill it first. [maybe_empty]";
+	for (auto at : {":5:25", ":6:28", ":7:26", ":11:7"})
+		EXPECT_NE(sa.find(at + required), string::npos) << at << ": " << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 4) << sa;
+
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"palan-gen-ast ../test/testdata/sa/1557_warn_borrow_guaranteed_silenced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 TEST(sa, maybe_empty_silenced)
 {
 	cleanTestEnv();

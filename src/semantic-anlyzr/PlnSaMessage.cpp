@@ -1207,8 +1207,9 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_GuaranteedNotOwned:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "': '&' marks an owned struct, array or union; it cannot mark a primitive, an enum, "
-			       "a borrow, a value laid out in place, or an array a function does not own.";
+			return "'" + arg1 + "': '&' marks an owned struct, array or union, or a borrow written '@&T'; it cannot mark "
+			       "a primitive, an enum, a name a borrow points to, a value laid out in place, or an array a function "
+			       "does not own.";
 
 		case E_GuaranteedCastTarget:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1301,6 +1302,20 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' " + (arg2 == "may" ? "may have been" : "was") + " given away and is not filled "
 			       "again at the end of the top-level statements; a function run at exit may read it.";
+
+		case E_NullToGuaranteedBorrow:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "NULL is given where '" + arg1 + "' requires a value.";
+
+		case E_GuaranteedBorrowNoInit:
+			BOOST_ASSERT(arg2 != "\x01");
+			return "'" + arg1 + "' needs an initializer: it holds a '" + arg2 + "', which has nothing to point to "
+			       "until it is given one.";
+
+		case E_ResizeGuaranteedBorrow:
+			BOOST_ASSERT(arg2 != "\x01");
+			return "cannot resize '" + arg1 + "': its new elements would hold a '" + arg2 + "' with nothing to "
+			       "point to; add them with 'push'.";
 
 		case E_GuaranteedMaybeGiven:
 			BOOST_ASSERT(arg1 != "\x01");

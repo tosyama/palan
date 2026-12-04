@@ -1,0 +1,12 @@
+cinclude <stdlib.h>;
+type P { int64 x; };
+type N { @P q; };
+func need(@&P p) { }
+func param(@P q) { need(q); }
+func field(@N n) { @&P p = n.q; }
+func cResult() { @&P p = malloc(8); }
+func rebound(@P q, @&P y) {
+	@P r = y;
+	q -> r;
+	need(r);
+}

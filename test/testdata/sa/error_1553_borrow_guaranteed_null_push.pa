@@ -1,0 +1,4 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+[+]@&P v;
+v.push(NULL);

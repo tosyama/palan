@@ -514,6 +514,10 @@ class PlnSemanticAnalyzer {
 	bool        mayBeEmpty(const json& location);
 	bool        valueMayBeEmpty(const json& value);
 	void        checkGuaranteedGiven(const json& written, const json& value, const json& locNode);
+	const json* heldGuaranteedBorrow(const json& written, set<string>& seen) const;
+	void        requireNoGuaranteedBorrow(const json& locNode, const string& name, const json& written) const;
+	void        checkBuiltinElems(const string& name, const json& args, const json& locNode);
+	void        noteBorrowRebound(const json& target, const json& value, const json& locNode);
 	bool        weakensGuarantee(const json& from, const json& to) const;
 	void        checkHolderFilled(const json& location);
 	void        checkSeenFilled(const string& path, const json& locNode);
@@ -851,7 +855,9 @@ class PlnSemanticAnalyzer {
 	// A level of a `[+]T` or a `[""]T` has no size, but its type; a dictionary's
 	// literal gives its values under keys.
 	struct ArrLitLevel { int64_t size; json varr; json dict; };
-	struct ArrLitShape { vector<ArrLitLevel> levels; json leaf; const StructDef* structDef; };
+	// writtenLeaf: the leaf as written, with its '&', where the target's is known.
+	struct ArrLitShape { vector<ArrLitLevel> levels; json leaf; const StructDef* structDef; json writtenLeaf; };
+	static json writtenLeafOf(json written);
 	// varrTop: saType itself may be a `[+]T` or a `[""]T`, the first level.
 	ArrLitShape arrLitShape(const json& locNode, const string& name, const json& saType, bool varrTop = false);
 	json sa_arr_lit_values(const json& lit, const ArrLitShape& shape, const string& name, size_t depth = 0);
@@ -1007,7 +1013,7 @@ class PlnSemanticAnalyzer {
 	                            const json& dstType);
 	json  sa_call_borrow_arg(const json& arg);
 	json  borrowExpiring(json saArg, bool isMutable);
-	json  sa_lit_arg(const json& arg, const json* paramVT, const string& paramName,
+	json  sa_lit_arg(const json& arg, const json* paramVT, const json& writtenParam, const string& paramName,
 	                 const string& funcName, json& argAst, json& body, json& release);
 	json  bindCallTemp(json saArg);
 	void  checkBorrowSource(const json& locNode, const json& saValue, const json& dstType);

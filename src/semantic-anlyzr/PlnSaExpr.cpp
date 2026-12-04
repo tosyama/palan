@@ -1861,7 +1861,7 @@ json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving)
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_TransferCast) << endl;
 		exit(1);
 	}
-	if (expr["target-type"].value("guaranteed", false)) {
+	if (expr["target-type"].value("guaranteed", false) && expr["target-type"].value("type-kind", "") != "pntr") {
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_GuaranteedCastTarget,
 			typeDisplayName(expr["target-type"])) << endl;
 		exit(1);

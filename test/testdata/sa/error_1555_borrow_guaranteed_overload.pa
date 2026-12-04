@@ -1,0 +1,4 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+func f(@P p) { }
+func f(@&P p) { }

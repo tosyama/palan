@@ -1,0 +1,7 @@
+cinclude <stdlib.h>;
+type P { int64 x; };
+func need(@&P p) { }
+func param(@P q) {
+	#allow(maybe_empty) need(q);
+	need(q as @&P);
+}

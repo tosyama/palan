@@ -722,7 +722,7 @@ json PlnSemanticAnalyzer::borrowExpiring(json saArg, bool isMutable)
 // the parameter's struct or array type, initialized by body; the argument is
 // then analyzed as the temp written in its place ('@__lit_N'), returned with
 // argAst set to that form. A null paramVT is a C function's parameter.
-json PlnSemanticAnalyzer::sa_lit_arg(const json& arg, const json* paramVT, const string& paramName,
+json PlnSemanticAnalyzer::sa_lit_arg(const json& arg, const json* paramVT, const json& writtenParam, const string& paramName,
                                      const string& funcName, json& argAst, json& body, json& release)
 {
 	bool isAddrOf = arg.value("expr-type", "") == "addr-of";
@@ -771,6 +771,7 @@ json PlnSemanticAnalyzer::sa_lit_arg(const json& arg, const json* paramVT, const
 		if (lit["expr-type"] != "arr-lit")
 			rejectParamType(E_DictLitArgType);
 		ArrLitShape shape = arrLitShape(lit, paramName, varType);
+		shape.writtenLeaf = writtenLeafOf(writtenParam);
 		json values = sa_arr_lit_values(lit, shape, paramName);
 		checkArrLitCount(lit, lit["items"], paramName, shape);
 		emitArrLitAssigns(target, shape, values, body);
@@ -819,6 +820,7 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 	if (sa_expr.contains("value-type") && sa_expr["value-type"].value("type-kind","") == "pntr")
 		sa_expr["category"] = "expiring";
 	markStructRet(sa_expr, expr);
+	if (def.value("builtin", false)) checkBuiltinElems(writtenName, expr["args"], expr);
 	CallArgOrigins argOrigins;
 	sa_expr["args"] = analyzedArgs
 		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName, writtenParamsOf(def), &argOrigins)
@@ -836,6 +838,28 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 		for (auto& len : def["len-args"]) sa_expr["args"].push_back(len);
 	return sa_expr;
 } // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+
+// What a builtin adds to an array is given as its element: the value 'push'
+// adds is checked as a store is, and 'resize' makes new elements without a
+// value, which a '@&' borrow cannot be.
+void PlnSemanticAnalyzer::checkBuiltinElems(const string& name, const json& args, const json& locNode)
+{
+	if ((name != "resize" && name != "push") || args.size() != 2) return;
+	const json& receiver = args[0];
+	const json& loc = receiver.value("expr-type", "") == "addr-of" ? receiver["object"] : receiver;
+	json written = writtenTypeAt(loc);
+	while (written.value("type-kind", "") == "pntr" && !written.value("guaranteed", false)) // LCOV_EXCL_BR_LINE
+		written = json(written["base-type"]);
+	if (!isVarrAstType(written)) return;
+	if (name == "push") return checkGuaranteedGiven(written["base-type"], args[1], locNode);
+	set<string> seen;
+	const json* held = heldGuaranteedBorrow(written["base-type"], seen);
+	if (!held) return;
+	cerr << locPrefix(receiver) << PlnSaMessage::getMessage(E_ResizeGuaranteedBorrow,
+		loc.value("expr-type", "") == "field-access" ? loc["field"].get<string>() : loc.value("name", "the array"),
+		typeDisplayName(*held)) << endl;
+	exit(1);
+}
 
 // The `@func` type a call through a pointer to `def` would have, or why
 // there can be none.
@@ -1534,10 +1558,11 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 			noteArgOrigins(paramVT, argAst, saArgs.back());
 			continue;
 		}
+		checkGuaranteedGiven(writtenParam(argIdx), arg, locNode);
 		// A returned value chained as '@v' is borrowed as it was analyzed: an
 		// operator's operand may be one with no call written for '@' to take.
 		bool borrowsProbe = probed && arg != ca.ast && isExpiringOwned(ca.probe);
-		json saArg = isLit ? sa_lit_arg(arg, isCFunc && !byValStruct ? nullptr : paramVT,
+		json saArg = isLit ? sa_lit_arg(arg, isCFunc && !byValStruct ? nullptr : paramVT, writtenParam(argIdx),
 		                                paramLabel(param ? *param : json::object(), argIdx), funcName, // LCOV_EXCL_BR_LINE
 		                                argAst, litBody, litRelease)
 		           : probed && arg == ca.ast ? move(ca.probe)

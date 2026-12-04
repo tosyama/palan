@@ -1661,16 +1661,18 @@ void PlnSemanticAnalyzer::noteGiven(GivenEvent::Kind kind, const json& location)
 } // LCOV_EXCL_BR_LINE
 
 // Whether a location in a local variable may hold no value, as far as the
-// flow shows: '&' always holds one where it is not given away.
+// flow shows: '&' always holds one where it is not given away, and a borrow
+// without it is NULL unless the flow shows what it was given.
 bool PlnSemanticAnalyzer::mayBeEmpty(const json& location)
 {
-	if (writtenTypeAt(location).value("guaranteed", false)) return false;
+	json written = writtenTypeAt(location);
+	if (written.value("guaranteed", false)) return false;
 	optional<GivenPath> p = givenPath(location);
 	if (!p) return false;
 	auto& paths = given_.flow.paths;
 	auto exact = paths.find(p->key);
 	if (exact != paths.end()) return exact->second.given || exact->second.maybe;
-	return inheritsMaybe(paths, p->key);
+	return written.value("type-kind", "") == "pntr" || inheritsMaybe(paths, p->key);
 }
 
 // A value given where '&' is required: a location as the flow shows it, the
@@ -1680,6 +1682,12 @@ bool PlnSemanticAnalyzer::valueMayBeEmpty(const json& value)
 	string et = value.value("expr-type", "");
 	if (et == "transfer") return valueMayBeEmpty(value["value"]);
 	if (et == "id" || et == "field-access" || et == "arr-index") return mayBeEmpty(value);
+	if (isNullPtrLit(foldConstExpr(value))) return true;
+	if (et == "cast") {
+		const json& target = value["target-type"];
+		if (target.value("type-kind", "") != "pntr") return false;
+		return !target.value("guaranteed", false) && valueMayBeEmpty(value["src"]);
+	}
 	if (et == "call") {
 		auto callees = findCallees(value["name"].get<string>());
 		if (callees.empty()) return true;
@@ -1693,9 +1701,39 @@ bool PlnSemanticAnalyzer::valueMayBeEmpty(const json& value)
 void PlnSemanticAnalyzer::checkGuaranteedGiven(const json& written, const json& value, const json& locNode)
 {
 	if (!written.is_object() || !written.value("guaranteed", false) || !given_.flow.reachable) return; // LCOV_EXCL_BR_LINE
+	if (written.value("type-kind", "") == "pntr" && isNullPtrLit(foldConstExpr(value))) {
+		cerr << locPrefix(value.contains("loc") ? value : locNode)
+		     << PlnSaMessage::getMessage(E_NullToGuaranteedBorrow, typeDisplayName(written)) << endl;
+		exit(1);
+	}
 	if (valueMayBeEmpty(value))
 		warn("maybe_empty", value.contains("loc") ? value : locNode, PlnSaMessage::getMessage(W_MaybeEmptyGuarantee, // LCOV_EXCL_BR_LINE
 			typeDisplayName(written)));
+}
+
+// The element of an array or dictionary as written: what is below its levels,
+// and below a borrow of them.
+json PlnSemanticAnalyzer::writtenLeafOf(json written)
+{
+	auto level = [](const json& t) { string tk = t.value("type-kind", ""); return tk == "arr" || tk == "dict"; };
+	while (written.is_object()
+	       && (level(written) || (written.value("type-kind", "") == "pntr" && level(written["base-type"]))))
+		written = json(written["base-type"]);
+	return written;
+}
+
+// A borrow bound with '->' holds what it is given; '@&' is checked first.
+void PlnSemanticAnalyzer::noteBorrowRebound(const json& target, const json& value, const json& locNode)
+{
+	json written = writtenTypeAt(target);
+	if (written.value("type-kind", "") != "pntr") return;
+	checkGuaranteedGiven(written, value, locNode);
+	optional<GivenPath> p = givenPath(target);
+	if (!p || !given_.flow.reachable) return;
+	eraseBelow(given_.flow.paths, p->key);
+	GivenState& st = given_.flow.paths[p->key];
+	st.maybe = !written.value("guaranteed", false) && valueMayBeEmpty(value);
+	st.filled = !st.maybe;
 }
 
 // A writable borrow typed `to` of a location typed `from` may empty the
@@ -2526,7 +2564,8 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 			}
 			given_.written[p["name"]] = p["var-type"];
 			bool marked = p["var-type"].value("guaranteed", false);
-			given_.declaredMaybe[p["name"]] = {isOwnedBlock(vt) && !marked, true};
+			bool borrow = p["var-type"].value("type-kind", "") == "pntr";
+			given_.declaredMaybe[p["name"]] = {(isOwnedBlock(vt) || borrow) && !marked, true};
 			bool holds = mayHoldBorrow(vt);
 			declareVar(p["name"], move(vt), &funcDef);
 			if (holds) setOrigins(p["name"], {{Origin::Kind::Param, p["name"]}}); // LCOV_EXCL_BR_LINE
@@ -2535,6 +2574,10 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 		for (auto& r : sig["rets"]) {
 			given_.seenAtExit.push_back(r["name"]);
 			given_.written[r["name"]] = r["var-type"];
+			if (r.contains("init")) checkGuaranteedGiven(r["var-type"], r["init"], funcDef);
+			else requireNoGuaranteedBorrow(funcDef, r["name"], r["var-type"]);
+			if (r["var-type"].value("type-kind", "") == "pntr" && !r["var-type"].value("guaranteed", false))
+				given_.declaredMaybe[r["name"]] = {!r.contains("init") || valueMayBeEmpty(r["init"]), true};
 			if (isStructRet(r["var-type"]) && r.contains("init")) {
 				cerr << locPrefix(r["init"]) << PlnSaMessage::getMessage(E_NamedRetInitOnStruct, r["name"].get<string>()) << endl;
 				exit(1);
@@ -2742,6 +2785,7 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	checkBorrowSource(stmt, value, *varType);
 	checkPtrPermission(stmt, value["value-type"], *varType);
 	checkRangeBorrowBinding(stmt, stmt["value"], *varType);
+	noteBorrowRebound(targetAst, stmt["value"], stmt);
 	noteOrigins(targetAst, stmt["value"], &value, *varType);
 	return json::array({{{"stmt-type", "assign"}, {"name", name}, {"value", value}}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
@@ -3419,6 +3463,7 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 		json saValue = stmt.value("ownership-transfer", false) ? sa_move_source(value) : sa_expression(value);
 		store["value"] = pinValue(move(saValue), value, body);
 	}
+	if (!stmt.value("ownership-transfer", false)) noteBorrowRebound(target, value, stmt);
 	json addr = dictValueAddr(move(saDict), target["array"], target["index"], "put", stmt);
 	store["target"] = {{"expr-type","arr-index"},{"array",pinValue(move(addr), target, body)},
 	                   {"index",{{"expr-type","lit-int"},{"value","0"}}},{"loc",target.value("loc", json::array())}};
@@ -3477,6 +3522,7 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr)
 	checkBorrowSource(stmt, sa_value, targetType);
 	checkPtrPermission(stmt, sa_value["value-type"], targetType);
 	checkRangeBorrowBinding(stmt, stmt["value"], targetType);
+	if (!transfer) noteBorrowRebound(stmt["target"], stmt["value"], stmt);
 	noteOrigins(stmt["target"], stmt["value"], &sa_value, targetType);
 
 	json arr_assign = {{"stmt-type", "arr-assign"}, {"target", sa_target}, {"value", sa_value}}; // LCOV_EXCL_BR_LINE
@@ -3526,6 +3572,7 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 			exit(1);
 		}
 		shape = arrLitShape(stmt, name, targetType);
+		shape.writtenLeaf = writtenLeafOf(writtenTypeAt(targetAst));
 		values = sa_arr_lit_values(lit, shape, name);
 		checkArrLitCount(stmt, lit["items"], name, shape);
 	}
@@ -4218,7 +4265,9 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 	checkBorrowSource(stmt, value, fieldType);
 	checkPtrPermission(stmt, value["value-type"], fieldType);
 	checkRangeBorrowBinding(stmt, stmt["value"], fieldType);
-	noteOrigins({{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}, stmt["value"], &value, fieldType); // LCOV_EXCL_BR_LINE
+	json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
+	if (!transfer) noteBorrowRebound(fieldAst, stmt["value"], stmt);
+	noteOrigins(fieldAst, stmt["value"], &value, fieldType);
 	if (!transfer)
 		return json::array({makeFieldAssign(chain, *it, move(value))}); // LCOV_EXCL_BR_LINE
 	// The field owns what it held, so '->>' releases that before taking over.

@@ -425,12 +425,12 @@ TEST(gen_ast_error, invalid_code_point_escape) {
 }
 
 TEST(gen_ast_error, misplaced_guaranteed) {
-	const string rule = ": error: '&' marks an owned struct, array or union, and cannot be written with '$', '@', '@!' or another '&'.";
+	const string rule = ": error: '&' marks an owned struct, array or union, or a borrow written '@&T', and cannot be written with '$', before '@' or '@!', or twice.";
 	const pair<string, string> cases[] = {
 		{"error_040_guaranteed_embed.pa", ":2:1" + rule},
 		{"error_041_guaranteed_embed_elem.pa", ":2:4" + rule},
 		{"error_042_embed_guaranteed.pa", ":2:1" + rule},
-		{"error_043_borrow_guaranteed.pa", ":2:1" + rule},
+		{"error_043_guaranteed_of_guaranteed_borrow.pa", ":2:1" + rule},
 		{"error_044_guaranteed_borrow.pa", ":2:1" + rule},
 		{"error_045_guaranteed_twice.pa", ":2:1" + rule},
 	};

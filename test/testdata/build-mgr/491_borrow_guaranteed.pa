@@ -1,0 +1,15 @@
+cinclude <stdio.h>;
+type P { int64 x; };
+type N { @&P p; int32 v; };
+func pick(@P q, @&P y) -> @&P {
+	if q != NULL { return q; }
+	return y;
+}
+P x = {x: 3};
+P y = {x: 7};
+@&P p = pick(NULL, @y);
+N n = {p: @x, v: 1};
+[2]@&P a = [@y, pick(@x, @y)];
+[+]@&P v;
+v.push(n.p);
+printf("%d %d %d %d %d\n", p.x, n.p.x, a[0].x, a[1].x, v[0].x);

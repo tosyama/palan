@@ -351,6 +351,16 @@ struct BodyList {
 		return t;
 	}
 
+	// '@&T' marks the borrow, not the T it points to.
+	static json borrowTypeExpr(json t, bool mut)
+	{
+		bool guaranteed = t.value("guaranteed", false);
+		t.erase("guaranteed");
+		json p = pntrTypeExpr(move(t), mut);
+		if (guaranteed) p["guaranteed"] = true;
+		return p;
+	}
+
 	[[noreturn]] static void variadicNotLast(PlnLexer& lexer, const palan::PlnParser::location_type& loc)
 	{
 		throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, loc.begin.line, loc.begin.column,
@@ -1817,9 +1827,9 @@ type_expr: ID
 	| ID '.' ID
 	{ $$ = {{"type-kind","prim"},{"type-name",$1 + "." + $3}}; } // LCOV_EXCL_BR_LINE
 	| '@' type_expr
-	{ $$ = pntrTypeExpr(notGuaranteed(lexer, move($2), @1), false); }
+	{ $$ = borrowTypeExpr(move($2), false); }
 	| AT_EXCL type_expr
-	{ $$ = pntrTypeExpr(notGuaranteed(lexer, move($2), @1), true); }
+	{ $$ = borrowTypeExpr(move($2), true); }
 	| '@' KW_VOID
 	{ $$ = pntrTypeExpr(voidTypeExpr(), false); }
 	| AT_EXCL KW_VOID
