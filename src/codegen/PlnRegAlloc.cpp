@@ -264,6 +264,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     // sequence (SysV), overflow of either class to the caller's stack in order.
     // If a parameter's live range crosses a call, move it to a callee-saved
     // register so it survives the call (caller-saved arg regs are clobbered).
+    // Every Div/Mod clobbers %rdx the same way.
     vector<tuple<string, VReg, VRegType>> pendingParamCopies;
     map<VReg, string> floatParamRegs;  // float params arriving in XMM arg regs
     vector<VRegType> paramTypes;
@@ -286,15 +287,13 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         const string& argReg = phys.intArgs[paramSlots[pi]];
 
         const VRegMeta& m = meta[vreg];
-        bool crosses_call = false;
-        for (int c_idx : call_indices) {
-            if (c_idx < m.live_end) {
-                crosses_call = true;
-                break;
-            }
-        }
+        auto crossed = [&](const vector<int>& indices) {
+            for (int idx : indices)
+                if (idx < m.live_end) return true;
+            return false;
+        };
 
-        if (crosses_call) {
+        if (crossed(call_indices) || (argReg == "%rdx" && crossed(divmod_indices))) {
             allocCalleeSavedOrStack(vreg, type);
             pendingParamCopies.push_back({argReg, vreg, type});
         } else {

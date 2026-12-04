@@ -441,6 +441,14 @@ TEST(build_mgr, divmod_width_sign)
 	                  "35 5 9285 5\n571428571 3\n1844674407370955160 0\n-128 500000000\n");
 }
 
+TEST(build_mgr, divmod_param_rdx)
+{
+	// The 3rd integer param arrives in %rdx, which every Div/Mod overwrites.
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/492_divmod_param_rdx.pa");
+	ASSERT_EQ(output, "103 101 97 99 97\n103 101 103 101\n40 309\n");
+}
+
 TEST(build_mgr, pln_float_call)
 {
 	// Palan calls passed every arg in intArgs[j] and returned in %rax regardless
