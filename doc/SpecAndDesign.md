@@ -92,9 +92,10 @@ Design:
  hold `link` statements, and must hold `built` and `target` statements of the tools' version and the target. `--interface`
  writes the module's own declarations in that form; merging a library's modules is `--lib`'s.
  `libpath "dir";` is recorded in ast.json as an absolute path, and is rejected in a `.pai`.
- On a syntax error at the first token of a line the AST generator parses the file again with a `;`
- inserted before that token; if that parse gets past the token, the error is `missing ';'` just after
- the previous token. Inside a line a `;` is rarely what was left out, and inserting one lets a word
+ On a syntax error the AST generator parses the file again with a `;` inserted before the first token
+ of the error's line, as the next line may parse on as the previous statement's for a while
+ (`printf` after `cinclude <stdio.h>`); if that parse gets past the token the error was at, the error
+ is `missing ';'` just after the token before the `;`. Inside a line a `;` is rarely what was left out, and inserting one lets a word
  meant as a keyword parse as a statement of its own (`construct T(...)`). The tables cannot tell this: a statement may end without `;` at the end of its list,
  so the parser reduces it before seeing the next token, and LALR shares an expression's states across
  contexts, so `;` would be expected inside `f(1 2)` too; `glr2.cc` does not show its stack to the error

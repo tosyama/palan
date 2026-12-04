@@ -126,9 +126,10 @@ struct BodyList {
 	// Thrown instead of printed so that palan-gen-ast can try the parse again with ';' inserted.
 	struct PlnSyntaxError : std::runtime_error {
 		int token;	// the token number the error is at
-		palan::position at, prevEnd;
-		PlnSyntaxError(const std::string& message, int token, const palan::position& at, const palan::position& prevEnd)
-			: std::runtime_error(message), token(token), at(at), prevEnd(prevEnd) {}
+		int lineStart;	// the number of the first token of its line, 0 on the first line
+		palan::position lineStartPrevEnd;	// where the token before that one ends
+		PlnSyntaxError(const std::string& message, int token, int lineStart, const palan::position& lineStartPrevEnd)
+			: std::runtime_error(message), token(token), lineStart(lineStart), lineStartPrevEnd(lineStartPrevEnd) {}
 	};
 }
 
@@ -157,7 +158,12 @@ struct BodyList {
 			location->begin = location->end;
 			return ';';
 		}
-		return lexer.yylex(*yylval, *location);
+		int token = lexer.yylex(*yylval, *location);
+		if (lexer.tokenCount > 1 && location->begin.line > lexer.prevEnd.line) {
+			lexer.lineStartToken = lexer.tokenCount;
+			lexer.lineStartPrevEnd = lexer.prevEnd;
+		}
+		return token;
 	}
 
 	// A header cincluded in a block is read again by a later cinclude outside
@@ -1901,6 +1907,6 @@ fptr_ret: /* empty */ %prec FPTR_NORET
 void palan::PlnParser::error(const location_type& l, const string& m)
 {
 	throw PlnSyntaxError(PlnGenAstMessage::locatedError(lexer.inputFile, l.begin.line, l.begin.column, m),
-		lexer.tokenCount, l.begin, lexer.prevEnd);
+		lexer.tokenCount, lexer.lineStartToken, lexer.lineStartPrevEnd);
 }
 
