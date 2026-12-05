@@ -739,14 +739,15 @@ TEST(sa, maybe_empty_warning)
 // What is below a borrow parameter is left as the caller lent it: filled.
 TEST(sa, left_empty_warning)
 {
-	auto warning = [](const string& at, const string& was) {
-		return at + ": warning: 'b.p' " + was + " given away and is not filled again before the function returns; "
+	auto warning = [](const string& at) {
+		return at + ": warning: 'b.p' was given away and is not filled again before the function returns; "
 		       "the caller takes it as filled. [left_empty]";
 	};
 	const pair<string, string> cases[] = {
-		{"1521_left_empty.pa", warning(":4:1", "was")},
-		{"1522_left_empty_maybe.pa", warning(":4:1", "may have been")},
-		{"1523_left_empty_return.pa", warning(":7:9", "was")},
+		{"1521_left_empty.pa", warning(":4:1")},
+		// Given away on one path is given away, as for a local's use.
+		{"1522_left_empty_maybe.pa", warning(":4:1")},
+		{"1523_left_empty_return.pa", warning(":7:9")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -768,12 +769,13 @@ TEST(sa, left_empty_global)
 	const string expected[] = {
 		":6:1" + given + "the function returns; the caller takes it as filled. [left_empty]",
 		":7:31" + atCall, ":9:32" + atCall, ":10:52" + atCall,
+		":12:1" + given + "the function returns; the caller takes it as filled. [left_empty]", ":13:50" + atCall,
 	};
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1526_global_left_empty.pa -o out/test.ast.json"), "");
 	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
 	for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << sa;
-	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 4) << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 6) << sa;
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1527_global_filled.pa -o out/test.ast.json"), "");
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");

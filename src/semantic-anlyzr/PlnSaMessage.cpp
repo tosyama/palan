@@ -1290,18 +1290,17 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case W_LeftEmpty:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' " + (arg2 == "may" ? "may have been" : "was") + " given away and is not filled "
-			       "again before the function returns; the caller takes it as filled.";
+			return "'" + arg1 + "' was given away and is not filled again before the function returns; "
+			       "the caller takes it as filled.";
 
 		case W_LeftEmptyAtCall:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' " + (arg2 == "may" ? "may have been" : "was") + " given away and is not filled "
-			       "again before the call, which may read it.";
+			return "'" + arg1 + "' was given away and is not filled again before the call, which may read it.";
 
 		case W_LeftEmptyAtEnd:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' " + (arg2 == "may" ? "may have been" : "was") + " given away and is not filled "
-			       "again at the end of the top-level statements; a function run at exit may read it.";
+			return "'" + arg1 + "' was given away and is not filled again at the end of the top-level statements; "
+			       "a function run at exit may read it.";
 
 		case E_NullToGuaranteedBorrow:
 			BOOST_ASSERT(arg1 != "\x01");

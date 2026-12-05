@@ -794,7 +794,7 @@ void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode, PlnSaMessageCod
 	if (!given_.flow.reachable) return;
 	for (auto& name : given_.lentAtExit)
 		if (const GivenState* st = givenAtOrBelow(name))
-			warn("left_empty", locNode, PlnSaMessage::getMessage(leftEmpty, st->shown, st->maybe ? "may" : ""));
+			warn("left_empty", locNode, PlnSaMessage::getMessage(leftEmpty, st->shown));
 }
 
 // `path`, or a path below it, given away without '&', if one is.
@@ -813,7 +813,7 @@ void PlnSemanticAnalyzer::noteCallReadsGlobals(const json& locNode)
 		if (!given_.flow.reachable) break;
 		checkSeenFilled(name, locNode);
 		if (const GivenState* st = givenAtOrBelow(name))
-			warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmptyAtCall, st->shown, st->maybe ? "may" : ""));
+			warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmptyAtCall, st->shown));
 		given_.pending.push_back({GivenEvent::Kind::Lend, name, name});
 	}
 } // LCOV_EXCL_BR_LINE
