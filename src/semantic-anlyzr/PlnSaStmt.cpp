@@ -1525,6 +1525,27 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsThrough(const Given
 	return found;
 }
 
+// A call lent storage may read the borrows it holds, as a copy of it does;
+// one lent writable may also put others there first.
+void PlnSemanticAnalyzer::checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType,
+                                         bool writable)
+{
+	json lent = borrowType;
+	lent.erase("mutable");
+	if (!given_.flow.reachable || findingOrigins_ || !mayHoldBorrow(lent)) return;
+	const json& loc = argAst.value("expr-type", "") == "addr-of" ? argAst["object"] : argAst;
+	optional<GivenPath> p = givenPath(loc, true);
+	if (!p) return;
+	bool exact = exactStorage(storages).has_value();
+	set<Origin> origins;
+	for (auto& path : storagePaths(storages))
+		for (Origin o : originsIn(given_.flow, path, true)) {
+			o.maybe = o.maybe || !exact || writable;
+			origins.insert(o);
+		}
+	judgeFreed(origins, p->shown, argAst, allowedWarnings());
+}
+
 // Every storage the borrow may point into freed is an error; some of them, or
 // one it is only a candidate for, is a warning.
 void PlnSemanticAnalyzer::judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,

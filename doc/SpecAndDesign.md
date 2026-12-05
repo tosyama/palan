@@ -859,6 +859,9 @@ unfollowed once a writable borrow of it is stored, which hides `s.p ->> q; s.p.x
 A borrow read or stored through another (`r[0]`, `r` a borrow of `e`) is followed the same way, to
 `e[0]`, or as candidates to each storage `r` may point into, where a store is added beside what was
 there.
+A call lent storage may read the borrows it holds, as a copy does; one lent writable may store
+others first, so it only may. Not taken: an error for `@!h` as well, which rejects a call refilling
+what it is lent. `d[k]` and builtins are left out: their reads are followed where the value is used.
 
 **Borrows never NULL (`@&T`).** `&` marks a borrow as it marks an owned value, and a borrow is given
 where it is declared: a variable's initializer, a struct literal's field, an array literal's element.

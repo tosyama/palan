@@ -830,6 +830,9 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 		noteCallReadsGlobals(expr);
 		noteCallStoresBorrows(argOrigins.pointing);
 	}
+	// What `d[k]` reads is checked where its value is used.
+	if (!def.value("builtin", false) && writtenName != "[]")
+		for (auto& p : argOrigins.pointing) checkLentHolds(p.arg, p.storages, p.borrowType, p.writable);
 	keepResultOrigins(sa_expr, def["parameters"], def.value("ret-param", ""), argOrigins);
 	if (def.value("builtin", false) && writtenName == "push") { // LCOV_EXCL_BR_LINE
 		// A chained receiver is unwrapped only in the analyzed arguments.
@@ -1021,6 +1024,7 @@ json PlnSemanticAnalyzer::sa_expr_call_ptr(const json& expr, json callee, const 
 	sa_expr["args"] = saCallArgs(expr, expr["args"], func["parameters"], false, funcName, nullptr, argOrigins);
 	noteCallReadsGlobals(expr);
 	noteCallStoresBorrows(argOrigins.pointing);
+	for (auto& p : argOrigins.pointing) checkLentHolds(p.arg, p.storages, p.borrowType, p.writable);
 	keepResultOrigins(sa_expr, func["parameters"], "", argOrigins);
 	endChangedByCall(func["parameters"], argOrigins.byArg, false);
 	return sa_expr;
@@ -1508,7 +1512,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		              || (paramVT && (*paramVT).value("base-type", json::object()).value("const", false)); // LCOV_EXCL_BR_LINE
 		bool writable = borrow ? vt.value("mutable", false) && !constBase : !constBase;
 		bool elements = vt.contains("arr-size") || vt.contains("unsized");
-		argOrigins.pointing.push_back({move(storages), vt["base-type"], elements, writable});
+		argOrigins.pointing.push_back({move(storages), vt["base-type"], elements, writable, argAst, vt});
 	};
 	auto writtenParam = [&](size_t i) {
 		return writtenParams && i < writtenParams->size() ? (*writtenParams)[i] : json::object();

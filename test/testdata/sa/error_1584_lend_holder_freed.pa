@@ -1,0 +1,6 @@
+type P { int64 x; };
+type H { @P p; };
+func f(@H h) { }
+H h;
+{ P x; @x -> h.p; }
+f(@h);

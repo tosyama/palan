@@ -319,7 +319,7 @@ class PlnSemanticAnalyzer {
 	// point into; and each argument pointing into storage, with the type
 	// pointed to, which a writable one lets the callee store a borrow in.
 	struct CallArgOrigins {
-		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; };
+		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; json arg; json borrowType; };
 		vector<set<Origin>> byArg;
 		vector<Pointing> pointing;
 	};
@@ -565,6 +565,7 @@ class PlnSemanticAnalyzer {
 	                                  bool below);
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
 	void        checkNotFreed(const json& location, const json& vt, bool whole);
+	void        checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType, bool writable);
 	void        judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,
 	                       const set<string>& allowed, bool range = false);
 	void        endOrigins(const function<bool(const Origin&)>& ends);

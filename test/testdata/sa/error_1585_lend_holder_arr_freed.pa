@@ -1,0 +1,5 @@
+type P { int64 x; };
+func f(@[2]@P e) { }
+[2]@P e;
+{ P x; [@x, @x] -> e; }
+f(@e);

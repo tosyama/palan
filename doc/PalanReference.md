@@ -3167,6 +3167,9 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
 - A borrow read or stored through a borrow of what holds it is followed into the holder: after
   `@![2]@P r = @!e;`, `r[0]` points where `e[0]` does, and `@x -> r[0]` makes `e[0]` point into
   `x`. When `r` may point into several storages, what each of them holds only may be there.
+- A call lent storage (`f(@h)`, or a borrow of it by name) may read the borrows it holds, so a
+  borrow there that has ended is an error, as copying `h` is. Lent writable (`@!h`), the call may
+  store another borrow there first, so it is `maybe_freed`.
 - `for` reads its range's elements at the start of each iteration, and a `[]T` given an array
   points to them, so changing the array ends them; changing one element does not.
 - A path that may or may not end the storage is a warning, `maybe_freed`: it ended on only some
