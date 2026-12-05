@@ -1,0 +1,4 @@
+import "lib_sa_global.pa" as G;
+[+]int32 x;
+G.log ->> x;
+uint64 n = len(@G.log);

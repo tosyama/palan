@@ -1,0 +1,11 @@
+type P { int64 x; };
+type N { [2]@P ps; };
+P keep;
+// The elements' origins are joined: any element may point into 's'.
+{ P s; [2]@P a = [@s, @keep]; int64 n = a[1].x; }
+[2]@P b = [@keep, @keep];
+{ P s; [@s, @keep] -> b; }
+int64 m = b[1].x;
+N k = {ps: [@keep, @keep]};
+{ P s; {ps: [@keep, @s]} -> k; }
+m + k.ps[0].x -> m;

@@ -1,0 +1,29 @@
+cinclude <stdio.h>;
+
+func d64(int64 a, int64 b, int64 c) -> int64 { int64 q = a / b; return q + c; }
+func m64(int64 a, int64 b, int64 c) -> int64 { return a % b + c; }
+func d32(int32 a, int32 b, int32 c) -> int32 { int32 q = a / b; return q + c; }
+func m16(int16 a, int16 b, int16 c) -> int16 { return a % b + c; }
+func d8(int8 a, int8 b, int8 c) -> int8 { int8 q = a / b; return q + c; }
+func du64(uint64 a, uint64 b, uint64 c) -> uint64 { uint64 q = a / b; return q + c; }
+func mu32(uint32 a, uint32 b, uint32 c) -> uint32 { return a % b + c; }
+func du16(uint16 a, uint16 b, uint16 c) -> uint16 { uint16 q = a / b; return q + c; }
+func mu8(uint8 a, uint8 b, uint8 c) -> uint8 { return a % b + c; }
+
+// The divisor dies at the division itself.
+func byThird(int64 a, int64 b, int64 c) -> int64 { return a / c + b; }
+
+func loop(int64 a, int64 b, int64 c) -> int64 {
+    int64 s = 0;
+    int64 i = 0;
+    while i < 3 {
+        s + c -> s;
+        s + a / b -> s;
+        i + 1 -> i;
+    }
+    return s;
+}
+
+printf("%ld %ld %d %d %d\n", d64(10, 3, 100), m64(10, 3, 100), d32(-10, 3, 100), m16(-10, 3, 100), d8(-10, 3, 100));
+printf("%lu %u %u %u\n", du64(10, 3, 100), mu32(10, 3, 100), du16(10, 3, 100), mu8(10, 3, 100));
+printf("%ld %ld\n", byThird(100, 7, 3), loop(10, 3, 100));

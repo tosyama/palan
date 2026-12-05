@@ -121,7 +121,7 @@ set<string> PlnSemanticAnalyzer::allowedWarnings() const
 
 void PlnSemanticAnalyzer::pushAllow(const json& stmt)
 {
-	static const set<string> kinds = {"maybe_empty", "maybe_freed", "aliased_arg"}; // LCOV_EXCL_BR_LINE
+	static const set<string> kinds = {"maybe_empty", "maybe_freed", "aliased_arg", "left_empty"}; // LCOV_EXCL_BR_LINE
 	set<string> allowed;
 	for (auto& k : stmt.value("allow", json::array())) {
 		string kind = k.get<string>();
@@ -471,6 +471,7 @@ json PlnSemanticAnalyzer::deepNormalizePrimToStruct(const json& locNode, const j
 	json resolved = type;
 	if (resolved.value("type-kind","") == "pntr") {
 		json t = resolved;
+		t.erase("guaranteed");
 		t["base-type"] = deepNormalizePrimToStruct(locNode, resolved["base-type"]);
 		return t;
 	}
@@ -1511,6 +1512,13 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	// 2. Process top-level statements (cinclude/import registered here,
 	//    visible in Palan function bodies processed next).
 	sa["statements"] = sa_statements(ast["ast"]["statements"]);
+	// The end belongs to the last statement, whose '#allow' covers it.
+	if (!ast["ast"]["statements"].empty()) {
+		const json& last = ast["ast"]["statements"].back();
+		pushAllow(last);
+		checkFilledAtExit(last, W_LeftEmptyAtEnd);
+		allowStack_.pop_back();
+	}
 	if (argsUsed_) {
 		json stmts = implicitArgsDecl();
 		for (auto& s : sa["statements"]) stmts.push_back(move(s));

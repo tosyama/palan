@@ -1,0 +1,8 @@
+type P { int64 x; };
+type H { @P p; };
+H h; H k; H g; H j; P y;
+@y -> h.p; @y -> k.p; @y -> g.p; @y -> j.p;
+@!H t = @!h; @!H u = @!g;
+if 1 == 1 { @!k -> t; @!j -> u; }
+{ P x; @x -> t.p; {p: @x} -> u[0]; }
+int64 n = h.p.x + g.p.x;

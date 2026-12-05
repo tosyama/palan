@@ -811,7 +811,6 @@ TEST(sa_error, field_init)
 		{"error_949_field_init_compare.pa", ":1:19: error: the initializer of field 'b' must be a compile-time constant."},
 		{"error_950_field_arr_init_not_lit.pa", ":1:23: error: the array literal's dimensions do not match array 'x'."},
 		{"error_1142_field_init_nested_not_const.pa", ":2:21: error: the initializer of field 'a' must be a compile-time constant."},
-		{"error_1143_field_init_ptr_arr.pa", ":2:25: error: array 'ps' cannot be given an array literal: only numeric and struct element types are supported."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1140,6 +1139,32 @@ TEST(sa_error, use_after_freed)
 		{"error_1498_freed_next_iteration.pa", freed(":5:25", "q", "t")},
 		{"error_1499_freed_break.pa", freed(":4:11", "q", "t")},
 		{"error_1500_freed_return_inner.pa", freed(":2:42", "b", "t")},
+		{"error_1518_dict_value_freed.pa", freed(":7:11", "d[\"k\"]", "x")},
+		// A literal's borrows are followed where it is written.
+		{"error_1537_arr_lit_borrow_freed.pa", freed(":4:11", "a[0]", "s")},
+		{"error_1538_struct_lit_borrow_freed.pa", freed(":6:11", "r.p", "s")},
+		{"error_1561_dict_lit_borrow_freed.pa", freed(":4:11", "d[\"a\"]", "s")},
+		{"error_1562_dict_lit_var_borrow_freed.pa", freed(":4:11", "d[\"a\"]", "s")},
+		{"error_1563_struct_dict_lit_borrow_freed.pa", freed(":5:11", "h.m[\"a\"]", "s")},
+		{"error_1566_returned_arr_borrow_freed.pa", freed(":5:8", "r", "k")},
+		// Read through a borrow of what holds it.
+		{"error_1568_arr_through_borrow_freed.pa", freed(":5:11", "r[0]", "x")},
+		{"error_1569_struct_through_borrow_freed.pa", freed(":6:11", "r.p", "x")},
+		{"error_1570_dict_through_borrow_freed.pa", freed(":5:11", "r[\"a\"]", "x")},
+		{"error_1571_ret_param_through_borrow_freed.pa", freed(":6:11", "r[0]", "x")},
+		{"error_1572_loop_through_borrow_freed.pa", freed(":9:5", "r.p", "x")},
+		// Stored through a writable borrow into where it points.
+		{"error_1576_thru_writable_freed.pa", freed(":5:11", "h.p", "x")},
+		{"error_1577_thru_writable_elem_freed.pa", freed(":4:11", "e[0]", "x")},
+		{"error_1578_thru_writable_lit_freed.pa", freed(":5:11", "h.p", "x")},
+		// A record replaces those above it, as a parameter's own.
+		{"error_1581_param_field_freed.pa", freed(":5:11", "h.p", "x")},
+		{"error_1582_param_thru_writable_freed.pa", freed(":6:11", "h.p", "x")},
+		// A call lent storage may read the borrows it holds.
+		{"error_1584_lend_holder_freed.pa", freed(":6:3", "h", "x")},
+		{"error_1585_lend_holder_arr_freed.pa", freed(":5:3", "e", "x")},
+		// A borrow parameter's copy points where it does.
+		{"error_1588_param_copy_freed.pa", freed(":5:12", "c[0]", "x")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1148,6 +1173,14 @@ TEST(sa_error, use_after_freed)
 		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
 		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+}
+
+// A field's initializer may be an array literal of borrows.
+TEST(sa, field_init_borrow_arr)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1540_field_init_borrow_arr.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 TEST(sa, maybe_freed_warning)
@@ -1172,6 +1205,23 @@ TEST(sa, maybe_freed_warning)
 		{"396_warn_freed_struct_result.pa", {warning(":7:11", "x.f", "")}},
 		{"397_warn_freed_return.pa", {warning(":4:45", "b", "loc"), warning(":5:75", "b", "loc"),
 		                              warning(":6:63", "bs[0]", "loc")}},
+		{"1539_arr_lit_borrow_maybe_freed.pa", {warning(":8:11", "b[1]", "s"), warning(":11:5", "k.ps[0]", "s")}},
+		// A call given a dictionary may store the borrows it holds.
+		{"1564_dict_arg_borrow_maybe_freed.pa", {warning(":7:11", "h.p", "s")}},
+		// A returned borrow may be one its argument holds.
+		{"1565_returned_held_borrow_maybe_freed.pa", {warning(":14:11", "ra", "s"), warning(":14:18", "rd", "s"),
+		                                              warning(":14:25", "rh", "s")}},
+		{"1567_returned_arr_borrow_maybe_freed.pa", {warning(":4:11", "r", "j")}},
+		{"1573_through_borrow_maybe_freed.pa", {warning(":6:11", "r[0]", "x")}},
+		// What push adds is an element at an index known only at run time.
+		{"1583_record_below_maybe_freed.pa", {warning(":7:11", "h.p", "x"), warning(":14:11", "e[0]", "x"),
+		                                      warning(":14:20", "k.p", "x")}},
+		{"1586_lend_holder_maybe_freed.pa", {warning(":11:7", "h", "x"), warning(":12:3", "t", "x")}},
+		{"1587_param_index_store_maybe_freed.pa", {warning(":6:12", "a[1]", "x"), warning(":10:12", "a[0]", "x")}},
+		{"1589_index_store_own_holder_maybe_freed.pa", {warning(":14:11", "e[0]", "x")}},
+		{"1580_thru_writable_maybe_freed.pa", {warning(":8:11", "h.p", "x"), warning(":8:19", "g.p", "x")}},
+		{"1574_push_borrow_maybe_freed.pa", {warning(":5:11", "v[0]", "x"), warning(":5:20", "w[0]", "x"),
+		                                     warning(":5:29", "s.vs[0]", "x"), warning(":5:41", "a[0][0]", "x")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1205,6 +1255,8 @@ TEST(sa_error, use_after_changed)
 		{"error_1509_changed_values_borrow.pa", changed(":5:11", "a", "v")},
 		{"error_1510_changed_given_owner_freed.pa", ":5:11: error: 'e' points into 'w', freed at the end of its scope."},
 		{"error_1511_changed_through_struct_borrow.pa", changed(":7:11", "e", "s")},
+		{"error_1519_dict_value_changed.pa", changed(":7:11", "d[\"k\"]", "a")},
+		{"error_1579_thru_writable_changed.pa", changed(":7:11", "h.p", "v")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1227,6 +1279,7 @@ TEST(sa, maybe_changed_warning)
 		{"401_warn_changed_index.pa", warning(":6:11", "e", "v")},
 		{"402_warn_changed_call_result.pa", warning(":6:11", "p", "v")},
 		{"403_warn_changed_given_to_call.pa", warning(":6:11", "e", "s")},
+		{"1575_push_borrow_maybe_changed.pa", warning(":6:11", "b[0]", "c")},
 		{"404_warn_aliased_values.pa", ":4:1: warning: the call is given '@!v' and 'v', which points inside it, "
 		                               "so it may move what 'v' points to. [aliased_arg]"},
 		{"406_warn_changed_for_range.pa", ":5:1: warning: the 'for' over 'v' reads its next element after 'v' "

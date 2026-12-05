@@ -14,7 +14,7 @@ func g(int32 n, int32 m) {
 	printf("\n");
 	for copy e in x[1] { printf("%ld ", e); }
 	printf("\n");
-	for @!r, int32 k in z { k -> r[1]; }
+	for @!r, int32 k in z { 0 -> r[0]; k -> r[1]; }
 	printf("%d %d\n", z[2][1], z[2][0]);
 }
 mtrace();

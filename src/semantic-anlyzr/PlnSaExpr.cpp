@@ -1471,7 +1471,13 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 	json folded[2] = {foldConstExpr(expr["left"]), foldConstExpr(expr["right"])}; // LCOV_EXCL_BR_LINE
 	bool structOperand = false, nullOperand = isNullPtrLit(folded[0]) || isNullPtrLit(folded[1]);
 	string op = expr["op"];
-	for (int i : {0, 1}) {
+	// An undefined name may be the NULL that would make the other operand's
+	// comparison no use of it, so it is reported first.
+	auto undefinedName = [&](const json& e) {
+		return e.value("expr-type", "") == "id" && !findVar(e["name"].get<string>()); // LCOV_EXCL_BR_LINE
+	};
+	bool rightFirst = undefinedName(folded[1]) && !undefinedName(folded[0]);
+	for (int i : {rightFirst ? 1 : 0, rightFirst ? 0 : 1}) {
 		const json& operand = folded[i];
 		if (isAggregateLit(operand) || operand.value("expr-type", "") == "lit-int") continue; // LCOV_EXCL_BR_LINE
 		// Whether a variable is NULL may be asked after it gave its value away.
@@ -1626,7 +1632,6 @@ json PlnSemanticAnalyzer::convertForBinding(const json& locNode, json value,
 		const PlnType* toType, const json& toTypeJson)
 {
 	noteEscape(value);
-	untrackWritableTargets(value);
 	if (takesVarrData(value["value-type"], &toTypeJson, false)) value = varrData(move(value));
 	if (value["value-type"] == toTypeJson) return value;
 	const PlnType* fromType = registry_.fromJson(value["value-type"]);
@@ -1862,7 +1867,7 @@ json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving)
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_TransferCast) << endl;
 		exit(1);
 	}
-	if (expr["target-type"].value("guaranteed", false)) {
+	if (expr["target-type"].value("guaranteed", false) && expr["target-type"].value("type-kind", "") != "pntr") { // LCOV_EXCL_BR_LINE
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_GuaranteedCastTarget,
 			typeDisplayName(expr["target-type"])) << endl;
 		exit(1);

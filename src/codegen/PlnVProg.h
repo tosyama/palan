@@ -59,6 +59,7 @@ inline bool isSignedInt(VRegType t) {
 // -------- Virtual instructions --------
 
 struct LeaLabel  { VReg dst; VRegType type; string label; };       // dst = address of label
+struct LoadGotAddr { VReg dst; string label; };                   // dst = address of a shared library's function, read from the GOT
 struct MovImm    { VReg dst; VRegType type; long long value; };    // dst = immediate integer
 struct InitVar   { VReg dst; VRegType type; long long imm; };      // variable init: dst_vreg = imm
 struct InitVarF  { VReg dst; VRegType type; string label; };       // variable init: dst_vreg = float at label
@@ -116,7 +117,7 @@ struct CalcAddr      { VReg dst; VReg ptr; int offset; };                       
 struct LeaLocal      { VReg dst; VReg local; };                                                        // dst = &local (local's own stack slot address)
 struct FrameAddr     { VReg dst; int block; };                                                         // dst = address of VFunc::frameBlocks[block]
 
-using VInstr = std::variant<LeaLabel, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, Div, Mod, Neg,
+using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, Div, Mod, Neg,
                              BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,

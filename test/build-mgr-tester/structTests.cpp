@@ -1570,6 +1570,12 @@ TEST(build_mgr, warning_builds) {
 	                      "requires one; compare it with NULL or fill it first. [maybe_empty]"), string::npos) << output;
 }
 
+TEST(build_mgr, borrow_guaranteed) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/491_borrow_guaranteed.pa");
+	ASSERT_EQ(output, "7 3 7 3 3\n");
+}
+
 TEST(build_mgr, guaranteed_refill) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/486_guaranteed_refill.pa");

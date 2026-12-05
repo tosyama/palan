@@ -1,0 +1,7 @@
+type P { int64 x; };
+type H { @P p; };
+func keep(@!H h, @[""]@P m) { }
+H h;
+[""]@P e;
+{ P s; {"a": @s} -> e; keep(@!h, @e); }
+int64 n = h.p.x;

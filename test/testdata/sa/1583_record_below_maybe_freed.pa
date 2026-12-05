@@ -1,0 +1,14 @@
+type P { int64 x; };
+type H { @P p; };
+func keep(@!H h, @P p) { }
+// Stored on one path only.
+func g(@!H h, bool c) {
+if c { { P x; @x -> h.p; } }
+int64 n = h.p.x;
+}
+// Stored at an index known only at run time, or by a call, beside an own record.
+[2]@P e; H k; P y;
+@y -> e[0]; @y -> k.p;
+int64 i = 0;
+{ P x; @x -> e[i]; keep(@!k, @x); }
+int64 n = e[0].x + k.p.x;

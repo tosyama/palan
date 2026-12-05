@@ -290,6 +290,12 @@ enum PlnSaMessageCode {
 	W_MaybeChanged,	// arg1: the borrow used, arg2: the variable changed
 	W_MaybeForRangeChanged,	// arg1: the range, arg2: the variable changed
 	E_ForKeysNotDict,	// arg1: the range's type display name
+	W_LeftEmptyAtCall,	// arg1: path given away at or below a global
+	W_LeftEmpty,	// arg1: path given away below a borrow parameter
+	W_LeftEmptyAtEnd,	// arg1: path given away at or below a global
+	E_NullToGuaranteedBorrow,	// arg1: '@&' type display name
+	E_GuaranteedBorrowNoInit,	// arg1: variable name, arg2: the '@&' type it holds
+	E_ResizeGuaranteedBorrow,	// arg1: the array's name, arg2: the '@&' type its elements hold
 };
 
 class PlnSaMessage

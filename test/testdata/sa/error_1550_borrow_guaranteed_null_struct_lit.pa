@@ -1,0 +1,4 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type N { @&P p; };
+N n = {p: NULL};

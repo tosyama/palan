@@ -1,0 +1,5 @@
+type P { int64 x; };
+type H { @P p; };
+H h; @!H t = @!h;
+{ P x; {p: @x} -> t[0]; }
+int64 n = h.p.x;

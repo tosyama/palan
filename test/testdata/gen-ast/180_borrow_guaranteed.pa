@@ -1,0 +1,4 @@
+type P { int64 x; };
+type N { @&P p; [2]@!&P ps; };
+@&P v = @x;
+func f(@&P p) -> @!&P { return p as @!&P; }

@@ -75,12 +75,14 @@ struct StaticAllocExpr : Expr {
 };
 
 // A function's address, as a function pointer value. Functions are emitted
-// as unmangled assembly labels (see PlnVCodeGen::generate), so this is just
-// the address of that label -- lowered to a bare LeaLabel, same as
-// StrLitExpr, with no dereference.
+// as unmangled assembly labels (see PlnVCodeGen::generate), so a Palan
+// function's is the address of that label. A C function lives in a shared
+// library at no fixed offset from a PIE executable, so its address is read
+// from the GOT.
 struct FuncRefExpr : Expr {
     FuncRefExpr() : Expr(ExprKind::FuncRef) {}
     string name;
+    bool   isC = false;
 };
 
 // A call through a function pointer.

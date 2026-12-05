@@ -7,7 +7,7 @@
 
 #include <string>
 
-#define PALAN_VERSION "0.3.1"
+#define PALAN_VERSION "0.3.2"
 #define PALAN_TARGET "x86_64-linux-gnu"
 
 inline bool isSupportedTarget(const std::string& target)

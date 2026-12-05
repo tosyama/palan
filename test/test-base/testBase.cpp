@@ -28,6 +28,10 @@ static const int tool_path_set = [] {
 	return setenv("PATH", path.c_str(), 1);
 }();
 
+// New arrays and structs hold undefined values; a non-zero heap keeps a test
+// from passing only because they happen to be zero.
+static const int heap_perturbed = setenv("MALLOC_PERTURB_", "165", 0);
+
 int cleanTestEnv()
 {
 	system("rm -f -r out");

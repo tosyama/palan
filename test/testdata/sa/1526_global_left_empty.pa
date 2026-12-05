@@ -1,0 +1,13 @@
+cinclude <stdio.h>;
+type P { int64 x; };
+type S { P p; };
+func work() { }
+global S g for ret!, call!, ccall!, ptrcall!, condRet!, condCall!;
+func ret() { P q; g.p ->> q; }
+func call() { P q; g.p ->> q; work(); q ->> g.p; }
+// A C function may call back a Palan function given to it before.
+func ccall() { P q; g.p ->> q; printf("x"); q ->> g.p; }
+func ptrcall() { @func() w = work; P q; g.p ->> q; w(); q ->> g.p; }
+// Given away on one path is given away.
+func condRet(bool c) { P q; if c { g.p ->> q; } }
+func condCall(bool c) { P q; if c { g.p ->> q; } work(); q ->> g.p; }

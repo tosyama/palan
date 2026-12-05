@@ -1,0 +1,6 @@
+type P { int64 x; };
+[+]P c; c.resize(1);
+[+]@P b;
+b.push(@c[0]);
+c.push({x: 1});
+int64 n = b[0].x;

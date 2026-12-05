@@ -163,7 +163,7 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 			return "a dictionary type is written '[\"\"]T': its key is a C string, which has no type name to write.";
 
 		case E_MisplacedGuaranteed:
-			return "'&' marks an owned struct, array or union, and cannot be written with '$', '@', '@!' or another '&'.";
+			return "'&' marks an owned struct, array or union, or a borrow written '@&T', and cannot be written with '$', before '@' or '@!', or twice.";
 
 		case E_ExpectedIsBinding:
 			BOOST_ASSERT(arg1 != "\x01");

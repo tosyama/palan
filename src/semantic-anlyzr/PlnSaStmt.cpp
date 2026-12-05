@@ -609,6 +609,21 @@ string joinGivenSteps(const vector<string>& steps)
 	return path;
 }
 
+// The path of the caller's storage a borrow parameter points into, apart
+// from the parameter's own, as a local borrow's is apart from the storage it
+// points into; no name starts with the mark.
+string paramStorage(const string& name)
+{
+	return "*" + name;
+}
+
+// The variable a path is in, as shown.
+string pathVar(const string& path)
+{
+	string var = givenSteps(path)[0];
+	return var.starts_with('*') ? var.substr(1) : var;
+}
+
 bool isBelowPath(const string& path, const string& above)
 {
 	return path.size() > above.size() && path.compare(0, above.size(), above) == 0
@@ -788,9 +803,174 @@ void PlnSemanticAnalyzer::checkSeenFilled(const string& path, const json& locNod
 }
 
 // The caller sees what it lent the function, and the named return values.
-void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode)
+void PlnSemanticAnalyzer::checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty)
 {
 	for (auto& name : given_.seenAtExit) checkSeenFilled(name, locNode);
+	if (!given_.flow.reachable) return;
+	for (auto& name : given_.lentAtExit)
+		if (const GivenState* st = givenAtOrBelow(name))
+			warn("left_empty", locNode, PlnSaMessage::getMessage(leftEmpty, st->shown));
+}
+
+// `path`, or a path below it, given away without '&', if one is.
+const PlnSemanticAnalyzer::GivenState* PlnSemanticAnalyzer::givenAtOrBelow(const string& path) const
+{
+	for (auto& [p, st] : given_.flow.paths)
+		if (st.given && !st.guaranteed && (p == path || isBelowPath(p, path))) return &st;
+	return nullptr;
+}
+
+// A call may read a global the function sees, through a Palan function it
+// reaches, or one a C function calls back; it leaves it filled.
+void PlnSemanticAnalyzer::noteCallReadsGlobals(const json& locNode)
+{
+	for (auto& name : given_.globals) {
+		if (!given_.flow.reachable) break;
+		checkSeenFilled(name, locNode);
+		if (const GivenState* st = givenAtOrBelow(name))
+			warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmptyAtCall, st->shown));
+		given_.pending.push_back({GivenEvent::Kind::Lend, name, name});
+	}
+} // LCOV_EXCL_BR_LINE
+
+// The paths of the local storage the origins name, up to a dictionary's values.
+vector<string> PlnSemanticAnalyzer::storagePaths(const set<Origin>& storages)
+{
+	using K = Origin::Kind;
+	vector<string> paths;
+	for (auto& o : storages) {
+		if ((o.kind != K::Own && o.kind != K::Param) || o.path.empty()) continue; // LCOV_EXCL_BR_LINE
+		vector<string> steps = givenSteps(o.path);
+		paths.push_back(joinGivenSteps(vector<string>(steps.begin(), find(steps.begin(), steps.end(), ValuesStep))));
+	}
+	return paths;
+} // LCOV_EXCL_LINE
+
+// A borrow from a call whose type one of these reaches takes that argument's
+// origins, and those of the borrows it holds, as candidates.
+vector<PlnSemanticAnalyzer::BorrowSource> PlnSemanticAnalyzer::borrowSources(
+    const vector<CallArgOrigins::Pointing>& pointing) const
+{
+	vector<BorrowSource> sources;
+	for (auto& p : pointing) {
+		BorrowSource s;
+		set<string> seen;
+		reachableTypes(p.pointee, s.reach, seen);
+		for (auto& o : p.storages) s.candidates.insert({o.kind, o.path, true, true});
+		for (auto& path : storagePaths(p.storages))
+			for (auto& o : originsIn(given_.flow, path, true)) s.candidates.insert({o.kind, o.path, true, true});
+		sources.push_back(move(s));
+	}
+	return sources;
+} // LCOV_EXCL_BR_LINE
+
+bool PlnSemanticAnalyzer::reachesPointee(const BorrowSource& source, const json& pointee)
+{
+	const json* t = &pointee;
+	while (t->contains("base-type")) t = &(*t)["base-type"];
+	string key = t->value("type-kind", "") + " " + t->value("type-name", "");
+	// C's untyped pointer holds a borrow of anything.
+	return key == "prim void" ? !source.reach.empty() : source.reach.count(key) > 0;
+}
+
+// A call may store a borrow it is given wherever it can write one: below an
+// argument it is lent writable, or in a global.
+void PlnSemanticAnalyzer::noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing)
+{
+	if (pointing.empty() || !given_.flow.reachable) return;
+	vector<BorrowSource> sources = borrowSources(pointing);
+	auto store = [&](const string& path, const json& vt, bool elements, size_t self) {
+		vector<pair<string, json>> slots;
+		set<string> open;
+		borrowSlots(vt, elements ? string(1, GivenStepSep) + "[]" : "", slots, open); // LCOV_EXCL_BR_LINE
+		for (auto& [at, pointee] : slots) {
+			set<Origin> add;
+			for (size_t j = 0; j < sources.size(); j++)
+				if (j != self && reachesPointee(sources[j], pointee)) // LCOV_EXCL_BR_LINE
+					add.insert(sources[j].candidates.begin(), sources[j].candidates.end());
+			if (!add.empty()) addOrigins(path + at, add);
+		}
+	};
+	for (size_t i = 0; i < pointing.size(); i++) {
+		if (!pointing[i].writable) continue;
+		for (auto& path : storagePaths(pointing[i].storages))
+			store(path, pointing[i].pointee, pointing[i].elements, i);
+	}
+	for (auto& name : given_.globals) {
+		auto g = globals_.find(name);
+		const json* vt = g != globals_.end() ? &g->second.type : findVar(name);
+		if (vt) store(name, *vt, false, pointing.size());
+	}
+} // LCOV_EXCL_BR_LINE
+
+// What 'push' adds is an element at an index known only at run time, stored
+// as by '->'.
+void PlnSemanticAnalyzer::notePushedOrigins(const json& args, const json& saArgs, const json& elemType)
+{
+	if (!mayHoldBorrow(elemType) || !given_.flow.reachable) return;
+	// A copy given is analyzed as the code making it, which names no origins.
+	bool copied = isOwnedBlock(elemType);
+	set<Origin> origins = originsOf(args[1], copied ? nullptr : &saArgs[1], copied);
+	if (origins.empty()) return;
+	const json& receiver = args[0];
+	const json& loc = receiver.value("expr-type", "") == "addr-of" ? receiver["object"] : receiver;
+	for (auto& path : storagePaths(storageOrigins(loc)))
+		setOrigins(path + GivenStepSep + "[]", origins);
+}
+
+// The borrows a value of the type holds in its own storage, by the steps
+// below it (none for the value itself) and the type each points to.
+void PlnSemanticAnalyzer::borrowSlots(const json& vt, const string& at, vector<pair<string, json>>& out,
+                                      set<string>& open) const
+{
+	string tk = vt.value("type-kind", "");
+	const string elem = string(1, GivenStepSep) + "[]";
+	if (tk == "pntr") {
+		const json& base = vt.value("base-type", json::object());
+		if (vt.contains("mutable")) {
+			out.push_back({at, base});
+			return;
+		}
+		borrowSlots(base, vt.contains("arr-size") || vt.contains("unsized") ? at + elem : at, out, open); // LCOV_EXCL_BR_LINE
+		return;
+	}
+	if (vt.contains("base-type")) {
+		borrowSlots(vt["base-type"], at + elem, out, open);
+		return;
+	}
+	if (tk != "struct") return;
+	const string& name = vt["type-name"].get_ref<const string&>();
+	auto def = structDefs_.find(name);
+	if (def == structDefs_.end() || !open.insert(name).second) return; // LCOV_EXCL_BR_LINE
+	for (auto& f : def->second.fields) {
+		if (!f.unsupported.empty() || f.typeKind == "prim") continue;
+		string below = at + GivenStepSep + "." + f.name;
+		if (f.typeKind == "raw-ptr") out.push_back({below, f.type.value("base-type", json::object())});
+		else borrowSlots(fieldValueType(f), below, out, open);
+	}
+	open.erase(name);
+}
+
+// The types a value of the type reaches: itself, what it owns, and where the
+// borrows it holds point. A primitive is named without its 'const'.
+void PlnSemanticAnalyzer::reachableTypes(const json& vt, set<string>& out, set<string>& seen) const
+{
+	string tk = vt.value("type-kind", "");
+	if (tk == "prim") {
+		out.insert("prim " + vt.value("type-name", ""));
+		return;
+	}
+	if (vt.contains("base-type")) {
+		reachableTypes(vt["base-type"], out, seen);
+		return;
+	}
+	if (tk != "struct") return;
+	const string& name = vt["type-name"].get_ref<const string&>();
+	out.insert("struct " + name);
+	auto def = structDefs_.find(name);
+	if (def == structDefs_.end() || !seen.insert(name).second) return; // LCOV_EXCL_BR_LINE
+	for (auto& f : def->second.fields)
+		if (f.unsupported.empty()) reachableTypes(fieldValueType(f), out, seen);
 }
 
 // The type written for a local location, with its '&' marks; an empty object
@@ -829,30 +1009,64 @@ void PlnSemanticAnalyzer::checkPathNotGiven(const json& location)
 		checkNotGiven(p->key, location);
 }
 
-// The path of a location in a local variable; none for any other. A path
-// below a variable a writable borrow was stored from is not followed.
-// `untracked`: also below a variable a writable borrow of has been stored
-// from, as an origin's path, which names a storage and no state of it.
-optional<PlnSemanticAnalyzer::GivenPath> PlnSemanticAnalyzer::givenPath(const json& location, bool untracked)
+// The path of a location in a local variable; none for any other. Reached
+// through a borrow pointing into one storage, it is that storage's path, so
+// the storage has one state however it is reached. `asStorage`: the path as
+// written, as an origin's path, which names where a borrow is kept.
+optional<PlnSemanticAnalyzer::GivenPath> PlnSemanticAnalyzer::givenPath(const json& location, bool asStorage)
 {
 	string et = location.value("expr-type", "");
 	if (et == "id") {
 		const string& name = location["name"].get_ref<const string&>();
-		if (!findVar(name) || isGlobalName(name)) return nullopt;
+		if (!findVar(name) || (isGlobalName(name) && !given_.globals.count(name))) return nullopt; // LCOV_EXCL_BR_LINE
 		return GivenPath{name, location.value("shown", name)}; // LCOV_EXCL_BR_LINE
 	}
 	bool field = et == "field-access";
 	if (!field && et != "arr-index") return nullopt;
-	optional<GivenPath> p = givenPath(location[field ? "object" : "array"], untracked);
-	if (!p || (!untracked && given_.untracked.count(givenSteps(p->key)[0]))) return nullopt;
+	optional<GivenPath> p = givenPath(location[field ? "object" : "array"], true);
+	if (!p) return nullopt;
+	GivenPath at;
 	if (field) {
 		const string& name = location["field"].get_ref<const string&>();
-		return GivenPath{p->key + GivenStepSep + "." + name, p->shown + "." + name}; // LCOV_EXCL_BR_LINE
+		at = {p->key + GivenStepSep + "." + name, p->shown + "." + name}; // LCOV_EXCL_BR_LINE
+	} else {
+		string shown;
+		string step = givenIndexStep(location["index"], shown);
+		at = {p->key + GivenStepSep + step, p->shown + "[" + shown + "]"}; // LCOV_EXCL_BR_LINE
+	} // LCOV_EXCL_BR_LINE
+	if (!asStorage)
+		if (optional<string> storage = exactStorage(storageOrigins(location))) at.key = *storage;
+	return at;
+} // LCOV_EXCL_BR_LINE
+
+// The one storage the origins name for certain; none for candidates, for what
+// is not the function's or the caller's, or for an array's values as a whole.
+optional<string> PlnSemanticAnalyzer::exactStorage(const set<Origin>& origins)
+{
+	if (origins.size() != 1) return nullopt;
+	const Origin& o = *origins.begin();
+	if ((o.kind != Origin::Kind::Own && o.kind != Origin::Kind::Param) || o.maybe || o.within || o.path.empty()) return nullopt; // LCOV_EXCL_BR_LINE
+	vector<string> steps = givenSteps(o.path);
+	if (find(steps.begin(), steps.end(), ValuesStep) != steps.end()) return nullopt; // LCOV_EXCL_BR_LINE
+	return o.path;
+}
+
+// What is written through a borrow happens in the storage it points into, or,
+// when that is not known, may happen in any of the candidates.
+void PlnSemanticAnalyzer::noteGivenThrough(GivenEvent::Kind kind, const set<Origin>& origins, const string& shown)
+{
+	if (optional<string> storage = exactStorage(origins)) {
+		given_.pending.push_back({kind, *storage, shown});
+		return;
 	}
-	string shown;
-	optional<string> step = givenIndexStep(location["index"], shown);
-	if (!step) return nullopt;
-	return GivenPath{p->key + GivenStepSep + *step, p->shown + "[" + shown + "]"}; // LCOV_EXCL_BR_LINE
+	for (auto& o : origins) {
+		if ((o.kind != Origin::Kind::Own && o.kind != Origin::Kind::Param) || o.path.empty()) continue; // LCOV_EXCL_BR_LINE
+		vector<string> steps = givenSteps(o.path);
+		auto values = find(steps.begin(), steps.end(), ValuesStep);
+		GivenEvent ev{GivenEvent::Kind::Lend, joinGivenSteps(vector<string>(steps.begin(), values)), shown}; // LCOV_EXCL_BR_LINE
+		ev.maybe = true;
+		given_.pending.push_back(move(ev));
+	}
 }
 
 // Whether a value of the type may hold a borrow: is one, or owns a struct or
@@ -861,7 +1075,8 @@ bool PlnSemanticAnalyzer::mayHoldBorrow(const json& vt) const
 {
 	set<string> seen;
 	function<bool(const json&)> holds = [&](const json& t) {
-		if (t.value("type-kind", "") != "pntr") return false;
+		// A dictionary's level is not a pointer but holds its values below.
+		if (t.value("type-kind", "") != "pntr") return t.contains("base-type") && holds(t["base-type"]);
 		if (t.contains("mutable")) return true;
 		const json& base = t.value("base-type", json::object());
 		if (base.value("type-kind", "") == "struct") {
@@ -919,21 +1134,34 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::argOriginsOf(const json& a
 // The origins of a call's result are known only where its arguments are bound
 // to the parameters, so they are kept on the call while it is analyzed (analysis
 // strips them from sa.json): those of the argument a `-> a` function returns,
-// or else any of those it is given as borrows.
+// or else any of those it is given as borrows, as for a borrow the call stores.
 void PlnSemanticAnalyzer::keepResultOrigins(json& call, const json& params, const string& retParam,
-                                            const vector<set<Origin>>& argOrigins) const
+                                            const CallArgOrigins& argOrigins) const
 {
-	bool holds = call.contains("value-type") && mayHoldBorrow(call["value-type"]);
-	for (auto& t : call.value("value-types", json::array())) holds = holds || mayHoldBorrow(t);
-	if (!holds) return;
+	vector<const json*> results;
+	if (call.contains("value-type")) results.push_back(&call["value-type"]);
+	if (call.contains("value-types"))
+		for (auto& t : call["value-types"]) results.push_back(&t);
+	if (none_of(results.begin(), results.end(), [&](const json* t) { return mayHoldBorrow(*t); })) return;
 	set<Origin> origins;
-	for (size_t i = 0; i < argOrigins.size(); i++) {
+	for (size_t i = 0; i < argOrigins.byArg.size(); i++) {
 		bool returned = !retParam.empty() && i < params.size() && params[i].value("name", "") == retParam; // LCOV_EXCL_BR_LINE
 		if (!retParam.empty() && !returned) continue;
-		for (Origin o : argOrigins[i]) {
+		for (Origin o : argOrigins.byArg[i]) {
 			o.maybe = o.maybe || !returned;
 			o.within = o.within || !returned;
 			origins.insert(o);
+		}
+	}
+	if (retParam.empty() && given_.flow.reachable) {
+		vector<BorrowSource> sources = borrowSources(argOrigins.pointing);
+		for (const json* t : results) {
+			vector<pair<string, json>> slots;
+			set<string> open;
+			borrowSlots(*t, "", slots, open);
+			for (auto& slot : slots)
+				for (auto& s : sources)
+					if (reachesPointee(s, slot.second)) origins.insert(s.candidates.begin(), s.candidates.end());
 		}
 	}
 	if (origins.empty()) return;
@@ -1017,6 +1245,15 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsOf(const json& ast,
 	if (et == "pinned") return ast["sa"].value("expr-type", "") == "id" ? valueOrigins(ast["sa"], copied) : set<Origin>{}; // LCOV_EXCL_BR_LINE
 	if (et == "addr-of") return storageOrigins(ast["object"]); // LCOV_EXCL_BR_LINE
 	if (et == "id" || et == "field-access" || et == "arr-index") return valueOrigins(ast, copied);
+	// A literal holds what its elements, or its struct's fields, point into.
+	if (et == "arr-lit" || et == "dict-lit") {
+		set<Origin> joined;
+		for (auto& item : ast["items"]) {
+			set<Origin> o = originsOf(et == "dict-lit" ? item["value"] : item, nullptr, true);
+			joined.insert(o.begin(), o.end());
+		}
+		return joined;
+	}
 	if (hasCall(ast)) return {{K::Unknown}}; // LCOV_EXCL_BR_LINE
 	return {};
 } // LCOV_EXCL_BR_LINE
@@ -1061,7 +1298,7 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::storageOrigins(const json&
 	const json* vt = findVar(name);
 	if (!vt || isGlobalName(name)) return {{K::Global}}; // LCOV_EXCL_BR_LINE
 	// isLocalVar leaves out the parameters; an owned one is the function's too.
-	if (!isLocalVar(name) && !isOwnedBlock(*vt)) return {{K::Param, name}}; // LCOV_EXCL_BR_LINE
+	if (!isLocalVar(name) && !isOwnedBlock(*vt)) return {{K::Param, paramStorage(name)}}; // LCOV_EXCL_BR_LINE
 	optional<GivenPath> p = givenPath(location, true);
 	return {{K::Own, p ? p->key : name}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
@@ -1118,7 +1355,10 @@ static void visitOriginRecords(const Records& records, const string& path, bool 
 set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsIn(const GivenFlow& flow, const string& path, bool below)
 {
 	set<Origin> found;
-	visitOriginRecords(flow.origins, path, below, [&](auto& r) { found.insert(r.second.begin(), r.second.end()); });
+	visitOriginRecords(flow.origins, path, below, [&](auto& r) {
+		if (isBelowPath(r.first, path)) found.insert(r.second.begin(), r.second.end());
+		else found = r.second;
+	});
 	return found;
 }
 
@@ -1131,35 +1371,105 @@ int PlnSemanticAnalyzer::originsSetAt(const GivenFlow& flow, const string& path,
 	return since;
 }
 
+// The path up to an index known only at run time, which stands for any element.
+static string certainPrefix(const string& path, bool& cut)
+{
+	vector<string> steps = givenSteps(path);
+	size_t n = 1;
+	for (; n < steps.size(); n++)
+		if (steps[n] == "[]" || steps[n].compare(0, 2, "[=") == 0) break;
+	cut = n < steps.size();
+	return joinGivenSteps(vector<string>(steps.begin(), steps.begin() + n));
+}
+
 // A store replaces what the target held; one into an element at an index
 // known only at run time adds to its array's, as candidates for any element.
 void PlnSemanticAnalyzer::setOrigins(const string& path, set<Origin> origins)
 {
 	auto& records = given_.flow.origins;
-	vector<string> steps = givenSteps(path);
-	size_t n = 1;
-	for (; n < steps.size(); n++)
-		if (steps[n] == "[]" || steps[n].compare(0, 2, "[=") == 0) break;
-	string at = joinGivenSteps(vector<string>(steps.begin(), steps.begin() + n));
-	if (n < steps.size()) {
+	bool cut;
+	string at = certainPrefix(path, cut);
+	if (cut) {
+		set<Origin> may;
 		for (Origin o : origins) {
 			o.maybe = true;
-			records[at].insert(o);
+			may.insert(o);
 		}
+		addOrigins(at, may);
 		return;
 	}
 	eraseBelow(records, at);
 	eraseBelow(given_.flow.originsSince, at);
 	given_.flow.originsSince[at] = given_.seq;
-	if (origins.empty()) records.erase(at);
+	// An empty record still replaces those above it.
+	vector<string> steps = givenSteps(at);
+	bool above = false;
+	for (size_t n = 1; n < steps.size() && !above; n++)
+		above = records.count(joinGivenSteps(vector<string>(steps.begin(), steps.begin() + n))) > 0;
+	if (origins.empty() && !above) records.erase(at);
 	else records[at] = move(origins);
+}
+
+// What a literal writes holds what its borrows point into: a struct's
+// fields each their own, an array's or a dictionary's elements all of theirs.
+void PlnSemanticAnalyzer::noteLitOrigins(const string& path, const json& lit, const json& vt)
+{
+	if (!mayHoldBorrow(vt)) return;
+	if (!isStructStorage(vt) || lit.value("expr-type", "") != "dict-lit") { // LCOV_EXCL_BR_LINE
+		setOrigins(path, originsOf(lit, nullptr, true));
+		return;
+	}
+	setOrigins(path, {});
+	const StructDef& def = structDefs_.at(vt["base-type"]["type-name"].get<string>());
+	for (auto& item : lit["items"])
+		for (auto& f : def.fields)
+			if (f.name == item["name"].get<string>()) {
+				string at = path + GivenStepSep + "." + f.name;
+				json ft = fieldValueType(f);
+				string et = item["value"].value("expr-type", "");
+				if (et == "arr-lit" || et == "dict-lit") noteLitOrigins(at, item["value"], ft);
+				else if (mayHoldBorrow(ft)) setOrigins(at, originsOf(item["value"], nullptr, isOwnedBlock(ft)));
+			}
+}
+
+// Candidates a call may have stored, beside what the path held.
+void PlnSemanticAnalyzer::addOrigins(const string& path, const set<Origin>& origins)
+{
+	bool cut;
+	string at = certainPrefix(path, cut);
+	auto& records = given_.flow.origins;
+	// What the path held stays a candidate, as do the records below it.
+	if (!records.count(at)) records[at] = originsIn(given_.flow, at, false);
+	for (auto r = records.find(at); r != records.end() && r->first.compare(0, at.size(), at) == 0; ++r)
+		if (r->first == at || isBelowPath(r->first, at)) r->second.insert(origins.begin(), origins.end());
+	given_.flow.originsSince[at] = given_.seq;
 }
 
 void PlnSemanticAnalyzer::noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType)
 {
 	if (!mayHoldBorrow(dstType)) return;
 	if (optional<GivenPath> p = givenPath(target, true))
-		setOrigins(p->key, originsOf(valueAst, saValue, isOwnedBlock(dstType)));
+		storeOrigins(target, p->key, originsOf(valueAst, saValue, isOwnedBlock(dstType)));
+}
+
+// A store through a borrow happens in the storage it points into, or may
+// happen in any of the candidates, beside what each held.
+void PlnSemanticAnalyzer::storeOrigins(const json& target, const string& key, const set<Origin>& origins)
+{
+	vector<pair<string, bool>> through = storagePathsOf(target, key);
+	if (through.empty()) return setOrigins(key, origins);
+	for (auto& [path, maybe] : through) {
+		if (!maybe) {
+			setOrigins(path, origins);
+			continue;
+		}
+		set<Origin> may;
+		for (Origin o : origins) {
+			o.maybe = true;
+			may.insert(o);
+		}
+		addOrigins(path, may);
+	}
 }
 
 // A call's result holding a borrow that may point into a temporary it was given.
@@ -1182,16 +1492,71 @@ void PlnSemanticAnalyzer::checkNotFreed(const json& location, const json& vt, bo
 	whole = whole && p->key != throughPath_;
 	if (!borrow && !whole) return;
 	set<string> allowed = allowedWarnings();
-	set<Origin> origins = originsIn(given_.flow, p->key, whole);
+	vector<pair<string, bool>> through = storagePathsOf(location, p->key);
+	set<Origin> origins = originsThrough(given_.flow, p->key, through, whole);
 	judgeFreed(origins, p->shown, location, allowed);
 	int since = originsSetAt(given_.flow, p->key, whole);
+	for (auto& [path, maybe] : through) since = max(since, originsSetAt(given_.flow, path, whole));
 	for (auto& loop : given_.loops) {
 		if (loop.entry <= since) continue;
-		set<Origin> atEntry = originsIn(loop.entry_flow, p->key, whole), fromIteration;
+		set<Origin> atEntry = originsThrough(loop.entry_flow, p->key, through, whole), fromIteration;
 		for (auto& o : origins)
 			if (!atEntry.count(o)) fromIteration.insert(o);
-		loop.exposedBorrow.emplace(p->key, GivenLoop::BorrowUse{{location, allowed}, p->shown, move(fromIteration), whole}); // LCOV_EXCL_BR_LINE
+		GivenLoop::BorrowUse use{{location, allowed}, p->shown, move(fromIteration), whole}; // LCOV_EXCL_BR_LINE
+		use.through = through;
+		loop.exposedBorrow.emplace(p->key, move(use)); // LCOV_EXCL_BR_LINE
 	}
+}
+
+// The storage a location below a borrow is in, other than its own path: the
+// one the borrow points into, or else each candidate, marked as maybe.
+vector<pair<string, bool>> PlnSemanticAnalyzer::storagePathsOf(const json& location, const string& key)
+{
+	vector<pair<string, bool>> paths;
+	if (location.value("expr-type", "") == "id") return paths;
+	set<Origin> storages = storageOrigins(location);
+	bool exact = exactStorage(storages).has_value();
+	for (auto& o : storages)
+		if ((o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param) && !o.path.empty() && o.path != key) // LCOV_EXCL_BR_LINE
+			paths.push_back({o.path, !exact || o.maybe}); // LCOV_EXCL_BR_LINE
+	return paths;
+}
+
+// What holds for the path, or, below a borrow, what holds for the storage it
+// reaches, all of which only may be there when the borrow is not known to point
+// into it. The records above the path are then those of the borrow, not of it.
+set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsThrough(const GivenFlow& flow, const string& path,
+                                                                     const vector<pair<string, bool>>& through, bool below)
+{
+	if (through.empty()) return originsIn(flow, path, below);
+	set<Origin> found;
+	for (auto& [at, maybe] : through)
+		for (Origin o : originsIn(flow, at, below)) {
+			o.maybe = o.maybe || maybe;
+			found.insert(o);
+		}
+	return found;
+}
+
+// A call lent storage may read the borrows it holds, as a copy of it does;
+// one lent writable may also put others there first.
+void PlnSemanticAnalyzer::checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType,
+                                         bool writable)
+{
+	json lent = borrowType;
+	lent.erase("mutable");
+	if (!given_.flow.reachable || findingOrigins_ || !mayHoldBorrow(lent)) return;
+	const json& loc = argAst.value("expr-type", "") == "addr-of" ? argAst["object"] : argAst;
+	optional<GivenPath> p = givenPath(loc, true);
+	if (!p) return;
+	bool exact = exactStorage(storages).has_value();
+	set<Origin> origins;
+	for (auto& path : storagePaths(storages))
+		for (Origin o : originsIn(given_.flow, path, true)) {
+			o.maybe = o.maybe || !exact || writable;
+			origins.insert(o);
+		}
+	judgeFreed(origins, p->shown, argAst, allowedWarnings());
 }
 
 // Every storage the borrow may point into freed is an error; some of them, or
@@ -1203,7 +1568,7 @@ void PlnSemanticAnalyzer::judgeFreed(const set<Origin>& origins, const string& s
 	auto ended = [](const Origin& o) { return o.kind == K::Freed || o.kind == K::Changed; };
 	auto first = find_if(origins.begin(), origins.end(), ended);
 	if (first == origins.end()) return;
-	string var = first->path.empty() ? "" : givenSteps(first->path)[0];
+	string var = first->path.empty() ? "" : pathVar(first->path); // LCOV_EXCL_BR_LINE
 	bool changed = first->kind == K::Changed;
 	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ended(o) && !o.maybe; })) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(range ? E_ForRangeChanged : changed ? E_UseAfterChanged
@@ -1378,7 +1743,7 @@ void PlnSemanticAnalyzer::endGivenSources()
 
 // An index as a step of a path: a constant, a computation of local variables
 // and constants (the same element while none of them is written), or "[]".
-optional<string> PlnSemanticAnalyzer::givenIndexStep(const json& index, string& shown)
+string PlnSemanticAnalyzer::givenIndexStep(const json& index, string& shown)
 {
 	json key = foldConstExpr(index);
 	if (key.value("expr-type", "") == "lit-str") {
@@ -1431,22 +1796,28 @@ void PlnSemanticAnalyzer::noteGiven(GivenEvent::Kind kind, const json& location)
 		cerr << locPrefix(location) << PlnSaMessage::getMessage(E_RetParamGiven, location["name"].get<string>()) << endl;
 		exit(1);
 	}
-	if (auto p = givenPath(location))
-		given_.pending.push_back({kind, p->key, p->shown,
-		                          kind == GivenEvent::Kind::Give && writtenTypeAt(location).value("guaranteed", false)}); // LCOV_EXCL_BR_LINE
+	optional<GivenPath> p = givenPath(location);
+	if (!p) return;
+	given_.pending.push_back({kind, p->key, p->shown,
+	                          kind == GivenEvent::Kind::Give && writtenTypeAt(location).value("guaranteed", false)}); // LCOV_EXCL_BR_LINE
+	if (location.value("expr-type", "") != "id")
+		if (set<Origin> origins = storageOrigins(location); !exactStorage(origins))
+			noteGivenThrough(kind, origins, p->shown);
 } // LCOV_EXCL_BR_LINE
 
 // Whether a location in a local variable may hold no value, as far as the
-// flow shows: '&' always holds one where it is not given away.
+// flow shows: '&' always holds one where it is not given away, and a borrow
+// without it is NULL unless the flow shows what it was given.
 bool PlnSemanticAnalyzer::mayBeEmpty(const json& location)
 {
-	if (writtenTypeAt(location).value("guaranteed", false)) return false;
+	json written = writtenTypeAt(location);
+	if (written.value("guaranteed", false)) return false;
 	optional<GivenPath> p = givenPath(location);
 	if (!p) return false;
 	auto& paths = given_.flow.paths;
 	auto exact = paths.find(p->key);
 	if (exact != paths.end()) return exact->second.given || exact->second.maybe;
-	return inheritsMaybe(paths, p->key);
+	return written.value("type-kind", "") == "pntr" || inheritsMaybe(paths, p->key); // LCOV_EXCL_BR_LINE
 }
 
 // A value given where '&' is required: a location as the flow shows it, the
@@ -1456,6 +1827,12 @@ bool PlnSemanticAnalyzer::valueMayBeEmpty(const json& value)
 	string et = value.value("expr-type", "");
 	if (et == "transfer") return valueMayBeEmpty(value["value"]);
 	if (et == "id" || et == "field-access" || et == "arr-index") return mayBeEmpty(value);
+	if (isNullPtrLit(foldConstExpr(value))) return true;
+	if (et == "cast") {
+		const json& target = value["target-type"];
+		if (target.value("type-kind", "") != "pntr") return false;
+		return !target.value("guaranteed", false) && valueMayBeEmpty(value["src"]);
+	}
 	if (et == "call") {
 		auto callees = findCallees(value["name"].get<string>());
 		if (callees.empty()) return true;
@@ -1469,9 +1846,39 @@ bool PlnSemanticAnalyzer::valueMayBeEmpty(const json& value)
 void PlnSemanticAnalyzer::checkGuaranteedGiven(const json& written, const json& value, const json& locNode)
 {
 	if (!written.is_object() || !written.value("guaranteed", false) || !given_.flow.reachable) return; // LCOV_EXCL_BR_LINE
+	if (written.value("type-kind", "") == "pntr" && isNullPtrLit(foldConstExpr(value))) { // LCOV_EXCL_BR_LINE
+		cerr << locPrefix(value.contains("loc") ? value : locNode) // LCOV_EXCL_BR_LINE
+		     << PlnSaMessage::getMessage(E_NullToGuaranteedBorrow, typeDisplayName(written)) << endl;
+		exit(1);
+	}
 	if (valueMayBeEmpty(value))
 		warn("maybe_empty", value.contains("loc") ? value : locNode, PlnSaMessage::getMessage(W_MaybeEmptyGuarantee, // LCOV_EXCL_BR_LINE
 			typeDisplayName(written)));
+}
+
+// The element of an array or dictionary as written: what is below its levels,
+// and below a borrow of them.
+json PlnSemanticAnalyzer::writtenLeafOf(json written)
+{
+	auto level = [](const json& t) { string tk = t.value("type-kind", ""); return tk == "arr" || tk == "dict"; };
+	while (written.is_object()
+	       && (level(written) || (written.value("type-kind", "") == "pntr" && level(written["base-type"])))) // LCOV_EXCL_BR_LINE
+		written = json(written["base-type"]);
+	return written;
+}
+
+// A borrow bound with '->' holds what it is given; '@&' is checked first.
+void PlnSemanticAnalyzer::noteBorrowRebound(const json& target, const json& value, const json& locNode)
+{
+	json written = writtenTypeAt(target);
+	if (written.value("type-kind", "") != "pntr") return;
+	checkGuaranteedGiven(written, value, locNode);
+	optional<GivenPath> p = givenPath(target);
+	if (!p || !given_.flow.reachable) return; // LCOV_EXCL_BR_LINE
+	eraseBelow(given_.flow.paths, p->key);
+	GivenState& st = given_.flow.paths[p->key];
+	st.maybe = !written.value("guaranteed", false) && valueMayBeEmpty(value);
+	st.filled = !st.maybe;
 }
 
 // A writable borrow typed `to` of a location typed `from` may empty the
@@ -1528,7 +1935,6 @@ void PlnSemanticAnalyzer::forgetGivenPaths(const string& name)
 {
 	eraseBelow(given_.flow.paths, name);
 	given_.flow.paths.erase(name);
-	given_.untracked.erase(name);
 	eraseBelow(given_.flow.origins, name);
 	given_.flow.origins.erase(name);
 	eraseBelow(given_.flow.originsSince, name);
@@ -1553,25 +1959,6 @@ void PlnSemanticAnalyzer::noteNonNull(const json& cond, bool whenTrue)
 	GivenState& st = given_.flow.paths[p->key];
 	st.given = st.maybe = false;
 	st.filled = true;
-}
-
-// What a writable borrow stored here points into may be filled through it.
-void PlnSemanticAnalyzer::untrackWritableTargets(const json& saValue)
-{
-	const json& vt = saValue.value("value-type", json());
-	if (!vt.is_object() || !vt.value("mutable", false)) return; // LCOV_EXCL_BR_LINE
-	auto untrack = [&](const json& v) {
-		string name = pointeeVar(v);
-		if (name.empty() || !findVar(name)) return;
-		given_.untracked.insert(name);
-		eraseBelow(given_.flow.paths, name);
-		given_.flow.paths[name].maybeBelow = true;
-	};
-	untrack(saValue);
-	// A borrow a call returns may point into what the call was lent.
-	if (saValue.value("expr-type", "") == "call")
-		for (auto& arg : saValue.value("args", json::array()))
-			if (arg.value("value-type", json()).value("mutable", false)) untrack(arg);
 }
 
 void PlnSemanticAnalyzer::applyPendingGiven()
@@ -1603,11 +1990,7 @@ void PlnSemanticAnalyzer::applyPendingGiven()
 				for (auto& [path, at] : changed) makeUncertain(paths, path, at);
 			}
 			if (ev.kind == GivenEvent::Kind::Lend) {
-				if (!ev.maybe && !ev.weakens) continue;
-				GivenState& st = paths[ev.path];
-				st.maybeBelow = st.maybeBelow || ev.maybe;
-				st.maybeGuaranteed = st.maybeGuaranteed || ev.weakens;
-				if (ev.weakens) st.shown = ev.shown;
+				if (ev.maybe) paths[ev.path].maybeBelow = true;
 				continue;
 			}
 			GivenState& st = paths[ev.path];
@@ -1654,8 +2037,18 @@ void PlnSemanticAnalyzer::mergeGivenFlow(GivenFlow& into, const GivenFlow& from)
 			merged.maybeBelow = merged.maybeBelow || inherited;
 			into.paths[path] = merged;
 		}
+	// A record one side lacks stands there for what that side sees from above.
+	map<string, set<Origin>> merged = into.origins;
 	for (auto& [path, origins] : from.origins)
-		into.origins[path].insert(origins.begin(), origins.end());
+		if (!into.origins.count(path)) merged[path] = originsIn(into, path, false);
+	for (auto& [path, origins] : into.origins)
+		if (!from.origins.count(path)) {
+			set<Origin> seen = originsIn(from, path, false);
+			merged[path].insert(seen.begin(), seen.end());
+		}
+	for (auto& [path, origins] : from.origins)
+		merged[path].insert(origins.begin(), origins.end());
+	into.origins = move(merged);
 	// A record one side has not set since may be older than either shows.
 	for (auto& [path, since] : into.originsSince)
 		if (!from.originsSince.count(path)) since = 0;
@@ -1722,7 +2115,7 @@ void PlnSemanticAnalyzer::leaveGivenLoop()
 	// what it sets before the use.
 	for (auto& [path, b] : loop.exposedBorrow) {
 		if (!loop.back.reachable) break;
-		set<Origin> origins = originsIn(loop.back, path, b.whole);
+		set<Origin> origins = originsThrough(loop.back, path, b.through, b.whole);
 		origins.insert(b.fromIteration.begin(), b.fromIteration.end());
 		judgeFreed(origins, b.shown, b.use.loc, b.use.allowed, b.range);
 	}
@@ -2320,18 +2713,35 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 				continue;
 			}
 			if (isOwnedBlock(vt)) ownedParams.push_back(p["name"]);
-			else given_.seenAtExit.push_back(p["name"]);
+			else {
+				for (string seen : {p["name"].get<string>(), paramStorage(p["name"])}) { // LCOV_EXCL_BR_LINE
+					given_.seenAtExit.push_back(seen);
+					given_.lentAtExit.push_back(seen);
+				} // LCOV_EXCL_BR_LINE
+			}
 			given_.written[p["name"]] = p["var-type"];
 			bool marked = p["var-type"].value("guaranteed", false);
-			given_.declaredMaybe[p["name"]] = {isOwnedBlock(vt) && !marked, true};
-			bool holds = mayHoldBorrow(vt);
+			bool borrow = p["var-type"].value("type-kind", "") == "pntr";
+			given_.declaredMaybe[p["name"]] = {(isOwnedBlock(vt) || borrow) && !marked, true};
+			bool holds = mayHoldBorrow(vt), owned = isOwnedBlock(vt);
 			declareVar(p["name"], move(vt), &funcDef);
-			if (holds) setOrigins(p["name"], {{Origin::Kind::Param, p["name"]}}); // LCOV_EXCL_BR_LINE
+			string storage = paramStorage(p["name"]);
+			// What the caller's storage holds is the caller's, filled or not.
+			if (holds) setOrigins(p["name"], {{Origin::Kind::Param, storage}}); // LCOV_EXCL_BR_LINE
+			if (holds && !owned) setOrigins(storage, {{Origin::Kind::Param, storage}}); // LCOV_EXCL_BR_LINE
+			if (borrow) {
+				GivenState& st = given_.flow.paths[storage] = {false, given_.seq};
+				st.maybeBelow = st.filled = true;
+			}
 		}
 	if (sig.contains("rets"))
 		for (auto& r : sig["rets"]) {
 			given_.seenAtExit.push_back(r["name"]);
 			given_.written[r["name"]] = r["var-type"];
+			if (r.contains("init")) checkGuaranteedGiven(r["var-type"], r["init"], funcDef);
+			else requireNoGuaranteedBorrow(funcDef, r["name"], r["var-type"]);
+			if (r["var-type"].value("type-kind", "") == "pntr" && !r["var-type"].value("guaranteed", false)) // LCOV_EXCL_BR_LINE
+				given_.declaredMaybe[r["name"]] = {!r.contains("init") || valueMayBeEmpty(r["init"]), true}; // LCOV_EXCL_BR_LINE
 			if (isStructRet(r["var-type"]) && r.contains("init")) {
 				cerr << locPrefix(r["init"]) << PlnSaMessage::getMessage(E_NamedRetInitOnStruct, r["name"].get<string>()) << endl;
 				exit(1);
@@ -2539,6 +2949,7 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	checkBorrowSource(stmt, value, *varType);
 	checkPtrPermission(stmt, value["value-type"], *varType);
 	checkRangeBorrowBinding(stmt, stmt["value"], *varType);
+	noteBorrowRebound(targetAst, stmt["value"], stmt);
 	noteOrigins(targetAst, stmt["value"], &value, *varType);
 	return json::array({{{"stmt-type", "assign"}, {"name", name}, {"value", value}}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
@@ -3216,10 +3627,13 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 		json saValue = stmt.value("ownership-transfer", false) ? sa_move_source(value) : sa_expression(value);
 		store["value"] = pinValue(move(saValue), value, body);
 	}
+	if (!stmt.value("ownership-transfer", false)) noteBorrowRebound(target, value, stmt);
 	json addr = dictValueAddr(move(saDict), target["array"], target["index"], "put", stmt);
 	store["target"] = {{"expr-type","arr-index"},{"array",pinValue(move(addr), target, body)},
 	                   {"index",{{"expr-type","lit-int"},{"value","0"}}},{"loc",target.value("loc", json::array())}};
 	for (auto& s : sa_arr_assign_stmt(store)) body.push_back(move(s));
+	// The store above writes through the address, which names no key.
+	noteOrigins(target, value, nullptr, elem);
 	return body;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
@@ -3272,6 +3686,7 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr)
 	checkBorrowSource(stmt, sa_value, targetType);
 	checkPtrPermission(stmt, sa_value["value-type"], targetType);
 	checkRangeBorrowBinding(stmt, stmt["value"], targetType);
+	if (!transfer) noteBorrowRebound(stmt["target"], stmt["value"], stmt);
 	noteOrigins(stmt["target"], stmt["value"], &sa_value, targetType);
 
 	json arr_assign = {{"stmt-type", "arr-assign"}, {"target", sa_target}, {"value", sa_value}}; // LCOV_EXCL_BR_LINE
@@ -3321,6 +3736,7 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 			exit(1);
 		}
 		shape = arrLitShape(stmt, name, targetType);
+		shape.writtenLeaf = writtenLeafOf(writtenTypeAt(targetAst));
 		values = sa_arr_lit_values(lit, shape, name);
 		checkArrLitCount(stmt, lit["items"], name, shape);
 	}
@@ -3357,22 +3773,36 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 		body.push_back(makeCopyStmt(stmt, {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}}, v, CopyInto::New));
 		return name;
 	};
-	function<void(json&)> bindLeaves = [&](json& vals) { // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+	// A value bound by the type it is written to: a struct is copied, a
+	// borrow kept as the pointer it is.
+	auto bindLeaf = [&](json& v, bool structValue) {
+		string name = structValue ? bindStructTemp(move(v)) : bindTemp(move(v));
+		const json type = *findVar(name);
+		v = {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}};
+	};
+	function<void(json&, const StructDef&)> bindStruct;
+	function<void(json&, const ArrLitShape&, size_t)> bindArr = [&](json& vals, const ArrLitShape& sh, size_t depth) {
+		if (isDictLitValues(vals)) {
+			bindArr(vals["values"], sh, depth);
+			return;
+		}
 		for (auto& v : vals) {
-			if (v.is_array()) {
-				bindLeaves(v);
-				continue;
-			}
-			if (isDictLitValues(v)) {
-				bindLeaves(v["values"]);
-				continue;
-			}
-			string name = isStructPntr(v["value-type"]) ? bindStructTemp(move(v)) : bindTemp(move(v));
-			const json type = *findVar(name);
-			v = {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}};
+			if (depth + 1 < sh.levels.size()) bindArr(v, sh, depth + 1);
+			else if (sh.structDef && !v.is_object()) bindStruct(v, *sh.structDef);
+			else bindLeaf(v, sh.structDef != nullptr);
 		}
 	};
-	bindLeaves(values);
+	bindStruct = [&](json& vals, const StructDef& d) {
+		for (size_t k = 0; k < d.fields.size(); k++) {
+			const FieldLayout& f = d.fields[k];
+			if (f.typeKind == "prim" || f.typeKind == "raw-ptr") bindLeaf(vals[k], false);
+			else if (isLitArrField(f)) bindArr(vals[k], arrLitShape(stmt, f.name, fieldValueType(f), true), 0);
+			else if (vals[k].is_object()) bindLeaf(vals[k], true);
+			else bindStruct(vals[k], requireCompleteStruct(fieldStructName(f), stmt));
+		}
+	};
+	if (isStruct) bindStruct(values, *def);
+	else bindArr(values, shape, 0);
 	json target = {{"expr-type", "id"},
 	               {"name", bindTemp(sa_expression({{"expr-type", "addr-of"}, {"mutable", true}, {"object", targetAst}}))}};
 	if (isStruct) {
@@ -3381,6 +3811,12 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 		emitStructLitAssigns(obj, *def, values, body);
 	} else {
 		emitArrLitAssigns(target, shape, values, body);
+	}
+	if (optional<GivenPath> p = litAddr ? nullopt : givenPath(targetAst, true)) {
+		vector<pair<string, bool>> through = storagePathsOf(targetAst, p->key);
+		if (through.size() == 1 && !through[0].second) noteLitOrigins(through[0].first, stmt["value"], targetType);
+		else if (through.empty()) noteLitOrigins(p->key, stmt["value"], targetType);
+		else if (mayHoldBorrow(targetType)) storeOrigins(targetAst, p->key, originsOf(stmt["value"], nullptr, true));
 	}
 	// The caller's scope holds the temps and releases them.
 	if (litAddr) {
@@ -3465,8 +3901,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 	if (et == "id" && saValue.value("category", "") == "owned") {
 		stmts.push_back({{"stmt-type", "assign"}, {"name", saValue["name"]}, // LCOV_EXCL_BR_LINE
 		                 {"value", nullOf(saValue["value-type"])}});
-		// Any function may fill a global again.
-		if (!isGlobalName(saValue["name"])) noteGiven(GivenEvent::Kind::Give, src);
+		noteGiven(GivenEvent::Kind::Give, src);
 		return;
 	}
 	if (et == "field-access" || et == "arr-index") {
@@ -3575,7 +4010,7 @@ void PlnSemanticAnalyzer::checkReturnedOrigins(const json& stmt, const json& val
 	};
 	auto ended = find_if(origins.begin(), origins.end(), ends);
 	if (ended == origins.end()) return;
-	string var = ended->path.empty() ? "" : givenSteps(ended->path)[0];
+	string var = ended->path.empty() ? "" : pathVar(ended->path); // LCOV_EXCL_BR_LINE
 	optional<GivenPath> p = givenPath(valueAst, true);
 	string shown = p ? p->shown : "the returned value";
 	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ends(o) && !o.maybe; })) {
@@ -3998,7 +4433,9 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 	checkBorrowSource(stmt, value, fieldType);
 	checkPtrPermission(stmt, value["value-type"], fieldType);
 	checkRangeBorrowBinding(stmt, stmt["value"], fieldType);
-	noteOrigins({{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}, stmt["value"], &value, fieldType); // LCOV_EXCL_BR_LINE
+	json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
+	if (!transfer) noteBorrowRebound(fieldAst, stmt["value"], stmt);
+	noteOrigins(fieldAst, stmt["value"], &value, fieldType);
 	if (!transfer)
 		return json::array({makeFieldAssign(chain, *it, move(value))}); // LCOV_EXCL_BR_LINE
 	// The field owns what it held, so '->>' releases that before taking over.

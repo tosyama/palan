@@ -1,0 +1,12 @@
+type P { int64 x; };
+type H { @P p; };
+H h; P y;
+@y -> h.p;
+@H r = @h;
+int64 i = 0;
+int64 n;
+while i < 2 {
+    r.p.x -> n;
+    { P x; @x -> h.p; }
+    i + 1 -> i;
+}

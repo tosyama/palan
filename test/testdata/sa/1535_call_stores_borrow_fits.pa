@@ -1,0 +1,16 @@
+type P { int64 x; };
+type Q { int64 y; };
+type H { @P p; @Q q; };
+func keep(@!H h, @P p) { p -> h.p; }
+H h;
+// A borrow of another type cannot be stored in 'h.q'.
+{ P s; keep(@!h, @s); }
+int64 a = h.q.y;
+P live;
+H h2;
+keep(@!h2, @live);
+int64 b = h2.p.x;
+// push is followed exactly: the element is where 'live' is.
+[+]@P v;
+v.push(@live);
+int64 c = v[0].x;

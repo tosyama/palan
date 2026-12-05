@@ -1,3 +1,13 @@
+palan (0.3.2-1) noble; urgency=medium
+
+  * Follow what a call keeps and empties, and what is below a global.
+  * Borrows that are never NULL ('@&T'), and array literals of borrows.
+  * Build position-independent executables.
+  * Report a missing ';' when the error is in the middle of the next line.
+  * Fix a third integer parameter overwritten by a division.
+
+ -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Fri, 04 Dec 2026 11:41:43 +0000
+
 palan (0.3.1-1) noble; urgency=medium
 
   * Check borrow lifetimes and uses of given-away fields and elements.

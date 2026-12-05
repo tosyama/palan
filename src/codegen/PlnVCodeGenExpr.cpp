@@ -50,7 +50,8 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         case ExprKind::FuncRef: {
             auto& e = static_cast<const FuncRefExpr&>(expr);
             VReg r = allocVReg();
-            func.instrs.push_back(LeaLabel{r, VRegType::Ptr64, e.name});
+            if (e.isC) func.instrs.push_back(LoadGotAddr{r, e.name});
+            else       func.instrs.push_back(LeaLabel{r, VRegType::Ptr64, e.name});
             return r;
         }
         case ExprKind::IntLit: {

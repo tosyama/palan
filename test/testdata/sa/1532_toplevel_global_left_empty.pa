@@ -1,0 +1,15 @@
+cinclude <stdio.h>;
+type P { int64 x; };
+type S { P p; };
+global S g for read;
+global P h;
+func read() -> int64 { return g.p.x; }
+P q;
+g.p ->> q;
+read();
+P r;
+g.p ->> r;
+printf("\n");
+P t;
+h ->> t;
+read();

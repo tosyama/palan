@@ -1,0 +1,10 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type S { P p; };
+func take(@!S b, bool c) -> int64 {
+	P q;
+	b.p ->> q;
+	if c { return 1; }
+	q ->> b.p;
+	return 0;
+}

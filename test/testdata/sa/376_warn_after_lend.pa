@@ -1,9 +1,0 @@
-cinclude <stddef.h>;
-type P { int64 x; };
-func use(@P p) { }
-type S { P p; };
-func g(&P p) { }
-func l(@!S s) { }
-S s;
-l(@!s);
-g(s.p);

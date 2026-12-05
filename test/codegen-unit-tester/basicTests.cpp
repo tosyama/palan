@@ -404,6 +404,34 @@ TEST(regalloc, value_spilled_across_intervening_callsys) {
     EXPECT_NE(r.regMap.at(0).base, "%rdi");
 }
 
+// The 3rd param arrives in %rdx, which the Div overwrites: it is moved out
+// when used after the Div, and stays when the Div is its last use.
+TEST(regalloc, param_in_rdx_across_divmod) {
+    static const VRegType I64 = VRegType::Int64;
+    VFunc after;
+    after.params = {{0, I64}, {1, I64}, {2, I64}};
+    after.instrs.push_back(Div{3, 0, 1, I64});
+    after.instrs.push_back(Add{4, 3, 2, I64});
+    after.instrs.push_back(RetPln{{4}, {I64}});
+
+    auto r = allocateRegisters(after, x86Phys);
+
+    EXPECT_NE(r.regMap.at(2).base, "%rdx");
+    ASSERT_EQ(r.paramCopies.size(), 1u);
+    EXPECT_EQ(r.paramCopies[0].srcArgReg, "%rdx");
+
+    VFunc divisor;
+    divisor.params = {{0, I64}, {1, I64}, {2, I64}};
+    divisor.instrs.push_back(Div{3, 0, 2, I64});
+    divisor.instrs.push_back(Add{4, 3, 1, I64});
+    divisor.instrs.push_back(RetPln{{4}, {I64}});
+
+    r = allocateRegisters(divisor, x86Phys);
+
+    EXPECT_EQ(r.regMap.at(2).base, "%rdx");
+    EXPECT_TRUE(r.paramCopies.empty());
+}
+
 // -------- Float values in XMM registers --------
 
 static const PhysRegs fltPhys = {

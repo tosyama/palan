@@ -1,0 +1,5 @@
+type P { int64 x; };
+type S { [+]@P vs; };
+[+]@P v; [+]@P w; S s; [+][2]@P a;
+{ P x; v.push(@x); @!w -> push(@x); s.vs.push(@x); [2]@P r; @x -> r[0]; a.push(r); }
+int64 n = v[0].x + w[0].x + s.vs[0].x + a[0][0].x;

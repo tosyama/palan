@@ -437,10 +437,10 @@ inline bool namesArrStorage(const json& v)
 }
 inline bool returnsBorrow(const json& call)
 {
-	bool retBorrow = call.contains("value-type") && isPtrBorrow(call["value-type"]);
+	bool retBorrow = call.contains("value-type") && isBorrowValue(call["value-type"]);
 	if (call.contains("value-types"))
 		for (auto& t : call["value-types"])
-			retBorrow = retBorrow || isPtrBorrow(t);
+			retBorrow = retBorrow || isBorrowValue(t);
 	return retBorrow;
 }
 // An assignment node: a statement, or the value of another assignment or of a
@@ -741,7 +741,10 @@ inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (t.value("guaranteed", false)) {
 		json unmarked = t;
 		unmarked.erase("guaranteed");
-		return "&" + typeDisplayName(unmarked);
+		string shown = typeDisplayName(unmarked);
+		if (t.value("type-kind", "") != "pntr") return "&" + shown;
+		size_t perm = shown.rfind("@!", 0) == 0 ? 2 : 1;
+		return shown.insert(perm, "&");
 	}
 	const string kind = t["type-kind"].get<string>();
 	if (kind == "prim") {

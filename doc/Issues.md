@@ -4,57 +4,59 @@ Open issues and topics for future consideration.
 
 ---
 
-## 1. What a Call or a Stored Borrow Does Is Not Followed
+## 1. A C Function Keeping a Borrow Where No Argument Shows It
 
-**Summary:** palan-sa follows a field or element given away by its path, and a borrow to the storage it points into (v0.3.1; PalanReference.md, Using a Variable After It Is Given Away and Borrow Lifetimes). A caller sees only a function's declaration, though, which says what the function returns (`-> a`) but not where it stores what it is given or what it empties through a borrow. So two kinds of use go undetected.
-
-A function keeping a borrow argument in another argument's field or in a global leaves the caller's copy unchecked; a C function keeping a pointer it is given (a callback's user data), and a borrow stored as a dictionary's value, are the same:
+**Summary:** palan-sa takes a call given `@!h` to possibly store in `h` a borrow given to the same call, and any call to possibly store one in a global (v0.3.2; PalanReference.md, Borrow Lifetimes). A C function may also keep a pointer in its own storage, a library's internal state or a handle's user data, which no argument and no global of the program shows, and give it back later, to a callback or from another call. Such a borrow is not followed, so a use of it after what it points into is freed is not detected:
 
 ```
-type P { int64 x; };
-type H { @P p; };
-func keep(@!H h, @P p) { p -> h.p; }
-
-H h;
+cinclude <uv.h>;
 {
-    P s;
-    keep(@!h, @s);
+    Conn c;
+    uv_handle_set_data(@!handle, @c);   // the library keeps a pointer to c
 }
-printf("%ld\n", h.p.x);   // s is freed; not detected
+// a callback reading uv_handle_get_data(handle) reaches freed c; not detected
 ```
 
-What is below `v` is not followed after `@!v` is given to a call, nor at all once a writable borrow of `v` is stored, since either may fill it; nor what is below a global:
-
-```
-S s;
-@!S b = @!s;
-s.p ->> q;
-s.p.x -> n;     // s.p is NULL; not detected
-```
-
-Following either needs a declaration to say what a function does with a borrow it is given, as `-> a` does for what it returns.
+Following it needs a C function's declaration to say what it keeps, which a C header does not.
 
 ---
 
-## 2. No Position-Independent Executables
-
-**Summary:** The build manager links with `ld` directly and palan-codegen supplies `_start` and the glue to libc (see SpecAndDesign.md §3.5), producing an executable at a fixed address. A position-independent executable (PIE), which distributions build by default for address-space layout randomization, would need `ld -pie` and code that reaches libc's functions and globals through the PLT and GOT, which palan-codegen does not emit.
-
----
-
-## 3. Case Mapping and Normalization
+## 2. Case Mapping and Normalization
 
 **Summary:** `std/utf8` compares and searches by bytes, so `"é"` as one code point and as `e` with a combining accent differ, and it has no conversion to upper or lower case. Both need Unicode's data (and case mapping, in part, the language of the text), as grapheme clusters (v0.2.7) do; the tables would be generated as theirs are.
 
 ---
 
-## 4. A Borrow of a Sized Array as an Element or Pointee
+## 3. A Borrow of a Sized Array as an Element or Pointee
 
 **Summary:** `[2]@[3]int32`, `[+]@[3]int32` and `@@[3]int32` are compile errors, while `@[]T`, `@[+]T` and `@[""]T` can be an element or what a pointer points to. palan-sa types a row of a borrowed array (`@[2][3]T`) and a borrow held as an element (`@[2]@[3]T`) the same way, so it would copy the contents where the element should be bound again, and replace the element's own permission by the outer borrow's. Supporting it needs the two told apart in the type, and every place that takes a level of an array for owned rows to be revisited.
 
 ---
 
-## 5. `&` on a Borrow
+## 4. What Is Given Where `@&T` Is Required Is Not Always Checked
 
-**Summary:** `&` marks an owned value that is never NULL where it can be seen (v0.3.1), but a borrow (`@T`) may always be NULL, and reading through a NULL borrow is not checked. `@&T`, a borrow that is never NULL, would use the same mark: a C function's pointers would stay `@T`, and only giving one where `@&T` is required would need a `NULL` comparison or a cast.
+**Summary:** A borrow given where `@&T` (a borrow that is never NULL, v0.3.2) is required must be known to hold a value, or it is a warning (`maybe_empty`). palan-sa knows this from the borrow's written type and from what the code shows, but two kinds of borrow carry neither, so one that may be NULL is given without a warning: a global's borrow used inside a function, whose written type the function does not see, and a C struct's pointer field.
 
+```
+type G { @P p; };
+global G g for use;
+func need(@&P p) { }
+func use() { need(g.p); }   // g.p may be NULL; no warning
+```
+
+Checking them needs a global's written type carried into the functions that see it, and a C struct's pointer fields taken as `@T`.
+
+---
+
+## 5. A Read at an Index Known Only at Run Time Does Not See the Elements' Borrows
+
+**Summary:** palan-sa follows a borrow stored at a constant index (`@x -> b[0]`) by that element's path. A read at an index known only at run time (`b[i]`), or a `for` over the array, reads any element, but sees only what holds for the array as a whole, so reading a borrow whose storage was freed is not detected:
+
+```
+[2]@P b; int64 i = 0;
+{ P x; @x -> b[0]; }
+@P q = b[i];                         // may be b[0], pointing into freed x; not detected
+for copy r in @b { int64 n = r.x; }  // not detected either
+```
+
+Detecting it needs such a read to take the records of the elements below as candidates, as a store at such an index adds to them.

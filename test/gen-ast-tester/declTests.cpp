@@ -1430,6 +1430,31 @@ TEST(gen_ast, guaranteed_type) {
 	EXPECT_EQ(f["ret-type"], p);
 }
 
+// '@&' marks the borrow's own node, not the type it points to.
+TEST(gen_ast, borrow_guaranteed_type) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/180_borrow_guaranteed.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json ast = json::parse(output)["ast"];
+	const json& stmts = ast["statements"];
+	ASSERT_EQ(stmts.size(), 3);
+
+	const json p = json::parse(R"({"type-kind": "pntr", "mutable": false, "guaranteed": true,
+		"base-type": {"type-kind": "prim", "type-name": "P"}})");
+	json wp = p;
+	wp["mutable"] = true;
+	const json& fields = stmts[1]["fields"];
+	EXPECT_EQ(fields[0]["var-type"], p);
+	EXPECT_EQ(fields[1]["var-type"]["base-type"], wp);
+	EXPECT_FALSE(fields[1]["var-type"].contains("guaranteed"));
+	EXPECT_EQ(stmts[2]["vars"][0]["var-type"], p);
+
+	const json& f = ast["functions"][0];
+	EXPECT_EQ(f["parameters"][0]["var-type"], p);
+	EXPECT_EQ(f["ret-type"], wp);
+	EXPECT_EQ(f["block"]["body"][0]["values"][0]["target-type"], wp);
+}
+
 // A return written as a parameter's name returns that parameter, before any type of the name.
 TEST(gen_ast, ret_param) {
 	cleanTestEnv();

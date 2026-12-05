@@ -1,0 +1,11 @@
+type P { int64 x; };
+type H { @P p; };
+global H g for f!;
+func keep(@!H h, @P p) { }
+func ret(@P q) -> @P r = q { }
+func f(@P q) {
+	return;
+	keep(g, q);
+	@P r = q;
+	q -> r;
+}

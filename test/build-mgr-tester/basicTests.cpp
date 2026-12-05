@@ -4,6 +4,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #include <gtest/gtest.h>
+#include <fstream>
 #include "../test-base/testBase.h"
 #include "buildMgrTestUtil.h"
 
@@ -25,6 +26,16 @@ TEST(build_mgr, code_point_literal) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/404_code_point_literal.pa");
 	ASSERT_EQ(output, "233 128512 8364\n\xE2\x82\xAC\xC3\xA9 3\n");
+}
+
+TEST(build_mgr, pie) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan -o out/hello ../test/testdata/build-mgr/001_helloworld.pa"), "");
+	ifstream f("out/hello", ios::binary);
+	unsigned char hdr[18] = {};
+	f.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+	EXPECT_EQ(hdr[16] | hdr[17] << 8, 3);	// e_type ET_DYN
+	EXPECT_EQ(execTestCommand("out/hello"), "Hello World!\n");
 }
 
 TEST(build_mgr, explicit_target) {
@@ -428,6 +439,14 @@ TEST(build_mgr, divmod_width_sign)
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/199_divmod_width_sign.pa");
 	ASSERT_EQ(output, "-3 -1 -128 0\n-4285 -5\n-666666666 -2\n-1285714285714285714 -2\n"
 	                  "35 5 9285 5\n571428571 3\n1844674407370955160 0\n-128 500000000\n");
+}
+
+TEST(build_mgr, divmod_param_rdx)
+{
+	// The 3rd integer param arrives in %rdx, which every Div/Mod overwrites.
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/492_divmod_param_rdx.pa");
+	ASSERT_EQ(output, "103 101 97 99 97\n103 101 103 101\n40 309\n");
 }
 
 TEST(build_mgr, pln_float_call)

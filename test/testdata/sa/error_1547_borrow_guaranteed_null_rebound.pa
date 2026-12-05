@@ -1,0 +1,5 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+P x;
+@&P p = @x;
+NULL -> p;

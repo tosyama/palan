@@ -315,9 +315,21 @@ class PlnSemanticAnalyzer {
 		bool within = false;
 		auto operator<=>(const Origin&) const = default;
 	};
+	// What a call's arguments give: by argument, what the borrows it gives may
+	// point into; and each argument pointing into storage, with the type
+	// pointed to, which a writable one lets the callee store a borrow in.
+	struct CallArgOrigins {
+		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; json arg; json borrowType; };
+		vector<set<Origin>> byArg;
+		vector<Pointing> pointing;
+	};
+	// An argument pointing into storage, as what a borrow from the call may
+	// point into: the types it reaches, and the origins that borrow takes.
+	struct BorrowSource { set<string> reach; set<Origin> candidates; };
 	// `origins`: by the path of what holds borrows (a borrow, or a struct or
 	// array holding them), the origins of those borrows. A record holds for
-	// the paths below it in its own storage. `originsSince`: the loop entry
+	// the paths below it in its own storage, but for those below a record of
+	// their own, which was stored after it. `originsSince`: the loop entry
 	// count when each record was set, as GivenState::since.
 	struct GivenFlow {
 		map<string, GivenState> paths; bool reachable = true; map<string, set<Origin>> origins;
@@ -336,16 +348,20 @@ class PlnSemanticAnalyzer {
 		// A first use of a borrow reaching the head, with the origins it took from this
 		// iteration, which a later one has too.
 		// `range`: what a 'for' reads its elements from, at the head of each iteration.
-		struct BorrowUse { GivenUse use; string shown; set<Origin> fromIteration; bool whole; bool range = false; };
+		// `through`: the storage reached through a borrow, as storagePathsOf gives it.
+		struct BorrowUse {
+			GivenUse use; string shown; set<Origin> fromIteration; bool whole; bool range = false;
+			vector<pair<string, bool>> through;
+		};
 		map<string, BorrowUse> exposedBorrow;
 	};
 	// A path given away, filled, or lent writable to a call, which may fill
 	// what is below it. `maybe`: a fill with a value that may be empty, or a
-	// lend after which what is below may be; `weakens`: the lend is without
-	// the '&' of elements below.
+	// lend after which what is below may be (a write through a borrow to one
+	// of several storages).
 	struct GivenEvent {
 		enum class Kind { Give, Fill, Lend } kind; string path; string shown; bool guaranteed = false;
-		bool maybe = false, weakens = false;
+		bool maybe = false;
 	};
 	struct GivenPath { string key; string shown; };
 	struct GivenTracking {
@@ -354,13 +370,15 @@ class PlnSemanticAnalyzer {
 		// Applied when the statement ends: the same statement may be analyzed
 		// twice (pending-alias), and the arguments after `x>>` may borrow x.
 		vector<GivenEvent> pending;
-		// Variables a writable borrow of has been stored from: what is below
-		// them may be filled through it, unseen.
-		set<string> untracked;
 		// Local variables' types as written and resolved, which alone keep
 		// the '&' marks, and what the caller sees when the function returns.
 		map<string, json> written;
 		vector<string> seenAtExit;
+		// What the caller lent, and the globals the function sees: they are
+		// taken as filled when the function returns, or the top level ends.
+		vector<string> lentAtExit;
+		// The globals the function sees, followed as a borrow parameter is.
+		set<string> globals;
 		// What declareVar records of a variable about to be declared: whether
 		// it, and what is below it, may be empty.
 		map<string, pair<bool, bool>> declaredMaybe;
@@ -504,13 +522,29 @@ class PlnSemanticAnalyzer {
 	bool        mayBeEmpty(const json& location);
 	bool        valueMayBeEmpty(const json& value);
 	void        checkGuaranteedGiven(const json& written, const json& value, const json& locNode);
+	const json* heldGuaranteedBorrow(const json& written, set<string>& seen) const;
+	void        requireNoGuaranteedBorrow(const json& locNode, const string& name, const json& written) const;
+	void        checkBuiltinElems(const string& name, const json& args, const json& locNode);
+	void        noteBorrowRebound(const json& target, const json& value, const json& locNode);
 	bool        weakensGuarantee(const json& from, const json& to) const;
 	void        checkHolderFilled(const json& location);
 	void        checkSeenFilled(const string& path, const json& locNode);
-	void        checkFilledAtExit(const json& locNode);
+	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
+	void        noteCallReadsGlobals(const json& locNode);
+	void        noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing);
+	void        notePushedOrigins(const json& args, const json& saArgs, const json& elemType);
+	vector<BorrowSource> borrowSources(const vector<CallArgOrigins::Pointing>& pointing) const;
+	static bool reachesPointee(const BorrowSource& source, const json& pointee);
+	static vector<string> storagePaths(const set<Origin>& storages);
+	void        borrowSlots(const json& vt, const string& at, vector<pair<string, json>>& out, set<string>& open) const;
+	void        reachableTypes(const json& vt, set<string>& out, set<string>& seen) const;
+	void        addOrigins(const string& path, const set<Origin>& origins);
+	const GivenState* givenAtOrBelow(const string& path) const;
 	int         givenSince(const string& path, bool below) const;
 	json        writtenTypeAt(const json& location) const;
-	optional<GivenPath> givenPath(const json& location, bool untracked = false);
+	optional<GivenPath> givenPath(const json& location, bool asStorage = false);
+	static optional<string> exactStorage(const set<Origin>& origins);
+	void        noteGivenThrough(GivenEvent::Kind kind, const set<Origin>& origins, const string& shown);
 	bool        mayHoldBorrow(const json& vt) const;
 	static set<Origin> resultOrigins(const json& sa, bool copied = false);
 	static set<Origin> keptOrigins(const json& call);
@@ -519,14 +553,19 @@ class PlnSemanticAnalyzer {
 	void        checkAliasedArgs(const json& locNode, const vector<json>& argAsts, const json& saArgs,
 	                             const vector<set<Origin>>& argOrigins);
 	void        keepResultOrigins(json& call, const json& params, const string& retParam,
-	                              const vector<set<Origin>>& argOrigins) const;
+	                              const CallArgOrigins& argOrigins) const;
 	set<Origin> originsOf(const json& ast, const json* sa, bool copied = false);
 	set<Origin> storageOrigins(const json& location);
 	set<Origin> valueOrigins(const json& location, bool copied = false);
 	set<Origin> originsAt(const string& path) const;
 	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
+	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key);
+	void        storeOrigins(const json& target, const string& key, const set<Origin>& origins);
+	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
+	                                  bool below);
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
 	void        checkNotFreed(const json& location, const json& vt, bool whole);
+	void        checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType, bool writable);
 	void        judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,
 	                       const set<string>& allowed, bool range = false);
 	void        endOrigins(const function<bool(const Origin&)>& ends);
@@ -544,13 +583,12 @@ class PlnSemanticAnalyzer {
 	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType);
 	void        setOrigins(const string& path, set<Origin> origins);
 	bool        holdsTempBorrow(const json& sa);
-	optional<string> givenIndexStep(const json& index, string& shown);
+	string givenIndexStep(const json& index, string& shown);
 	void        noteGiven(GivenEvent::Kind kind, const json& location);
 	void        noteVarWritten(GivenFlow& flow, const string& name);
 	void        forgetGivenPaths(const string& name);
 	void        noteStoreTarget(const json& stmt, const json& target);
 	void        noteNonNull(const json& cond, bool whenTrue);
-	void        untrackWritableTargets(const json& saValue);
 	void        applyPendingGiven();
 	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
 	void        enterGivenLoop(vector<string> steps = {}, string forIndex = "");
@@ -574,6 +612,7 @@ class PlnSemanticAnalyzer {
 	json        resolveQualifiedGlobals(const json& node) const;
 	void        sa_global_permit(const json& stmt);
 	void        declarePermittedGlobals(const string& funcName, const json& funcDef);
+	void        followGlobal(const string& name);
 	void        emitInitFunc();
 	bool        isLocalVar(const string& name) const;
 	bool        isOwnedVar(const string& name) const;
@@ -748,8 +787,8 @@ class PlnSemanticAnalyzer {
 	json tappleCallExpr(const json& stmt);
 	// Analyze a call's argument list against the callee's parameter list.
 	json saCallArgs(const json& locNode, const json& args, const json& funcParams,
-	                bool isCFunc, const string& funcName, const json* writtenParams = nullptr,
-	                vector<set<Origin>>* argOrigins = nullptr);
+	                bool isCFunc, const string& funcName, const json* writtenParams,
+	                CallArgOrigins& argOrigins);
 	bool takesExpectedType(const json& expr);
 	json knownValueType(const json& expr);
 	vector<CallArg> analyzeCallArgs(const json& args);
@@ -763,8 +802,8 @@ class PlnSemanticAnalyzer {
 	void checkSpreadPlace(const json& locNode, const json& args, const json& funcParams, const string& funcName);
 	json spreadArrayArg(const json& locNode, CallArg& ca, const json& elemVT, json& count);
 	json bindCallArgs(const json& locNode, vector<CallArg>& args, const json& funcParams,
-	                  bool isCFunc, const string& funcName, const json* writtenParams = nullptr,
-	                  vector<set<Origin>>* argOrigins = nullptr);
+	                  bool isCFunc, const string& funcName, const json* writtenParams,
+	                  CallArgOrigins& argOrigins);
 	[[noreturn]] void reportDiag(const json& locNode, const SaDiag& diag) const;
 	optional<SaDiag> ptrPermissionMismatch(const json& from, const json& to);
 	void checkPtrPermission(const json& locNode, const json& from, const json& to);
@@ -809,7 +848,8 @@ class PlnSemanticAnalyzer {
 	json structInitStmt(const string& name, const json& type);
 	json returnIntoSlot(const json& stmt, json& ret, const string& returned);
 	json heapStructRet(json value, json& pre);
-	json sa_arr_lit_var_decl(const json& stmt, VarStorage storage);   // single var; returns array of statements
+	json sa_arr_lit_var_decl(const json& stmt, VarStorage storage);
+	void noteLitOrigins(const string& path, const json& lit, const json& vt);   // single var; returns array of statements
 	json sa_arr_copy_var_decl(const json& stmt, VarStorage storage);  // single var; returns array of statements
 	json sa_struct_lit_var_decl(const json& stmt, VarStorage storage); // single var; returns array of statements
 	json sa_dict_lit_var_decl(const json& stmt, VarStorage storage);   // single var; returns array of statements
@@ -832,7 +872,9 @@ class PlnSemanticAnalyzer {
 	// A level of a `[+]T` or a `[""]T` has no size, but its type; a dictionary's
 	// literal gives its values under keys.
 	struct ArrLitLevel { int64_t size; json varr; json dict; };
-	struct ArrLitShape { vector<ArrLitLevel> levels; json leaf; const StructDef* structDef; };
+	// writtenLeaf: the leaf as written, with its '&', where the target's is known.
+	struct ArrLitShape { vector<ArrLitLevel> levels; json leaf; const StructDef* structDef; json writtenLeaf; };
+	static json writtenLeafOf(json written);
 	// varrTop: saType itself may be a `[+]T` or a `[""]T`, the first level.
 	ArrLitShape arrLitShape(const json& locNode, const string& name, const json& saType, bool varrTop = false);
 	json sa_arr_lit_values(const json& lit, const ArrLitShape& shape, const string& name, size_t depth = 0);
@@ -988,7 +1030,7 @@ class PlnSemanticAnalyzer {
 	                            const json& dstType);
 	json  sa_call_borrow_arg(const json& arg);
 	json  borrowExpiring(json saArg, bool isMutable);
-	json  sa_lit_arg(const json& arg, const json* paramVT, const string& paramName,
+	json  sa_lit_arg(const json& arg, const json* paramVT, const json& writtenParam, const string& paramName,
 	                 const string& funcName, json& argAst, json& body, json& release);
 	json  bindCallTemp(json saArg);
 	void  checkBorrowSource(const json& locNode, const json& saValue, const json& dstType);

@@ -451,7 +451,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_ArrLitElemType:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "array '" + arg1 + "' cannot be given an array literal: only numeric and struct element types are supported.";
+			return "array '" + arg1 + "' cannot be given an array literal: only numeric, struct and borrow element types are supported.";
 
 		case E_ArrLitRowSizeMismatch:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1207,8 +1207,9 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_GuaranteedNotOwned:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "': '&' marks an owned struct, array or union; it cannot mark a primitive, an enum, "
-			       "a borrow, a value laid out in place, or an array a function does not own.";
+			return "'" + arg1 + "': '&' marks an owned struct, array or union, or a borrow written '@&T'; it cannot mark "
+			       "a primitive, an enum, a name a borrow points to, a value laid out in place, or an array a function "
+			       "does not own.";
 
 		case E_GuaranteedCastTarget:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1221,8 +1222,8 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_UnknownWarningKind:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "unknown warning kind '" + arg1 + "' in '#allow': the kinds are maybe_empty, maybe_freed "
-			       "and aliased_arg.";
+			return "unknown warning kind '" + arg1 + "' in '#allow': the kinds are maybe_empty, maybe_freed, "
+			       "aliased_arg and left_empty.";
 
 		case E_RetParamVariadic:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1286,6 +1287,34 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case W_MaybeEmptyLent:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' was lent as '@!' without its elements' '&', so they may be NULL here.";
+
+		case W_LeftEmpty:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' was given away and is not filled again before the function returns; "
+			       "the caller takes it as filled.";
+
+		case W_LeftEmptyAtCall:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' was given away and is not filled again before the call, which may read it.";
+
+		case W_LeftEmptyAtEnd:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' was given away and is not filled again at the end of the top-level statements; "
+			       "a function run at exit may read it.";
+
+		case E_NullToGuaranteedBorrow:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "NULL is given where '" + arg1 + "' requires a value.";
+
+		case E_GuaranteedBorrowNoInit:
+			BOOST_ASSERT(arg2 != "\x01");
+			return "'" + arg1 + "' needs an initializer: it holds a '" + arg2 + "', which has nothing to point to "
+			       "until it is given one.";
+
+		case E_ResizeGuaranteedBorrow:
+			BOOST_ASSERT(arg2 != "\x01");
+			return "cannot resize '" + arg1 + "': its new elements would hold a '" + arg2 + "' with nothing to "
+			       "point to; add them with 'push'.";
 
 		case E_GuaranteedMaybeGiven:
 			BOOST_ASSERT(arg1 != "\x01");

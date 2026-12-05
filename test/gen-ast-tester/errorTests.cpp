@@ -425,12 +425,12 @@ TEST(gen_ast_error, invalid_code_point_escape) {
 }
 
 TEST(gen_ast_error, misplaced_guaranteed) {
-	const string rule = ": error: '&' marks an owned struct, array or union, and cannot be written with '$', '@', '@!' or another '&'.";
+	const string rule = ": error: '&' marks an owned struct, array or union, or a borrow written '@&T', and cannot be written with '$', before '@' or '@!', or twice.";
 	const pair<string, string> cases[] = {
 		{"error_040_guaranteed_embed.pa", ":2:1" + rule},
 		{"error_041_guaranteed_embed_elem.pa", ":2:4" + rule},
 		{"error_042_embed_guaranteed.pa", ":2:1" + rule},
-		{"error_043_borrow_guaranteed.pa", ":2:1" + rule},
+		{"error_043_guaranteed_of_guaranteed_borrow.pa", ":2:1" + rule},
 		{"error_044_guaranteed_borrow.pa", ":2:1" + rule},
 		{"error_045_guaranteed_twice.pa", ":2:1" + rule},
 	};
@@ -604,6 +604,9 @@ TEST(gen_ast_error, missing_semicolon) {
 		{"import \"a.pa\"\nint32 x;\n", ":1:14: "},
 		{"type E enum { A, B }\nint32 x;\n", ":1:21: "},
 		{"int32 a = 1\nlink \"m\";\n", ":1:12: "},	// the next statement is an error of its own
+		// The next line parses on as the previous statement's for a while: here 'printf' as what it links.
+		{"cinclude <stdio.h>\nprintf(\"Hello\\n\");\n", ":1:19: "},
+		{"type X { int32 a\n\tint32 b; };\n", ":1:17: "},
 	};
 	for (auto& [src, location] : missing) {
 		cleanTestEnv();
@@ -612,17 +615,17 @@ TEST(gen_ast_error, missing_semicolon) {
 		EXPECT_NE(out.find("m.pa" + location + "error: missing ';'."), string::npos) << src << out;
 	}
 
-	// The token is on the same line, or inserting ';' does not get past it: the message stays.
+	// Inserting ';' before the line the error is on does not get past it: the message stays.
 	const pair<string, string> others[] = {
 		{"int32 a, b;\na -> b a;\n", ":2:8: error: syntax error, unexpected identifier"},
 		{"type X { int32 a };\n", ":1:18: error: syntax error, unexpected '}'"},
 		{"int32 a = 1\n);\n", ":2:1: error: syntax error, unexpected ')'"},
-		{"type X { int32 a\n\tint32 b; };\n", ":2:8: error: syntax error, unexpected identifier"},
 		{"int32 a = 1 );\n", ":1:13: error: syntax error, unexpected ')'"},
 		{"f(1 2);\n", ":1:5: error: syntax error, unexpected integer"},
 		{"type X { int32 a\n\tfunc f(); };\n", ":2:2: error: syntax error, unexpected func"},
 		{"int32 a = 1;\n);\n", ":2:1: error: syntax error, unexpected ')'"},
 		{"type X { int32 a\n", ":2:1: error: syntax error, unexpected end of file"},
+		{"f(a,\n b c);\n", ":2:4: error: syntax error, unexpected identifier"},
 	};
 	for (auto& [src, expected] : others) {
 		cleanTestEnv();

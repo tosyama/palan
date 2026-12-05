@@ -1127,7 +1127,7 @@ TEST(sa_error, lit_arg)
 		{"error_499_dict_lit_arr_arg.pa", ":2:5: error: parameter 'a' of type '@[3]int32' cannot take a '{name: value}' literal: only a struct or dictionary parameter can."},
 		{"error_500_lit_arg_c_func.pa", ":2:10: error: a literal cannot be passed to C function 'memset': only a by-value struct parameter takes one."},
 		{"error_501_lit_arg_unsized.pa", ":2:5: error: parameter 'a' of type '[?]int32' cannot take an array literal: only a struct or fixed-size array parameter can."},
-		{"error_502_lit_arg_ptr_slot.pa", ":4:5: error: array 'a' cannot be given an array literal: only numeric and struct element types are supported."},
+		{"error_502_lit_arg_ptr_slot.pa", ":4:6: error: the array literal's dimensions do not match array 'a'."},
 		{"error_503_lit_borrow_not_arg.pa", ":3:9: error: an array literal can only be used as"},
 		{"error_505_lit_arg_read_only.pa", ":4:1: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_614_arr_lit_scalar_param.pa", ":2:4: error: parameter 'a' of type 'int32' cannot take an array literal: only a struct or fixed-size array parameter can."},
@@ -1491,6 +1491,9 @@ TEST(sa_error, import_global)
 		{"error_1082_export_global_run_size.pa", ":2:1: error: the sizes of exported global 'a' must be constants "
 		 "or its array literal's: an importer cannot know them otherwise."},
 		{"error_1083_import_hidden_global.pa", ":2:1: error: Undefined variable 'hidden'."},
+		// What is given away is followed in an imported global, as in the module's own.
+		{"error_1530_imported_global_given.pa", ":4:17: error: 'G.log' was given away and is NULL here"},
+		{"error_1531_global_imported_in_func_given.pa", ":5:14: error: 'log' was given away and is NULL here"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1716,8 +1719,9 @@ TEST(sa_error, union) {
 }
 
 TEST(sa_error, guaranteed) {
-	const string guaranteedRule = "': '&' marks an owned struct, array or union; it cannot mark a primitive, "
-		"an enum, a borrow, a value laid out in place, or an array a function does not own.";
+	const string guaranteedRule = "': '&' marks an owned struct, array or union, or a borrow written '@&T'; it "
+		"cannot mark a primitive, an enum, a name a borrow points to, a value laid out in place, or an array a "
+		"function does not own.";
 	const pair<string, string> cases[] = {
 		{"error_1446_guaranteed_prim.pa", ":2:1: error: '&int32" + guaranteedRule},
 		{"error_1447_guaranteed_enum.pa", ":2:1: error: '&E" + guaranteedRule},
@@ -1731,6 +1735,37 @@ TEST(sa_error, guaranteed) {
 		{"error_1452_guaranteed_cast.pa", ":3:7: error: cannot cast to '&P': '&' marks what holds a value, not a value."},
 		// A call cannot tell them apart: no value carries '&'.
 		{"error_1453_guaranteed_overload.pa", ":3:1: error: Function 'f' is already defined."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa_error, borrow_guaranteed) {
+	const string noInit = "' needs an initializer: it holds a '@&P', which has nothing to point to until it is given one.";
+	const string null = "error: NULL is given where '@&P' requires a value.";
+	const pair<string, string> cases[] = {
+		{"error_1542_borrow_guaranteed_no_init.pa", ":4:1: error: 'p" + noInit},
+		{"error_1543_borrow_guaranteed_struct_no_init.pa", ":4:1: error: 'n" + noInit},
+		{"error_1544_borrow_guaranteed_arr_no_init.pa", ":5:1: error: 'a" + noInit},
+		{"error_1545_borrow_guaranteed_ret_no_init.pa", ":3:1: error: 'r" + noInit},
+		{"error_1546_borrow_guaranteed_null_init.pa", ":3:9: " + null},
+		{"error_1547_borrow_guaranteed_null_rebound.pa", ":5:1: " + null},
+		{"error_1548_borrow_guaranteed_null_arg.pa", ":4:3: " + null},
+		{"error_1549_borrow_guaranteed_null_return.pa", ":3:26: " + null},
+		{"error_1550_borrow_guaranteed_null_struct_lit.pa", ":4:11: " + null},
+		{"error_1551_borrow_guaranteed_null_arr_lit.pa", ":4:17: " + null},
+		{"error_1552_borrow_guaranteed_null_field_init.pa", ":3:18: " + null},
+		{"error_1553_borrow_guaranteed_null_push.pa", ":4:8: " + null},
+		{"error_1554_borrow_guaranteed_resize.pa", ":5:17: error: cannot resize 'ns': its new elements would hold "
+			"a '@&P' with nothing to point to; add them with 'push'."},
+		{"error_1555_borrow_guaranteed_overload.pa", ":4:1: error: Function 'f' is already defined."},
+		{"error_1560_borrow_guaranteed_null_writable.pa", ":3:10: error: NULL is given where '@!&P' requires a value."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

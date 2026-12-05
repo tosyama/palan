@@ -3,7 +3,7 @@ cinclude <mcheck.h>;
 
 type word { [+]uint8 cs; };
 type words { [+]int64 lens; };
-type wordsit { @words w; int64 pos; [+]int64 seen; };
+type wordsit { @words w; int64 pos = 0; [+]int64 seen; };
 func iter(@words w) -> wordsit { wordsit r; w -> r.w; return r; }
 // Each element is a new struct, owned by the loop; one is returned even at the end.
 func next(@!wordsit it) -> bool ok, word e

@@ -1,6 +1,6 @@
 # Palan Language Reference
 
-**Version:** v0.3.1
+**Version:** v0.3.2
 
 Palan is a compiled systems programming language designed as a simpler, safer, and more enjoyable alternative to C. It targets developers who want low-level control and direct access to C libraries, without the sharp edges of C syntax. Palan code compiles to native x86-64 binaries via AT&T assembly, with no runtime overhead.
 
@@ -65,6 +65,7 @@ palan --clean                    # clean intermediate files
 ```
 
 The build manager (`palan`) orchestrates the full pipeline: parse → semantic analysis → code generation → assemble → link.
+The executable is position-independent (PIE).
 Options go before the source file; everything after it is passed to the program (see
 [Program Structure](#program-structure) for `args`). Without `-o`, the executable is built among
 the intermediate files under `~/.palan/work/`, not in the current directory.
@@ -883,6 +884,7 @@ A warning names its kind:
 | `maybe_empty` | a field or element that may have been given away is used, or a value that may be NULL is given where `&` requires one (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)) |
 | `maybe_freed` | a borrow is used whose storage may have been freed or moved (see [Borrow Lifetimes](#borrow-lifetimes)) |
 | `aliased_arg` | a call is given `@!v` and also a borrow of something inside `v` (see [Borrow Lifetimes](#borrow-lifetimes)) |
+| `left_empty` | a function returns with what is below a borrow parameter or a global given away, or calls with a global or what is below it given away, or the top-level statements end so (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away)) |
 
 No warning is given where the code shows the value is there: inside `if x != NULL { }`, in the
 `else` of `if x == NULL { }`, and after an `if x == NULL { }` that returns. Elsewhere,
@@ -1910,11 +1912,27 @@ len(@a);                     // 3
   a[j].x -> n;                         // warning: may be a[i] [maybe_empty]
   ```
 
-- What is below `v` is not checked after `@!v` is given to a call, nor at all once a writable borrow
-  of `v` is stored, since either may fill it. A global is not checked.
-- A field or element without `&` may be emptied through a borrow (`b.p ->> q` with `@!S b`), so
-  nothing is assumed of it across a call. One marked `&` is filled wherever it can be seen from
-  outside ([Guaranteed Values](#guaranteed-values-t)).
+- What is below `v` is taken as filled after `@!v` is given to a call. A borrow pointing into `v`
+  reaches the same `s.p` as `v` does: `b.p ->> q` with `@!S b = @!s` gives `s.p` away. Through a
+  borrow that may point into one of several (a call's result), what is below each is no longer
+  checked.
+- A function leaving what is below a borrow parameter given away when it returns is a warning
+  (`left_empty`), since its caller takes it as filled; one marked `&` is an error
+  ([Guaranteed Values](#guaranteed-values-t)).
+
+  ```palan
+  func take(@!S b) { P q; b.p ->> q; }   // warning: 'b.p' was given away ... [left_empty]
+  ```
+
+- In a function, a [global variable](#global-variables) is checked as a borrow parameter is, and
+  taken as filled where the function starts and after each call. Any call may read it, a C
+  function's too, by calling back a function given to it before, so what is below it given away
+  at a call is a warning (`left_empty`) as at a return. The top-level statements check the
+  module's globals, imported ones too, the same way. Only they can give a global away as a whole,
+  which a call does not fill again. Their end counts as a return, as a function run at exit
+  (`atexit`) may read a global; `#allow` before the last statement covers it. A signal handler or
+  another thread reading it is not checked: changing a global another flow of execution reads is
+  a data race, which the program must guard against itself.
 
 #### Guaranteed Values (`&T`)
 
@@ -1943,10 +1961,34 @@ type Node { &P head; [4]&P slots; [+]P rest; };   // head and every slot hold a 
   `if x != NULL { }`) is fine; any other (a parameter or return value without `&`, a field or
   element without `&` reached through a borrow or after a call) is a warning, `maybe_empty`. `&T`
   is always given where `T` is.
-- A writable borrow without the elements' `&` (`@![4]P` of `[4]&P`) may empty them, so they are
-  `maybe_empty` after it is given or stored; one with it (`@![4]&P`) keeps them filled.
-- `&` does not tell overloads apart: `f(P)` and `f(&P)` are one function. A `$T`, a primitive, an
-  enum or a borrow cannot be marked, nor a `[]T` parameter.
+- A writable borrow without the elements' `&` (`@![4]P` of `[4]&P`) stored may empty them, so they
+  are `maybe_empty` after it; one with it (`@![4]&P`) keeps them filled. Given to a call, it leaves
+  them filled, as any borrow parameter.
+- `&` does not tell overloads apart: `f(P)` and `f(&P)` are one function. A `$T`, a primitive or
+  an enum cannot be marked, nor a `[]T` parameter, nor a type through a [type alias](#type-aliases)
+  (`&B` with `type B = @P;`, or `@Q` with `type Q = &P;`).
+
+A borrow marked `&` (`@&T`, `@!&T`) is never NULL. It has nothing to point to until it is given
+one, so it is given where it is declared: a variable's initializer, a struct literal's field, an
+array literal's element.
+
+```palan
+type N { @&P p; int32 v; };
+@&P p = @x;
+N n = {p: @x, v: 1};
+[2]@&P a = [@x, @y];
+[+]@&P v;               // starts with no elements
+@P q = p;               // '@&P' is given wherever '@P' is
+```
+
+- A borrow given where `@&T` is required follows the same rule as an owned value: one known to be
+  `NULL` is an error; `@x`, one marked `@&` and one inside `if q != NULL { }` are fine; any other
+  (a `@T` parameter or field, a C function's result) is a warning, `maybe_empty`. `q as @&P` states
+  that it holds one, without a warning.
+- `resize` of an array of `@&T` elements, or of structs holding one, is an error, as the new
+  elements would have nothing to point to; `push` adds them instead.
+- A global's borrow used inside a function, and a C struct's field, are not yet checked when given
+  where `@&T` is required.
 
 #### Ownership Across C Functions
 
@@ -2394,8 +2436,8 @@ In a comma-separated declaration, each initializer belongs to its own variable:
 - A given dimension, or every size of the target of `->`, must be a compile-time constant that
   matches the literal's element or row count, and every row of a 2D literal must have the same length.
 - A string can be given for a `uint8` array or row (see [String literals](#2-lexical-rules)).
-- Only numeric (integer and float) and struct element types are supported. Arrays of pointers
-  and arrays of three or more dimensions cannot be initialized with a literal.
+- The elements may be numbers, structs or borrows (`[2]@P a = [@x, @y];`, `NULL` included).
+  Arrays of three or more dimensions cannot be initialized with a literal.
 - A `{name: value}` literal can only be used as a struct value (an element of an array literal, or
   a [struct literal](#struct-literals)).
 - Omitting only the inner dimension (`[2][]T`, `[2]$[]T`) is not supported.
@@ -3118,15 +3160,24 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
   union, or a struct owning one), as a copy may move or free what it held; and `->>` into it. A
   borrow of the storage itself (`@!v`) stays valid.
 - A temporary ends with its statement.
+- An array or dictionary literal's borrows are followed together: each element may point into
+  any of the storages they point into. A struct literal's fields are followed each on its own.
 - Giving storage away does not move it: after `v ->> w`, a borrow into `v` points into `w`. After
   `T b <<= p as T`, `p` points into `b`.
+- A borrow read or stored through a borrow of what holds it is followed into the holder: after
+  `@![2]@P r = @!e;`, `r[0]` points where `e[0]` does, and `@x -> r[0]` makes `e[0]` point into
+  `x`. When `r` may point into several storages, what each of them holds only may be there.
+- A call lent storage (`f(@h)`, or a borrow of it by name) may read the borrows it holds, so a
+  borrow there that has ended is an error, as copying `h` is. Lent writable (`@!h`), the call may
+  store another borrow there first, so it is `maybe_freed`.
 - `for` reads its range's elements at the start of each iteration, and a `[]T` given an array
   points to them, so changing the array ends them; changing one element does not.
 - A path that may or may not end the storage is a warning, `maybe_freed`: it ended on only some
   paths; a call was given `@!v` of storage that can move (the call may change it); `x -> d[k]`
   (the key may be there already); a borrow a call returns (below).
 - A borrow, or a struct holding one, that a call returns may point into any argument given as a
-  borrow, so using it after one of those ends is `maybe_freed`. A function that returns a
+  borrow, or where a borrow it holds of the type returned points (`first(@a)` returning `a[0]`),
+  so using it after one of those ends is `maybe_freed`. A function that returns a
   parameter itself ([Returning a Parameter](#returning-a-parameter)) gives the result exactly that
   argument's storage, so using it after that ends is an error:
 
@@ -3143,6 +3194,23 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
   }
   int64 n = r.p.x;    // error: 'r' points into 's'
   q.x -> n;           // warning: 'q' may point into 's' or 't' [maybe_freed]
+  ```
+
+- A call given `@!h` may store in it a borrow given to the same call, and any call may store one
+  in a global. A borrow below `h` or a global, in its fields and elements, that points to a type
+  another argument points to, or reaches through what it owns or its borrows, may then point into
+  that argument or where its borrows point, so using it after those end is `maybe_freed`. This
+  holds for a C function too; C's `void *` can hold a borrow of anything. A builtin (`push` and
+  the like) is followed exactly instead: a borrow `push` adds is an element at an index known
+  only at run time, so any element may point where it does.
+
+  ```palan
+  type H { @P p; @Q q; };
+  func keep(@!H h, @P p) { p -> h.p; }
+  H h;
+  { P s; keep(@!h, @s); }
+  int64 n = h.p.x;    // warning: 'h.p' may point into 's' [maybe_freed]
+  h.q.y -> n;         // fine: a borrow of a P cannot be stored in 'h.q'
   ```
 
 - A call given `@!v` of storage that can move and also a borrow of something inside `v`

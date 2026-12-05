@@ -216,7 +216,7 @@ TEST(sa_error, arr_lit_init)
 		{"error_214_arr_lit_elem_range.pa", ":1:17: error: Integer literal '300' is out of range for type 'int8'."},
 		// Elements are analyzed before the array is declared.
 		{"error_215_arr_lit_self_ref.pa", ":1:18: error: Undefined variable 'a'."},
-		{"error_216_arr_lit_ptr_elem.pa", ":1:1: error: array 'a' cannot be given an array literal: only numeric and struct element types are supported."},
+		{"error_216_arr_lit_ptr_elem.pa", ":1:16: error: cannot convert 'int64' to '@int32'."},
 		{"error_217_arr_lit_unknown_elem.pa", ":1:1: error: unknown type 'Foo'."},
 		{"error_218_arr_lit_void_elem.pa", ":2:15: error: Void function call cannot be used as a value."},
 		{"error_219_arr_lit_row_size.pa", ":1:24: error: array 'm' has rows of size 3 but a row of its array literal has 2 elements."},
@@ -255,6 +255,7 @@ TEST(sa_error, arr_borrow)
 		{"error_858_ro_unsized_borrow_write.pa", ":1:22: error: cannot write through read-only pointer '@T'"},
 		{"error_859_unsized_borrow_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_860_unsized_borrow_ro_to_mut.pa", ":2:1: error: cannot bind a read-only pointer"},
+		{"error_1536_arr_lit_borrow_read_only.pa", ":3:18: error: cannot bind a read-only pointer"},
 		{"error_246_arr_borrow_embed_prim.pa", ":1:1: error: '$' applies only to a struct element or a '$[m]' row, not 'int32'."},
 		{"error_271_struct_arr_borrow_write_ro.pa", ":3:7: error: cannot write through read-only pointer"},
 		{"error_272_struct_arr_borrow_mut_elem_of_ro.pa", ":3:10: error: cannot write through read-only pointer"},
@@ -401,7 +402,7 @@ TEST(sa_error, arr_lit_assign)
 		{"error_456_arr_lit_assign_size_not_const.pa", ":3:1: error: array 'a' given an array literal must have a compile-time constant size."},
 		{"error_457_arr_lit_assign_param.pa", ":2:2: error: array 'p' given an array literal must have a compile-time constant size."},
 		{"error_458_arr_lit_assign_borrow.pa", ":2:2: error: an array literal cannot be given to the borrowed array 'b'; '->' to a borrow rebinds it, so write to its elements instead."},
-		{"error_459_arr_lit_assign_ptr_elem.pa", ":3:1: error: array 'a' cannot be given an array literal: only numeric and struct element types are supported."},
+		{"error_459_arr_lit_assign_ptr_elem.pa", ":3:2: error: cannot convert 'int64' to '@P'."},
 		{"error_460_arr_lit_assign_transfer.pa", ":3:1: error: '->>' needs a source that owns its value: an owning variable, an owned field or element, a call result, or a pointer viewed as an owner ('p as T')."},
 		{"error_461_arr_lit_assign_readonly_field.pa", ":3:12: error: cannot write through read-only pointer '@T'; use '@!T' for mutable."},
 		{"error_462_addr_of_readonly_arr_field.pa", ":3:19: error: cannot write through read-only pointer '@T'; use '@!T' for mutable."},
@@ -409,7 +410,7 @@ TEST(sa_error, arr_lit_assign)
 		{"error_464_struct_lit_arr_field_count.pa", ":2:8: error: array 'albedo' has size 4 but its array literal has 2 elements."},
 		{"error_465_struct_lit_arr_field_not_lit.pa", ":3:8: error: the array literal's dimensions do not match array 'v'."},
 		{"error_466_struct_lit_arr_field_dict.pa", ":2:8: error: a '{name: value}' literal can only be used as a struct or dictionary value"},
-		{"error_467_struct_lit_ptr_arr_field.pa", ":3:8: error: array 'ps' cannot be given an array literal: only numeric and struct element types are supported."},
+		{"error_467_struct_lit_ptr_arr_field.pa", ":3:9: error: cannot convert 'int64' to '@P'."},
 		{"error_468_struct_lit_not_struct.pa", ":3:8: error: a value of struct 'P' must be written as '[...]' or '{name: value, ...}'."},
 		{"error_469_struct_lit_other_struct.pa", ":4:12: error: cannot copy 'R' into 'P'"},
 		{"error_470_embed_field_to_borrow.pa", ":4:1: error: a struct given to a '@T'/'@!T' pointer must be written as '@name' or '@!name' ('@f()' or '@!f()' for a call returning it, '@{..}', '@!{..}', '@[..]' or '@![..]' for a literal)."},
@@ -603,6 +604,8 @@ TEST(sa_error, use_after_given)
 		{"error_1116_given_continue.pa", ":7:6:" + given},
 		{"error_1117_given_in_cond.pa", ":3:12:" + given},
 		{"error_1118_given_for_range.pa", ":5:14:" + given},
+		// With no cinclude defining NULL, the comparison is not known to be a NULL test.
+		{"error_1558_cmp_null_undefined_given.pa", ":4:9: error: Undefined variable 'NULL'."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -633,6 +636,14 @@ TEST(sa_error, use_after_given_path)
 		{"error_1463_given_through_borrow.pa", ":6:2:" + given("b.p")},
 		{"error_1464_given_field_borrowed.pa", ":5:9:" + given("s.p")},
 		{"error_1465_given_elem_for_index.pa", ":5:2:" + given("b[i]")},
+		// Reached through a borrow, a path is the one of where the borrow points.
+		{"error_1515_given_stored_borrow_source.pa", ":6:1:" + given("s.p")},
+		{"error_1516_given_through_stored_borrow.pa", ":6:1:" + given("b.p")},
+		{"error_1517_given_read_through_borrow.pa", ":6:1:" + given("s.p")},
+		{"error_1525_global_given.pa", ":4:44:" + given("g.p")},
+		// The top-level statements see a global as a function does; only they can give it all away.
+		{"error_1528_toplevel_global_given.pa", ":6:11:" + given("g.p")},
+		{"error_1529_toplevel_global_whole_given.pa", ":5:11:" + given("g")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -642,6 +653,9 @@ TEST(sa_error, use_after_given_path)
 		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1520_stored_borrow_followed.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 // A '&' value must be filled again before what holds it can be seen from
@@ -708,8 +722,6 @@ TEST(sa, maybe_empty_warning)
 		{"373_warn_call_result.pa", warning(":6:3", required)},
 		{"374_warn_init.pa", warning(":4:22", required)},
 		{"375_warn_return.pa", warning(":4:28", required)},
-		{"376_warn_after_lend.pa", warning(":9:3", required)},
-		{"377_warn_lent.pa", warning(":9:4", lent)},
 		{"378_warn_lent_stored.pa", warning(":8:4", lent)},
 	};
 	for (auto& [file, expected] : cases) {
@@ -722,6 +734,123 @@ TEST(sa, maybe_empty_warning)
 		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
 	}
+}
+
+// What is below a borrow parameter is left as the caller lent it: filled.
+TEST(sa, left_empty_warning)
+{
+	auto warning = [](const string& at) {
+		return at + ": warning: 'b.p' was given away and is not filled again before the function returns; "
+		       "the caller takes it as filled. [left_empty]";
+	};
+	const pair<string, string> cases[] = {
+		{"1521_left_empty.pa", warning(":4:1")},
+		// Given away on one path is given away, as for a local's use.
+		{"1522_left_empty_maybe.pa", warning(":4:1")},
+		{"1523_left_empty_return.pa", warning(":7:9")},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1524_left_filled.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// A global is, to a function, what a borrow parameter is; any call may read it.
+TEST(sa, left_empty_global)
+{
+	const string given = ": warning: 'g.p' was given away and is not filled again before ";
+	const string atCall = given + "the call, which may read it. [left_empty]";
+	const string expected[] = {
+		":6:1" + given + "the function returns; the caller takes it as filled. [left_empty]",
+		":7:31" + atCall, ":9:32" + atCall, ":10:52" + atCall,
+		":12:1" + given + "the function returns; the caller takes it as filled. [left_empty]", ":13:50" + atCall,
+	};
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1526_global_left_empty.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 6) << sa;
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1527_global_filled.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// A call does not fill a global given away as a whole; the end of the top
+// level is a return.
+TEST(sa, left_empty_toplevel_global)
+{
+	auto atCall = [](const string& at, const string& path) {
+		return at + ": warning: '" + path + "' was given away and is not filled again before the call, which may read it. [left_empty]";
+	};
+	const string expected[] = {
+		atCall(":9:1", "g.p"), atCall(":12:1", "g.p"), atCall(":15:1", "h"),
+		":15:1: warning: 'h' was given away and is not filled again at the end of the top-level statements; "
+		"a function run at exit may read it. [left_empty]",
+	};
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1532_toplevel_global_left_empty.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 4) << sa;
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1533_toplevel_global_filled.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// A call lent '@!h' may store in it a borrow of a type another argument reaches.
+TEST(sa, call_stores_borrow)
+{
+	auto freed = [](const string& at, const string& path, const string& var) {
+		return at + ": warning: '" + path + "' may point into '" + var + "', freed at the end of its scope. [maybe_freed]";
+	};
+	const string expected[] = {
+		freed(":11:11", "g.p", "s"), freed(":14:11", "h.p", "s"), freed(":17:11", "v[0]", "s"),
+		freed(":20:11", "h2.p", "r"), freed(":23:10", "e", "str"),
+	};
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1534_call_stores_borrow.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 5) << sa;
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1535_call_stores_borrow_fits.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// Nothing after a return is reached, so it neither reads a global nor stores a borrow.
+TEST(sa, given_unreachable)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1559_given_unreachable.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// A '@T' is NULL unless the flow shows what it was given.
+TEST(sa, borrow_guaranteed)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1541_borrow_guaranteed.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1556_warn_borrow_guaranteed.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; compare it "
+		"with NULL or fill it first. [maybe_empty]";
+	for (auto at : {":5:25", ":6:28", ":7:26", ":11:7"})
+		EXPECT_NE(sa.find(at + required), string::npos) << at << ": " << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 4) << sa;
+
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"palan-gen-ast ../test/testdata/sa/1557_warn_borrow_guaranteed_silenced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 TEST(sa, maybe_empty_silenced)
@@ -739,7 +868,7 @@ TEST(sa_error, allow_unknown_kind)
 		"palan-gen-ast ../test/testdata/sa/error_1480_allow_unknown_kind.pa -o out/test.ast.json"), "");
 	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
 	EXPECT_NE(sa.find(":2:20: error: unknown warning kind 'maybe_null' in '#allow': the kinds are maybe_empty, "
-	                  "maybe_freed and aliased_arg."), string::npos) << sa;
+	                  "maybe_freed, aliased_arg and left_empty."), string::npos) << sa;
 }
 
 TEST(sa_error, dict)

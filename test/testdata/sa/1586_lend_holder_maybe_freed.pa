@@ -1,0 +1,12 @@
+type P { int64 x; };
+type H { @P p; };
+func f(@H h) { }
+// Lent writable, the callee may put another borrow there first.
+func reset(@!H h) { }
+H h; H k; H g; P y;
+@y -> g.p;
+@H t = @k;
+if 1 == 1 { @g -> t; }
+{ P x; @x -> h.p; @x -> k.p; }
+reset(@!h);
+f(t);

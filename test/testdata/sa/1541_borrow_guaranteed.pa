@@ -1,0 +1,35 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type N { @&P p; int32 v; };
+func f(@&P p) -> @&P { return p; }
+func w(@!&P p) -> @&P r = p { }
+// What a NULL comparison or a cast shows holds a value.
+func narrowed(@P q, @&P y) -> @&P {
+	if q != NULL { return q; }
+	@P r = y;
+	if r == NULL { return y; }
+	return r;
+}
+func cast(@P q) -> @&P { return q as @&P; }
+// '@&' is given wherever '@' is.
+func lend(@P q) { }
+P x; P y;
+@&P p = @x;
+@!&P m = @!y;
+@P q = p;
+lend(p);
+@y -> p;
+f(w(m)) -> p;
+N n = {p: @x, v: 1};
+N k = n;
+@y -> n.p;
+[2]@&P a = [@x, f(@y)];
+@x -> a[1];
+[+]@&P v;
+v.push(@x);
+[""]@&P d = {"a": @x};
+@y -> d["b"];
+[+]N ns;
+ns.push(n);
+@P z = q;
+if z != NULL { @&P t = z; }

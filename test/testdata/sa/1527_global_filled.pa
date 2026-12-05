@@ -1,0 +1,11 @@
+type P { int64 x; };
+type S { P p; };
+func work() { }
+global S g for start, refilled!, afterCall!, allowed!;
+// Filled where the function starts, and after a call.
+func start() -> int64 { return g.p.x; }
+func refilled() -> int64 { P q; g.p ->> q; q ->> g.p; work(); return g.p.x; }
+#allow(left_empty)
+func afterCall() -> int64 { P q; g.p ->> q; work(); return g.p.x; }
+#allow(left_empty)
+func allowed() { P q; g.p ->> q; }

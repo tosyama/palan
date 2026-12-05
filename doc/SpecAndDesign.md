@@ -6,18 +6,18 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-11-30)
-version: 0.3.1 — memory safety checks
+### 2.1 Iteration Goal (2026-12-03)
+version: 0.3.2 — what calls do, borrows never NULL, position-independent executables
 
-- palan-sa follows what a borrow points into and reports a use after that storage is freed, moved
-  or changed (3.13).
-- A field or element given away is followed by its path, as a variable is (3.13).
-- A type marked `&` holds a value wherever it can be seen from outside (3.13).
-- What palan-sa cannot decide is a warning, which `#allow(<kind>)` silences (3.13, 5.2).
-- A missing `;` is reported as such (3.2).
-- A loop over a dictionary's keys alone (3.10).
+- A call may store a borrow it is given in a writable borrow's storage or in a global, and may
+  leave what is below a borrow it is given empty; palan-sa follows both from declarations (3.13).
+- What a stored writable borrow or a dictionary's borrow value reaches, and what is below a global,
+  is followed (3.13).
+- A borrow marked `&` (`@&T`) is never NULL (3.13); an array literal can hold borrows (3.13).
+- Executables are position-independent (3.1, 3.5).
 
-Out of scope: `&` on a borrow (doc/Issues.md #5); checks at run time; doc/Issues.md #4.
+Out of scope: a C function keeping a borrow where no argument shows it; checks at run time;
+doc/Issues.md #2, #3.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -35,7 +35,7 @@ Design:
  is the entry. The allocators the modules need are generated as one more module (see 3.6). The entry
  is chosen only at link time: `palan-codegen --entry` emits a `_start` calling the given module's
  initialization function and then its top-level function, and all object files and the archives of the libraries used are linked with
- `ld` to create the final executable. Two modules with one identity are reported here, before `ld`.
+ `ld -pie` to create the final executable, position-independent as distributions build theirs. Two modules with one identity are reported here, before `ld`.
  The target is decided once, here. It is passed to palan-gen-ast, which records it in ast.json for
  the rest of the pipeline, and to `palan-codegen --entry`, which has no such file to read.
  Options are read only before the source file; every argument after it goes to the program.
@@ -92,9 +92,10 @@ Design:
  hold `link` statements, and must hold `built` and `target` statements of the tools' version and the target. `--interface`
  writes the module's own declarations in that form; merging a library's modules is `--lib`'s.
  `libpath "dir";` is recorded in ast.json as an absolute path, and is rejected in a `.pai`.
- On a syntax error at the first token of a line the AST generator parses the file again with a `;`
- inserted before that token; if that parse gets past the token, the error is `missing ';'` just after
- the previous token. Inside a line a `;` is rarely what was left out, and inserting one lets a word
+ On a syntax error the AST generator parses the file again with a `;` inserted before the first token
+ of the error's line, as the next line may parse on as the previous statement's for a while
+ (`printf` after `cinclude <stdio.h>`); if that parse gets past the token the error was at, the error
+ is `missing ';'` just after the token before the `;`. Inside a line a `;` is rarely what was left out, and inserting one lets a word
  meant as a keyword parse as a statement of its own (`construct T(...)`). The tables cannot tell this: a statement may end without `;` at the end of its list,
  so the parser reduces it before seeing the next token, and LALR shares an expression's states across
  contexts, so `;` would be expected inside `f(1 2)` too; `glr2.cc` does not show its stack to the error
@@ -241,6 +242,13 @@ Design:
  values), a C global the C library's own symbol. Every access goes to memory, since a call may
  change the variable.
 
+ The code is position-independent, as `gcc -fPIE` emits it: every symbol is reached relative to
+ `%rip`, and a C function is called through the PLT. A C function's address is read from the GOT
+ (`sym@GOTPCREL(%rip)`), as a shared library's function has no fixed offset from the executable;
+ `ld` turns it back into `lea` for one linked statically. A C global is read in place, `ld`
+ copying it into the executable. Not taken: reading C globals through the GOT too, which adds a
+ load to every access; an option to build without PIE, which nothing needs.
+
  A string literal may hold any bytes, but JSON holds only valid UTF-8 text, so the literal's
  value travels through ast.json, sa.json and a module's interface as one escaped text
  (`src/common/PlnStrLit.h`): printable ASCII and valid UTF-8 characters as they are, `\"`, `\\`,
@@ -255,8 +263,7 @@ Design:
  calls taking it), and every object emits `.note.GNU-stack` (otherwise `ld` marks the
  whole binary's stack executable as soon as any note-carrying libc object joins the link).
  Linking with `ld` rather than through `cc` is the design, so the toolchain needs no C compiler: what
- the CRT objects would initialize is supplied here when a program first needs it. Only a
- position-independent executable is open (doc/Issues.md #2).
+ the CRT objects would initialize is supplied here when a program first needs it.
 
 
 ### 3.6 Allocator Generation
@@ -421,8 +428,7 @@ its layout or its module.
   needs nothing more and the user's allocators can call it. It does nothing for an empty value, so
   neither the release function nor the user checks for one.
 - Not taken: rejecting a value not explicitly closed (a linear type), which the flow analysis of
-  given-away variables (4) could find for a variable but not for fields and elements (doc/Issues.md
-  #1); a borrowed handle only, released explicitly as C's `DIR`, which leaves the user to free.
+  given-away variables (4) could find for a variable but not for fields and elements; a borrowed handle only, released explicitly as C's `DIR`, which leaves the user to free.
 
 **Module initialization.** Every module has a hidden function `<module>..init`, which no written
 function's symbol can be (theirs end in a parameter list or `.v`), not written in a `.pai`. It calls
@@ -643,7 +649,7 @@ and are reached by a scan, since that is what a text type means by a position, r
 - The functions changing `s` return `@!utf8` because each was decided to chain; it is not a rule of
   the library. A character is not appended with `<<`, since `s << n` for an integer would do it.
 - Left out: functions doing what a shorter form does (`isEmpty`, `clear`), `trimStart`/`trimEnd`, a
-  copying or counted `replace`, case mapping and normalization (Unicode data, doc/Issues.md #3),
+  copying or counted `replace`, case mapping and normalization (Unicode data, doc/Issues.md #2),
   conversion with numbers (a formatting module's, such as `std/fmt`), compound assignment, `[]`
   indexing.
 
@@ -789,7 +795,11 @@ away is not warned and needs no `#allow`.
 
 **Origins.** A borrow, and a struct holding one, carries the set of storages it may point into,
 recorded by its holder's path in the flow that follows gives, so branches and loops join the sets as
-they join gives and a loop is still analyzed once.
+they join gives and a loop is still analyzed once. A record below another was stored after it and
+replaces it there; a store at an index known only at run time, or one a call may make, adds to those
+below it too. What a borrow points into has a path apart from the borrow's, as a local borrow and
+its storage have, the caller's storage a borrow parameter points into too; otherwise what is stored
+there would be taken for where the parameter itself points.
 
 - Not taken: lifetimes written in the program, or forbidding changes while a borrow lives, as Rust
   does; following only what outlives its storage and leaving changes for later, which would rebuild
@@ -811,7 +821,8 @@ they join gives and a loop is still analyzed once.
 **Across calls.** A caller sees only declarations: an imported module's bodies are not analyzed with
 it, a `.pai` has none, and circular imports leave no order to analyze them in. So a function returning
 a parameter itself declares it (`-> a`), and the declaration carries this into a `.pai` unchanged; any
-other returned borrow is a candidate of every borrowed argument. Not taken: inferring it from the
+other returned borrow is a candidate of every borrowed argument, and of the borrows each holds that
+can be the result, as for a borrow a call stores. Not taken: inferring it from the
 body; a lifetime naming the parameter (`-> @P from a`).
 
 - The name is told from a type by the parameters of the same declaration alone, so gen-ast records
@@ -821,6 +832,45 @@ body; a lifetime naming the parameter (`-> @P from a`).
 - A call's result origins are found as its arguments are bound to the parameters: palan-sa's
   output of an argument (`@s.p` laid out as an offset) names no path. They are kept on the call
   while it is analyzed, and not written to sa.json, which codegen reads.
+- A call given `@!h` may store in it a borrow given to the same call, and any call one in a global:
+  a borrow below them whose type can hold the argument's takes its origins as candidates, as a
+  returned borrow does, and nothing is written for it. A builtin's call (`push`) is followed
+  exactly, as a store at an index known only at run time, and a system call stores none. Not taken: naming the target on the parameter
+  (`@P p -> h.p`), which reads as a statement the call runs; it can still come later to turn
+  candidates into exact origins. A C function keeping a borrow where no argument shows it (a
+  callback's user data) is not followed (doc/Issues.md #1).
+- What is below a borrow parameter is filled when the function returns, `&` or not, or a warning,
+  `left_empty`; the caller assumes it filled. Leaving it empty is a problem only if the caller uses
+  it, so it is not an error, and the warning comes once, at the function that empties it. Not
+  taken: an error, which forbids taking a value out through a borrow and leaving `NULL`; warning
+  at the caller's uses after `@!v` is given, which warns at nearly every use.
+- A global is, seen from a function, what a borrow parameter is, and must be filled at a call too,
+  which may read it. Every call counts, a C function's too, as it may call back a Palan function it
+  was given earlier (`qsort`, `atexit`, a libuv handle). Not taken: counting a C call only where the
+  module gives C a Palan function, which misses one given in another module; a program-wide
+  summary of the globals each function reads, which only warns less. A signal handler or another
+  thread reading it is a data race, guarded by the writer, as in C.
+- The top-level statements are one such function over the module's globals, imported ones too.
+  Only they can give a global away as a whole, as a function sees it as a borrow.
+
+**Stored writable borrows.** A writable borrow stored in a variable or a field points into storage
+its origin names. A give or fill through it is a give or fill of that storage's path when the origin
+is exact, and makes what is below each candidate unknown when it is not; a borrow stored as a
+dictionary's value carries its origin as any element does. Not taken: leaving the storage
+unfollowed once a writable borrow of it is stored, which hides `s.p ->> q; s.p.x` behind `b`.
+A borrow read or stored through another (`r[0]`, `r` a borrow of `e`) is followed the same way, to
+`e[0]`, or as candidates to each storage `r` may point into, where a store is added beside what was
+there.
+A call lent storage may read the borrows it holds, as a copy does; one lent writable may store
+others first, so it only may. Not taken: an error for `@!h` as well, which rejects a call refilling
+what it is lent. `d[k]` and builtins are left out: their reads are followed where the value is used.
+
+**Borrows never NULL (`@&T`).** `&` marks a borrow as it marks an owned value, and a borrow is given
+where it is declared: a variable's initializer, a struct literal's field, an array literal's element.
+A borrow has no value to start from as an owned value does, so allowing it empty for a while would
+leave every declaration without one to be checked until it is seen. Not taken: starting it empty
+and filling it by the deadline `&` has; allowing it only on variables, parameters and return values.
+An array literal holds borrows so that an array of `@&T` has a declaration that gives it.
 
 ## 4. Expression Value Categories
 

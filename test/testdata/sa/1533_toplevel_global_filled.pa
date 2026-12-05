@@ -1,0 +1,16 @@
+type P { int64 x; };
+type S { P p; };
+func work() { }
+func mk() -> P { P p; return p; }
+global S g;
+P q;
+g.p ->> q;
+// `..init` runs mk before the top-level statements.
+global P h = mk();
+q ->> g.p;
+work();
+P r;
+g.p ->> r;
+#allow(left_empty) work();
+int64 n = g.p.x;
+#allow(left_empty) h ->> q;

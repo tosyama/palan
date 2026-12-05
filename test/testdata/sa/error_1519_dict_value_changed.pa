@@ -1,0 +1,7 @@
+type P { int64 x; };
+[""]@P d;
+[+]P a;
+a.resize(1);
+@a[0] -> d["k"];
+a.resize(9);
+int64 n = d["k"].x;

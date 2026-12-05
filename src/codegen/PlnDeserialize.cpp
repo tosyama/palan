@@ -125,6 +125,7 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
     if (expr_type == "func-ref") {
         auto e = make_unique<FuncRefExpr>();
         e->name = j["name"];
+        e->isC  = j["func-type"] == "c";
         return e;
     }
     if (expr_type == "call-ptr") {

@@ -12,7 +12,7 @@ func pick(P p, @P q) -> int32
 func early(int32 c) -> int32
 {
 	[3]int32 a;
-	1 -> a[0];
+	1 -> a[0]; 0 -> a[1]; 0 -> a[2];
 	if c == 1 {
 		return take(a>>) + 10;
 	}

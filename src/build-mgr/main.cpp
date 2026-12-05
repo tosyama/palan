@@ -609,6 +609,7 @@ int main(int argc, char* argv[])
 	ldArgv.push_back(std_root + "/std/rt.a");
 	ldArgv.push_back("-lc");
 	for (auto& lib : link_libs) ldArgv.push_back("-l" + lib);
+	ldArgv.push_back("-pie");
 	ldArgv.push_back("-dynamic-linker");
 	ldArgv.push_back("/lib64/ld-linux-x86-64.so.2");
 	if (output_specified) {
