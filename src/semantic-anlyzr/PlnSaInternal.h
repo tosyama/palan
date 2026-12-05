@@ -437,10 +437,10 @@ inline bool namesArrStorage(const json& v)
 }
 inline bool returnsBorrow(const json& call)
 {
-	bool retBorrow = call.contains("value-type") && isPtrBorrow(call["value-type"]);
+	bool retBorrow = call.contains("value-type") && isBorrowValue(call["value-type"]);
 	if (call.contains("value-types"))
 		for (auto& t : call["value-types"])
-			retBorrow = retBorrow || isPtrBorrow(t);
+			retBorrow = retBorrow || isBorrowValue(t);
 	return retBorrow;
 }
 // An assignment node: a statement, or the value of another assignment or of a

@@ -1,0 +1,5 @@
+type P { int64 x; };
+func id(@[2]@P m) -> m { }
+@[2]@P r;
+{ [2]@P k; id(@k) -> r; }
+@P q = r[0];

@@ -1,0 +1,4 @@
+func first(@[2]int64 a, @[2]int64 b) -> @[2]int64 { return a; }
+@[2]int64 r;
+{ [2]int64 k; [2]int64 j; first(@k, @j) -> r; }
+int64 n = r[0];

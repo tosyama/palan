@@ -1146,6 +1146,7 @@ TEST(sa_error, use_after_freed)
 		{"error_1561_dict_lit_borrow_freed.pa", freed(":4:11", "d[\"a\"]", "s")},
 		{"error_1562_dict_lit_var_borrow_freed.pa", freed(":4:11", "d[\"a\"]", "s")},
 		{"error_1563_struct_dict_lit_borrow_freed.pa", freed(":5:11", "h.m[\"a\"]", "s")},
+		{"error_1566_returned_arr_borrow_freed.pa", freed(":5:8", "r", "k")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1192,6 +1193,7 @@ TEST(sa, maybe_freed_warning)
 		// A returned borrow may be one its argument holds.
 		{"1565_returned_held_borrow_maybe_freed.pa", {warning(":14:11", "ra", "s"), warning(":14:18", "rd", "s"),
 		                                              warning(":14:25", "rh", "s")}},
+		{"1567_returned_arr_borrow_maybe_freed.pa", {warning(":4:11", "r", "j")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
