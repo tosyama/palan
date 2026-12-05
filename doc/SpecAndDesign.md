@@ -6,18 +6,21 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-03)
-version: 0.3.2 — what calls do, borrows never NULL, position-independent executables
+### 2.1 Iteration Goal (2026-12-05)
+version: 0.3.3 — strict mode and unsafe
 
-- A call may store a borrow it is given in a writable borrow's storage or in a global, and may
-  leave what is below a borrow it is given empty; palan-sa follows both from declarations (3.13).
-- What a stored writable borrow or a dictionary's borrow value reaches, and what is below a global,
-  is followed (3.13).
-- A borrow marked `&` (`@&T`) is never NULL (3.13); an array literal can hold borrows (3.13).
-- Executables are position-independent (3.1, 3.5).
+- palan-sa's memory safety checks are a component of their own (3.4), so what they check can be
+  chosen in one place.
+- A strict mode raises what is checked, C calls included, and `unsafe` marks code left unchecked;
+  the default balances safety, compile time and ease of writing (design to come).
+- What a borrow `@&T` requires is checked for a global used in a function and a C struct's pointer
+  field (doc/Issues.md #4); a read at an index known only at run time, and a `for`, see the elements'
+  borrows (#5); a C function keeping a borrow where no argument shows it is part of the strict
+  mode's design (#1).
+- Register allocation tracks what each instruction clobbers explicitly and reuses callee-saved
+  registers across live ranges that do not overlap (3.5).
 
-Out of scope: a C function keeping a borrow where no argument shows it; checks at run time;
-doc/Issues.md #2, #3.
+Out of scope: doc/Issues.md #2, #3.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -132,8 +135,16 @@ Responsibility:
 
 Design:
  The semantic analyzer reads the ast.json file and builds a new sa.json independently, carrying
- over its target. An imported module's AST is read from the same work tree as its own: the root is
- the AST file's path without its `original` and `.ast.json`, since work files mirror their sources'
+ over its target. The memory safety checks (3.13) are a component of their own, `PlnSaSafety`: it
+ keeps the flow they follow (gives, fills, origins, loops), the `#allow` stack and the warnings
+ given, and makes every decision of 3.13. The analysis tells it what each statement does (a
+ declaration, a give, a fill, a store, a lend, a call, a branch, a loop's entry and end, a scope's
+ end); it asks the analysis back only through a narrow query interface (a name's variable and
+ kind, an expression's value type). What is checked can then change in one place, which a strict
+ mode and `unsafe` need. Not taken: splitting the files alone, which leaves the checks members of
+ the analyzer called from everywhere, so a mode would be a condition at each call.
+ An imported module's AST is read from the same work tree as its own: the root is the AST file's
+ path without its `original` and `.ast.json`, since work files mirror their sources'
  absolute paths (5.1). An AST outside that layout can import no Palan module. An `import <...>` is
  looked up in the `--library` table instead, for the importing module and for the `.pai`s it reaches;
  one that is not there is an error, since finding it is the build manager's.
@@ -223,9 +234,17 @@ Design:
 
  Register allocation (PlnRegAlloc, per function, on live ranges in instruction order; a value
  defined before a loop and used in it lives until the loop's backward jump):
+ - Each virtual instruction declares the physical registers it clobbers, from the target's table:
+   a call every caller-saved register, a system call rax, rcx and r11, a division rax and rdx, and
+   an instruction the emitter needs scratch registers for, those. A value may take a register only
+   if no instruction inside its live range clobbers it, the one check every placement uses. Not
+   taken: a list of positions per kind (calls, divisions) each placement checks on its own, which
+   took a system call as a call and kept rax for a returned value only when no code lay between.
  - An integer or pointer value used only as a call's argument, with no call in between, takes
-   that argument register; one living across a call takes a callee-saved register (rbx, r12-r15)
-   while they last. The rest, and locals initialized by a literal, take stack slots.
+   that argument register; one living across a call takes a callee-saved register (rbx, r12-r15).
+   A callee-saved register is free again once the live range holding it ends, so values that do
+   not overlap share it, and only those used are saved and restored. The rest, and locals
+   initialized by a literal, take stack slots.
  - A float value takes one of xmm10-xmm15 (xmm0-xmm7 carry arguments and return values, xmm8 and
    xmm9 are the emitter's scratch). Every XMM register is caller-saved, so a value living across
    a call also gets a home stack slot: it is stored there after each write and reloaded after
