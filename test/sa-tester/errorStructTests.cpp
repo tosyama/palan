@@ -1189,6 +1189,9 @@ TEST(sa, maybe_freed_warning)
 		{"1539_arr_lit_borrow_maybe_freed.pa", {warning(":8:11", "b[1]", "s"), warning(":11:5", "k.ps[0]", "s")}},
 		// A call given a dictionary may store the borrows it holds.
 		{"1564_dict_arg_borrow_maybe_freed.pa", {warning(":7:11", "h.p", "s")}},
+		// A returned borrow may be one its argument holds.
+		{"1565_returned_held_borrow_maybe_freed.pa", {warning(":14:11", "ra", "s"), warning(":14:18", "rd", "s"),
+		                                              warning(":14:25", "rh", "s")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

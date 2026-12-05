@@ -323,6 +323,9 @@ class PlnSemanticAnalyzer {
 		vector<set<Origin>> byArg;
 		vector<Pointing> pointing;
 	};
+	// An argument pointing into storage, as what a borrow from the call may
+	// point into: the types it reaches, and the origins that borrow takes.
+	struct BorrowSource { set<string> reach; set<Origin> candidates; };
 	// `origins`: by the path of what holds borrows (a borrow, or a struct or
 	// array holding them), the origins of those borrows. A record holds for
 	// the paths below it in its own storage. `originsSince`: the loop entry
@@ -524,6 +527,9 @@ class PlnSemanticAnalyzer {
 	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
 	void        noteCallReadsGlobals(const json& locNode);
 	void        noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing);
+	vector<BorrowSource> borrowSources(const vector<CallArgOrigins::Pointing>& pointing) const;
+	static bool reachesPointee(const BorrowSource& source, const json& pointee);
+	static vector<string> storagePaths(const set<Origin>& storages);
 	void        borrowSlots(const json& vt, const string& at, vector<pair<string, json>>& out, set<string>& open) const;
 	void        reachableTypes(const json& vt, set<string>& out, set<string>& seen) const;
 	void        addOrigins(const string& path, const set<Origin>& origins);
@@ -541,7 +547,7 @@ class PlnSemanticAnalyzer {
 	void        checkAliasedArgs(const json& locNode, const vector<json>& argAsts, const json& saArgs,
 	                             const vector<set<Origin>>& argOrigins);
 	void        keepResultOrigins(json& call, const json& params, const string& retParam,
-	                              const vector<set<Origin>>& argOrigins) const;
+	                              const CallArgOrigins& argOrigins) const;
 	set<Origin> originsOf(const json& ast, const json* sa, bool copied = false);
 	set<Origin> storageOrigins(const json& location);
 	set<Origin> valueOrigins(const json& location, bool copied = false);

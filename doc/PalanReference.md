@@ -3170,7 +3170,8 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
   paths; a call was given `@!v` of storage that can move (the call may change it); `x -> d[k]`
   (the key may be there already); a borrow a call returns (below).
 - A borrow, or a struct holding one, that a call returns may point into any argument given as a
-  borrow, so using it after one of those ends is `maybe_freed`. A function that returns a
+  borrow, or where a borrow it holds of the type returned points (`first(@a)` returning `a[0]`),
+  so using it after one of those ends is `maybe_freed`. A function that returns a
   parameter itself ([Returning a Parameter](#returning-a-parameter)) gives the result exactly that
   argument's storage, so using it after that ends is an error:
 

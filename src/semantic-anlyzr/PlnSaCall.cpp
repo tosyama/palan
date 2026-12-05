@@ -830,7 +830,7 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 		noteCallReadsGlobals(expr);
 		noteCallStoresBorrows(argOrigins.pointing);
 	}
-	keepResultOrigins(sa_expr, def["parameters"], def.value("ret-param", ""), argOrigins.byArg);
+	keepResultOrigins(sa_expr, def["parameters"], def.value("ret-param", ""), argOrigins);
 	endChangedByCall(def["parameters"], argOrigins.byArg, def.value("builtin", false));
 	if (def.value("inline", false)) return arrLenOf(sa_expr["args"][0], expr);
 	// A builtin's generated function also takes the lengths the element's type gives.
@@ -1014,7 +1014,7 @@ json PlnSemanticAnalyzer::sa_expr_call_ptr(const json& expr, json callee, const 
 	sa_expr["args"] = saCallArgs(expr, expr["args"], func["parameters"], false, funcName, nullptr, argOrigins);
 	noteCallReadsGlobals(expr);
 	noteCallStoresBorrows(argOrigins.pointing);
-	keepResultOrigins(sa_expr, func["parameters"], "", argOrigins.byArg);
+	keepResultOrigins(sa_expr, func["parameters"], "", argOrigins);
 	endChangedByCall(func["parameters"], argOrigins.byArg, false);
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE

@@ -1,0 +1,14 @@
+type P { int64 x; };
+type Q { int64 y; };
+type H { @P p; };
+type G { @Q q; };
+func first(@[2]@P m) -> @P { return m[0]; }
+func pick(@[""]@P m) -> @P { return m["a"]; }
+func get(@H h) -> @P { return h.p; }
+// A borrow held only of another type is not one the result may be.
+func other(@G g, @P p) -> @P { return p; }
+[2]@P a; [""]@P d; H h; G g; P y;
+@P ra; @P rd; @P rh; @P ro;
+{ P s; [@s, @s] -> a; {"a": @s} -> d; @s -> h.p; first(@a) -> ra; pick(@d) -> rd; get(@h) -> rh; }
+{ Q s; @s -> g.q; other(@g, @y) -> ro; }
+int64 n = ra.x + rd.x + rh.x + ro.x;

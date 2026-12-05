@@ -818,27 +818,27 @@ void PlnSemanticAnalyzer::noteCallReadsGlobals(const json& locNode)
 	}
 } // LCOV_EXCL_BR_LINE
 
-// A call may store a borrow it is given wherever it can write one: below an
-// argument it is lent writable, or in a global. A borrow there whose type is
-// one an argument reaches takes that argument's origins, and those of the
-// borrows it holds, as candidates.
-void PlnSemanticAnalyzer::noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing)
+// The paths of the local storage the origins name, up to a dictionary's values.
+vector<string> PlnSemanticAnalyzer::storagePaths(const set<Origin>& storages)
 {
 	using K = Origin::Kind;
-	if (pointing.empty() || !given_.flow.reachable) return;
-	auto storagePaths = [](const set<Origin>& storages) {
-		vector<string> paths;
-		for (auto& o : storages) {
-			if ((o.kind != K::Own && o.kind != K::Param) || o.path.empty()) continue; // LCOV_EXCL_BR_LINE
-			vector<string> steps = givenSteps(o.path);
-			paths.push_back(joinGivenSteps(vector<string>(steps.begin(), find(steps.begin(), steps.end(), ValuesStep))));
-		}
-		return paths;
-	};
-	struct Source { set<string> reach; set<Origin> candidates; };
-	vector<Source> sources;
+	vector<string> paths;
+	for (auto& o : storages) {
+		if ((o.kind != K::Own && o.kind != K::Param) || o.path.empty()) continue; // LCOV_EXCL_BR_LINE
+		vector<string> steps = givenSteps(o.path);
+		paths.push_back(joinGivenSteps(vector<string>(steps.begin(), find(steps.begin(), steps.end(), ValuesStep))));
+	}
+	return paths;
+}
+
+// A borrow from a call whose type one of these reaches takes that argument's
+// origins, and those of the borrows it holds, as candidates.
+vector<PlnSemanticAnalyzer::BorrowSource> PlnSemanticAnalyzer::borrowSources(
+    const vector<CallArgOrigins::Pointing>& pointing) const
+{
+	vector<BorrowSource> sources;
 	for (auto& p : pointing) {
-		Source s;
+		BorrowSource s;
 		set<string> seen;
 		reachableTypes(p.pointee, s.reach, seen);
 		for (auto& o : p.storages) s.candidates.insert({o.kind, o.path, true, true});
@@ -846,19 +846,32 @@ void PlnSemanticAnalyzer::noteCallStoresBorrows(const vector<CallArgOrigins::Poi
 			for (auto& o : originsIn(given_.flow, path, true)) s.candidates.insert({o.kind, o.path, true, true});
 		sources.push_back(move(s));
 	}
+	return sources;
+}
+
+bool PlnSemanticAnalyzer::reachesPointee(const BorrowSource& source, const json& pointee)
+{
+	const json* t = &pointee;
+	while (t->contains("base-type")) t = &(*t)["base-type"];
+	string key = t->value("type-kind", "") + " " + t->value("type-name", "");
+	// C's untyped pointer holds a borrow of anything.
+	return key == "prim void" ? !source.reach.empty() : source.reach.count(key) > 0;
+}
+
+// A call may store a borrow it is given wherever it can write one: below an
+// argument it is lent writable, or in a global.
+void PlnSemanticAnalyzer::noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing)
+{
+	if (pointing.empty() || !given_.flow.reachable) return;
+	vector<BorrowSource> sources = borrowSources(pointing);
 	auto store = [&](const string& path, const json& vt, bool elements, size_t self) {
 		vector<pair<string, json>> slots;
 		set<string> open;
 		borrowSlots(vt, elements ? string(1, GivenStepSep) + "[]" : "", slots, open); // LCOV_EXCL_BR_LINE
 		for (auto& [at, pointee] : slots) {
-			const json* t = &pointee;
-			while (t->contains("base-type")) t = &(*t)["base-type"];
-			string key = t->value("type-kind", "") + " " + t->value("type-name", "");
-			// C's untyped pointer holds a borrow of anything.
-			bool any = key == "prim void";
 			set<Origin> add;
 			for (size_t j = 0; j < sources.size(); j++)
-				if (j != self && (any ? !sources[j].reach.empty() : sources[j].reach.count(key) > 0)) // LCOV_EXCL_BR_LINE
+				if (j != self && reachesPointee(sources[j], pointee)) // LCOV_EXCL_BR_LINE
 					add.insert(sources[j].candidates.begin(), sources[j].candidates.end());
 			if (!add.empty()) addOrigins(path + at, add);
 		}
@@ -1091,21 +1104,34 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::argOriginsOf(const json& a
 // The origins of a call's result are known only where its arguments are bound
 // to the parameters, so they are kept on the call while it is analyzed (analysis
 // strips them from sa.json): those of the argument a `-> a` function returns,
-// or else any of those it is given as borrows.
+// or else any of those it is given as borrows, as for a borrow the call stores.
 void PlnSemanticAnalyzer::keepResultOrigins(json& call, const json& params, const string& retParam,
-                                            const vector<set<Origin>>& argOrigins) const
+                                            const CallArgOrigins& argOrigins) const
 {
-	bool holds = call.contains("value-type") && mayHoldBorrow(call["value-type"]);
-	for (auto& t : call.value("value-types", json::array())) holds = holds || mayHoldBorrow(t);
-	if (!holds) return;
+	vector<const json*> results;
+	if (call.contains("value-type")) results.push_back(&call["value-type"]);
+	if (call.contains("value-types"))
+		for (auto& t : call["value-types"]) results.push_back(&t);
+	if (none_of(results.begin(), results.end(), [&](const json* t) { return mayHoldBorrow(*t); })) return;
 	set<Origin> origins;
-	for (size_t i = 0; i < argOrigins.size(); i++) {
+	for (size_t i = 0; i < argOrigins.byArg.size(); i++) {
 		bool returned = !retParam.empty() && i < params.size() && params[i].value("name", "") == retParam; // LCOV_EXCL_BR_LINE
 		if (!retParam.empty() && !returned) continue;
-		for (Origin o : argOrigins[i]) {
+		for (Origin o : argOrigins.byArg[i]) {
 			o.maybe = o.maybe || !returned;
 			o.within = o.within || !returned;
 			origins.insert(o);
+		}
+	}
+	if (retParam.empty() && given_.flow.reachable) {
+		vector<BorrowSource> sources = borrowSources(argOrigins.pointing);
+		for (const json* t : results) {
+			vector<pair<string, json>> slots;
+			set<string> open;
+			borrowSlots(*t, "", slots, open);
+			for (auto& slot : slots)
+				for (auto& s : sources)
+					if (reachesPointee(s, slot.second)) origins.insert(s.candidates.begin(), s.candidates.end());
 		}
 	}
 	if (origins.empty()) return;

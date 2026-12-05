@@ -817,7 +817,8 @@ they join gives and a loop is still analyzed once.
 **Across calls.** A caller sees only declarations: an imported module's bodies are not analyzed with
 it, a `.pai` has none, and circular imports leave no order to analyze them in. So a function returning
 a parameter itself declares it (`-> a`), and the declaration carries this into a `.pai` unchanged; any
-other returned borrow is a candidate of every borrowed argument. Not taken: inferring it from the
+other returned borrow is a candidate of every borrowed argument, and of the borrows each holds that
+can be the result, as for a borrow a call stores. Not taken: inferring it from the
 body; a lifetime naming the parameter (`-> @P from a`).
 
 - The name is told from a type by the parameters of the same declaration alone, so gen-ast records
