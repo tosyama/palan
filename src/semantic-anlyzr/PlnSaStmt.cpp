@@ -609,6 +609,21 @@ string joinGivenSteps(const vector<string>& steps)
 	return path;
 }
 
+// The path of the caller's storage a borrow parameter points into, apart
+// from the parameter's own, as a local borrow's is apart from the storage it
+// points into; no name starts with the mark.
+string paramStorage(const string& name)
+{
+	return "*" + name;
+}
+
+// The variable a path is in, as shown.
+string pathVar(const string& path)
+{
+	string var = givenSteps(path)[0];
+	return var.starts_with('*') ? var.substr(1) : var;
+}
+
 bool isBelowPath(const string& path, const string& above)
 {
 	return path.size() > above.size() && path.compare(0, above.size(), above) == 0
@@ -1283,7 +1298,7 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::storageOrigins(const json&
 	const json* vt = findVar(name);
 	if (!vt || isGlobalName(name)) return {{K::Global}}; // LCOV_EXCL_BR_LINE
 	// isLocalVar leaves out the parameters; an owned one is the function's too.
-	if (!isLocalVar(name) && !isOwnedBlock(*vt)) return {{K::Param, name}}; // LCOV_EXCL_BR_LINE
+	if (!isLocalVar(name) && !isOwnedBlock(*vt)) return {{K::Param, paramStorage(name)}}; // LCOV_EXCL_BR_LINE
 	optional<GivenPath> p = givenPath(location, true);
 	return {{K::Own, p ? p->key : name}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
@@ -1555,7 +1570,7 @@ void PlnSemanticAnalyzer::judgeFreed(const set<Origin>& origins, const string& s
 	auto ended = [](const Origin& o) { return o.kind == K::Freed || o.kind == K::Changed; };
 	auto first = find_if(origins.begin(), origins.end(), ended);
 	if (first == origins.end()) return;
-	string var = first->path.empty() ? "" : givenSteps(first->path)[0];
+	string var = first->path.empty() ? "" : pathVar(first->path);
 	bool changed = first->kind == K::Changed;
 	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ended(o) && !o.maybe; })) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(range ? E_ForRangeChanged : changed ? E_UseAfterChanged
@@ -2701,16 +2716,25 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 			}
 			if (isOwnedBlock(vt)) ownedParams.push_back(p["name"]);
 			else {
-				given_.seenAtExit.push_back(p["name"]);
-				given_.lentAtExit.push_back(p["name"]);
+				for (string seen : {p["name"].get<string>(), paramStorage(p["name"])}) {
+					given_.seenAtExit.push_back(seen);
+					given_.lentAtExit.push_back(seen);
+				}
 			}
 			given_.written[p["name"]] = p["var-type"];
 			bool marked = p["var-type"].value("guaranteed", false);
 			bool borrow = p["var-type"].value("type-kind", "") == "pntr";
 			given_.declaredMaybe[p["name"]] = {(isOwnedBlock(vt) || borrow) && !marked, true};
-			bool holds = mayHoldBorrow(vt);
+			bool holds = mayHoldBorrow(vt), owned = isOwnedBlock(vt);
 			declareVar(p["name"], move(vt), &funcDef);
-			if (holds) setOrigins(p["name"], {{Origin::Kind::Param, p["name"]}}); // LCOV_EXCL_BR_LINE
+			string storage = paramStorage(p["name"]);
+			// What the caller's storage holds is the caller's, filled or not.
+			if (holds) setOrigins(p["name"], {{Origin::Kind::Param, storage}}); // LCOV_EXCL_BR_LINE
+			if (holds && !owned) setOrigins(storage, {{Origin::Kind::Param, storage}}); // LCOV_EXCL_BR_LINE
+			if (borrow) {
+				GivenState& st = given_.flow.paths[storage] = {false, given_.seq};
+				st.maybeBelow = st.filled = true;
+			}
 		}
 	if (sig.contains("rets"))
 		for (auto& r : sig["rets"]) {
@@ -3988,7 +4012,7 @@ void PlnSemanticAnalyzer::checkReturnedOrigins(const json& stmt, const json& val
 	};
 	auto ended = find_if(origins.begin(), origins.end(), ends);
 	if (ended == origins.end()) return;
-	string var = ended->path.empty() ? "" : givenSteps(ended->path)[0];
+	string var = ended->path.empty() ? "" : pathVar(ended->path);
 	optional<GivenPath> p = givenPath(valueAst, true);
 	string shown = p ? p->shown : "the returned value";
 	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ends(o) && !o.maybe; })) {

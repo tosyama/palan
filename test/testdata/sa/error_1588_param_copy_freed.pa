@@ -1,0 +1,6 @@
+type P { int64 x; };
+func g(@![2]@P a) {
+	{ P x; @x -> a[0]; }
+	@![2]@P c = a;
+	int64 n = c[0].x;
+}

@@ -1163,6 +1163,8 @@ TEST(sa_error, use_after_freed)
 		// A call lent storage may read the borrows it holds.
 		{"error_1584_lend_holder_freed.pa", freed(":6:3", "h", "x")},
 		{"error_1585_lend_holder_arr_freed.pa", freed(":5:3", "e", "x")},
+		// A borrow parameter's copy points where it does.
+		{"error_1588_param_copy_freed.pa", freed(":5:12", "c[0]", "x")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1215,6 +1217,7 @@ TEST(sa, maybe_freed_warning)
 		{"1583_record_below_maybe_freed.pa", {warning(":7:11", "h.p", "x"), warning(":14:11", "e[0]", "x"),
 		                                      warning(":14:20", "k.p", "x")}},
 		{"1586_lend_holder_maybe_freed.pa", {warning(":11:7", "h", "x"), warning(":12:3", "t", "x")}},
+		{"1587_param_index_store_maybe_freed.pa", {warning(":6:12", "a[1]", "x"), warning(":10:12", "a[0]", "x")}},
 		{"1580_thru_writable_maybe_freed.pa", {warning(":8:11", "h.p", "x"), warning(":8:19", "g.p", "x")}},
 		{"1574_push_borrow_maybe_freed.pa", {warning(":5:11", "v[0]", "x"), warning(":5:20", "w[0]", "x"),
 		                                     warning(":5:29", "s.vs[0]", "x"), warning(":5:41", "a[0][0]", "x")}},

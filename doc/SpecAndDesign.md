@@ -797,7 +797,9 @@ away is not warned and needs no `#allow`.
 recorded by its holder's path in the flow that follows gives, so branches and loops join the sets as
 they join gives and a loop is still analyzed once. A record below another was stored after it and
 replaces it there; a store at an index known only at run time, or one a call may make, adds to those
-below it too.
+below it too. What a borrow points into has a path apart from the borrow's, as a local borrow and
+its storage have, the caller's storage a borrow parameter points into too; otherwise what is stored
+there would be taken for where the parameter itself points.
 
 - Not taken: lifetimes written in the program, or forbidding changes while a borrow lives, as Rust
   does; following only what outlives its storage and leaving changes for later, which would rebuild

@@ -45,3 +45,18 @@ func use() { need(g.p); }   // g.p may be NULL; no warning
 ```
 
 Checking them needs a global's written type carried into the functions that see it, and a C struct's pointer fields taken as `@T`.
+
+---
+
+## 5. A Read at an Index Known Only at Run Time Does Not See the Elements' Borrows
+
+**Summary:** palan-sa follows a borrow stored at a constant index (`@x -> b[0]`) by that element's path. A read at an index known only at run time (`b[i]`), or a `for` over the array, reads any element, but sees only what holds for the array as a whole, so reading a borrow whose storage was freed is not detected:
+
+```
+[2]@P b; int64 i = 0;
+{ P x; @x -> b[0]; }
+@P q = b[i];                         // may be b[0], pointing into freed x; not detected
+for copy r in @b { int64 n = r.x; }  // not detected either
+```
+
+Detecting it needs such a read to take the records of the elements below as candidates, as a store at such an index adds to them.

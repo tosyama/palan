@@ -1,0 +1,11 @@
+type P { int64 x; };
+// What is stored where a parameter points is not where it points itself.
+func g(@![2]@P a) {
+	int64 i = 0;
+	{ P x; @x -> a[i]; }
+	int64 n = a[1].x;
+}
+func h(@![+]@P a) {
+	{ P x; a.push(@x); }
+	int64 n = a[0].x;
+}
