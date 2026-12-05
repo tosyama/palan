@@ -795,7 +795,9 @@ away is not warned and needs no `#allow`.
 
 **Origins.** A borrow, and a struct holding one, carries the set of storages it may point into,
 recorded by its holder's path in the flow that follows gives, so branches and loops join the sets as
-they join gives and a loop is still analyzed once.
+they join gives and a loop is still analyzed once. A record below another was stored after it and
+replaces it there; a store at an index known only at run time, or one a call may make, adds to those
+below it too.
 
 - Not taken: lifetimes written in the program, or forbidding changes while a borrow lives, as Rust
   does; following only what outlives its storage and leaving changes for later, which would rebuild

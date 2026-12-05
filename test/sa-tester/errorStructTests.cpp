@@ -1157,6 +1157,9 @@ TEST(sa_error, use_after_freed)
 		{"error_1576_thru_writable_freed.pa", freed(":5:11", "h.p", "x")},
 		{"error_1577_thru_writable_elem_freed.pa", freed(":4:11", "e[0]", "x")},
 		{"error_1578_thru_writable_lit_freed.pa", freed(":5:11", "h.p", "x")},
+		// A record replaces those above it, as a parameter's own.
+		{"error_1581_param_field_freed.pa", freed(":5:11", "h.p", "x")},
+		{"error_1582_param_thru_writable_freed.pa", freed(":6:11", "h.p", "x")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1206,6 +1209,8 @@ TEST(sa, maybe_freed_warning)
 		{"1567_returned_arr_borrow_maybe_freed.pa", {warning(":4:11", "r", "j")}},
 		{"1573_through_borrow_maybe_freed.pa", {warning(":6:11", "r[0]", "x")}},
 		// What push adds is an element at an index known only at run time.
+		{"1583_record_below_maybe_freed.pa", {warning(":7:11", "h.p", "x"), warning(":14:11", "e[0]", "x"),
+		                                      warning(":14:20", "k.p", "x")}},
 		{"1580_thru_writable_maybe_freed.pa", {warning(":8:11", "h.p", "x"), warning(":8:19", "g.p", "x")}},
 		{"1574_push_borrow_maybe_freed.pa", {warning(":5:11", "v[0]", "x"), warning(":5:20", "w[0]", "x"),
 		                                     warning(":5:29", "s.vs[0]", "x"), warning(":5:41", "a[0][0]", "x")}},

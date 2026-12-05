@@ -328,7 +328,8 @@ class PlnSemanticAnalyzer {
 	struct BorrowSource { set<string> reach; set<Origin> candidates; };
 	// `origins`: by the path of what holds borrows (a borrow, or a struct or
 	// array holding them), the origins of those borrows. A record holds for
-	// the paths below it in its own storage. `originsSince`: the loop entry
+	// the paths below it in its own storage, but for those below a record of
+	// their own, which was stored after it. `originsSince`: the loop entry
 	// count when each record was set, as GivenState::since.
 	struct GivenFlow {
 		map<string, GivenState> paths; bool reachable = true; map<string, set<Origin>> origins;

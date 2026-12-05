@@ -1,0 +1,7 @@
+type P { int64 x; };
+type H { @P p; };
+func g(@!H h) {
+@!H t = h;
+{ P x; @x -> t.p; }
+int64 n = h.p.x;
+}

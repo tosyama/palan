@@ -1340,7 +1340,10 @@ static void visitOriginRecords(const Records& records, const string& path, bool 
 set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsIn(const GivenFlow& flow, const string& path, bool below)
 {
 	set<Origin> found;
-	visitOriginRecords(flow.origins, path, below, [&](auto& r) { found.insert(r.second.begin(), r.second.end()); });
+	visitOriginRecords(flow.origins, path, below, [&](auto& r) {
+		if (isBelowPath(r.first, path)) found.insert(r.second.begin(), r.second.end());
+		else found = r.second;
+	});
 	return found;
 }
 
@@ -1372,16 +1375,23 @@ void PlnSemanticAnalyzer::setOrigins(const string& path, set<Origin> origins)
 	bool cut;
 	string at = certainPrefix(path, cut);
 	if (cut) {
+		set<Origin> may;
 		for (Origin o : origins) {
 			o.maybe = true;
-			records[at].insert(o);
+			may.insert(o);
 		}
+		addOrigins(at, may);
 		return;
 	}
 	eraseBelow(records, at);
 	eraseBelow(given_.flow.originsSince, at);
 	given_.flow.originsSince[at] = given_.seq;
-	if (origins.empty()) records.erase(at);
+	// An empty record still replaces those above it.
+	vector<string> steps = givenSteps(at);
+	bool above = false;
+	for (size_t n = 1; n < steps.size() && !above; n++)
+		above = records.count(joinGivenSteps(vector<string>(steps.begin(), steps.begin() + n))) > 0;
+	if (origins.empty() && !above) records.erase(at);
 	else records[at] = move(origins);
 }
 
@@ -1412,7 +1422,11 @@ void PlnSemanticAnalyzer::addOrigins(const string& path, const set<Origin>& orig
 {
 	bool cut;
 	string at = certainPrefix(path, cut);
-	given_.flow.origins[at].insert(origins.begin(), origins.end());
+	auto& records = given_.flow.origins;
+	// What the path held stays a candidate, as do the records below it.
+	if (!records.count(at)) records[at] = originsIn(given_.flow, at, false);
+	for (auto r = records.find(at); r != records.end() && r->first.compare(0, at.size(), at) == 0; ++r)
+		if (r->first == at || isBelowPath(r->first, at)) r->second.insert(origins.begin(), origins.end());
 	given_.flow.originsSince[at] = given_.seq;
 }
 
@@ -1989,8 +2003,18 @@ void PlnSemanticAnalyzer::mergeGivenFlow(GivenFlow& into, const GivenFlow& from)
 			merged.maybeBelow = merged.maybeBelow || inherited;
 			into.paths[path] = merged;
 		}
+	// A record one side lacks stands there for what that side sees from above.
+	map<string, set<Origin>> merged = into.origins;
 	for (auto& [path, origins] : from.origins)
-		into.origins[path].insert(origins.begin(), origins.end());
+		if (!into.origins.count(path)) merged[path] = originsIn(into, path, false);
+	for (auto& [path, origins] : into.origins)
+		if (!from.origins.count(path)) {
+			set<Origin> seen = originsIn(from, path, false);
+			merged[path].insert(seen.begin(), seen.end());
+		}
+	for (auto& [path, origins] : from.origins)
+		merged[path].insert(origins.begin(), origins.end());
+	into.origins = move(merged);
 	// A record one side has not set since may be older than either shows.
 	for (auto& [path, since] : into.originsSince)
 		if (!from.originsSince.count(path)) since = 0;
