@@ -57,13 +57,17 @@ struct PhysRegs {
     // by the allocator could be clobbered before its next use.
     vector<string> scratch;
     vector<string> floatAlloc;  // XMM regs assignable to float VRegs (none of floatArgs or the emitter's scratch)
+    // The registers an instruction overwrites besides its destination.
+    vector<string> (*clobbers)(const VInstr&);
 };
 
 // Live-range-based register allocator.
-// Assigns each VReg to a physical register or stack slot:
-//   - VRegs used only within one call segment (no intervening call) →
-//     assigned directly to the required argument register.
-//   - VRegs live across a call → callee-saved register.
+// A value keeps a register only if no instruction inside its live range
+// clobbers it (PhysRegs::clobbers). Assigns each VReg to a physical register
+// or stack slot:
+//   - VRegs used only as one call's argument, with nothing clobbering that
+//     argument register before → assigned directly to it.
+//   - VRegs whose register would be clobbered → callee-saved register.
 //   - When callee-saved registers are exhausted → spill to stack slot.
 //   - Float VRegs → phys.floatAlloc when estimated cheaper than the stack
 //     (a value living across a call is reloaded from its home slot after it).

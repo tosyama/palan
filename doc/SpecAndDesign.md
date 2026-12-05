@@ -235,13 +235,14 @@ Design:
  Register allocation (PlnRegAlloc, per function, on live ranges in instruction order; a value
  defined before a loop and used in it lives until the loop's backward jump):
  - Each virtual instruction declares the physical registers it clobbers, from the target's table:
-   a call every caller-saved register, a system call rax, rcx and r11, a division rax and rdx, and
-   an instruction the emitter needs scratch registers for, those. A value may take a register only
-   if no instruction inside its live range clobbers it, the one check every placement uses. Not
-   taken: a list of positions per kind (calls, divisions) each placement checks on its own, which
-   took a system call as a call and kept rax for a returned value only when no code lay between.
- - An integer or pointer value used only as a call's argument, with no call in between, takes
-   that argument register; one living across a call takes a callee-saved register (rbx, r12-r15).
+   a call every caller-saved register, a system call rax, rcx, r11 and the argument registers it
+   fills, a division rax and rdx, and an instruction the emitter needs scratch registers for,
+   those. A value may take a register only if no instruction inside its live range clobbers it,
+   the one check every placement uses. Not taken: a list of positions per kind (calls, divisions)
+   each placement checks on its own, which took a system call as a call and kept rax for a
+   returned value only when no code lay between.
+ - An integer or pointer value used only as a call's argument, with nothing clobbering it in
+   between, takes that argument register; one living across a call takes a callee-saved register (rbx, r12-r15).
    A callee-saved register is free again once the live range holding it ends, so values that do
    not overlap share it, and only those used are saved and restored. The rest, and locals
    initialized by a literal, take stack slots.

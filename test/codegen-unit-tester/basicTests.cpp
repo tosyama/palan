@@ -11,7 +11,8 @@
 static const PhysRegs testPhys = {
     { "%rdi", "%rsi" },   // intArgs
     {},                    // floatArgs
-    { "%rbx" }             // calleeSaved
+    { "%rbx" },            // calleeSaved
+    {}, {}, {}, x86Clobbers
 };
 
 // -------- Stack slot sizing --------
@@ -345,7 +346,7 @@ TEST(regalloc, stack_float32) {
     EXPECT_EQ(r.frameSize, 16);
 }
 
-// -------- CallSys argument register table (IT-3206) --------
+// -------- CallSys argument register table --------
 
 // Full x86 PhysRegs, mirroring PlnX86CodeGen::x86PhysRegs, needed here because
 // testPhys above only has 2 intArgs -- too narrow to exercise slot 4 (%rcx vs
@@ -356,6 +357,8 @@ static const PhysRegs x86Phys = {
     { "%rbx", "%r12", "%r13", "%r14", "%r15" },
     { "%rdi", "%rsi", "%rdx", "%r10", "%r8", "%r9" },
     { "%r10", "%r11" },
+    {},
+    x86Clobbers
 };
 
 // CallSys's 6 args use the Linux syscall ABI order: slot 3 (0-based) is %r10,
@@ -387,21 +390,22 @@ TEST(regalloc, callc_arg_register_table_uses_rcx) {
     EXPECT_EQ(r.regMap.at(3).base, "%rcx");
 }
 
-// A value defined before a CallSys and passed as a single call arg after it
-// must be spilled to callee-saved rather than bound directly to the arg
-// register: CallSys is included in call_indices (caller-saved clobber), so
-// the existing "a call falls between def and use" check already covers it
-// without a dedicated syscall clobber set (design decision: see IT-3206).
-TEST(regalloc, value_spilled_across_intervening_callsys) {
-    VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Int32, 5});   // def v0 at idx 0
-    func.instrs.push_back(CallSys{1, {}, {}, {}});           // idx 1
-    func.instrs.push_back(CallC{"f", {0}, {}, {}});          // v0 used as sole arg at idx 2
+// A syscall overwrites only %rax, %rcx, %r11 and the argument registers it
+// fills: a value bound for %rdi survives one that takes no argument.
+TEST(regalloc, value_across_intervening_callsys) {
+    for (bool sysArg : {false, true}) {
+        VFunc func;
+        func.instrs.push_back(MovImm{0, VRegType::Int32, 5});
+        func.instrs.push_back(MovImm{1, VRegType::Int32, 6});
+        if (sysArg) func.instrs.push_back(CallSys{1, {1}, {}, {}});
+        else        func.instrs.push_back(CallSys{1, {}, {}, {}});
+        func.instrs.push_back(CallC{"f", {0}, {}, {}});
 
-    auto r = allocateRegisters(func, x86Phys);
+        auto r = allocateRegisters(func, x86Phys);
 
-    ASSERT_FALSE(r.regMap.at(0).isStack());
-    EXPECT_NE(r.regMap.at(0).base, "%rdi");
+        ASSERT_FALSE(r.regMap.at(0).isStack());
+        EXPECT_EQ(r.regMap.at(0).base == "%rdi", !sysArg) << sysArg;
+    }
 }
 
 // The 3rd param arrives in %rdx, which the Div overwrites: it is moved out
@@ -437,6 +441,7 @@ TEST(regalloc, param_in_rdx_across_divmod) {
 static const PhysRegs fltPhys = {
     { "%rdi", "%rsi" }, { "%xmm0" }, { "%rbx" }, {}, {},
     { "%xmm10", "%xmm11", "%xmm12" },
+    x86Clobbers
 };
 static const VRegType F64 = VRegType::Float64;
 
@@ -507,7 +512,7 @@ TEST(regalloc, float_loop_weighting) {
 }
 
 TEST(regalloc, float_pressure_keeps_highest_gain) {
-    static const PhysRegs onePhys = { {}, {}, {}, {}, {}, { "%xmm10" } };
+    static const PhysRegs onePhys = { {}, {}, {}, {}, {}, { "%xmm10" }, x86Clobbers };
     VFunc func;
     func.instrs.push_back(InitVarF{0, F64, ".LF0"});
     func.instrs.push_back(InitVarF{1, F64, ".LF1"});

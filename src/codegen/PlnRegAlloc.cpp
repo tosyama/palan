@@ -34,12 +34,12 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     for (auto& [vreg, type] : func.params)
         meta[vreg].type = type;
 
-    vector<int> call_indices;    // instruction indices of all CallC/CallPln
-    vector<int> divmod_indices;  // instruction indices of all Div/Mod (%rax/%rdx clobbered)
+    map<string, vector<int>> clobberedAt;  // register → instructions overwriting it, in order
     map<string, int> label_idx;  // label name → instruction index (for loop detection)
 
     for (int i = 0; i < (int)func.instrs.size(); i++) {
         auto& instr = func.instrs[i];
+        for (auto& reg : phys.clobbers(instr)) clobberedAt[reg].push_back(i);
 
         auto setDef = [&](VReg dst, VRegType type) {
             auto& m = meta[dst];
@@ -93,8 +93,8 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             [&](const Add& a)      { setBinOp(a.dst, a.lhs, a.rhs, a.type); },
             [&](const Sub& s)      { setBinOp(s.dst, s.lhs, s.rhs, s.type); },
             [&](const Mul& m)      { setBinOp(m.dst, m.lhs, m.rhs, m.type); },
-            [&](const Div& d)      { divmod_indices.push_back(i); setBinOp(d.dst, d.lhs, d.rhs, d.type); },
-            [&](const Mod& m)      { divmod_indices.push_back(i); setBinOp(m.dst, m.lhs, m.rhs, m.type); },
+            [&](const Div& d)      { setBinOp(d.dst, d.lhs, d.rhs, d.type); },
+            [&](const Mod& m)      { setBinOp(m.dst, m.lhs, m.rhs, m.type); },
             [&](const Neg& n)      { setDef(n.dst, n.type); addUse(n.src); },
             [&](const BitAnd& a)   { setBinOp(a.dst, a.lhs, a.rhs, a.type); },
             [&](const BitOr& o)    { setBinOp(o.dst, o.lhs, o.rhs, o.type); },
@@ -106,25 +106,17 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             [&](const Cmp& c)      { setDef(c.dst, VRegType::Uint8); addUse(c.lhs); addUse(c.rhs); },
             [&](const Convert& c)  { setDef(c.dst, c.to); addUse(c.src); },
             [&](const CallC& c) {
-                call_indices.push_back(i);
                 if (c.callee) addUse(*c.callee);
                 addCallArgs(c.args, phys.intArgs, c.structArgs);
                 for (int k = 0; k < (int)c.dsts.size(); k++)
                     setDef(c.dsts[k], c.retTypes[k]);
             },
             [&](const CallPln& c) {
-                call_indices.push_back(i);
                 addCallArgs(c.args, phys.intArgs, {});
                 for (int k = 0; k < (int)c.dsts.size(); k++)
                     setDef(c.dsts[k], c.retTypes[k]);
             },
-            // Included in call_indices like CallC/CallPln (conservative: the
-            // real syscall instruction only clobbers rax/rcx/r11, but treating
-            // it as a full caller-saved clobber avoids threading a second
-            // clobber set through the four call_indices consumers below --
-            // see IT-3206 status notes for the tradeoff).
             [&](const CallSys& c) {
-                call_indices.push_back(i);
                 addCallArgs(c.args, phys.syscallArgs, {});
                 for (int k = 0; k < (int)c.dsts.size(); k++)
                     setDef(c.dsts[k], c.retTypes[k]);
@@ -166,6 +158,15 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             [&](const Jmp&)        {},
         }, instr);
     }
+
+    // Whether an instruction strictly between `from` and `to` overwrites the register:
+    // the one at `to` reads its operands before it writes.
+    auto clobbered = [&](const string& reg, int from, int to) {
+        auto it = clobberedAt.find(reg);
+        if (it == clobberedAt.end()) return false;
+        auto next = upper_bound(it->second.begin(), it->second.end(), from);
+        return next != it->second.end() && *next < to;
+    };
 
     // Collect loop regions: backward jumps define [loop_start_label_idx, jmp_idx].
     vector<pair<int,int>> loop_regions;
@@ -262,9 +263,8 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
 
     // Pre-bind parameters to argument registers, each class in its own
     // sequence (SysV), overflow of either class to the caller's stack in order.
-    // If a parameter's live range crosses a call, move it to a callee-saved
-    // register so it survives the call (caller-saved arg regs are clobbered).
-    // Every Div/Mod clobbers %rdx the same way.
+    // A parameter whose argument register is clobbered within its live range
+    // moves to a callee-saved register or the stack at entry.
     vector<tuple<string, VReg, VRegType>> pendingParamCopies;
     map<VReg, string> floatParamRegs;  // float params arriving in XMM arg regs
     vector<VRegType> paramTypes;
@@ -286,14 +286,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
         const string& argReg = phys.intArgs[paramSlots[pi]];
 
-        const VRegMeta& m = meta[vreg];
-        auto crossed = [&](const vector<int>& indices) {
-            for (int idx : indices)
-                if (idx < m.live_end) return true;
-            return false;
-        };
-
-        if (crossed(call_indices) || (argReg == "%rdx" && crossed(divmod_indices))) {
+        if (clobbered(argReg, -1, meta[vreg].live_end)) {
             allocCalleeSavedOrStack(vreg, type);
             pendingParamCopies.push_back({argReg, vreg, type});
         } else {
@@ -307,6 +300,13 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     // after each write and a reload after each such call. Linear scan; when
     // registers run short, the values saving the most keep them.
     map<int, vector<VReg>> storesAfter, reloadsAfter;
+    vector<int> floatClobbers;  // instructions overwriting some register of floatAlloc
+    for (auto& reg : phys.floatAlloc) {
+        auto it = clobberedAt.find(reg);
+        if (it != clobberedAt.end()) floatClobbers.insert(floatClobbers.end(), it->second.begin(), it->second.end());
+    }
+    sort(floatClobbers.begin(), floatClobbers.end());
+    floatClobbers.erase(unique(floatClobbers.begin(), floatClobbers.end()), floatClobbers.end());
     vector<tuple<string, VReg, VRegType>> homeParamCopies;
     {
         struct Cand { VReg vr; int start, end; double gain; vector<int> crossed; int reg = -1; };
@@ -326,7 +326,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             double stack_cost = 0, reg_cost = 0;
             for (int a : m.accesses) stack_cost += weight[a];
             vector<int> crossed;
-            for (int c : call_indices)
+            for (int c : floatClobbers)
                 if (start < c && c < m.live_end) crossed.push_back(c);
             if (!crossed.empty()) {
                 for (int w : m.writes) reg_cost += weight[w];
@@ -393,19 +393,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         if (m.call_uses.empty()) {
             bool is_flt = isFloat(m.type) || isX87(m.type);
             if (m.isRetValue && numRetValues == 1 && !is_flt) {
-                // Besides calls, most x86 emitters use %rax as scratch for stack
-                // operands, so %rax is safe only if nothing that emits code lies
-                // between the def and the return.
-                bool rax_safe = true;
-                for (int k = m.def_idx + 1; k < m.live_end; k++) {
-                    auto& in = func.instrs[k];
-                    if (!holds_alternative<Label>(in) && !holds_alternative<BlockEnter>(in)
-                            && !holds_alternative<BlockLeave>(in)) {
-                        rax_safe = false;
-                        break;
-                    }
-                }
-                if (rax_safe) {
+                if (!clobbered("%rax", m.def_idx, m.live_end)) {
                     result[vreg] = PhysLoc{"%rax", m.type}; // LCOV_EXCL_BR_LINE
                 } else {
                     allocCalleeSavedOrStack(vreg, m.type);
@@ -422,28 +410,13 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
 
         // Has call uses — determine whether callee-saved is needed.
-        bool needs_callee_saved = false;
-        if (m.call_uses.size() > 1) {
-            needs_callee_saved = true;
-        } else {
-            int use_idx = m.call_uses.front().first;
-            for (int c_idx : call_indices) {
-                if (m.def_idx < c_idx && c_idx < use_idx) {
-                    needs_callee_saved = true;
-                    break;
-                }
-            }
-            // Direct assignment to the call's argument register only lives up to
-            // that call: the call itself clobbers all caller-saved registers,
-            // including the very one this vreg would occupy. If the vreg is used
-            // again afterward (e.g. a struct pointer passed as an out-param, then
-            // dereferenced to read a field the call just wrote), that later read
-            // would see whatever the call left behind rather than the original
-            // value, so it must survive in a callee-saved register instead.
-            if (!needs_callee_saved && m.live_end > use_idx) {
-                needs_callee_saved = true;
-            }
-        }
+        // The argument register holds the value only up to the call, which
+        // clobbers it: a later use (e.g. a struct pointer passed as an
+        // out-param, then dereferenced) needs the value kept elsewhere.
+        const string& desired = m.call_uses.front().second;
+        int use_idx = m.call_uses.front().first;
+        bool needs_callee_saved = m.call_uses.size() > 1 || m.live_end > use_idx
+            || clobbered(desired, m.def_idx, use_idx);
 
         if (needs_callee_saved) {
             allocCalleeSavedOrStack(vreg, m.type);
@@ -451,7 +424,6 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             // If another vreg mapped to the desired register is still live at this vreg's
             // definition point, we'd clobber it.  Detect this and use callee-saved instead.
             // (e.g. Mod dst and the rhs param both want %rsi, but rhs is still live at Mod.)
-            const string& desired = m.call_uses.front().second;
             bool conflict = false;
             for (auto& [vr, loc] : result) {
                 if (loc.isStack() || loc.base != desired) continue;
@@ -466,19 +438,6 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
                 // same instruction as m's definition (e.g. call args die when the call
                 // produces its result), so no real conflict.
                 if (u_last > m.def_idx) { conflict = true; break; }
-            }
-            // %rax and %rdx are clobbered by every Div/Mod instruction (idivq uses
-            // %rdx:%rax as dividend and overwrites both).  If this vreg's live range
-            // spans any Div/Mod, avoid assigning it to those registers.
-            if (!conflict && (desired == "%rdx" || desired == "%rax")) {
-                int live_start = m.def_idx < 0 ? 0 : m.def_idx;
-                int live_end   = m.call_uses.front().first;
-                for (int dm : divmod_indices) {
-                    if (dm > live_start && dm < live_end) {
-                        conflict = true;
-                        break;
-                    }
-                }
             }
             if (conflict) {
                 allocCalleeSavedOrStack(vreg, m.type);

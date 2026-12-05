@@ -9,6 +9,7 @@
 #include "../test-base/testBase.h"
 #include "../../src/codegen/PlnVProg.h"
 #include "../../src/codegen/PlnRegAlloc.h"
+#include "../../src/codegen/PlnX86Internal.h"
 
 using namespace std;
 
@@ -205,6 +206,7 @@ TEST(codegen, callpln_retpln_regalloc) {
         {"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"},  // intArgs
         {},                                                // floatArgs
         {"%rbx", "%r12", "%r13", "%r14", "%r15"},         // calleeSaved
+        {}, {}, {}, x86Clobbers
     };
 
     // Simulate: caller calls add(v0=1, v1=2) -> v2, then returns v2
