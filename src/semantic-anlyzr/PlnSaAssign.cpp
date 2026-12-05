@@ -1,0 +1,773 @@
+/// Palan Semantic Analyzer — assignments, transfers, tapples and field assignments
+///
+/// @file PlnSaAssign.cpp
+/// @copyright 2026 YAMAGUCHI Toshinobu
+
+#include <iostream>
+#include <algorithm>
+#include <functional>
+#include <cstdint>
+#include "PlnSemanticAnalyzer.h"
+#include "PlnSaMessage.h"
+#include "PlnSaInternal.h"
+
+json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
+{
+	string name = stmt["name"];
+	const json* varType = lookupVar(name, stmt, !stmt.value("ownership-transfer", false));
+	if (varType == nullptr) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_UndefinedVariable, name) << endl;
+		exit(1);
+	}
+	requireAssignable(name, stmt);
+	if (isRetParam(name) && varType->value("type-kind", "") == "pntr" && !isOwnedBlock(*varType)) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_RetParamRebound, name) << endl;
+		exit(1);
+	}
+	if (!stmt.value("ownership-transfer", false)) safety_.noteVarWritten(name);
+	json litStmt = withStrLitBytes(stmt, {{"expr-type", "id"}, {"name", name}}, *varType); // LCOV_EXCL_BR_LINE
+	bool lit = isAggregateLit(litStmt["value"]) && !isUnionPntr(*varType);
+	if (lit && (isVarrStorage(*varType) || isDictStorage(*varType) || assignsByFunc(*varType)))
+		return sa_lit_assign_via_temp(litStmt, *varType);
+	if (lit && (isStructPntr(*varType) || isArrLevel(*varType)))
+		return json::array({sa_aggregate_lit_assign(litStmt, {{"expr-type", "id"}, {"name", name}}, *varType)}); // LCOV_EXCL_BR_LINE
+	const PlnType* toType = registry_.fromJson(*varType);
+	if (stmt.value("ownership-transfer", false))
+		return sa_transfer_to_var(stmt, name, *varType, toType);
+	json value = typedNull(sa_expression_for(literalConversion(stmt["value"], *varType), *varType), *varType);
+	// A borrowed array variable ("mutable" on its levels) is rebound to what
+	// '@x' names.
+	json targetAst = {{"expr-type","id"},{"name",name}}; // LCOV_EXCL_BR_LINE
+	if (isCopiedByValue(*varType) && !varType->contains("mutable")) {
+		safety_.noteOrigins(targetAst, stmt["value"], &value, *varType);
+		json dst = {{"expr-type","id"},{"name",name},{"var-type",*varType},{"value-type",*varType}}; // LCOV_EXCL_BR_LINE
+		return json::array({makeCopyStmt(stmt, dst, value, CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
+	}
+	if (varType->contains("arr-size") && !isOwnedVar(name))
+		checkArrBorrowBinding(stmt, stmt["value"], value, *varType);
+	value = convertForBinding(stmt, value, toType, registry_.toJson(toType));
+	checkElemShape(stmt, value, *varType);
+	checkBorrowSource(stmt, value, *varType);
+	checkPtrPermission(stmt, value["value-type"], *varType);
+	checkRangeBorrowBinding(stmt, stmt["value"], *varType);
+	safety_.noteBorrowRebound(targetAst, stmt["value"], stmt);
+	safety_.noteOrigins(targetAst, stmt["value"], &value, *varType);
+	return json::array({{{"stmt-type", "assign"}, {"name", name}, {"value", value}}}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+// The name an array-literal diagnostic gives the target: the variable or
+// field that holds it (a row's array).
+static string arrLitTargetName(const json& ast)
+{
+	string et = ast.value("expr-type", "");
+	if (et == "field-access")
+		return ast["field"].get<string>();
+	if (et == "arr-index")
+		return arrLitTargetName(ast["array"]);
+	// A dictionary's value is reached through its pinned address.
+	return ast.value("name", "");
+}
+
+// `->` with its value as strLitAsBytes gives it for the target.
+json PlnSemanticAnalyzer::withStrLitBytes(const json& stmt, const json& targetAst, const json& targetType)
+{
+	const json& value = stmt["value"];
+	string et = value.value("expr-type", "");
+	if (!isAggregateLit(value) && et != "lit-str" && et != "id") return stmt;
+	json type = astTypeOf(targetType);
+	string tk = type.is_object() ? type.value("type-kind", "") : ""; // LCOV_EXCL_BR_LINE
+	if (tk != "arr" && tk != "dict") return stmt;
+	json s = stmt;
+	s["value"] = strLitAsBytes(value, type, arrLitTargetName(targetAst));
+	return s;
+}
+
+// `[..] -> v` is `$[]T __lit = [..]; __lit -> v;`: every element is
+// evaluated before v changes, and the frame array costs no allocation. An
+// empty literal is an empty frame `$[+]T`, as a sized array has elements.
+// So is a literal for a value whose parts a type's '->' writes: the literal
+// is a new value, made whole, and the store decides which existing parts
+// '->' writes and which a `[+]T` gains.
+json PlnSemanticAnalyzer::sa_lit_assign_via_temp(const json& stmt, const json& varType, json* litAddr)
+{
+	if (stmt.value("ownership-transfer", false)) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferFromNonOwner, "->>") << endl;
+		exit(1);
+	}
+	// LCOV_EXCL_BR_START
+	json result = json::array();
+	json store = stmt;
+	string st = stmt["stmt-type"];
+	json targetAst = st == "assign" ? json{{"expr-type", "id"}, {"name", stmt["name"]}}
+	               : st == "arr-assign" ? stmt["target"]
+	               : json{{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", stmt["field"]}};
+	if (litAddr) {
+		targetAst = pinLocation(move(targetAst), result);
+		if (st == "arr-assign") store["target"] = targetAst;
+		else if (st == "field-assign") store["object"] = targetAst["object"];
+	}
+	json loc = stmt.value("loc", json::array());
+	string temp = "__lit_" + to_string(tempVarCounter_++);
+	json arr = astTypeOf(varType);
+	bool isDict = isDictPntr(varType);
+	if (!isStructPntr(varType) && !isDict && !stmt["value"]["items"].empty()) arr["specifier"] = "raw";
+	string target = arrLitTargetName(targetAst);
+	json decl = {{"stmt-type","var-decl"},{"loc",loc},
+		{"vars",json::array({{{"name",temp},{"lit-name",target},{"var-type",move(arr)},{"init",stmt["value"]}}})}};
+	store["value"] = {{"expr-type","id"},{"name",temp},{"loc",loc}};
+	enterScope();
+	// std/rt allocates a dictionary, so it cannot be laid out in the frame.
+	json body = sa_resolved_var_decl(decl, {isDict ? VarStorage::Heap : VarStorage::Frame});
+	for (auto& st : sa_store_stmt(store)) body.push_back(move(st));
+	size_t idx = arrayScopeVars_.size() - 1;
+	for (auto& st : collectFreeStmts(idx, idx + 1)) body.push_back(move(st));
+	leaveScope();
+	result.push_back({{"stmt-type","block"},{"body",move(body)}});
+	if (litAddr) *litAddr = {{"expr-type","pinned"},{"sa",sa_expression(targetAst)}};
+	return result;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// The variable releases what it held the way its scope exit would, which
+// knows its sizes, so the value must have those same sizes.
+json PlnSemanticAnalyzer::sa_transfer_to_var(const json& stmt, const string& name, const json& varType,
+                                             const PlnType* toType)
+{
+	if (!isOwnedVar(name)) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferToNonOwnedVar, name, "->>") << endl;
+		exit(1);
+	}
+	const json& src = stmt["value"];
+	if (src.value("expr-type", "") == "id" && src["name"] == name) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferToSelf, name) << endl;
+		exit(1);
+	}
+	json value = sa_move_source(src, toType);
+	safety_.noteOrigins({{"expr-type","id"},{"name",name}}, src, &value, varType); // LCOV_EXCL_BR_LINE
+	json store = {{"stmt-type", "assign"}, {"name", name}, {"value", value}}; // LCOV_EXCL_BR_LINE
+	// Whether the source owns what it gives is told first.
+	json result = transferStmts(stmt, scopeRelease(name), move(store), value);
+	checkMoveShape(stmt, value, varType, /*inherits=*/true);
+	// Its block was released by the lengths it had.
+	for (auto& s : inheritRunLens(name, varType, value)) result.push_back(move(s));
+	safety_.noteFilled(name, &src, &stmt);
+	return result;
+} // LCOV_EXCL_BR_LINE
+
+// The move of `value` into a location of type `to`; `inherits` when the
+// location is a variable, which takes over lengths known only at run time.
+void PlnSemanticAnalyzer::checkMoveShape(const json& locNode, const json& value, const json& to, bool inherits)
+{
+	const json& from = value["value-type"];
+	MoveFit fit = moveShapeFit(from, to, inherits, value.value("resized", false));
+	if (fit == MoveFit::Match) return;
+	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(fit == MoveFit::RunSize ? E_MoveRunSize : E_TransferShapeMismatch,
+		typeDisplayName(to), typeDisplayName(from)) << endl;
+	exit(1);
+}
+
+// The lengths known only at run time of the variable `name` taking `value` over.
+json PlnSemanticAnalyzer::inheritRunLens(const string& name, const json& varType, const json& value)
+{
+	// LCOV_EXCL_BR_START
+	json out = json::array();
+	if (!hasRunSize(varType)) return out;
+	json lens = valueLens(value);
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	size_t k = 0;
+	for (const json* t = &varType; isArrLevel(*t); t = &(*t)["base-type"], k++)
+		if (t->value("run-size", false))
+			out.push_back({{"stmt-type","assign"},{"name","__" + name + "_d" + to_string(k)},
+			               {"value",wrapConvert(lens[k], u64)}});
+	return out;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// `v ->> loc as T` stores the pointer to what v owns into loc, for C to hold.
+// What loc held is no Palan owner's, so nothing frees it.
+json PlnSemanticAnalyzer::sa_transfer_to_owner_view(const json& stmt, const json& target)
+{
+	string et = target["expr-type"];
+	json loc = et == "id" ? sa_expression(target)
+	         : et == "arr-index" ? sa_expr_arr_index(target, /*forWrite=*/true)
+	         : sa_expr_field_access(target, /*forWrite=*/true); // LCOV_EXCL_BR_LINE
+	const json& locType = loc["value-type"];
+	json owned = ownedCastType(stmt, stmt["owner-view-type"]);
+	if (owned.is_null() || !isPtrBorrow(locType) || !locType["mutable"].get<bool>()) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_OwnerViewTargetNeedsPtr, typeDisplayName(locType)) << endl;
+		exit(1);
+	}
+	json value = sa_move_source(stmt["value"]);
+	if (!isOwnedBlock(value["value-type"])) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferFromNonOwner, "->>") << endl;
+		exit(1);
+	}
+	if (!copyShapeMatch(value["value-type"], owned)) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferShapeMismatch,
+			typeDisplayName(owned), typeDisplayName(value["value-type"])) << endl;
+		exit(1);
+	}
+	// LCOV_EXCL_BR_START
+	json result = json::array();
+	value = heapStructRet(move(value), result);
+	json pointer = value;
+	pointer.erase("category");
+	pointer["value-type"] = locType;
+	json store = stmt;
+	store.erase("ownership-transfer");
+	store.erase("owner-view-type");
+	store["value"] = {{"expr-type","pinned"},{"sa",move(pointer)}};
+	for (auto& s : sa_store_stmt(store)) result.push_back(move(s));
+	appendTransferSourceReset(result, stmt, value);
+	return result;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// Every value is evaluated into a temp before anything is written, so
+// `[v.y, v.x] -> v[0]` swaps, and the target's address is taken once, so an
+// index expression in it is evaluated once rather than once per element.
+json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& targetAst, const json& targetType,
+                                                   json* litAddr)
+{
+	if (stmt.value("ownership-transfer", false)) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferFromNonOwner, "->>") << endl;
+		exit(1);
+	}
+	bool isStruct = isStructPntr(targetType);
+	const StructDef* def = nullptr;
+	ArrLitShape shape;
+	json values;
+	if (isStruct) {
+		if (!isStructStorage(targetType)) {
+			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_StructLitTarget) << endl;
+			exit(1);
+		}
+		def = &requireCompleteStruct(targetType["base-type"]["type-name"].get<string>(), stmt);
+		values = sa_struct_lit(stmt["value"], *def);
+	} else {
+		string name = arrLitTargetName(targetAst);
+		// A row reached through a borrowed array has the same type, but it is
+		// the borrowed storage itself, so only the variable or field is a borrow.
+		string tet = targetAst.value("expr-type", "");
+		if ((tet == "id" || tet == "field-access") && isArrBorrowVar(targetType)) {
+			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ArrLitTarget, name) << endl;
+			exit(1);
+		}
+		const json& lit = stmt["value"];
+		if (lit.value("expr-type", "") != "arr-lit") {
+			cerr << locPrefix(lit) << PlnSaMessage::getMessage(E_DictLitContext) << endl;
+			exit(1);
+		}
+		shape = arrLitShape(stmt, name, targetType);
+		shape.writtenLeaf = safety_.writtenLeafOf(safety_.writtenTypeAt(targetAst));
+		values = sa_arr_lit_values(lit, shape, name);
+		checkArrLitCount(stmt, lit["items"], name, shape);
+	}
+
+	if (!litAddr)
+		enterScope();
+	// LCOV_EXCL_BR_START
+	json body = json::array();
+	auto bindTemp = [&](json init) -> string {
+		string name = "__lit_" + to_string(tempVarCounter_++);
+		const json type = init["value-type"];
+		declareVar(name, type);
+		body.push_back({{"stmt-type", "var-decl"},
+		                {"vars", json::array({{{"name", name}, {"var-type", type}, {"init", move(init)}}})}});
+		return name;
+	};
+	// A struct value is copied into a temp struct of its own, so a source
+	// overlapping the target (`[q.b, q.a] -> q`) is read before any write.
+	auto bindStructTemp = [&](json v) -> string {
+		if (isStructRetCall(v)) {
+			string name = "__lit_" + to_string(tempVarCounter_++);
+			const json type = v["value-type"];
+			declareVar(name, type);
+			for (auto& s : declareStructRet(name, type, move(v), VarStorage::Heap)) body.push_back(move(s));
+			addOwnedScopeVar(name, makeOwnedFreeStmt(name, type));
+			return name;
+		}
+		string name = "__lit_" + to_string(tempVarCounter_++);
+		json decl = {{"stmt-type", "var-decl"}, {"loc", stmt.value("loc", json::array())},
+			{"vars", json::array({{{"name", name},
+				{"var-type", {{"type-kind", "prim"}, {"type-name", v["value-type"]["base-type"]["type-name"]}}}}})}};
+		for (auto& s : sa_struct_var_decl(decl, VarStorage::Heap)) body.push_back(s);
+		const json type = *findVar(name);
+		body.push_back(makeCopyStmt(stmt, {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}}, v, CopyInto::New));
+		return name;
+	};
+	// A value bound by the type it is written to: a struct is copied, a
+	// borrow kept as the pointer it is.
+	auto bindLeaf = [&](json& v, bool structValue) {
+		string name = structValue ? bindStructTemp(move(v)) : bindTemp(move(v));
+		const json type = *findVar(name);
+		v = {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}};
+	};
+	function<void(json&, const StructDef&)> bindStruct;
+	function<void(json&, const ArrLitShape&, size_t)> bindArr = [&](json& vals, const ArrLitShape& sh, size_t depth) {
+		if (isDictLitValues(vals)) {
+			bindArr(vals["values"], sh, depth);
+			return;
+		}
+		for (auto& v : vals) {
+			if (depth + 1 < sh.levels.size()) bindArr(v, sh, depth + 1);
+			else if (sh.structDef && !v.is_object()) bindStruct(v, *sh.structDef);
+			else bindLeaf(v, sh.structDef != nullptr);
+		}
+	};
+	bindStruct = [&](json& vals, const StructDef& d) {
+		for (size_t k = 0; k < d.fields.size(); k++) {
+			const FieldLayout& f = d.fields[k];
+			if (f.typeKind == "prim" || f.typeKind == "raw-ptr") bindLeaf(vals[k], false);
+			else if (isLitArrField(f)) bindArr(vals[k], arrLitShape(stmt, f.name, fieldValueType(f), true), 0);
+			else if (vals[k].is_object()) bindLeaf(vals[k], true);
+			else bindStruct(vals[k], requireCompleteStruct(fieldStructName(f), stmt));
+		}
+	};
+	if (isStruct) bindStruct(values, *def);
+	else bindArr(values, shape, 0);
+	json target = {{"expr-type", "id"},
+	               {"name", bindTemp(sa_expression({{"expr-type", "addr-of"}, {"mutable", true}, {"object", targetAst}}))}};
+	if (isStruct) {
+		json obj = {{"expr-type", "arr-index"}, {"array", target},
+		            {"index", {{"expr-type", "lit-uint"}, {"value", "0"}}}};
+		emitStructLitAssigns(obj, *def, values, body);
+	} else {
+		emitArrLitAssigns(target, shape, values, body);
+	}
+	if (optional<GivenPath> p = litAddr ? nullopt : safety_.givenPath(targetAst, true)) {
+		vector<pair<string, bool>> through = safety_.storagePathsOf(targetAst, p->key);
+		if (through.size() == 1 && !through[0].second) safety_.noteLitOrigins(through[0].first, stmt["value"], targetType);
+		else if (through.empty()) safety_.noteLitOrigins(p->key, stmt["value"], targetType);
+		else if (safety_.mayHoldBorrow(targetType)) safety_.storeOrigins(targetAst, p->key, safety_.originsOf(stmt["value"], nullptr, true));
+	}
+	// The caller's scope holds the temps and releases them.
+	if (litAddr) {
+		const json type = *findVar(target["name"].get<string>());
+		*litAddr = {{"expr-type", "pinned"},
+		            {"sa", {{"expr-type", "id"}, {"name", target["name"]}, {"var-type", type}, {"value-type", type}}}};
+		return body;
+	}
+	size_t idx = arrayScopeVars_.size() - 1;
+	for (auto& s : collectFreeStmts(idx, idx + 1)) body.push_back(s);
+	// LCOV_EXCL_BR_STOP
+	leaveScope();
+	return {{"stmt-type", "block"}, {"body", move(body)}}; // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::transferStmts(const json& stmt, json targetRelease, json store, const json& value)
+{
+	json result = json::array();
+	if (isStructRetCall(value))
+		store["value"] = heapStructRet(store["value"], result);
+	// A computed value may read what the target holds (`f(v) ->> v`), so it is
+	// evaluated before the target releases that.
+	else if (value.value("category", "") == "expiring" && !isLocationExpr(value)) {
+		// LCOV_EXCL_BR_START
+		json type = value["value-type"];
+		string name = "__pin_" + to_string(tempVarCounter_++);
+		declareVar(name, type);
+		result.push_back({{"stmt-type", "var-decl"},
+		                  {"vars", json::array({{{"name", name}, {"var-type", type}, {"init", move(store["value"])}}})}});
+		store["value"] = {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}, {"category", "expiring"}};
+		// LCOV_EXCL_BR_STOP
+	}
+	result.push_back(move(targetRelease));
+	result.push_back(move(store));
+	appendTransferSourceReset(result, stmt, value);
+	return result;
+} // LCOV_EXCL_LINE
+
+// A struct a call returns, given to an owner, as a heap block of its own
+// declared in pre.
+json PlnSemanticAnalyzer::heapStructRet(json value, json& pre)
+{
+	if (!isStructRetCall(value))
+		return value;
+	// LCOV_EXCL_BR_START
+	json type = value["value-type"];
+	string name = "__pin_" + to_string(tempVarCounter_++);
+	declareVar(name, type);
+	for (auto& s : declareStructRet(name, type, move(value), VarStorage::Heap)) pre.push_back(move(s));
+	return {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}, {"category", "expiring"}};
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// Only an owner may give its value away, and it then holds NULL so its own free
+// is a no-op: C free and the build-mgr generated __pln_free_* functions all
+// accept NULL. A call result has no owner to reset.
+void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stmt, const json& saValue, const string& op)
+{
+	if (isExpiringOwned(saValue))
+		return;
+	if (saValue.value("category", "") == "opaque-convert" || saValue.value("category", "") == "resized") {
+		json converted = stmt;
+		converted["value"] = stmt["value"]["src"];
+		appendTransferSourceReset(stmts, converted, saValue["src"], op);
+		return;
+	}
+	// A pointer viewed as an owner is no Palan owner to reset.
+	if (saValue.value("category", "") == "owner-view") {
+		if (saValue.value("read-only", false)) {
+			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_MoveFromReadOnlyView, op) << endl;
+			exit(1);
+		}
+		return;
+	}
+	const json& src = stmt["value"];
+	checkRangeChange(stmt, src, RangeChange::Give);
+	if (isLocationExpr(src)) safety_.noteGivenFrom(src);
+	string et = src.value("expr-type", "");
+	auto nullOf = [](const json& vt) -> json {
+		return {{"expr-type","lit-int"},{"value","0"},{"value-type",vt}}; // LCOV_EXCL_BR_LINE
+	}; // LCOV_EXCL_BR_LINE
+	if (et == "id" && saValue.value("category", "") == "owned") {
+		stmts.push_back({{"stmt-type", "assign"}, {"name", saValue["name"]}, // LCOV_EXCL_BR_LINE
+		                 {"value", nullOf(saValue["value-type"])}});
+		safety_.noteGivenAway(src);
+		return;
+	}
+	if (et == "field-access" || et == "arr-index") {
+		json loc = et == "field-access" ? sa_expr_field_access(src, /*forWrite=*/true)
+		                                : sa_expr_arr_index(src, /*forWrite=*/true);
+		if (!loc.value("addr-only", false) && isCopiedByValue(loc["value-type"])) {
+			// A union given its contents away is its first variant, so no
+			// variant is left with NULL contents.
+			if (et == "field-access") {
+				FieldChain chain = resolveObjectChain(src["object"], /*forWrite=*/true);
+				if (structDefs_.at(chain.structName).isTagged) {
+					recordAllocShape(chain.structName);
+					stmts.push_back({{"stmt-type", "expr"}, {"body", allocHelperCall(structShape(chain.structName), // LCOV_EXCL_BR_LINE
+						"init", json::array({unionAddr(chain)}))}});
+					return;
+				}
+			}
+			if (et == "arr-index") {
+				if (!isWritableThrough(loc["array"]["value-type"])) {
+					cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_WriteThroughReadOnlyPtr) << endl;
+					exit(1);
+				}
+				stmts.push_back({{"stmt-type", "arr-assign"}, {"target", loc}, // LCOV_EXCL_BR_LINE
+				                 {"value", nullOf(loc["value-type"])}});
+			} else {
+				json reset = {{"stmt-type", "field-assign"}, {"offset", loc["offset"]},
+				              {"value-type", loc["value-type"]}, {"value", nullOf(loc["value-type"])}}; // LCOV_EXCL_BR_LINE
+				if (loc.contains("var")) reset["var"] = loc["var"];
+				else reset["ptr-expr"] = loc["ptr-expr"];
+				stmts.push_back(move(reset));
+			}
+			safety_.noteGivenAway(src);
+			return;
+		}
+	}
+	cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferFromNonOwner, op) << endl;
+	exit(1);
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::sa_move_source(const json& ast, const PlnType* expectedType)
+{
+	if (ast.value("expr-type", "") == "cast") return sa_expr_cast(ast, true);
+	return sa_expression(ast, expectedType);
+}
+
+// A length known only at run time is read where the array keeps it: a cast
+// or a temp holding the array keeps it as "lens", a variable in its own.
+json PlnSemanticAnalyzer::valueLens(const json& value)
+{
+	// LCOV_EXCL_BR_START
+	if (value.contains("lens")) return value["lens"];
+	const json& vt = value["value-type"];
+	const json& at = value.value("expr-type", "") == "addr-of" ? value["object"] : value;
+	json lens = json::array();
+	const json* t = &vt;
+	// A `[+]T`'s rows have constant lengths.
+	if (isVarrPntr(vt)) {
+		lens.push_back(varrLen(value));
+		t = &vt["base-type"]["base-type"];
+	}
+	for (size_t k = 0; isArrLevel(*t); t = &(*t)["base-type"], k++) {
+		if (t->contains("arr-size")) {
+			lens.push_back(lenLit((*t)["arr-size"].get<int64_t>()));
+		} else {
+			auto [root, depth] = arrRoot(at);
+			lens.push_back(runtimeLen(*root, depth + k));
+		}
+	}
+	return lens;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::giveValue(const json& srcAst, const json& locNode, const string& op, json& body, json& reset)
+{
+	// The location is read again to reset it; its calls run once.
+	json src = isLocationExpr(srcAst) && hasCall(srcAst) ? pinLocation(srcAst, body) : srcAst;
+	json saValue = sa_move_source(src);
+	if (!isOwnedBlock(saValue["value-type"])) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_TransferFromNonOwner, op) << endl;
+		exit(1);
+	}
+	if (isExpiringOwned(saValue))
+		return saValue;
+	// LCOV_EXCL_BR_START
+	json owner = {{"value", src}, {"loc", locNode.value("loc", json::array())}};
+	json given = pinValue(saValue, src, body)["sa"];
+	appendTransferSourceReset(reset, owner, saValue, op);
+	given["category"] = "expiring";
+	return given;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// A variable whose declared type differs from its return value's receives it
+// through a temp and is declared as `T x = temp;`, so it follows the same
+// conversion rules as a single-value declaration.
+json PlnSemanticAnalyzer::sa_tapple_decl(const json& stmt)
+{
+	json stmt2 = stmt;
+	vector<VarStorage> storage;
+	for (auto& v : stmt2["vars"]) {
+		// A variable without a type is a temp taking the return value's.
+		if (!v.contains("var-type")) {
+			storage.push_back(VarStorage::Heap);
+			continue;
+		}
+		storage.push_back(takeVarStorage(v["var-type"]));
+		v["var-type"] = resolveKnownType(stmt2, v["var-type"]);
+	}
+	return sa_resolved_tapple_decl(stmt2, storage);
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector<VarStorage>& storages)
+{
+	json callExpr = tappleCallExpr(stmt);
+	checkMultiRetCall(stmt, callExpr, stmt["vars"].size());
+	callExpr["multi-ret"] = stmt["vars"].size();
+	json saCall = sa_expr_maybe_void(callExpr);
+	const json rets = saCall["value-types"];
+
+	json vars = json::array();
+	json pre = json::array();
+	json convDecls = json::array();
+	vector<VarStorage> convStorage;
+	// A returned struct is written into storage declared ahead of the call.
+	auto structDest = [&](const string& name, const json& type, VarStorage storage) {
+		// LCOV_EXCL_BR_START
+		const StructDef& def = structDefs_.at(type["base-type"]["type-name"].get<string>());
+		json post = json::array();
+		json init = placeAggregateVar(stmt, name, type, structAllocExpr(def.name, false), makeOwnedFreeStmt(name, type),
+		                              storage, def.totalSize, def.maxAlign, post, structShape(def.name));
+		pre.push_back({{"stmt-type", "var-decl"}, {"vars", json::array({{{"name", name}, {"var-type", type}, {"init", move(init)}}})}});
+		vars.push_back({{"ret-dest", {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}}}});
+		// LCOV_EXCL_BR_STOP
+	}; // LCOV_EXCL_BR_LINE
+	// What a returned borrow, or struct holding one, points into.
+	auto noteResult = [&](const string& name, const json& type) {
+		if (safety_.mayHoldBorrow(type)) safety_.setOrigins(name, safety_.resultOrigins(saCall, isOwnedBlock(type)));
+	};
+	for (size_t i = 0; i < stmt["vars"].size(); i++) {
+		const json& v = stmt["vars"][i];
+		const json& retType = rets[i];
+		json varType = v.value("var-type", retType);
+		VarStorage storage = storages[i];
+		string name = v["var-name"];
+		// A frame variable can't take a returned array block over, so it is
+		// declared from the temp, which moves the block's contents into the
+		// frame and frees the block.
+		bool movesIntoFrame = storage == VarStorage::Frame && isOwnedBlock(retType) && !isStructValue(retType);
+		// A length known only at run time is no signature's, so such an array
+		// copies from the returned one.
+		json declared = !v.contains("var-type") ? retType
+		              : varType.value("type-kind","") == "arr" || isDictAstType(varType) ? takeOverType(stmt, varType)
+		              : sigType(stmt, varType);
+		if (isStructValue(retType) && declared == retType) {
+			declareVar(name, retType);
+			noteResult(name, retType);
+			structDest(name, retType, storage);
+			continue;
+		}
+		if (storage == VarStorage::Frame || declared != retType) {
+			string temp = "__tap_" + to_string(tempVarCounter_++);
+			json init = {{"expr-type", "id"}, {"name", temp}, {"loc", stmt["loc"]}}; // LCOV_EXCL_BR_LINE
+			if (movesIntoFrame)
+				init = {{"expr-type", "pinned"}, {"loc", stmt["loc"]}, {"sa", {{"expr-type", "id"}, {"name", temp}, // LCOV_EXCL_BR_LINE
+					{"var-type", retType}, {"value-type", retType}, {"category", "expiring"}}}}; // LCOV_EXCL_BR_LINE
+			convDecls.push_back({{"stmt-type", "var-decl"}, {"loc", stmt["loc"]}, // LCOV_EXCL_BR_LINE
+				{"vars", json::array({{{"name", name}, {"var-type", varType}, {"init", move(init)}}})}}); // LCOV_EXCL_BR_LINE
+			convStorage.push_back(storage);
+			name = temp;
+		}
+		declareVar(name, retType);
+		noteResult(name, retType);
+		if (isStructValue(retType)) {
+			structDest(name, retType, VarStorage::Heap);
+			continue;
+		}
+		// A returned block is owned by the caller.
+		if (isOwnedBlock(retType) && !movesIntoFrame)
+			addOwnedScopeVar(name, makeOwnedFreeStmt(name, retType));
+		vars.push_back({{"var-name", name}, {"var-type", retType}}); // LCOV_EXCL_BR_LINE
+	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+
+	json result = pre;
+	result.push_back({{"stmt-type", "tapple-decl"}, {"vars", vars}, {"value", saCall}}); // LCOV_EXCL_BR_LINE
+	for (size_t i = 0; i < convDecls.size(); i++)
+		for (auto& s : sa_resolved_var_decl(convDecls[i], {convStorage[i]}))
+			result.push_back(s);
+	return result;
+} // LCOV_EXCL_BR_LINE
+
+// All return values are received into temps first, then assigned left to
+// right through the single-target assignment paths, so `f() -> (i, arr[i])`
+// indexes with the new i. The block limits the temps to this statement and
+// releases a returned struct once it has been copied into its target.
+json PlnSemanticAnalyzer::sa_tapple_assign(const json& stmt)
+{
+	const json& targets = stmt["targets"];
+	json callExpr = tappleCallExpr(stmt);
+	checkMultiRetCall(stmt, callExpr, targets.size());
+
+	json decl = {{"stmt-type", "tapple-decl"}, {"vars", json::array()}, {"value", callExpr},
+	             {"loc", stmt["loc"]}}; // LCOV_EXCL_BR_LINE
+	vector<string> temps;
+	for (size_t i = 0; i < targets.size(); i++) {
+		temps.push_back("__tap_" + to_string(tempVarCounter_++));
+		decl["vars"].push_back({{"var-name", temps.back()}}); // LCOV_EXCL_BR_LINE
+	}
+	json body = json::array({decl}); // LCOV_EXCL_BR_LINE
+
+	for (size_t i = 0; i < targets.size(); i++) {
+		const json& t = targets[i];
+		json value = {{"expr-type", "id"}, {"name", temps[i]}, {"loc", t["loc"]}}; // LCOV_EXCL_BR_LINE
+		string et = t["expr-type"];
+		if (et == "id")
+			body.push_back({{"stmt-type", "assign"}, {"name", t["name"]}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
+		else if (et == "arr-index")
+			body.push_back({{"stmt-type", "arr-assign"}, {"target", t}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
+		else
+			body.push_back({{"stmt-type", "field-assign"}, {"object", t["object"]}, // LCOV_EXCL_BR_LINE
+			                {"field", t["field"]}, {"value", value}, {"loc", t["loc"]}});
+	}
+	return sa_block({{"stmt-type", "block"}, {"body", body}}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+// A store to a variant makes the union that variant. The value is evaluated
+// first when it reads the union's variable, as making it another variant
+// releases what it held; a value reached through another pointer is not
+// followed.
+json PlnSemanticAnalyzer::sa_variant_assign(const json& stmt, const FieldChain& chain, json* litAddr)
+{
+	bool transfer = stmt.value("ownership-transfer", false);
+	const FieldLayout& fld = findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, true);
+	json fieldType = fieldValueType(fld);
+	const json& value = stmt["value"];
+	json litStmt = withStrLitBytes(stmt, {{"expr-type", "field-access"}, {"field", fld.name}}, fieldType); // LCOV_EXCL_BR_LINE
+	if (isAggregateLit(litStmt["value"]))
+		return sa_lit_assign_via_temp(litStmt, fieldType, litAddr);
+	// LCOV_EXCL_BR_START
+	json body = json::array(), post = json::array();
+	json s = stmt;
+	string root = astRoot(stmt["object"]);
+	if (root.empty() || astMentions(value, root))
+		takeValueFirst(s, fieldType, fld.typeKind == "raw-ptr", body, post);
+	const StructDef& def = structDefs_.at(chain.structName);
+	recordAllocShape(chain.structName);
+	json args = json::array({unionAddr(chain), variantTag(def, fld.name),
+		{{"expr-type","lit-int"},{"value",transfer ? "0" : "1"},{"value-type",{{"type-kind","prim"},{"type-name","bool"}}}}});
+	body.push_back({{"stmt-type","expr"},{"body",allocHelperCall(structShape(chain.structName), "become", move(args))}});
+	for (auto& st : sa_field_store(s, chain, fld, litAddr)) body.push_back(move(st));
+	for (auto& p : post) body.push_back(move(p));
+	return body;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// s's value evaluated into body as a temp it is replaced by: a copy, which post
+// releases, or what '->>' gives, its owner reset.
+void PlnSemanticAnalyzer::takeValueFirst(json& s, const json& toType, bool borrows, json& body, json& post)
+{
+	// LCOV_EXCL_BR_START
+	const json value = s["value"];
+	if (s.value("ownership-transfer", false)) {
+		json reset = json::array();
+		json given = giveValue(value, s, "->>", body, reset);
+		for (auto& r : reset) body.push_back(move(r));
+		s["value"] = {{"expr-type","pinned"},{"sa",move(given)}};
+		return;
+	}
+	json saValue = sa_expression_for(literalConversion(value, toType), toType);
+	s["value"] = !borrows && isCopiedByValue(toType) && !isExpiringOwned(saValue)
+		? snapshotCopy(saValue, value, body, post) : pinValue(move(saValue), value, body);
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::sa_field_assign(const json& stmt, json* litAddr)
+{
+	json target = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", stmt["field"]}}; // LCOV_EXCL_BR_LINE
+	if (stmt["object"].contains("loc")) target["loc"] = stmt["object"]["loc"];
+	safety_.noteStoreTarget(stmt, target);
+	FieldChain chain = resolveObjectChain(stmt["object"], /*forWrite=*/true);
+	if (structDefs_.at(chain.structName).isTagged)
+		return sa_variant_assign(stmt, chain, litAddr);
+	const FieldLayout& fld = findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, true);
+	return sa_field_store(stmt, chain, fld, litAddr);
+}
+
+json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& chain, const FieldLayout& field,
+                                         json* litAddr)
+{
+	string fn = stmt["field"].get<string>();
+	const FieldLayout* it = &field;
+	bool transfer = stmt.value("ownership-transfer", false);
+	if (transfer && it->typeKind != "owned") {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferToNonOwnedField, fn) << endl;
+		exit(1);
+	}
+	json fieldType = fieldValueType(*it);
+	json litStmt = withStrLitBytes(stmt, {{"expr-type", "field-access"}, {"field", fn}}, fieldType); // LCOV_EXCL_BR_LINE
+	bool lit = isAggregateLit(litStmt["value"]) && !isUnionPntr(fieldType);
+	if (lit && !transfer
+	    && (isVarrStorage(fieldType) || isDictStorage(fieldType) || assignsByFunc(withoutArrPermission(fieldType))))
+		return sa_lit_assign_via_temp(litStmt, fieldType, litAddr);
+	if (lit && (isStructPntr(fieldType) || isArrLevel(fieldType))) {
+		json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
+		json lit = sa_aggregate_lit_assign(litStmt, fieldAst, fieldType, litAddr);
+		return litAddr ? lit : json::array({move(lit)}); // LCOV_EXCL_BR_LINE
+	}
+	const PlnType* toType = registry_.fromJson(fieldType);
+	json value = transfer ? sa_move_source(stmt["value"], toType)
+	                      : typedNull(sa_expression_for(literalConversion(stmt["value"], fieldType), fieldType), fieldType); // LCOV_EXCL_BR_LINE
+	if (!transfer && it->typeKind != "raw-ptr" && isCopiedByValue(fieldType))
+		return json::array({makeCopyStmt(stmt, makeFieldAccess(chain, *it), value, CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
+	if (it->typeKind == "raw-ptr" && fieldType.contains("arr-size"))
+		checkArrBorrowBinding(stmt, stmt["value"], value, fieldType);
+	value = convertForBinding(stmt, value, toType, fieldType);
+	checkElemShape(stmt, value, fieldType);
+	checkBorrowSource(stmt, value, fieldType);
+	checkPtrPermission(stmt, value["value-type"], fieldType);
+	checkRangeBorrowBinding(stmt, stmt["value"], fieldType);
+	json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
+	if (!transfer) safety_.noteBorrowRebound(fieldAst, stmt["value"], stmt);
+	safety_.noteOrigins(fieldAst, stmt["value"], &value, fieldType);
+	if (!transfer)
+		return json::array({makeFieldAssign(chain, *it, move(value))}); // LCOV_EXCL_BR_LINE
+	// The field owns what it held, so '->>' releases that before taking over.
+	json result = transferStmts(stmt, makeOwnedValueFreeStmt(makeFieldAccess(chain, *it)),
+	                            makeFieldAssign(chain, *it, value), value);
+	if (isArrLevel(fieldType)) checkMoveShape(stmt, value, fieldType, /*inherits=*/false);
+	return result;
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::makeFieldAssign(const FieldChain& chain, const FieldLayout& field, json value)
+{
+	// LCOV_EXCL_BR_START
+	int off = chain.offset + field.offset;
+	json fieldType = fieldValueType(field);
+	if (field.bitWidth) checkBitFieldLiteral(field, value);
+	json out = !chain.isPointerBased
+		? json{{"stmt-type","field-assign"},{"var",chain.varName}}
+		: json{{"stmt-type","field-assign"},{"ptr-expr",chain.ptrExpr}};
+	out["offset"] = off;
+	out["value-type"] = move(fieldType);
+	out["value"] = move(value);
+	if (field.bitWidth) out["bits"] = {{"shift", field.bitShift}, {"width", field.bitWidth}};
+	return out;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE

@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include "PlnType.h"
-// FieldLayout/StructDef live in PlnSemanticAnalyzer.h, not here; every SA .cpp
+// FieldLayout/StructDef live in PlnSaDefs.h, which PlnSemanticAnalyzer.h includes; every SA .cpp
 // already includes it before this header, but classifySysVStructRet below
 // needs it too, and a standalone consumer (sa-unit-tester) would otherwise
 // have to know that ordering by convention rather than by include graph.
@@ -1176,4 +1176,27 @@ inline void normalizeCGlobal(json& g) {
 	g["var-type"] = normalizeCType(g["var-type"]);
 	string bad = unrepresentableTypeName(g["var-type"]);
 	if (!bad.empty()) g["_unsupported-global"] = bad;
+}
+
+// The variable an expression's storage is reached from, as written.
+inline string astRoot(const json& ast)
+{
+	string et = ast.value("expr-type", "");
+	if (et == "id") return ast["name"];
+	if (et == "field-access") return astRoot(ast["object"]);
+	if (et == "arr-index") return astRoot(ast["array"]);
+	return "";
+}
+
+inline bool astMentions(const json& ast, const string& name)
+{
+	if (ast.is_object()) {
+		if (ast.value("expr-type", "") == "id" && ast["name"] == name) return true;
+		for (auto& [k, v] : ast.items())
+			if (astMentions(v, name)) return true;
+	} else if (ast.is_array()) {
+		for (auto& v : ast)
+			if (astMentions(v, name)) return true;
+	}
+	return false;
 }
