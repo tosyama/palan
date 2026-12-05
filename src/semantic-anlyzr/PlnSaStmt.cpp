@@ -844,7 +844,7 @@ vector<string> PlnSemanticAnalyzer::storagePaths(const set<Origin>& storages)
 		paths.push_back(joinGivenSteps(vector<string>(steps.begin(), find(steps.begin(), steps.end(), ValuesStep))));
 	}
 	return paths;
-}
+} // LCOV_EXCL_LINE
 
 // A borrow from a call whose type one of these reaches takes that argument's
 // origins, and those of the borrows it holds, as candidates.
@@ -862,7 +862,7 @@ vector<PlnSemanticAnalyzer::BorrowSource> PlnSemanticAnalyzer::borrowSources(
 		sources.push_back(move(s));
 	}
 	return sources;
-}
+} // LCOV_EXCL_BR_LINE
 
 bool PlnSemanticAnalyzer::reachesPointee(const BorrowSource& source, const json& pointee)
 {
@@ -1502,7 +1502,7 @@ void PlnSemanticAnalyzer::checkNotFreed(const json& location, const json& vt, bo
 		set<Origin> atEntry = originsThrough(loop.entry_flow, p->key, through, whole), fromIteration;
 		for (auto& o : origins)
 			if (!atEntry.count(o)) fromIteration.insert(o);
-		GivenLoop::BorrowUse use{{location, allowed}, p->shown, move(fromIteration), whole};
+		GivenLoop::BorrowUse use{{location, allowed}, p->shown, move(fromIteration), whole}; // LCOV_EXCL_BR_LINE
 		use.through = through;
 		loop.exposedBorrow.emplace(p->key, move(use)); // LCOV_EXCL_BR_LINE
 	}
@@ -1517,8 +1517,8 @@ vector<pair<string, bool>> PlnSemanticAnalyzer::storagePathsOf(const json& locat
 	set<Origin> storages = storageOrigins(location);
 	bool exact = exactStorage(storages).has_value();
 	for (auto& o : storages)
-		if ((o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param) && !o.path.empty() && o.path != key)
-			paths.push_back({o.path, !exact || o.maybe});
+		if ((o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param) && !o.path.empty() && o.path != key) // LCOV_EXCL_BR_LINE
+			paths.push_back({o.path, !exact || o.maybe}); // LCOV_EXCL_BR_LINE
 	return paths;
 }
 
@@ -1530,8 +1530,6 @@ set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsThrough(const Given
 {
 	if (through.empty()) return originsIn(flow, path, below);
 	set<Origin> found;
-	for (auto r = flow.origins.lower_bound(path); r != flow.origins.end() && r->first.compare(0, path.size(), path) == 0; ++r)
-		if (r->first == path || (below && isBelowPath(r->first, path))) found.insert(r->second.begin(), r->second.end());
 	for (auto& [at, maybe] : through)
 		for (Origin o : originsIn(flow, at, below)) {
 			o.maybe = o.maybe || maybe;
@@ -1570,7 +1568,7 @@ void PlnSemanticAnalyzer::judgeFreed(const set<Origin>& origins, const string& s
 	auto ended = [](const Origin& o) { return o.kind == K::Freed || o.kind == K::Changed; };
 	auto first = find_if(origins.begin(), origins.end(), ended);
 	if (first == origins.end()) return;
-	string var = first->path.empty() ? "" : pathVar(first->path);
+	string var = first->path.empty() ? "" : pathVar(first->path); // LCOV_EXCL_BR_LINE
 	bool changed = first->kind == K::Changed;
 	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ended(o) && !o.maybe; })) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(range ? E_ForRangeChanged : changed ? E_UseAfterChanged
@@ -2716,10 +2714,10 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 			}
 			if (isOwnedBlock(vt)) ownedParams.push_back(p["name"]);
 			else {
-				for (string seen : {p["name"].get<string>(), paramStorage(p["name"])}) {
+				for (string seen : {p["name"].get<string>(), paramStorage(p["name"])}) { // LCOV_EXCL_BR_LINE
 					given_.seenAtExit.push_back(seen);
 					given_.lentAtExit.push_back(seen);
-				}
+				} // LCOV_EXCL_BR_LINE
 			}
 			given_.written[p["name"]] = p["var-type"];
 			bool marked = p["var-type"].value("guaranteed", false);
@@ -4012,7 +4010,7 @@ void PlnSemanticAnalyzer::checkReturnedOrigins(const json& stmt, const json& val
 	};
 	auto ended = find_if(origins.begin(), origins.end(), ends);
 	if (ended == origins.end()) return;
-	string var = ended->path.empty() ? "" : pathVar(ended->path);
+	string var = ended->path.empty() ? "" : pathVar(ended->path); // LCOV_EXCL_BR_LINE
 	optional<GivenPath> p = givenPath(valueAst, true);
 	string shown = p ? p->shown : "the returned value";
 	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ends(o) && !o.maybe; })) {

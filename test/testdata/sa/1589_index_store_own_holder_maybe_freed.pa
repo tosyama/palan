@@ -1,0 +1,14 @@
+type P { int64 x; };
+func r(@P p) -> @P { return p; }
+// Unreachable, nothing is stored.
+func g(@![+]@P v, @P y) {
+	return;
+	v.push(y);
+	@P q = r(y);
+}
+// A store at an index known only at run time stays in its own array.
+[2]@P e; [2]@P e2; P z;
+@z -> e2[0];
+int64 i = 0;
+{ P x; @x -> e[i]; }
+int64 n = e[0].x + e2[0].x;
