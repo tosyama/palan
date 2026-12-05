@@ -3198,7 +3198,8 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
   another argument points to, or reaches through what it owns or its borrows, may then point into
   that argument or where its borrows point, so using it after those end is `maybe_freed`. This
   holds for a C function too; C's `void *` can hold a borrow of anything. A builtin (`push` and
-  the like) is followed exactly instead.
+  the like) is followed exactly instead: a borrow `push` adds is an element at an index known
+  only at run time, so any element may point where it does.
 
   ```palan
   type H { @P p; @Q q; };

@@ -1201,6 +1201,9 @@ TEST(sa, maybe_freed_warning)
 		                                              warning(":14:25", "rh", "s")}},
 		{"1567_returned_arr_borrow_maybe_freed.pa", {warning(":4:11", "r", "j")}},
 		{"1573_through_borrow_maybe_freed.pa", {warning(":6:11", "r[0]", "x")}},
+		// What push adds is an element at an index known only at run time.
+		{"1574_push_borrow_maybe_freed.pa", {warning(":5:11", "v[0]", "x"), warning(":5:20", "w[0]", "x"),
+		                                     warning(":5:29", "s.vs[0]", "x"), warning(":5:41", "a[0][0]", "x")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1257,6 +1260,7 @@ TEST(sa, maybe_changed_warning)
 		{"401_warn_changed_index.pa", warning(":6:11", "e", "v")},
 		{"402_warn_changed_call_result.pa", warning(":6:11", "p", "v")},
 		{"403_warn_changed_given_to_call.pa", warning(":6:11", "e", "s")},
+		{"1575_push_borrow_maybe_changed.pa", warning(":6:11", "b[0]", "c")},
 		{"404_warn_aliased_values.pa", ":4:1: warning: the call is given '@!v' and 'v', which points inside it, "
 		                               "so it may move what 'v' points to. [aliased_arg]"},
 		{"406_warn_changed_for_range.pa", ":5:1: warning: the 'for' over 'v' reads its next element after 'v' "

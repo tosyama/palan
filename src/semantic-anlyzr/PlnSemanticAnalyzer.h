@@ -531,6 +531,7 @@ class PlnSemanticAnalyzer {
 	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
 	void        noteCallReadsGlobals(const json& locNode);
 	void        noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing);
+	void        notePushedOrigins(const json& args, const json& saArgs, const json& elemType);
 	vector<BorrowSource> borrowSources(const vector<CallArgOrigins::Pointing>& pointing) const;
 	static bool reachesPointee(const BorrowSource& source, const json& pointee);
 	static vector<string> storagePaths(const set<Origin>& storages);

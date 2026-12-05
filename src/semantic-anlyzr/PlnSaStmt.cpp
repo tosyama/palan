@@ -888,6 +888,21 @@ void PlnSemanticAnalyzer::noteCallStoresBorrows(const vector<CallArgOrigins::Poi
 	}
 } // LCOV_EXCL_BR_LINE
 
+// What 'push' adds is an element at an index known only at run time, stored
+// as by '->'.
+void PlnSemanticAnalyzer::notePushedOrigins(const json& args, const json& saArgs, const json& elemType)
+{
+	if (!mayHoldBorrow(elemType) || !given_.flow.reachable) return;
+	// A copy given is analyzed as the code making it, which names no origins.
+	bool copied = isOwnedBlock(elemType);
+	set<Origin> origins = originsOf(args[1], copied ? nullptr : &saArgs[1], copied);
+	if (origins.empty()) return;
+	const json& receiver = args[0];
+	const json& loc = receiver.value("expr-type", "") == "addr-of" ? receiver["object"] : receiver;
+	for (auto& path : storagePaths(storageOrigins(loc)))
+		setOrigins(path + GivenStepSep + "[]", origins);
+}
+
 // The borrows a value of the type holds in its own storage, by the steps
 // below it (none for the value itself) and the type each points to.
 void PlnSemanticAnalyzer::borrowSlots(const json& vt, const string& at, vector<pair<string, json>>& out,

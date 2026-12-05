@@ -831,6 +831,13 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 		noteCallStoresBorrows(argOrigins.pointing);
 	}
 	keepResultOrigins(sa_expr, def["parameters"], def.value("ret-param", ""), argOrigins);
+	if (def.value("builtin", false) && writtenName == "push") { // LCOV_EXCL_BR_LINE
+		// A chained receiver is unwrapped only in the analyzed arguments.
+		json args = expr["args"];
+		if (analyzedArgs)
+			for (size_t i = 0; i < args.size() && i < analyzedArgs->size(); i++) args[i] = (*analyzedArgs)[i].ast; // LCOV_EXCL_BR_LINE
+		notePushedOrigins(args, sa_expr["args"], def["parameters"][1]["var-type"]);
+	}
 	endChangedByCall(def["parameters"], argOrigins.byArg, def.value("builtin", false));
 	if (def.value("inline", false)) return arrLenOf(sa_expr["args"][0], expr);
 	// A builtin's generated function also takes the lengths the element's type gives.

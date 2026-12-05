@@ -831,7 +831,7 @@ body; a lifetime naming the parameter (`-> @P from a`).
 - A call given `@!h` may store in it a borrow given to the same call, and any call one in a global:
   a borrow below them whose type can hold the argument's takes its origins as candidates, as a
   returned borrow does, and nothing is written for it. A builtin's call (`push`) is followed
-  exactly, and a system call stores none. Not taken: naming the target on the parameter
+  exactly, as a store at an index known only at run time, and a system call stores none. Not taken: naming the target on the parameter
   (`@P p -> h.p`), which reads as a statement the call runs; it can still come later to turn
   candidates into exact origins. A C function keeping a borrow where no argument shows it (a
   callback's user data) is not followed (doc/Issues.md #1).
