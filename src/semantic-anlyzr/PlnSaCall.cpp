@@ -825,23 +825,18 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 	sa_expr["args"] = analyzedArgs
 		? bindCallArgs(expr, *analyzedArgs, def["parameters"], callee.isC, writtenName, writtenParamsOf(def), argOrigins)
 		: saCallArgs(expr, expr["args"], def["parameters"], callee.isC, writtenName, writtenParamsOf(def), argOrigins);
-	// A builtin's effects are followed exactly; a system call keeps nothing.
-	if (!def.value("builtin", false) && def.value("func-type", "") != "syscall") { // LCOV_EXCL_BR_LINE
-		safety_.noteCallReadsGlobals(expr);
-		safety_.noteCallStoresBorrows(argOrigins.pointing);
-	}
-	// What `d[k]` reads is checked where its value is used.
-	if (!def.value("builtin", false) && writtenName != "[]")
-		for (auto& p : argOrigins.pointing) safety_.checkLentHolds(p.arg, p.storages, p.borrowType, p.writable);
-	safety_.keepResultOrigins(sa_expr, def["parameters"], def.value("ret-param", ""), argOrigins);
-	if (def.value("builtin", false) && writtenName == "push") { // LCOV_EXCL_BR_LINE
+	PlnSaSafety::CallKind kind{def.value("builtin", false), def.value("func-type", "") == "syscall", writtenName == "[]", // LCOV_EXCL_BR_LINE
+	                           def.value("ret-param", "")};
+	json pushed;
+	if (kind.builtin && writtenName == "push") { // LCOV_EXCL_BR_LINE
 		// A chained receiver is unwrapped only in the analyzed arguments.
-		json args = expr["args"];
+		pushed = expr["args"];
 		if (analyzedArgs)
-			for (size_t i = 0; i < args.size() && i < analyzedArgs->size(); i++) args[i] = (*analyzedArgs)[i].ast; // LCOV_EXCL_BR_LINE
-		safety_.notePushedOrigins(args, sa_expr["args"], def["parameters"][1]["var-type"]);
+			for (size_t i = 0; i < pushed.size() && i < analyzedArgs->size(); i++) pushed[i] = (*analyzedArgs)[i].ast; // LCOV_EXCL_BR_LINE
+		kind.pushArgs = &pushed;
+		kind.pushElemType = def["parameters"][1]["var-type"];
 	}
-	safety_.endChangedByCall(def["parameters"], argOrigins.byArg, def.value("builtin", false));
+	safety_.noteCall(sa_expr, expr, def["parameters"], argOrigins, kind);
 	if (def.value("inline", false)) return arrLenOf(sa_expr["args"][0], expr);
 	// A builtin's generated function also takes the lengths the element's type gives.
 	if (def.contains("len-args"))
@@ -1022,11 +1017,7 @@ json PlnSemanticAnalyzer::sa_expr_call_ptr(const json& expr, json callee, const 
 	markStructRet(sa_expr, expr);
 	CallArgOrigins argOrigins;
 	sa_expr["args"] = saCallArgs(expr, expr["args"], func["parameters"], false, funcName, nullptr, argOrigins);
-	safety_.noteCallReadsGlobals(expr);
-	safety_.noteCallStoresBorrows(argOrigins.pointing);
-	for (auto& p : argOrigins.pointing) safety_.checkLentHolds(p.arg, p.storages, p.borrowType, p.writable);
-	safety_.keepResultOrigins(sa_expr, func["parameters"], "", argOrigins);
-	safety_.endChangedByCall(func["parameters"], argOrigins.byArg, false);
+	safety_.noteCall(sa_expr, expr, func["parameters"], argOrigins, {});
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE
 
@@ -1609,11 +1600,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 			if (saArg.value("value-type", json()).value("mutable", false)) {
 				bool addrOf = ca.ast.value("expr-type", "") == "addr-of";
 				const json& lent = addrOf ? ca.ast["object"] : ca.ast;
-				size_t before = safety_.given_.pending.size();
-				safety_.noteGiven(GivenEvent::Kind::Lend, lent);
-				// A borrow passed on lends where it points.
-				if (!addrOf && isLocationExpr(lent) && safety_.given_.pending.size() > before)
-					safety_.noteGivenThrough(GivenEvent::Kind::Lend, safety_.valueOrigins(lent), safety_.given_.pending.back().shown);
+				safety_.noteLent(lent, !addrOf && isLocationExpr(lent));
 			}
 		}
 		noteArgOrigins(paramVT, argAst, saArg);

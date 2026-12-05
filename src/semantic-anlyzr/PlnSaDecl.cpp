@@ -405,25 +405,11 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 		storage.push_back(takeVarStorage(var["var-type"]));
 		var["var-type"] = resolveKnownType(stmt2, var["var-type"]);
 		const json& written = var["var-type"];
-		safety_.given_.written[var["name"].get<string>()] = written;
 		bool isBorrow = written.value("type-kind", "") == "pntr";
 		if (!var.contains("init")) requireNoGuaranteedBorrow(stmt2, var["name"], written);
 		bool maybe = var.contains("init") ? safety_.valueMayBeEmpty(var["init"]) : isBorrow;
-		safety_.given_.declaredMaybe[var["name"].get<string>()] = {maybe && !written.value("guaranteed", false), maybe || isBorrow};
-		if (var.contains("init")) {
-			safety_.checkGuaranteedGiven(written, var["init"], stmt2);
-			const json& init = var["init"];
-			if (isBorrow && written.value("mutable", false) && init.value("expr-type", "") == "addr-of" // LCOV_EXCL_BR_LINE
-			    && safety_.weakensGuarantee(safety_.writtenTypeAt(init["object"]), written)) // LCOV_EXCL_BR_LINE
-				if (auto p = safety_.givenPath(init["object"])) { // LCOV_EXCL_BR_LINE
-					const json* root = &init["object"];
-					while (root->contains("object") || root->contains("array"))
-						root = &(*root)[root->contains("object") ? "object" : "array"];
-					GivenState& st = safety_.given_.flow.paths[(*root)["name"].get<string>()];
-					st.maybeGuaranteed = true;
-					st.shown = p->shown;
-				}
-		}
+		safety_.noteDeclaring(var["name"], written, maybe && !written.value("guaranteed", false), maybe || isBorrow);
+		if (var.contains("init")) safety_.noteVarInit(written, var["init"], stmt2);
 		if (var.contains("init")) var["init"] = strLitAsBytes(var["init"], var["var-type"], var["name"]);
 		takes = takes || var.value("ownership-transfer", false);
 	}
@@ -446,27 +432,10 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 		}
 		for (auto& s : sa_resolved_var_decl(one, {storage[i]}))
 			result.push_back(move(s));
-		if (vars[i].value("ownership-transfer", false)) noteTakenOver(vars[i]["init"], vars[i]["name"]);
+		if (vars[i].value("ownership-transfer", false)) safety_.noteTakenOver(vars[i]["init"], vars[i]["name"]);
 	}
 	return result;
 	// LCOV_EXCL_BR_STOP
-} // LCOV_EXCL_BR_LINE
-
-// A borrow viewed as the owner `b` takes over (`T b <<= p as T`) points into
-// b from then on.
-void PlnSemanticAnalyzer::noteTakenOver(const json& init, const string& name)
-{
-	const json* src = &init;
-	while (src->value("expr-type", "") == "cast") src = &(*src)["src"];
-	optional<GivenPath> p = safety_.givenPath(*src, true);
-	if (!p) return;
-	bool borrow;
-	{
-		struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{safety_.findingOrigins_, safety_.findingOrigins_};
-		safety_.findingOrigins_ = true;
-		borrow = isBorrowValue(operandValueType(*src));
-	}
-	if (borrow) safety_.setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre)
@@ -2184,8 +2153,7 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	globalInitTopScope_ = &initVarScopes_[0];
 	globalInitName_ = name;
 	// `..init` runs before the top-level statements, apart from what they give away.
-	GivenFlow topFlow = move(safety_.given_.flow);
-	safety_.given_.flow = {};
+	GivenFlow topFlow = safety_.takeFlow();
 	bool labeled = false;
 	for (auto& s : sa_var_decl(plain)) {
 		if (!labeled && s.value("stmt-type", "") == "var-decl")
@@ -2202,7 +2170,7 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	}
 	BOOST_ASSERT(labeled);
 	globalInitTopScope_ = nullptr;
-	safety_.given_.flow = move(topFlow);
+	safety_.setFlow(move(topFlow));
 	optional<ScopeVar> scopeVar;
 	for (auto& v : arrayScopeVars_.back())
 		if (v.name == name) {
@@ -2229,12 +2197,7 @@ void PlnSemanticAnalyzer::bindGlobal(const string& name, const string& label, co
 	declareVar(name, type, locNode);
 	if (scopeVar) arrayScopeVars_.back().push_back(*scopeVar);
 	bindStatic(name, label, type);
-	followGlobal(name);
-}
-
-void PlnSemanticAnalyzer::followGlobal(const string& name)
-{
-	if (safety_.given_.globals.insert(name).second) safety_.given_.lentAtExit.push_back(name);
+	safety_.followGlobal(name);
 }
 
 // After bindGlobal: a function's view of an owned block depends on its ScopeVar.
@@ -2293,7 +2256,7 @@ void PlnSemanticAnalyzer::declarePermittedGlobals(const string& funcName, const 
 		const json& type = borrowed.is_null() ? g.type : borrowed;
 		declareVar(name, type, &funcDef);
 		bindStatic(name, g.label, type);
-		followGlobal(name);
+		safety_.followGlobal(name);
 		if (!borrowed.is_null()) readOnlyGlobals_[name] = true;
 		else if (!writable) readOnlyGlobals_[name] = false;
 	}

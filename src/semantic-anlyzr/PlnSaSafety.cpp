@@ -475,7 +475,159 @@ void PlnSaSafety::mergeGivenFlow(GivenFlow& into, const GivenFlow& from)
 	}
 }
 
-void PlnSaSafety::enterGivenLoop(vector<string> steps, string forIndex)
+PlnSaSafety::Allowing PlnSaSafety::allowing(const json& stmt)
+{
+	pushAllow(stmt);
+	return Allowing(allowStack_);
+}
+
+PlnSaSafety::Saved PlnSaSafety::enterFunction(const json& funcDef)
+{
+	Saved saved{move(given_), move(allowStack_)};
+	given_ = {};
+	allowStack_.clear();
+	pushAllow(funcDef);
+	return saved;
+}
+
+void PlnSaSafety::leaveFunction(Saved saved)
+{
+	given_ = move(saved.given);
+	allowStack_ = move(saved.allow);
+}
+
+void PlnSaSafety::noteParam(const string& name, const json& written, const json& vt)
+{
+	if (!isOwnedBlock(vt))
+		for (string seen : {name, paramStorage(name)}) { // LCOV_EXCL_BR_LINE
+			given_.seenAtExit.push_back(seen);
+			given_.lentAtExit.push_back(seen);
+		} // LCOV_EXCL_BR_LINE
+	bool marked = written.value("guaranteed", false);
+	bool borrow = written.value("type-kind", "") == "pntr";
+	noteDeclaring(name, written, (isOwnedBlock(vt) || borrow) && !marked, true);
+}
+
+void PlnSaSafety::noteParamDeclared(const string& name, const json& vt)
+{
+	bool holds = mayHoldBorrow(vt), owned = isOwnedBlock(vt);
+	string storage = paramStorage(name);
+	// What the caller's storage holds is the caller's, filled or not.
+	if (holds) setOrigins(name, {{Origin::Kind::Param, storage}}); // LCOV_EXCL_BR_LINE
+	if (holds && !owned) setOrigins(storage, {{Origin::Kind::Param, storage}}); // LCOV_EXCL_BR_LINE
+	if (given_.written[name].value("type-kind", "") == "pntr") {
+		GivenState& st = given_.flow.paths[storage] = {false, given_.seq};
+		st.maybeBelow = st.filled = true;
+	}
+}
+
+void PlnSaSafety::noteNamedRet(const json& ret, const json& locNode)
+{
+	const string& name = ret["name"].get_ref<const string&>();
+	const json& written = ret["var-type"];
+	given_.seenAtExit.push_back(name);
+	given_.written[name] = written;
+	if (ret.contains("init")) checkGuaranteedGiven(written, ret["init"], locNode);
+	if (written.value("type-kind", "") == "pntr" && !written.value("guaranteed", false)) // LCOV_EXCL_BR_LINE
+		given_.declaredMaybe[name] = {!ret.contains("init") || valueMayBeEmpty(ret["init"]), true}; // LCOV_EXCL_BR_LINE
+}
+
+void PlnSaSafety::noteDeclaring(const string& name, const json& written, bool maybe, bool maybeBelow)
+{
+	given_.written[name] = written;
+	given_.declaredMaybe[name] = {maybe, maybeBelow};
+}
+
+void PlnSaSafety::noteDeclared(const string& name)
+{
+	forgetGivenPaths(name);
+	GivenState& st = given_.flow.paths[name] = {false, given_.seq};
+	auto declared = given_.declaredMaybe.find(name);
+	if (declared != given_.declaredMaybe.end()) {
+		st.maybe = declared->second.first;
+		st.maybeBelow = declared->second.second;
+		given_.declaredMaybe.erase(declared);
+	}
+	st.filled = !st.maybe;
+}
+
+void PlnSaSafety::noteVarInit(const json& written, const json& init, const json& locNode)
+{
+	checkGuaranteedGiven(written, init, locNode);
+	if (written.value("type-kind", "") == "pntr" && written.value("mutable", false) && init.value("expr-type", "") == "addr-of" // LCOV_EXCL_BR_LINE
+	    && weakensGuarantee(writtenTypeAt(init["object"]), written)) // LCOV_EXCL_BR_LINE
+		if (auto p = givenPath(init["object"])) { // LCOV_EXCL_BR_LINE
+			const json* root = &init["object"];
+			while (root->contains("object") || root->contains("array"))
+				root = &(*root)[root->contains("object") ? "object" : "array"];
+			GivenState& st = given_.flow.paths[(*root)["name"].get<string>()];
+			st.maybeGuaranteed = true;
+			st.shown = p->shown;
+		}
+}
+
+void PlnSaSafety::noteScopeEnd(const map<string, json>& vars)
+{
+	endScopeOrigins(vars);
+	for (auto& [name, type] : vars) {
+		forgetGivenPaths(name);
+		given_.written.erase(name);
+	}
+}
+
+void PlnSaSafety::followGlobal(const string& name)
+{
+	if (given_.globals.insert(name).second) given_.lentAtExit.push_back(name);
+}
+
+void PlnSaSafety::noteBreak()
+{
+	// A function in a loop's body has no loop of its own here.
+	if (!given_.loops.empty()) mergeGivenFlow(given_.loops.back().exit, given_.flow);
+	given_.flow.reachable = false;
+}
+
+void PlnSaSafety::noteContinue()
+{
+	if (!given_.loops.empty()) mergeGivenFlow(given_.loops.back().back, given_.flow);
+	given_.flow.reachable = false;
+}
+
+// The loop reads the range's elements at the head of each iteration, so a
+// change through another borrow ends what it reads.
+void PlnSaSafety::enterRangeLoop(const string& held, const json& rangeLoc, vector<string> steps, const string& forIndex,
+                                 const json& locNode)
+{
+	setOrigins(held, isLocationExpr(rangeLoc) ? originsBelow(containerOrigins(rangeLoc), ValuesStep) : set<Origin>{});
+	enterLoop(move(steps), forIndex);
+	optional<GivenPath> shownRange = isLocationExpr(rangeLoc) ? givenPath(rangeLoc, true) : nullopt;
+	given_.loops.back().exposedBorrow.emplace(held, GivenLoop::BorrowUse{{locNode, allowedWarnings()},
+		shownRange ? shownRange->shown : "", {}, false, true});
+}
+
+void PlnSaSafety::leaveRangeLoop(const string& held)
+{
+	leaveLoop();
+	given_.flow.origins.erase(held);
+	given_.flow.originsSince.erase(held);
+}
+
+void PlnSaSafety::noteFilled(const string& name, const json* src, const json* locNode)
+{
+	if (src) checkGuaranteedGiven(given_.written.count(name) ? given_.written[name] : json::object(), *src, *locNode);
+	given_.pending.push_back({GivenEvent::Kind::Fill, name, name});
+	if (src) given_.pending.back().maybe = valueMayBeEmpty(*src);
+}
+
+void PlnSaSafety::noteLent(const json& lent, bool through)
+{
+	size_t before = given_.pending.size();
+	noteGiven(GivenEvent::Kind::Lend, lent);
+	if (through && given_.pending.size() > before)
+		noteGivenThrough(GivenEvent::Kind::Lend, valueOrigins(lent), given_.pending.back().shown);
+}
+
+void PlnSaSafety::enterLoop(vector<string> steps, string forIndex)
 {
 	GivenLoop loop{++given_.seq, {}, {}, given_.flow};
 	loop.steps = move(steps);
@@ -485,7 +637,7 @@ void PlnSaSafety::enterGivenLoop(vector<string> steps, string forIndex)
 
 // The loop's head is reached from before it and from the end of each
 // iteration (or a 'continue'); it is left from its head or by a 'break'.
-void PlnSaSafety::leaveGivenLoop()
+void PlnSaSafety::leaveLoop()
 {
 	GivenLoop loop = move(given_.loops.back());
 	given_.loops.pop_back();

@@ -160,6 +160,127 @@ public:
 		map<string, pair<bool, bool>> declaredMaybe;
 		int seq = 0;
 	};
+
+	// Restores what it replaced when it goes out of scope.
+	template <class T> class [[nodiscard]] Restore {
+		T& at_; T was_;
+	public:
+		Restore(T& at, T now) : at_(at), was_(exchange(at, move(now))) {}
+		~Restore() { at_ = move(was_); }
+		Restore(const Restore&) = delete;
+		Restore& operator=(const Restore&) = delete;
+	};
+	class [[nodiscard]] Allowing {
+		vector<set<string>>& stack_;
+	public:
+		explicit Allowing(vector<set<string>>& stack) : stack_(stack) {}
+		~Allowing() { stack_.pop_back(); }
+		Allowing(const Allowing&) = delete;
+		Allowing& operator=(const Allowing&) = delete;
+	};
+	// What a function's analysis replaces, given back when it ends.
+	struct Saved { GivenTracking given; vector<set<string>> allow; };
+
+	// The warnings the statement's `#allow` silences, until the result goes out of scope.
+	Allowing    allowing(const json& stmt);
+	// The path is compared with NULL, which is no use of it.
+	Restore<string> comparingWithNull(string path) { return {notUsePath_, move(path)}; }
+	// The path is only reached through, to an element of it.
+	Restore<string> reachingThrough(string path) { return {throughPath_, move(path)}; }
+	// What the analysis does while origins are found was used already.
+	Restore<bool> findingOrigins() { return {findingOrigins_, true}; }
+
+	Saved       enterFunction(const json& funcDef);
+	void        leaveFunction(Saved saved);
+	// Before a parameter is declared, and after.
+	void        noteParam(const string& name, const json& written, const json& vt);
+	void        noteParamDeclared(const string& name, const json& vt);
+	// Before a named return value is declared; its initializer, if any, is checked here.
+	void        noteNamedRet(const json& ret, const json& locNode);
+	// Before a variable is declared: its written type, and whether it, and what is below it, may be empty.
+	void        noteDeclaring(const string& name, const json& written, bool maybe, bool maybeBelow);
+	void        noteDeclared(const string& name);
+	// A variable's initializer, given where `written` is declared.
+	void        noteVarInit(const json& written, const json& init, const json& locNode);
+	void        noteScopeEnd(const map<string, json>& vars);
+	void        followGlobal(const string& name);
+
+	bool        reachable() const { return given_.flow.reachable; }
+	GivenFlow   flow() const { return given_.flow; }
+	GivenFlow   takeFlow() { return exchange(given_.flow, {}); }
+	void        setFlow(GivenFlow flow) { given_.flow = move(flow); }
+	// Where the flow joins another, as after a branch.
+	void        joinFlow(const GivenFlow& other) { mergeGivenFlow(given_.flow, other); }
+	static GivenFlow unreachableFlow() { return {{}, false}; }
+	void        noteReturned() { given_.flow.reachable = false; }
+	void        noteBreak();
+	void        noteContinue();
+	// A 'for' reading the elements of `rangeLoc`, through the temporary `held`.
+	void        enterRangeLoop(const string& held, const json& rangeLoc, vector<string> steps, const string& forIndex,
+	                           const json& locNode);
+	void        leaveRangeLoop(const string& held);
+
+	void        noteVarWritten(const string& name) { noteVarWritten(given_.flow, name); }
+	// A variable filled, by `->>` from `src` or (with no `src`) by the analysis.
+	void        noteFilled(const string& name, const json* src = nullptr, const json* locNode = nullptr);
+	// Lent writable to a call; `through` when it is a borrow passed on, which lends where it points.
+	void        noteLent(const json& lent, bool through);
+	// Who is called, which decides what of the call is followed: a builtin's effects exactly, as a
+	// store; a system call's none; `d[k]` reads what it is lent only where its value is used.
+	struct CallKind {
+		bool builtin = false, syscall = false, subscript = false;
+		string retParam;
+		const json* pushArgs = nullptr;  // `push`'s arguments, as written
+		json pushElemType;
+	};
+	void        noteCall(json& call, const json& locNode, const json& params, const CallArgOrigins& args,
+	                     const CallKind& kind);
+	void        noteGivenAway(const json& location) { noteGiven(GivenEvent::Kind::Give, location); }
+	// What a statement gives away from a location, which a store keeps under its target.
+	void        noteGivenFrom(const json& location) { givenSources_.push_back(storageOrigins(location)); }
+
+	void        checkNotGiven(const string& path, const json& locNode);
+	void        checkPathNotGiven(const json& location);
+	bool        valueMayBeEmpty(const json& value);
+	void        checkGuaranteedGiven(const json& written, const json& value, const json& locNode);
+	void        noteBorrowRebound(const json& target, const json& value, const json& locNode);
+	void        checkHolderFilled(const json& location);
+	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
+	json        writtenTypeAt(const json& location) const;
+	optional<GivenPath> givenPath(const json& location, bool asStorage = false);
+	bool        mayHoldBorrow(const json& vt) const;
+	static set<Origin> resultOrigins(const json& sa, bool copied = false);
+	set<Origin> argOriginsOf(const json& argAst, const json& saArg);
+	void        checkAliasedArgs(const json& locNode, const vector<json>& argAsts, const json& saArgs,
+	                             const vector<set<Origin>>& argOrigins);
+	set<Origin> originsOf(const json& ast, const json* sa, bool copied = false);
+	set<Origin> storageOrigins(const json& location);
+	set<Origin> originsAt(const string& path) const;
+	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key);
+	void        storeOrigins(const json& target, const string& key, const set<Origin>& origins);
+	void        checkNotFreed(const json& location, const json& vt, bool whole);
+	void        endOrigins(const function<bool(const Origin&)>& ends);
+	void        endChangedByStore(const json& stmt, const json& target);
+	void        endGivenSources();
+	set<Origin> containerOrigins(const json& location);
+	set<Origin> variantOrigins(const json& location, const string& variant);
+	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType);
+	void        setOrigins(const string& path, set<Origin> origins);
+	bool        holdsTempBorrow(const json& sa);
+	void        noteStoreTarget(const json& stmt, const json& target);
+	void        noteNonNull(const json& cond, bool whenTrue);
+	void        applyPendingGiven();
+	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
+	void        enterLoop(vector<string> steps = {}, string forIndex = "");
+	void        leaveLoop();
+	void        noteLitOrigins(const string& path, const json& lit, const json& vt);
+	static json writtenLeafOf(json written);
+	void        checkReturnedOrigins(const json& stmt, const json& valueAst, const json* saValue, const json& retType);
+	// Where the function returns, or the top level ends: what the caller sees, and named return values.
+	void        noteExit(const json& locNode, const json& rets);
+	void        noteTakenOver(const json& init, const string& name);
+
+private:
 	GivenTracking given_;
 	// The warning kinds `#allow` silences in the statements being analyzed,
 	// and the warnings given, each once.
@@ -173,20 +294,14 @@ public:
 	// a store keeps under its target.
 	vector<set<Origin>> givenSources_;
 
-	void        checkNotGiven(const string& path, const json& locNode);
-	void        checkPathNotGiven(const json& location);
+	void        noteVarWritten(GivenFlow& flow, const string& name);
 	void        warn(const string& kind, const json& locNode, const string& message,
 	                 const set<string>* allowed = nullptr);
 	set<string> allowedWarnings() const;
 	void        pushAllow(const json& stmt);
 	bool        mayBeEmpty(const json& location);
-	bool        valueMayBeEmpty(const json& value);
-	void        checkGuaranteedGiven(const json& written, const json& value, const json& locNode);
-	void        noteBorrowRebound(const json& target, const json& value, const json& locNode);
 	bool        weakensGuarantee(const json& from, const json& to) const;
-	void        checkHolderFilled(const json& location);
 	void        checkSeenFilled(const string& path, const json& locNode);
-	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
 	void        noteCallReadsGlobals(const json& locNode);
 	void        noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing);
 	void        notePushedOrigins(const json& args, const json& saArgs, const json& elemType);
@@ -198,57 +313,27 @@ public:
 	void        addOrigins(const string& path, const set<Origin>& origins);
 	const GivenState* givenAtOrBelow(const string& path) const;
 	int         givenSince(const string& path, bool below) const;
-	json        writtenTypeAt(const json& location) const;
-	optional<GivenPath> givenPath(const json& location, bool asStorage = false);
 	static optional<string> exactStorage(const set<Origin>& origins);
 	void        noteGivenThrough(GivenEvent::Kind kind, const set<Origin>& origins, const string& shown);
-	bool        mayHoldBorrow(const json& vt) const;
-	static set<Origin> resultOrigins(const json& sa, bool copied = false);
 	static set<Origin> keptOrigins(const json& call);
-	set<Origin> argOriginsOf(const json& argAst, const json& saArg);
 	bool        storageMayMove(const json& vt) const;
-	void        checkAliasedArgs(const json& locNode, const vector<json>& argAsts, const json& saArgs,
-	                             const vector<set<Origin>>& argOrigins);
 	void        keepResultOrigins(json& call, const json& params, const string& retParam,
 	                              const CallArgOrigins& argOrigins) const;
-	set<Origin> originsOf(const json& ast, const json* sa, bool copied = false);
-	set<Origin> storageOrigins(const json& location);
 	set<Origin> valueOrigins(const json& location, bool copied = false);
-	set<Origin> originsAt(const string& path) const;
 	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
-	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key);
-	void        storeOrigins(const json& target, const string& key, const set<Origin>& origins);
 	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
 	                                  bool below);
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
-	void        checkNotFreed(const json& location, const json& vt, bool whole);
 	void        checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType, bool writable);
 	void        judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,
 	                       const set<string>& allowed, bool range = false);
-	void        endOrigins(const function<bool(const Origin&)>& ends);
 	void        endScopeOrigins(const map<string, json>& vars);
 	void        endChanged(const set<Origin>& changed, bool exact, bool itself = false);
-	void        endChangedByStore(const json& stmt, const json& target);
-	void        endGivenSources();
-	set<Origin> containerOrigins(const json& location);
-	set<Origin> variantOrigins(const json& location, const string& variant);
 	static set<Origin> originsBelow(const set<Origin>& origins, const string& step);
 	bool        holdsMovable(const json& vt) const;
 	void        endChangedByCall(const json& params, const vector<set<Origin>>& argOrigins, bool exact);
 	void        moveOrigins(const Origin& from, const Origin& to);
-	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType);
-	void        setOrigins(const string& path, set<Origin> origins);
-	bool        holdsTempBorrow(const json& sa);
 	string givenIndexStep(const json& index, string& shown);
 	void        noteGiven(GivenEvent::Kind kind, const json& location);
-	void        noteVarWritten(GivenFlow& flow, const string& name);
 	void        forgetGivenPaths(const string& name);
-	void        noteStoreTarget(const json& stmt, const json& target);
-	void        noteNonNull(const json& cond, bool whenTrue);
-	void        applyPendingGiven();
-	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
-	void        enterGivenLoop(vector<string> steps = {}, string forIndex = "");
-	void        leaveGivenLoop();
-	void        noteLitOrigins(const string& path, const json& lit, const json& vt);
-	static json writtenLeafOf(json written);
 };

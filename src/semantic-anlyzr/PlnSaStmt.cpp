@@ -19,8 +19,7 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 		json resolved = qualifiedGlobals_ && !isTypeDecl(rawStmt["stmt-type"])
 		              ? resolveQualifiedGlobals(rawStmt) : json();
 		const json& stmt = resolved.is_null() ? rawStmt : resolved;
-		safety_.pushAllow(stmt);
-		struct PopAllow { vector<set<string>>& s; ~PopAllow() { s.pop_back(); } } popAllow{safety_.allowStack_};
+		auto allow = safety_.allowing(stmt);
 		string t = stmt["stmt-type"];
 		if      (t == "import")   sa_import(stmt);
 		else if (t == "cinclude") sa_cinclude(stmt);
@@ -52,7 +51,7 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 				for (auto& s : bindReturnLit(retStmt)) result.push_back(s);
 				if (retStmt.contains("values") && retStmt["values"].size() == 1
 						&& retStmt["values"][0].value("expr-type","") == "id" && currentFunc_->contains("ret-type")) // LCOV_EXCL_BR_LINE
-					checkReturnedOrigins(stmt, retStmt["values"][0], nullptr, (*currentFunc_)["ret-type"]);
+					safety_.checkReturnedOrigins(stmt, retStmt["values"][0], nullptr, (*currentFunc_)["ret-type"]);
 				// The caller takes over a returned owned variable, so this return
 				// leaves it out of its frees; other paths still free it.
 				// A `$` struct moves into the return slot as an owned one does.
@@ -85,11 +84,10 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 				result.push_back(ret);
 				if (retStmt.contains("values") && retStmt["values"].size() == 1 && currentFuncDef_) // LCOV_EXCL_BR_LINE
 					safety_.checkGuaranteedGiven(currentFuncDef_->value("ret-type", json::object()), retStmt["values"][0], stmt);
-				safety_.checkFilledAtExit(stmt);
-				checkRetsOrigins(stmt);
+				safety_.noteExit(stmt, currentFunc_ ? currentFunc_->value("rets", json::array()) : json::array());
 			} else
 				result.push_back(sa_return_stmt(stmt)); // LCOV_EXCL_BR_LINE
-			safety_.given_.flow.reachable = false;
+			safety_.noteReturned();
 		}
 		else if (t == "tapple-decl") { for (auto& s : sa_tapple_decl(stmt)) result.push_back(s); }
 		else if (t == "tapple-assign" && chainsFromStore(stmt["value"])) { for (auto& s : sa_store_scope(stmt)) result.push_back(s); }
@@ -103,9 +101,7 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 				for (auto& s : frees) result.push_back(s);
 			}
 			result.push_back(sa_break_stmt(stmt));
-			// A function in a loop's body has no loop of its own here.
-			if (!safety_.given_.loops.empty()) safety_.mergeGivenFlow(safety_.given_.loops.back().exit, safety_.given_.flow);
-			safety_.given_.flow.reachable = false;
+			safety_.noteBreak();
 		}
 		else if (t == "continue") {
 			if (!whileScopeStack_.empty()) {
@@ -114,9 +110,7 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 				for (auto& s : loopSteps_.back()) result.push_back(s);
 			}
 			result.push_back(sa_continue_stmt(stmt));
-			// A function in a loop's body has no loop of its own here.
-			if (!safety_.given_.loops.empty()) safety_.mergeGivenFlow(safety_.given_.loops.back().back, safety_.given_.flow);
-			safety_.given_.flow.reachable = false;
+			safety_.noteContinue();
 		}
 		else if (t == "if-is")    result.push_back(sa_if_is_stmt(stmt));
 		else if (t == "not-impl") {
@@ -359,7 +353,7 @@ json PlnSemanticAnalyzer::sa_if_stmt(const json& stmt)
 	result["stmt-type"] = "if";
 	result["cond"] = sa_expression(cond);
 	safety_.applyPendingGiven();
-	GivenFlow before = safety_.given_.flow;
+	GivenFlow before = safety_.flow();
 	safety_.noteNonNull(cond, true);
 	if (binds) {
 		enterScope();
@@ -368,8 +362,8 @@ json PlnSemanticAnalyzer::sa_if_stmt(const json& stmt)
 	result["then"] = sa_block(then);
 	if (binds) leaveScope();
 	pinnedRanges_.erase(pinnedRanges_.begin() + pins, pinnedRanges_.end());
-	GivenFlow afterThen = move(safety_.given_.flow);
-	safety_.given_.flow = move(before);
+	GivenFlow afterThen = safety_.takeFlow();
+	safety_.setFlow(move(before));
 	safety_.noteNonNull(cond, false);
 	if (stmt.contains("else")) {
 		const json& els = stmt["else"];
@@ -378,7 +372,7 @@ json PlnSemanticAnalyzer::sa_if_stmt(const json& stmt)
 		else
 			result["else"] = sa_block(els);
 	}
-	safety_.mergeGivenFlow(safety_.given_.flow, afterThen);
+	safety_.joinFlow(afterThen);
 	if (stmt.contains("loc"))
 		result["loc"] = stmt["loc"];
 	return binds ? closeIsScope(scope, outer, move(result)) : result;
@@ -444,13 +438,13 @@ json PlnSemanticAnalyzer::sa_if_is_stmt(const json& stmt)
 	json base = ptrDecl("__is_" + to_string(tempVarCounter_++), writes, saX);
 	safety_.setOrigins(base["name"], unionOrigins);
 
-	GivenFlow before = safety_.given_.flow;
-	GivenFlow after{{}, false};
+	GivenFlow before = safety_.flow();
+	GivenFlow after = PlnSaSafety::unreachableFlow();
 	vector<pair<json, json>> branches;  // the test (null for the last) and the arm
 	auto analyzeArm = [&](const json& astBlock) {
-		safety_.given_.flow = before;
+		safety_.setFlow(before);
 		json out = sa_block(astBlock);
-		safety_.mergeGivenFlow(after, safety_.given_.flow);
+		PlnSaSafety::mergeGivenFlow(after, safety_.takeFlow());
 		return out;
 	};
 	for (size_t i = 0; i < arms.size(); i++) {
@@ -497,7 +491,7 @@ json PlnSemanticAnalyzer::sa_if_is_stmt(const json& stmt)
 	}
 	if (stmt.contains("else"))
 		branches.push_back({json(), analyzeArm(stmt["else"])});
-	safety_.given_.flow = after;
+	safety_.setFlow(move(after));
 
 	json chain = move(branches.back().second);
 	for (size_t i = branches.size() - 1; i > 0; i--) {
@@ -531,7 +525,7 @@ json PlnSemanticAnalyzer::sa_while_stmt(const json& stmt)
 
 	json result;
 	result["stmt-type"] = "while";
-	safety_.enterGivenLoop();
+	safety_.enterLoop();
 	result["cond"] = sa_expression(cond);
 	safety_.applyPendingGiven();
 	safety_.noteNonNull(cond, true);
@@ -542,7 +536,7 @@ json PlnSemanticAnalyzer::sa_while_stmt(const json& stmt)
 	result["body"] = sa_loop_body(body, json::array(), json::array());
 	if (binds) leaveScope();
 	pinnedRanges_.erase(pinnedRanges_.begin() + pins, pinnedRanges_.end());
-	safety_.leaveGivenLoop();
+	safety_.leaveLoop();
 	if (stmt.contains("loc"))
 		result["loc"] = stmt["loc"];
 	return binds ? closeIsScope(scope, outer, move(result)) : result;
@@ -821,19 +815,10 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	if (pinned) pinnedRanges_.push_back({move(path), isDict || isVarrPntr(arrType), !viaAddrOf && rangeBorrow});
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
-	// The loop reads the range's elements at the head of each iteration, so a
-	// change through another borrow ends what it reads.
-	const json& rangeLoc = viaAddrOf ? rangeAst["object"] : rangeAst;
 	string held = "__for_held_" + to_string(tempVarCounter_++);
-	safety_.setOrigins(held, isLocationExpr(rangeLoc) ? safety_.originsBelow(safety_.containerOrigins(rangeLoc), PlnSaSafety::ValuesStep) : set<Origin>{});
-	safety_.enterGivenLoop({idx, idxName}, idxName);
-	optional<GivenPath> shownRange = isLocationExpr(rangeLoc) ? safety_.givenPath(rangeLoc, true) : nullopt;
-	safety_.given_.loops.back().exposedBorrow.emplace(held, GivenLoop::BorrowUse{{stmt, safety_.allowedWarnings()},
-		shownRange ? shownRange->shown : "", {}, false, true});
+	safety_.enterRangeLoop(held, viaAddrOf ? rangeAst["object"] : rangeAst, {idx, idxName}, idxName, stmt);
 	json body = sa_loop_body(astBody, heads, move(step));
-	safety_.leaveGivenLoop();
-	safety_.given_.flow.origins.erase(held);
-	safety_.given_.flow.originsSince.erase(held);
+	safety_.leaveRangeLoop(held);
 	forIndexVars_.erase(idxName);
 	if (pinned) pinnedRanges_.pop_back();
 	block.push_back({{"stmt-type","while"},{"cond",move(cond)},{"body",move(body)},{"loc",loc}});
@@ -1066,9 +1051,9 @@ json PlnSemanticAnalyzer::sa_for_struct(const json& stmt, const json& rangeVT, j
 	if (pinned) pinnedRanges_.push_back({move(path), true, false});
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
-	safety_.enterGivenLoop({idx, idxName}, idxName);
+	safety_.enterLoop({idx, idxName}, idxName);
 	json body = sa_loop_body(astBody, heads, move(step));
-	safety_.leaveGivenLoop();
+	safety_.leaveLoop();
 	forIndexVars_.erase(idxName);
 	if (pinned) pinnedRanges_.pop_back();
 	json cond = sa_expression({{"expr-type","lit-int"},{"value","1"},{"loc",loc},
@@ -1142,11 +1127,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	auto savedPermitFunc     = move(permitFunc_);
 	auto savedStaticBindings = move(staticBindings_);
 	auto savedReadOnlyGlobals = move(readOnlyGlobals_);
-	auto savedGiven          = move(safety_.given_);
-	auto savedAllow          = move(safety_.allowStack_);
-	safety_.given_ = {};
-	safety_.allowStack_.clear();
-	safety_.pushAllow(funcDef);
+	auto savedSafety         = safety_.enterFunction(funcDef);
 	permitFunc_ = topLevel ? funcDef["name"].get<string>() : "";
 	staticBindings_ = json::array();
 	readOnlyGlobals_.clear();
@@ -1180,35 +1161,14 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 				continue;
 			}
 			if (isOwnedBlock(vt)) ownedParams.push_back(p["name"]);
-			else {
-				for (string seen : {p["name"].get<string>(), PlnSaSafety::paramStorage(p["name"])}) { // LCOV_EXCL_BR_LINE
-					safety_.given_.seenAtExit.push_back(seen);
-					safety_.given_.lentAtExit.push_back(seen);
-				} // LCOV_EXCL_BR_LINE
-			}
-			safety_.given_.written[p["name"]] = p["var-type"];
-			bool marked = p["var-type"].value("guaranteed", false);
-			bool borrow = p["var-type"].value("type-kind", "") == "pntr";
-			safety_.given_.declaredMaybe[p["name"]] = {(isOwnedBlock(vt) || borrow) && !marked, true};
-			bool holds = safety_.mayHoldBorrow(vt), owned = isOwnedBlock(vt);
-			declareVar(p["name"], move(vt), &funcDef);
-			string storage = PlnSaSafety::paramStorage(p["name"]);
-			// What the caller's storage holds is the caller's, filled or not.
-			if (holds) safety_.setOrigins(p["name"], {{Origin::Kind::Param, storage}}); // LCOV_EXCL_BR_LINE
-			if (holds && !owned) safety_.setOrigins(storage, {{Origin::Kind::Param, storage}}); // LCOV_EXCL_BR_LINE
-			if (borrow) {
-				GivenState& st = safety_.given_.flow.paths[storage] = {false, safety_.given_.seq};
-				st.maybeBelow = st.filled = true;
-			}
+			safety_.noteParam(p["name"], p["var-type"], vt);
+			declareVar(p["name"], vt, &funcDef);
+			safety_.noteParamDeclared(p["name"], vt);
 		}
 	if (sig.contains("rets"))
 		for (auto& r : sig["rets"]) {
-			safety_.given_.seenAtExit.push_back(r["name"]);
-			safety_.given_.written[r["name"]] = r["var-type"];
-			if (r.contains("init")) safety_.checkGuaranteedGiven(r["var-type"], r["init"], funcDef);
-			else requireNoGuaranteedBorrow(funcDef, r["name"], r["var-type"]);
-			if (r["var-type"].value("type-kind", "") == "pntr" && !r["var-type"].value("guaranteed", false)) // LCOV_EXCL_BR_LINE
-				safety_.given_.declaredMaybe[r["name"]] = {!r.contains("init") || safety_.valueMayBeEmpty(r["init"]), true}; // LCOV_EXCL_BR_LINE
+			safety_.noteNamedRet(r, funcDef);
+			if (!r.contains("init")) requireNoGuaranteedBorrow(funcDef, r["name"], r["var-type"]);
 			if (isStructRet(r["var-type"]) && r.contains("init")) {
 				cerr << locPrefix(r["init"]) << PlnSaMessage::getMessage(E_NamedRetInitOnStruct, r["name"].get<string>()) << endl;
 				exit(1);
@@ -1337,8 +1297,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 		stmts.push_back(move(ret));
 	}
 	for (auto& s : sa_statements(stmts)) body.push_back(move(s));
-	safety_.checkFilledAtExit(funcDef);
-	checkRetsOrigins(funcDef);
+	safety_.noteExit(funcDef, currentFunc_->value("rets", json::array()));
 
 	// Append free() for array vars in function body scope (reverse declaration order).
 	// A trailing return already freed what it doesn't return.
@@ -1371,8 +1330,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	staticBindings_  = move(savedStaticBindings);
 	readOnlyGlobals_ = move(savedReadOnlyGlobals);
 	blockSymbolSeq_  = savedBlockSymbolSeq;
-	safety_.given_           = move(savedGiven);
-	safety_.allowStack_      = move(savedAllow);
+	safety_.leaveFunction(move(savedSafety));
 
 	sa["functions"].push_back(saFunc);
 } // LCOV_EXCL_BR_LINE
@@ -1390,7 +1348,7 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_RetParamRebound, name) << endl;
 		exit(1);
 	}
-	if (!stmt.value("ownership-transfer", false)) safety_.noteVarWritten(safety_.given_.flow, name);
+	if (!stmt.value("ownership-transfer", false)) safety_.noteVarWritten(name);
 	json litStmt = withStrLitBytes(stmt, {{"expr-type", "id"}, {"name", name}}, *varType); // LCOV_EXCL_BR_LINE
 	bool lit = isAggregateLit(litStmt["value"]) && !isUnionPntr(*varType);
 	if (lit && (isVarrStorage(*varType) || isDictStorage(*varType) || assignsByFunc(*varType)))
@@ -1516,9 +1474,7 @@ json PlnSemanticAnalyzer::sa_transfer_to_var(const json& stmt, const string& nam
 	checkMoveShape(stmt, value, varType, /*inherits=*/true);
 	// Its block was released by the lengths it had.
 	for (auto& s : inheritRunLens(name, varType, value)) result.push_back(move(s));
-	safety_.checkGuaranteedGiven(safety_.given_.written.count(name) ? safety_.given_.written[name] : json::object(), src, stmt);
-	safety_.given_.pending.push_back({GivenEvent::Kind::Fill, name, name});
-	safety_.given_.pending.back().maybe = safety_.valueMayBeEmpty(src);
+	safety_.noteFilled(name, &src, &stmt);
 	return result;
 } // LCOV_EXCL_BR_LINE
 
@@ -2360,7 +2316,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 	}
 	const json& src = stmt["value"];
 	checkRangeChange(stmt, src, RangeChange::Give);
-	if (isLocationExpr(src)) safety_.givenSources_.push_back(safety_.storageOrigins(src));
+	if (isLocationExpr(src)) safety_.noteGivenFrom(src);
 	string et = src.value("expr-type", "");
 	auto nullOf = [](const json& vt) -> json {
 		return {{"expr-type","lit-int"},{"value","0"},{"value-type",vt}}; // LCOV_EXCL_BR_LINE
@@ -2368,7 +2324,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 	if (et == "id" && saValue.value("category", "") == "owned") {
 		stmts.push_back({{"stmt-type", "assign"}, {"name", saValue["name"]}, // LCOV_EXCL_BR_LINE
 		                 {"value", nullOf(saValue["value-type"])}});
-		safety_.noteGiven(GivenEvent::Kind::Give, src);
+		safety_.noteGivenAway(src);
 		return;
 	}
 	if (et == "field-access" || et == "arr-index") {
@@ -2400,7 +2356,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 				else reset["ptr-expr"] = loc["ptr-expr"];
 				stmts.push_back(move(reset));
 			}
-			safety_.noteGiven(GivenEvent::Kind::Give, src);
+			safety_.noteGivenAway(src);
 			return;
 		}
 	}
@@ -2461,51 +2417,6 @@ json PlnSemanticAnalyzer::giveValue(const json& srcAst, const json& locNode, con
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
-// A borrow the function returns, or a struct holding one, cannot point into
-// what ends with the function or before it: its own storage, a temporary, or
-// what is freed. Some of them is a warning. An owned block returned is a copy
-// (copyReturnBlock) unless it holds borrows.
-void PlnSemanticAnalyzer::checkReturnedOrigins(const json& stmt, const json& valueAst, const json* saValue,
-                                               const json& retType)
-{
-	using K = Origin::Kind;
-	bool copied = isOwnedBlock(retType);
-	if (copied ? !safety_.mayHoldBorrow(retType) : retType.value("type-kind", "") != "pntr") return; // LCOV_EXCL_BR_LINE
-	set<Origin> origins = safety_.originsOf(valueAst, saValue, copied);
-	auto ends = [](const Origin& o) {
-		return o.kind == K::Own || o.kind == K::Temp || o.kind == K::Freed || o.kind == K::Changed;
-	};
-	auto ended = find_if(origins.begin(), origins.end(), ends);
-	if (ended == origins.end()) return;
-	string var = ended->path.empty() ? "" : PlnSaSafety::pathVar(ended->path); // LCOV_EXCL_BR_LINE
-	optional<GivenPath> p = safety_.givenPath(valueAst, true);
-	string shown = p ? p->shown : "the returned value";
-	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ends(o) && !o.maybe; })) {
-		if (valueAst.value("expr-type", "") == "id" && isFrameVar(valueAst["name"])) { // LCOV_EXCL_BR_LINE
-			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ReturnFrameArr, valueAst["name"].get<string>()) << endl;
-			exit(1);
-		}
-		cerr << locPrefix(stmt) << (ended->kind == K::Own ? PlnSaMessage::getMessage(E_ReturnOwnBorrow, var) // LCOV_EXCL_BR_LINE
-		                          : ended->kind == K::Temp ? PlnSaMessage::getMessage(E_BorrowOfTempEscapes) // LCOV_EXCL_BR_LINE
-		                          : ended->kind == K::Changed ? PlnSaMessage::getMessage(E_UseAfterChanged, shown, var) // LCOV_EXCL_BR_LINE
-		                          : PlnSaMessage::getMessage(E_UseAfterFreed, shown, var)) << endl; // LCOV_EXCL_BR_LINE
-		exit(1);
-	}
-	bool changed = any_of(origins.begin(), origins.end(), [](const Origin& o) { return o.kind == K::Changed; });
-	safety_.warn("maybe_freed", stmt, PlnSaMessage::getMessage(changed ? W_MaybeChanged : W_MaybeFreed, shown, var)); // LCOV_EXCL_BR_LINE
-}
-
-// Named return values are seen by the caller as they are when the function returns.
-void PlnSemanticAnalyzer::checkRetsOrigins(const json& locNode)
-{
-	if (!safety_.given_.flow.reachable || !currentFunc_) return;
-	for (auto& r : currentFunc_->value("rets", json::array())) {
-		const string& name = r["name"].get_ref<const string&>();
-		if (const json* vt = findVar(name))
-			checkReturnedOrigins(locNode, {{"expr-type", "id"}, {"name", name}}, nullptr, *vt); // LCOV_EXCL_BR_LINE
-	}
-}
-
 json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt)
 {
 	if (currentFunc_ == nullptr) {
@@ -2558,7 +2469,7 @@ json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt)
 		checkElemShape(stmt, value, (*currentFunc_)["ret-type"]);
 		checkBorrowSource(stmt, value, (*currentFunc_)["ret-type"]);
 		checkPtrPermission(stmt, value["value-type"], (*currentFunc_)["ret-type"]);
-		checkReturnedOrigins(stmt, valueAst, &analyzed, retType);
+		safety_.checkReturnedOrigins(stmt, valueAst, &analyzed, retType);
 		return {{"stmt-type", "return"}, {"values", json::array({value})}}; // LCOV_EXCL_BR_LINE
 	}
 	// Void function: bare return only

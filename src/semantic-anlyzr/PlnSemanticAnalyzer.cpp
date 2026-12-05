@@ -78,11 +78,7 @@ void PlnSemanticAnalyzer::enterScope()
 
 void PlnSemanticAnalyzer::leaveScope()
 {
-	safety_.endScopeOrigins(varScopes.back());
-	for (auto& [name, type] : varScopes.back()) {
-		safety_.forgetGivenPaths(name);
-		safety_.given_.written.erase(name);
-	}
+	safety_.noteScopeEnd(varScopes.back());
 	varScopes.pop_back();
 	cFuncScopes.pop_back();
 	cGlobalScopes.pop_back();
@@ -116,15 +112,7 @@ void PlnSemanticAnalyzer::declareVar(const string& name, const json& type, const
 		             || (*v->second.stmt)["loc"] != loc_node->value("loc", json()) || v->second.type == type);
 	}
 	varScopes.back()[name] = type;
-	safety_.forgetGivenPaths(name);
-	GivenState& st = safety_.given_.flow.paths[name] = {false, safety_.given_.seq};
-	auto declared = safety_.given_.declaredMaybe.find(name);
-	if (declared != safety_.given_.declaredMaybe.end()) {
-		st.maybe = declared->second.first;
-		st.maybeBelow = declared->second.second;
-		safety_.given_.declaredMaybe.erase(declared);
-	}
-	st.filled = !st.maybe;
+	safety_.noteDeclared(name);
 }
 
 const json* PlnSemanticAnalyzer::findVar(const string& name) const
@@ -1502,9 +1490,8 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	// The end belongs to the last statement, whose '#allow' covers it.
 	if (!ast["ast"]["statements"].empty()) {
 		const json& last = ast["ast"]["statements"].back();
-		safety_.pushAllow(last);
+		auto allow = safety_.allowing(last);
 		safety_.checkFilledAtExit(last, W_LeftEmptyAtEnd);
-		safety_.allowStack_.pop_back();
 	}
 	if (argsUsed_) {
 		json stmts = implicitArgsDecl();

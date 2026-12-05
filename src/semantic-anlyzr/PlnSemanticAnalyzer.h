@@ -180,11 +180,8 @@ struct ConstVal {
 class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	using Origin = PlnSaSafety::Origin;
 	using CallArgOrigins = PlnSaSafety::CallArgOrigins;
-	using GivenEvent = PlnSaSafety::GivenEvent;
-	using GivenState = PlnSaSafety::GivenState;
 	using GivenFlow = PlnSaSafety::GivenFlow;
 	using GivenPath = PlnSaSafety::GivenPath;
-	using GivenLoop = PlnSaSafety::GivenLoop;
 	string c2astPath;
 	string inputFilePath;
 	string moduleId_;  // the module's identity, a type's origin
@@ -411,7 +408,6 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	const json* heldGuaranteedBorrow(const json& written, set<string>& seen) const;
 	void        requireNoGuaranteedBorrow(const json& locNode, const string& name, const json& written) const;
 	void        checkBuiltinElems(const string& name, const json& args, const json& locNode);
-	void        checkRetsOrigins(const json& locNode);
 	void        bindStatic(const string& name, const string& label, const json& type);
 	void        requireAssignable(const string& name, const json& locNode) const;
 	bool        isStaticBound(const string& name) const;
@@ -431,7 +427,6 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json        resolveQualifiedGlobals(const json& node) const;
 	void        sa_global_permit(const json& stmt);
 	void        declarePermittedGlobals(const string& funcName, const json& funcDef);
-	void        followGlobal(const string& name);
 	void        emitInitFunc();
 	bool        isLocalVar(const string& name) const override;
 	bool        isOwnedVar(const string& name) const;
@@ -966,10 +961,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	bool isGlobalName(const string& name) const override;
 	// `T b <<= v`: the initializer as a pinned value b takes over; its evaluation goes to pre.
 	json takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre);
-	void noteTakenOver(const json& init, const string& name);
 	// `value ->> target`: releases what target holds, stores, and resets the source.
 	json transferStmts(const json& stmt, json targetRelease, json store, const json& value);
-	void checkReturnedOrigins(const json& stmt, const json& valueAst, const json* saValue, const json& retType);
 	json sa_return_stmt(const json& stmt);
 	json bindReturnValueToTemp(const json& stmt, json& ret);
 	json bindReturnLit(json& stmt);

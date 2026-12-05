@@ -360,7 +360,7 @@ json PlnSemanticAnalyzer::isBindingTest(const json& expr, const StructDef& def, 
 			copyType = *findVar(copy);
 			copied.push_back({{"stmt-type","assign"},{"name",copy},{"value",move(src)}});
 		}
-		safety_.given_.pending.push_back({GivenEvent::Kind::Fill, copy, copy});
+		safety_.noteFilled(copy);
 		json yes = {{"expr-type","lit-int"},{"value","1"},{"value-type",{{"type-kind","prim"},{"type-name","bool"}}}};
 		json made = {{"expr-type","temp"},{"body",move(copied)},{"release",json::array()},
 		             {"value-type",yes["value-type"]},{"value",yes}};
@@ -1481,11 +1481,11 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 		const json& operand = folded[i];
 		if (isAggregateLit(operand) || operand.value("expr-type", "") == "lit-int") continue; // LCOV_EXCL_BR_LINE
 		// Whether a variable is NULL may be asked after it gave its value away.
-		string saved = safety_.notUsePath_;
 		optional<GivenPath> tested = nullOperand && (op == "==" || op == "!=") ? safety_.givenPath(operand) : nullopt;
-		safety_.notUsePath_ = tested ? tested->key : "";
-		probes[i] = sa_expression(expr[i ? "right" : "left"]);
-		safety_.notUsePath_ = saved;
+		{
+			auto notUse = safety_.comparingWithNull(tested ? tested->key : "");
+			probes[i] = sa_expression(expr[i ? "right" : "left"]);
+		}
 		structOperand = structOperand || isStructPntr(probes[i]["value-type"]);
 	}
 	if (structOperand && !nullOperand)
@@ -2103,12 +2103,14 @@ json PlnSemanticAnalyzer::sa_index_base(const json& arr, bool forWrite)
 	safety_.checkPathNotGiven(arr);
 	string arr_kind = arr.value("expr-type", "");
 	optional<GivenPath> through = safety_.givenPath(arr);
-	string savedThrough = exchange(safety_.throughPath_, through ? through->key : "");
-	json sa_array = !forWrite ? sa_expression(arr)
-		: arr_kind == "field-access" ? sa_expr_field_access(arr, true)
-		: arr_kind == "arr-index"    ? sa_expr_arr_index(arr, true)
-		: sa_expression(arr);
-	safety_.throughPath_ = savedThrough;
+	json sa_array;
+	{
+		auto reaching = safety_.reachingThrough(through ? through->key : "");
+		sa_array = !forWrite ? sa_expression(arr)
+			: arr_kind == "field-access" ? sa_expr_field_access(arr, true)
+			: arr_kind == "arr-index"    ? sa_expr_arr_index(arr, true)
+			: sa_expression(arr);
+	}
 	requireOwnedBase(sa_array, arr);
 	return sa_array;
 }

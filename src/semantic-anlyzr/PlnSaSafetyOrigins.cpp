@@ -918,3 +918,78 @@ void PlnSaSafety::endGivenSources()
 	givenSources_.clear();
 }
 
+// A borrow the function returns, or a struct holding one, cannot point into
+// what ends with the function or before it: its own storage, a temporary, or
+// what is freed. Some of them is a warning. An owned block returned is a copy
+// (copyReturnBlock) unless it holds borrows.
+void PlnSaSafety::checkReturnedOrigins(const json& stmt, const json& valueAst, const json* saValue,
+                                       const json& retType)
+{
+	using K = Origin::Kind;
+	bool copied = isOwnedBlock(retType);
+	if (copied ? !mayHoldBorrow(retType) : retType.value("type-kind", "") != "pntr") return; // LCOV_EXCL_BR_LINE
+	set<Origin> origins = originsOf(valueAst, saValue, copied);
+	auto ends = [](const Origin& o) {
+		return o.kind == K::Own || o.kind == K::Temp || o.kind == K::Freed || o.kind == K::Changed;
+	};
+	auto ended = find_if(origins.begin(), origins.end(), ends);
+	if (ended == origins.end()) return;
+	string var = ended->path.empty() ? "" : pathVar(ended->path); // LCOV_EXCL_BR_LINE
+	optional<GivenPath> p = givenPath(valueAst, true);
+	string shown = p ? p->shown : "the returned value";
+	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ends(o) && !o.maybe; })) {
+		if (valueAst.value("expr-type", "") == "id" && q_.isFrameVar(valueAst["name"])) { // LCOV_EXCL_BR_LINE
+			cerr << q_.locPrefix(stmt) << PlnSaMessage::getMessage(E_ReturnFrameArr, valueAst["name"].get<string>()) << endl;
+			exit(1);
+		}
+		cerr << q_.locPrefix(stmt) << (ended->kind == K::Own ? PlnSaMessage::getMessage(E_ReturnOwnBorrow, var) // LCOV_EXCL_BR_LINE
+		                             : ended->kind == K::Temp ? PlnSaMessage::getMessage(E_BorrowOfTempEscapes) // LCOV_EXCL_BR_LINE
+		                             : ended->kind == K::Changed ? PlnSaMessage::getMessage(E_UseAfterChanged, shown, var) // LCOV_EXCL_BR_LINE
+		                             : PlnSaMessage::getMessage(E_UseAfterFreed, shown, var)) << endl; // LCOV_EXCL_BR_LINE
+		exit(1);
+	}
+	bool changed = any_of(origins.begin(), origins.end(), [](const Origin& o) { return o.kind == K::Changed; });
+	warn("maybe_freed", stmt, PlnSaMessage::getMessage(changed ? W_MaybeChanged : W_MaybeFreed, shown, var)); // LCOV_EXCL_BR_LINE
+}
+
+// Named return values are seen by the caller as they are when the function returns.
+void PlnSaSafety::noteExit(const json& locNode, const json& rets)
+{
+	checkFilledAtExit(locNode);
+	if (!given_.flow.reachable) return;
+	for (auto& r : rets) {
+		const string& name = r["name"].get_ref<const string&>();
+		if (const json* vt = q_.findVar(name))
+			checkReturnedOrigins(locNode, {{"expr-type", "id"}, {"name", name}}, nullptr, *vt); // LCOV_EXCL_BR_LINE
+	}
+}
+
+// A borrow viewed as the owner `b` takes over (`T b <<= p as T`) points into
+// b from then on.
+void PlnSaSafety::noteTakenOver(const json& init, const string& name)
+{
+	const json* src = &init;
+	while (src->value("expr-type", "") == "cast") src = &(*src)["src"];
+	optional<GivenPath> p = givenPath(*src, true);
+	if (!p) return;
+	bool borrow;
+	{
+		auto finding = findingOrigins();
+		borrow = isBorrowValue(q_.operandValueType(*src));
+	}
+	if (borrow) setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+void PlnSaSafety::noteCall(json& call, const json& locNode, const json& params, const CallArgOrigins& args,
+                           const CallKind& kind)
+{
+	if (!kind.builtin && !kind.syscall) {
+		noteCallReadsGlobals(locNode);
+		noteCallStoresBorrows(args.pointing);
+	}
+	if (!kind.builtin && !kind.subscript)
+		for (auto& p : args.pointing) checkLentHolds(p.arg, p.storages, p.borrowType, p.writable);
+	keepResultOrigins(call, params, kind.retParam, args);
+	if (kind.pushArgs) notePushedOrigins(*kind.pushArgs, call["args"], kind.pushElemType);
+	endChangedByCall(params, args.byArg, kind.builtin);
+}
