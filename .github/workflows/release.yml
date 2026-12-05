@@ -29,6 +29,7 @@ jobs:
     steps:
       - name: prepare
         run: |
+          sudo apt-get update
           sudo apt-get -y install libboost-dev libfl-dev libgtest-dev nlohmann-json3-dev
 
       # A full ref: given a bare name, checkout takes a branch of the same name first.
@@ -82,6 +83,7 @@ jobs:
           SUFFIX: ${{ inputs.ppa == 'test' && format('~test{0}', github.run_number) || '' }}
         shell: bash
         run: |
+          sudo apt-get update
           sudo apt-get -y install devscripts debhelper dput distro-info
           printf '%s\n' "$PPA_GPG_PRIVATE_KEY" | gpg --batch --import
           export PPA_PASSPHRASE_FILE="$RUNNER_TEMP/passphrase"
