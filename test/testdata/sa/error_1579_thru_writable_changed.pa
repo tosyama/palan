@@ -1,0 +1,7 @@
+type P { int64 x; };
+type H { @P p; };
+[+]P v; v.resize(1);
+H h; @!H t = @!h;
+@v[0] -> t.p;
+v.push({x: 1});
+int64 n = h.p.x;

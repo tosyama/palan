@@ -1153,6 +1153,10 @@ TEST(sa_error, use_after_freed)
 		{"error_1570_dict_through_borrow_freed.pa", freed(":5:11", "r[\"a\"]", "x")},
 		{"error_1571_ret_param_through_borrow_freed.pa", freed(":6:11", "r[0]", "x")},
 		{"error_1572_loop_through_borrow_freed.pa", freed(":9:5", "r.p", "x")},
+		// Stored through a writable borrow into where it points.
+		{"error_1576_thru_writable_freed.pa", freed(":5:11", "h.p", "x")},
+		{"error_1577_thru_writable_elem_freed.pa", freed(":4:11", "e[0]", "x")},
+		{"error_1578_thru_writable_lit_freed.pa", freed(":5:11", "h.p", "x")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1202,6 +1206,7 @@ TEST(sa, maybe_freed_warning)
 		{"1567_returned_arr_borrow_maybe_freed.pa", {warning(":4:11", "r", "j")}},
 		{"1573_through_borrow_maybe_freed.pa", {warning(":6:11", "r[0]", "x")}},
 		// What push adds is an element at an index known only at run time.
+		{"1580_thru_writable_maybe_freed.pa", {warning(":8:11", "h.p", "x"), warning(":8:19", "g.p", "x")}},
 		{"1574_push_borrow_maybe_freed.pa", {warning(":5:11", "v[0]", "x"), warning(":5:20", "w[0]", "x"),
 		                                     warning(":5:29", "s.vs[0]", "x"), warning(":5:41", "a[0][0]", "x")}},
 	};
@@ -1238,6 +1243,7 @@ TEST(sa_error, use_after_changed)
 		{"error_1510_changed_given_owner_freed.pa", ":5:11: error: 'e' points into 'w', freed at the end of its scope."},
 		{"error_1511_changed_through_struct_borrow.pa", changed(":7:11", "e", "s")},
 		{"error_1519_dict_value_changed.pa", changed(":7:11", "d[\"k\"]", "a")},
+		{"error_1579_thru_writable_changed.pa", changed(":7:11", "h.p", "v")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

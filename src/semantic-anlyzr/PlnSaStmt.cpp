@@ -1420,7 +1420,27 @@ void PlnSemanticAnalyzer::noteOrigins(const json& target, const json& valueAst, 
 {
 	if (!mayHoldBorrow(dstType)) return;
 	if (optional<GivenPath> p = givenPath(target, true))
-		setOrigins(p->key, originsOf(valueAst, saValue, isOwnedBlock(dstType)));
+		storeOrigins(target, p->key, originsOf(valueAst, saValue, isOwnedBlock(dstType)));
+}
+
+// A store through a borrow happens in the storage it points into, or may
+// happen in any of the candidates, beside what each held.
+void PlnSemanticAnalyzer::storeOrigins(const json& target, const string& key, const set<Origin>& origins)
+{
+	vector<pair<string, bool>> through = storagePathsOf(target, key);
+	if (through.empty()) return setOrigins(key, origins);
+	for (auto& [path, maybe] : through) {
+		if (!maybe) {
+			setOrigins(path, origins);
+			continue;
+		}
+		set<Origin> may;
+		for (Origin o : origins) {
+			o.maybe = true;
+			may.insert(o);
+		}
+		addOrigins(path, may);
+	}
 }
 
 // A call's result holding a borrow that may point into a temporary it was given.
@@ -3725,8 +3745,12 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 	} else {
 		emitArrLitAssigns(target, shape, values, body);
 	}
-	if (optional<GivenPath> p = litAddr ? nullopt : givenPath(targetAst, true))
-		noteLitOrigins(p->key, stmt["value"], targetType);
+	if (optional<GivenPath> p = litAddr ? nullopt : givenPath(targetAst, true)) {
+		vector<pair<string, bool>> through = storagePathsOf(targetAst, p->key);
+		if (through.size() == 1 && !through[0].second) noteLitOrigins(through[0].first, stmt["value"], targetType);
+		else if (through.empty()) noteLitOrigins(p->key, stmt["value"], targetType);
+		else if (mayHoldBorrow(targetType)) storeOrigins(targetAst, p->key, originsOf(stmt["value"], nullptr, true));
+	}
 	// The caller's scope holds the temps and releases them.
 	if (litAddr) {
 		const json type = *findVar(target["name"].get<string>());

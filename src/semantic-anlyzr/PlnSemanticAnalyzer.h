@@ -559,6 +559,7 @@ class PlnSemanticAnalyzer {
 	set<Origin> originsAt(const string& path) const;
 	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
 	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key);
+	void        storeOrigins(const json& target, const string& key, const set<Origin>& origins);
 	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
 	                                  bool below);
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
