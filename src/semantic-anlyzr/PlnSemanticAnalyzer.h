@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp>
 #include "PlnType.h"
 #include "PlnSaMessage.h"
+#include "PlnSaSafety.h"
 
 using namespace std;
 
@@ -176,7 +177,14 @@ struct ConstVal {
 	bool hex = false;  // an Int that is a bit pattern, as a hexadecimal literal is
 };
 
-class PlnSemanticAnalyzer {
+class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
+	using Origin = PlnSaSafety::Origin;
+	using CallArgOrigins = PlnSaSafety::CallArgOrigins;
+	using GivenEvent = PlnSaSafety::GivenEvent;
+	using GivenState = PlnSaSafety::GivenState;
+	using GivenFlow = PlnSaSafety::GivenFlow;
+	using GivenPath = PlnSaSafety::GivenPath;
+	using GivenLoop = PlnSaSafety::GivenLoop;
 	string c2astPath;
 	string inputFilePath;
 	string moduleId_;  // the module's identity, a type's origin
@@ -283,119 +291,6 @@ class PlnSemanticAnalyzer {
 	// `pending-alias` statements waiting for that to be known.
 	set<string> escapedVars_;
 	int pendingAliases_ = 0;
-	// Which local variables, and which fields and elements under them, have
-	// given their value away (`->>`, `>>`, `<<=`), along the statements' flow.
-	// A path is a variable's name, then a step per field or index, each after
-	// GivenStepSep: ".f", a constant index or key ("[3]", "[\"k\"]"), "[=<index>]"
-	// for an index computed from variables not written since, or "[]" for any
-	// other, which may be any element, so a record with it is never certain.
-	// `since` is the loop entry count when the path was last declared or
-	// filled; a use in a loop entered after it reaches that loop's previous
-	// iteration. Names are unique among the scopes in effect (declareVar), so a
-	// name identifies its variable. `guaranteed`: what was given is marked '&'.
-	// Whether a value not given away holds one may not be known: `maybe`, it
-	// may be empty; `maybeBelow`, what is below it without '&' may be; and
-	// `maybeGuaranteed`, what is below it with '&' may be too, as a writable
-	// borrow without the marks was given it. A path without a record takes
-	// these from the nearest record above it. `filled`: the flow shows it
-	// holds a value (declared, filled, or compared with NULL).
-	struct GivenState {
-		bool given = false; int since = 0; string shown; bool guaranteed = false;
-		bool maybe = false, maybeBelow = false, maybeGuaranteed = false, filled = false;
-	};
-	// A storage a borrow may point into: the function's own (a local or an
-	// owned parameter, at `path`), the caller's reached through a parameter,
-	// a global, a temporary of the statement, one not known, one freed (the
-	// function's own at `path`, or a temporary), or one changed since (at
-	// `path`), which may have moved or freed it. `maybe`: only a candidate, as
-	// a call's result may point into what it was given; `within`: it may point
-	// below `path` too.
-	struct Origin {
-		enum class Kind { Own, Param, Global, Temp, Unknown, Freed, Changed } kind; string path; bool maybe = false;
-		bool within = false;
-		auto operator<=>(const Origin&) const = default;
-	};
-	// What a call's arguments give: by argument, what the borrows it gives may
-	// point into; and each argument pointing into storage, with the type
-	// pointed to, which a writable one lets the callee store a borrow in.
-	struct CallArgOrigins {
-		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; json arg; json borrowType; };
-		vector<set<Origin>> byArg;
-		vector<Pointing> pointing;
-	};
-	// An argument pointing into storage, as what a borrow from the call may
-	// point into: the types it reaches, and the origins that borrow takes.
-	struct BorrowSource { set<string> reach; set<Origin> candidates; };
-	// `origins`: by the path of what holds borrows (a borrow, or a struct or
-	// array holding them), the origins of those borrows. A record holds for
-	// the paths below it in its own storage, but for those below a record of
-	// their own, which was stored after it. `originsSince`: the loop entry
-	// count when each record was set, as GivenState::since.
-	struct GivenFlow {
-		map<string, GivenState> paths; bool reachable = true; map<string, set<Origin>> origins;
-		map<string, int> originsSince;
-	};
-	// A use whose check is repeated when its loop ends, with the warnings
-	// allowed where it is.
-	struct GivenUse { json loc; set<string> allowed; };
-	struct GivenLoop {
-		int entry;
-		map<string, GivenUse> exposed;  // first use reaching the loop's head, by path
-		map<string, GivenUse> exposedWhole;  // the same for a use that lets what is below be seen
-		GivenFlow entry_flow, back{{}, false}, exit{{}, false};
-		vector<string> steps;       // variables the loop writes before each next iteration
-		string forIndex;            // a 'for' index, a different value in each iteration
-		// A first use of a borrow reaching the head, with the origins it took from this
-		// iteration, which a later one has too.
-		// `range`: what a 'for' reads its elements from, at the head of each iteration.
-		// `through`: the storage reached through a borrow, as storagePathsOf gives it.
-		struct BorrowUse {
-			GivenUse use; string shown; set<Origin> fromIteration; bool whole; bool range = false;
-			vector<pair<string, bool>> through;
-		};
-		map<string, BorrowUse> exposedBorrow;
-	};
-	// A path given away, filled, or lent writable to a call, which may fill
-	// what is below it. `maybe`: a fill with a value that may be empty, or a
-	// lend after which what is below may be (a write through a borrow to one
-	// of several storages).
-	struct GivenEvent {
-		enum class Kind { Give, Fill, Lend } kind; string path; string shown; bool guaranteed = false;
-		bool maybe = false;
-	};
-	struct GivenPath { string key; string shown; };
-	struct GivenTracking {
-		GivenFlow flow;
-		vector<GivenLoop> loops;
-		// Applied when the statement ends: the same statement may be analyzed
-		// twice (pending-alias), and the arguments after `x>>` may borrow x.
-		vector<GivenEvent> pending;
-		// Local variables' types as written and resolved, which alone keep
-		// the '&' marks, and what the caller sees when the function returns.
-		map<string, json> written;
-		vector<string> seenAtExit;
-		// What the caller lent, and the globals the function sees: they are
-		// taken as filled when the function returns, or the top level ends.
-		vector<string> lentAtExit;
-		// The globals the function sees, followed as a borrow parameter is.
-		set<string> globals;
-		// What declareVar records of a variable about to be declared: whether
-		// it, and what is below it, may be empty.
-		map<string, pair<bool, bool>> declaredMaybe;
-		int seq = 0;
-	};
-	GivenTracking given_;
-	// The warning kinds `#allow` silences in the statements being analyzed,
-	// and the warnings given, each once.
-	vector<set<string>> allowStack_;
-	set<string> warned_;
-	string notUsePath_;  // the path being analyzed is compared with NULL, which is no use of it
-	string throughPath_;  // the path being analyzed is only reached through, to an element of it
-	// Origins are being found: what that analyzes again was used already.
-	bool findingOrigins_ = false;
-	// What the statement gives away from locations, by their storages, which
-	// a store keeps under its target.
-	vector<set<Origin>> givenSources_;
 	// Registered struct type definitions
 	map<string, StructDef> structDefs_;
 	// C struct tag -> the typedef name messages call it by (from c2ast).
@@ -504,95 +399,19 @@ class PlnSemanticAnalyzer {
 	void leaveScope();
 	json collectFreeStmts(size_t from_idx, size_t to_idx, const string& keep = "");
 
-	string locPrefix(const json& node, const char* severity = "error") const;
+	string locPrefix(const json& node, const char* severity = "error") const override;
 	void   rejectArrowOperand(const json& expr, const string& op) const;
 
 	void        declareVar(const string& name, const json& type, const json* loc_node = nullptr);
-	const json* findVar(const string& name) const;
-	bool isRetParam(const string& name) const;
+	const json* findVar(const string& name) const override;
+	bool isRetParam(const string& name) const override;
 	// findVar, or else a C global, which the current function then binds.
 	// `use` is false only for the variable `->>` fills.
 	const json* lookupVar(const string& name, const json& locNode, bool use = true);
-	void        checkNotGiven(const string& path, const json& locNode);
-	void        checkPathNotGiven(const json& location);
-	void        warn(const string& kind, const json& locNode, const string& message,
-	                 const set<string>* allowed = nullptr);
-	set<string> allowedWarnings() const;
-	void        pushAllow(const json& stmt);
-	bool        mayBeEmpty(const json& location);
-	bool        valueMayBeEmpty(const json& value);
-	void        checkGuaranteedGiven(const json& written, const json& value, const json& locNode);
 	const json* heldGuaranteedBorrow(const json& written, set<string>& seen) const;
 	void        requireNoGuaranteedBorrow(const json& locNode, const string& name, const json& written) const;
 	void        checkBuiltinElems(const string& name, const json& args, const json& locNode);
-	void        noteBorrowRebound(const json& target, const json& value, const json& locNode);
-	bool        weakensGuarantee(const json& from, const json& to) const;
-	void        checkHolderFilled(const json& location);
-	void        checkSeenFilled(const string& path, const json& locNode);
-	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
-	void        noteCallReadsGlobals(const json& locNode);
-	void        noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing);
-	void        notePushedOrigins(const json& args, const json& saArgs, const json& elemType);
-	vector<BorrowSource> borrowSources(const vector<CallArgOrigins::Pointing>& pointing) const;
-	static bool reachesPointee(const BorrowSource& source, const json& pointee);
-	static vector<string> storagePaths(const set<Origin>& storages);
-	void        borrowSlots(const json& vt, const string& at, vector<pair<string, json>>& out, set<string>& open) const;
-	void        reachableTypes(const json& vt, set<string>& out, set<string>& seen) const;
-	void        addOrigins(const string& path, const set<Origin>& origins);
-	const GivenState* givenAtOrBelow(const string& path) const;
-	int         givenSince(const string& path, bool below) const;
-	json        writtenTypeAt(const json& location) const;
-	optional<GivenPath> givenPath(const json& location, bool asStorage = false);
-	static optional<string> exactStorage(const set<Origin>& origins);
-	void        noteGivenThrough(GivenEvent::Kind kind, const set<Origin>& origins, const string& shown);
-	bool        mayHoldBorrow(const json& vt) const;
-	static set<Origin> resultOrigins(const json& sa, bool copied = false);
-	static set<Origin> keptOrigins(const json& call);
-	set<Origin> argOriginsOf(const json& argAst, const json& saArg);
-	bool        storageMayMove(const json& vt) const;
-	void        checkAliasedArgs(const json& locNode, const vector<json>& argAsts, const json& saArgs,
-	                             const vector<set<Origin>>& argOrigins);
-	void        keepResultOrigins(json& call, const json& params, const string& retParam,
-	                              const CallArgOrigins& argOrigins) const;
-	set<Origin> originsOf(const json& ast, const json* sa, bool copied = false);
-	set<Origin> storageOrigins(const json& location);
-	set<Origin> valueOrigins(const json& location, bool copied = false);
-	set<Origin> originsAt(const string& path) const;
-	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
-	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key);
-	void        storeOrigins(const json& target, const string& key, const set<Origin>& origins);
-	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
-	                                  bool below);
-	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
-	void        checkNotFreed(const json& location, const json& vt, bool whole);
-	void        checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType, bool writable);
-	void        judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,
-	                       const set<string>& allowed, bool range = false);
-	void        endOrigins(const function<bool(const Origin&)>& ends);
-	void        endScopeOrigins(const map<string, json>& vars);
-	void        endChanged(const set<Origin>& changed, bool exact, bool itself = false);
-	void        endChangedByStore(const json& stmt, const json& target);
-	void        endGivenSources();
-	set<Origin> containerOrigins(const json& location);
-	set<Origin> variantOrigins(const json& location, const string& variant);
-	static set<Origin> originsBelow(const set<Origin>& origins, const string& step);
-	bool        holdsMovable(const json& vt) const;
-	void        endChangedByCall(const json& params, const vector<set<Origin>>& argOrigins, bool exact);
-	void        moveOrigins(const Origin& from, const Origin& to);
 	void        checkRetsOrigins(const json& locNode);
-	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType);
-	void        setOrigins(const string& path, set<Origin> origins);
-	bool        holdsTempBorrow(const json& sa);
-	string givenIndexStep(const json& index, string& shown);
-	void        noteGiven(GivenEvent::Kind kind, const json& location);
-	void        noteVarWritten(GivenFlow& flow, const string& name);
-	void        forgetGivenPaths(const string& name);
-	void        noteStoreTarget(const json& stmt, const json& target);
-	void        noteNonNull(const json& cond, bool whenTrue);
-	void        applyPendingGiven();
-	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
-	void        enterGivenLoop(vector<string> steps = {}, string forIndex = "");
-	void        leaveGivenLoop();
 	void        bindStatic(const string& name, const string& label, const json& type);
 	void        requireAssignable(const string& name, const json& locNode) const;
 	bool        isStaticBound(const string& name) const;
@@ -614,9 +433,9 @@ class PlnSemanticAnalyzer {
 	void        declarePermittedGlobals(const string& funcName, const json& funcDef);
 	void        followGlobal(const string& name);
 	void        emitInitFunc();
-	bool        isLocalVar(const string& name) const;
+	bool        isLocalVar(const string& name) const override;
 	bool        isOwnedVar(const string& name) const;
-	bool        isFrameVar(const string& name) const;
+	bool        isFrameVar(const string& name) const override;
 	void        removeFromArrayScope(const string& name);
 	void        addOwnedScopeVar(const string& name, json release);
 	void        noteImplicitArgs(const json& stmts);
@@ -733,8 +552,8 @@ class PlnSemanticAnalyzer {
 	PlnSemanticAnalyzer& importModule(const json& stmt, const json& imp_ast);
 	void sa_cinclude(const json &stmt);
 	void registerCIncludeTypes(const json& stmt); // cinclude structs/typedefs only
-	json foldConstExpr(const json& expr);
-	optional<ConstVal> evalConst(const json& expr);
+	json foldConstExpr(const json& expr) override;
+	optional<ConstVal> evalConst(const json& expr) override;
 	const json* lenOperand(const json& expr);
 	optional<int64_t> constArrLen(const json& expr);
 	json runtimeArrLen(const json& expr);
@@ -775,7 +594,7 @@ class PlnSemanticAnalyzer {
 	bool isMethodForm(const json& memberCall) const;
 	const json* findCalleeByName(const string& name, bool& isCFunc) const;
 	const json* findCallee(const json& call, bool& isCFunc) const;
-	json operandValueType(const json& obj);
+	json operandValueType(const json& obj) override;
 	json chainArg(const json& value, const json* paramVT, bool isCFunc, const json* valueType = nullptr);
 	size_t chainRetCount(const json& value) const;
 	json chainTarget(const json& call, size_t& at);
@@ -848,8 +667,7 @@ class PlnSemanticAnalyzer {
 	json structInitStmt(const string& name, const json& type);
 	json returnIntoSlot(const json& stmt, json& ret, const string& returned);
 	json heapStructRet(json value, json& pre);
-	json sa_arr_lit_var_decl(const json& stmt, VarStorage storage);
-	void noteLitOrigins(const string& path, const json& lit, const json& vt);   // single var; returns array of statements
+	json sa_arr_lit_var_decl(const json& stmt, VarStorage storage);  // single var; returns array of statements
 	json sa_arr_copy_var_decl(const json& stmt, VarStorage storage);  // single var; returns array of statements
 	json sa_struct_lit_var_decl(const json& stmt, VarStorage storage); // single var; returns array of statements
 	json sa_dict_lit_var_decl(const json& stmt, VarStorage storage);   // single var; returns array of statements
@@ -874,7 +692,6 @@ class PlnSemanticAnalyzer {
 	struct ArrLitLevel { int64_t size; json varr; json dict; };
 	// writtenLeaf: the leaf as written, with its '&', where the target's is known.
 	struct ArrLitShape { vector<ArrLitLevel> levels; json leaf; const StructDef* structDef; json writtenLeaf; };
-	static json writtenLeafOf(json written);
 	// varrTop: saType itself may be a `[+]T` or a `[""]T`, the first level.
 	ArrLitShape arrLitShape(const json& locNode, const string& name, const json& saType, bool varrTop = false);
 	json sa_arr_lit_values(const json& lit, const ArrLitShape& shape, const string& name, size_t depth = 0);
@@ -1078,7 +895,7 @@ class PlnSemanticAnalyzer {
 	                                   bool forWrite);
 	bool outsideTypeModule(const string& structName) const;
 	string structDisplayName(const string& structName) const;
-	string typeDisplayName(const json& t) const;
+	string typeDisplayName(const json& t) const override;
 	// Look up a struct already known to be registered (name presence must be checked
 	// by the caller beforehand) and reject it if its layout isn't known yet.
 	const StructDef& requireCompleteStruct(const string& structName, const json& locNode, const string& use = "this");
@@ -1146,7 +963,7 @@ class PlnSemanticAnalyzer {
 	json sa_expr_transfer(const json& expr);
 	json sa_arg_expression(const json& ast, const json* toType = nullptr);
 	void checkGivenOwners(const json& locNode, const vector<json>& argAsts, const json& saArgs);
-	bool isGlobalName(const string& name) const;
+	bool isGlobalName(const string& name) const override;
 	// `T b <<= v`: the initializer as a pinned value b takes over; its evaluation goes to pre.
 	json takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre);
 	void noteTakenOver(const json& init, const string& name);
@@ -1175,6 +992,12 @@ class PlnSemanticAnalyzer {
 	json forIndexHead(const json& stmt, const string& idx, const json* arrType);
 	json sa_break_stmt(const json& stmt);
 	json sa_continue_stmt(const json& stmt);
+
+	bool isEscaped(const string& name) const override { return escapedVars_.count(name); }
+	const json* globalType(const string& name) const override;
+	const StructDef* findStructDef(const string& name) const override;
+	bool returnsGuaranteed(const string& name) const override;
+	PlnSaSafety safety_{*this};
 
 public:
 	PlnSemanticAnalyzer(string c2ast_path);

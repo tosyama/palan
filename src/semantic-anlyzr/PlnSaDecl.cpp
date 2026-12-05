@@ -405,21 +405,21 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 		storage.push_back(takeVarStorage(var["var-type"]));
 		var["var-type"] = resolveKnownType(stmt2, var["var-type"]);
 		const json& written = var["var-type"];
-		given_.written[var["name"].get<string>()] = written;
+		safety_.given_.written[var["name"].get<string>()] = written;
 		bool isBorrow = written.value("type-kind", "") == "pntr";
 		if (!var.contains("init")) requireNoGuaranteedBorrow(stmt2, var["name"], written);
-		bool maybe = var.contains("init") ? valueMayBeEmpty(var["init"]) : isBorrow;
-		given_.declaredMaybe[var["name"].get<string>()] = {maybe && !written.value("guaranteed", false), maybe || isBorrow};
+		bool maybe = var.contains("init") ? safety_.valueMayBeEmpty(var["init"]) : isBorrow;
+		safety_.given_.declaredMaybe[var["name"].get<string>()] = {maybe && !written.value("guaranteed", false), maybe || isBorrow};
 		if (var.contains("init")) {
-			checkGuaranteedGiven(written, var["init"], stmt2);
+			safety_.checkGuaranteedGiven(written, var["init"], stmt2);
 			const json& init = var["init"];
 			if (isBorrow && written.value("mutable", false) && init.value("expr-type", "") == "addr-of" // LCOV_EXCL_BR_LINE
-			    && weakensGuarantee(writtenTypeAt(init["object"]), written)) // LCOV_EXCL_BR_LINE
-				if (auto p = givenPath(init["object"])) { // LCOV_EXCL_BR_LINE
+			    && safety_.weakensGuarantee(safety_.writtenTypeAt(init["object"]), written)) // LCOV_EXCL_BR_LINE
+				if (auto p = safety_.givenPath(init["object"])) { // LCOV_EXCL_BR_LINE
 					const json* root = &init["object"];
 					while (root->contains("object") || root->contains("array"))
 						root = &(*root)[root->contains("object") ? "object" : "array"];
-					GivenState& st = given_.flow.paths[(*root)["name"].get<string>()];
+					GivenState& st = safety_.given_.flow.paths[(*root)["name"].get<string>()];
 					st.maybeGuaranteed = true;
 					st.shown = p->shown;
 				}
@@ -442,7 +442,7 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 			var["init"] = takeOverInit(one, var, storage[i], result);
 			var.erase("ownership-transfer");
 			// The next variable's initializer runs after this one has taken it.
-			applyPendingGiven();
+			safety_.applyPendingGiven();
 		}
 		for (auto& s : sa_resolved_var_decl(one, {storage[i]}))
 			result.push_back(move(s));
@@ -458,15 +458,15 @@ void PlnSemanticAnalyzer::noteTakenOver(const json& init, const string& name)
 {
 	const json* src = &init;
 	while (src->value("expr-type", "") == "cast") src = &(*src)["src"];
-	optional<GivenPath> p = givenPath(*src, true);
+	optional<GivenPath> p = safety_.givenPath(*src, true);
 	if (!p) return;
 	bool borrow;
 	{
-		struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
-		findingOrigins_ = true;
+		struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{safety_.findingOrigins_, safety_.findingOrigins_};
+		safety_.findingOrigins_ = true;
 		borrow = isBorrowValue(operandValueType(*src));
 	}
-	if (borrow) setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
+	if (borrow) safety_.setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre)
@@ -622,11 +622,11 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			checkBorrowSource(stmt2, init, varType);
 			checkPtrPermission(stmt2, init["value-type"], varType);
 			checkRangeBorrowBinding(stmt2, var["init"], varType);
-			if (mayHoldBorrow(varType)) origins = originsOf(var["init"], &init, isOwnedBlock(varType));
+			if (safety_.mayHoldBorrow(varType)) origins = safety_.originsOf(var["init"], &init, isOwnedBlock(varType));
 			sa_var["init"] = init;
 		}
 		declareVar(name, varType, &stmt2);
-		setOrigins(name, move(origins));
+		safety_.setOrigins(name, move(origins));
 		sa_stmt["vars"].push_back(sa_var);
 	}
 	return json::array({sa_stmt}); // LCOV_EXCL_BR_LINE
@@ -773,7 +773,7 @@ json PlnSemanticAnalyzer::sa_arr_lit_var_decl(const json& stmt, VarStorage stora
 	string declared = fillArrLitSizes(stmt, name, declVar["var-type"], items);
 	Storage st = arrVarStorage(stmt, declVar["var-type"]);
 	ArrLitShape shape = arrLitShape(stmt, name, st.type, true);
-	shape.writtenLeaf = writtenLeafOf(writtenTypeAt({{"expr-type","id"},{"name",name}})); // LCOV_EXCL_BR_LINE
+	shape.writtenLeaf = safety_.writtenLeafOf(safety_.writtenTypeAt({{"expr-type","id"},{"name",name}})); // LCOV_EXCL_BR_LINE
 
 	// Elements are analyzed before the variable is declared, so an element
 	// cannot read the array it is initializing.
@@ -791,7 +791,7 @@ json PlnSemanticAnalyzer::sa_arr_lit_var_decl(const json& stmt, VarStorage stora
 	json result = sa_arr_var_decl(declStmt, storage, st, isVarr);
 	if (!staticArrLitData(result, declVar["name"], shape, values))
 		emitArrLitAssigns({{"expr-type", "id"}, {"name", declVar["name"]}}, shape, values, result); // LCOV_EXCL_BR_LINE
-	noteLitOrigins(declVar["name"], var["init"], *findVar(declVar["name"]));
+	safety_.noteLitOrigins(declVar["name"], var["init"], *findVar(declVar["name"]));
 	return result;
 } // LCOV_EXCL_BR_LINE
 
@@ -904,7 +904,7 @@ json PlnSemanticAnalyzer::sa_arr_lit_values(const json& lit, const ArrLitShape& 
 			if (isPtrBorrow(shape.leaf)) {
 				checkBorrowSource(item, value, shape.leaf);
 				checkPtrPermission(item, value["value-type"], shape.leaf);
-				checkGuaranteedGiven(shape.writtenLeaf, item, item);
+				safety_.checkGuaranteedGiven(shape.writtenLeaf, item, item);
 			}
 			values.push_back(move(value));
 		}
@@ -1008,7 +1008,7 @@ json PlnSemanticAnalyzer::sa_struct_lit_var_decl(const json& stmt, VarStorage st
 	declStmt["vars"][0].erase("init");
 	json result = sa_var_decl_group(declStmt, storage);
 	emitStructLitAssigns({{"expr-type", "id"}, {"name", var["name"]}}, def, values, result); // LCOV_EXCL_BR_LINE
-	noteLitOrigins(var["name"], var["init"], *findVar(var["name"]));
+	safety_.noteLitOrigins(var["name"], var["init"], *findVar(var["name"]));
 	return result;
 } // LCOV_EXCL_BR_LINE
 
@@ -1022,7 +1022,7 @@ json PlnSemanticAnalyzer::sa_dict_lit_var_decl(const json& stmt, VarStorage stor
 	const json& lit = var["init"];
 	string name = var["name"];
 	ArrLitShape shape = arrLitShape(lit, name, dictStorageType(stmt, var["var-type"]), true);
-	shape.writtenLeaf = writtenLeafOf(writtenTypeAt({{"expr-type","id"},{"name",name}}));
+	shape.writtenLeaf = safety_.writtenLeafOf(safety_.writtenTypeAt({{"expr-type","id"},{"name",name}}));
 	json values = sa_arr_lit_values(lit, shape, name);
 	checkArrLitCount(lit, lit["items"], name, shape);
 
@@ -1030,7 +1030,7 @@ json PlnSemanticAnalyzer::sa_dict_lit_var_decl(const json& stmt, VarStorage stor
 	declStmt["vars"][0].erase("init");
 	json result = sa_var_decl_group(declStmt, storage);
 	emitArrLitAssigns({{"expr-type", "id"}, {"name", name}}, shape, values, result);
-	noteLitOrigins(name, lit, *findVar(name));
+	safety_.noteLitOrigins(name, lit, *findVar(name));
 	return result;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
@@ -1167,7 +1167,7 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 			exit(1);
 		}
 		ArrLitShape shape = arrLitShape(v, f.name, fieldValueType(f), true);
-		shape.writtenLeaf = writtenLeafOf(f.written);
+		shape.writtenLeaf = safety_.writtenLeafOf(f.written);
 		json values = sa_arr_lit_values(v, shape, f.name);
 		checkArrLitCount(v, v["items"], f.name, shape);
 		return values;
@@ -1183,7 +1183,7 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 		checkElemShape(v, value, fieldType);
 		checkBorrowSource(v, value, fieldType);
 		checkPtrPermission(v, value["value-type"], fieldType);
-		checkGuaranteedGiven(f.written, v, v);
+		safety_.checkGuaranteedGiven(f.written, v, v);
 	}
 	return value;
 } // LCOV_EXCL_BR_LINE
@@ -2057,7 +2057,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 			// Evaluate before declareVar: the initializer must not see the
 			// variable it is initializing (same rule as sa_var_decl).
 			json userInit = sa_expression_for(literalConversion(var["init"], pntr_type), pntr_type);
-			if (mayHoldBorrow(pntr_type)) origins = originsOf(var["init"], &userInit, true);
+			if (safety_.mayHoldBorrow(pntr_type)) origins = safety_.originsOf(var["init"], &userInit, true);
 			bool sameStruct = userInit.contains("value-type")
 				&& userInit["value-type"].value("base-type", json()) == pntr_type["base-type"];
 			if (isStructRetCall(userInit) && sameStruct) {
@@ -2075,7 +2075,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 			}
 		}
 		declareVar(name, pntr_type, &stmt);
-		setOrigins(name, move(origins));
+		safety_.setOrigins(name, move(origins));
 		json var_id = {{"expr-type","id"},{"name",name},{"var-type",pntr_type},{"value-type",pntr_type}};
 
 		json init;
@@ -2109,7 +2109,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 const json* PlnSemanticAnalyzer::lookupVar(const string& name, const json& locNode, bool use)
 {
 	if (const json* vt = findVar(name)) {
-		if (use) checkNotGiven(name, locNode);
+		if (use) safety_.checkNotGiven(name, locNode);
 		return vt;
 	}
 	return lookupCGlobal(name, locNode);
@@ -2184,8 +2184,8 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	globalInitTopScope_ = &initVarScopes_[0];
 	globalInitName_ = name;
 	// `..init` runs before the top-level statements, apart from what they give away.
-	GivenFlow topFlow = move(given_.flow);
-	given_.flow = {};
+	GivenFlow topFlow = move(safety_.given_.flow);
+	safety_.given_.flow = {};
 	bool labeled = false;
 	for (auto& s : sa_var_decl(plain)) {
 		if (!labeled && s.value("stmt-type", "") == "var-decl")
@@ -2202,7 +2202,7 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	}
 	BOOST_ASSERT(labeled);
 	globalInitTopScope_ = nullptr;
-	given_.flow = move(topFlow);
+	safety_.given_.flow = move(topFlow);
 	optional<ScopeVar> scopeVar;
 	for (auto& v : arrayScopeVars_.back())
 		if (v.name == name) {
@@ -2234,7 +2234,7 @@ void PlnSemanticAnalyzer::bindGlobal(const string& name, const string& label, co
 
 void PlnSemanticAnalyzer::followGlobal(const string& name)
 {
-	if (given_.globals.insert(name).second) given_.lentAtExit.push_back(name);
+	if (safety_.given_.globals.insert(name).second) safety_.given_.lentAtExit.push_back(name);
 }
 
 // After bindGlobal: a function's view of an owned block depends on its ScopeVar.

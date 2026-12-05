@@ -9,6 +9,8 @@ add_executable(palan-sa
 	PlnSaDecl.cpp
 	PlnSaStorage.cpp
 	PlnSaStmt.cpp
+	PlnSaSafety.cpp
+	PlnSaSafetyOrigins.cpp
 	PlnSaMessage.cpp
 	PlnType.cpp
 	../common/PlnInterface.cpp

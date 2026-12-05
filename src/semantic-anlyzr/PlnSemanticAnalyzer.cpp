@@ -78,10 +78,10 @@ void PlnSemanticAnalyzer::enterScope()
 
 void PlnSemanticAnalyzer::leaveScope()
 {
-	endScopeOrigins(varScopes.back());
+	safety_.endScopeOrigins(varScopes.back());
 	for (auto& [name, type] : varScopes.back()) {
-		forgetGivenPaths(name);
-		given_.written.erase(name);
+		safety_.forgetGivenPaths(name);
+		safety_.given_.written.erase(name);
 	}
 	varScopes.pop_back();
 	cFuncScopes.pop_back();
@@ -100,40 +100,6 @@ string PlnSemanticAnalyzer::locPrefix(const json& node, const char* severity) co
 	return "";
 }
 
-// A warning names its kind, which `#allow(<kind>)` before the statement
-// silences. The same statement may be analyzed twice (pending-alias), so a
-// warning is given once.
-void PlnSemanticAnalyzer::warn(const string& kind, const json& locNode, const string& message,
-                               const set<string>* allowed)
-{
-	set<string> now = allowed ? *allowed : allowedWarnings();
-	if (now.count(kind)) return;
-	string text = locPrefix(locNode, "warning") + message + " [" + kind + "]";
-	if (warned_.insert(text).second) cerr << text << endl;
-}
-
-set<string> PlnSemanticAnalyzer::allowedWarnings() const
-{
-	set<string> all;
-	for (auto& s : allowStack_) all.insert(s.begin(), s.end());
-	return all;
-}
-
-void PlnSemanticAnalyzer::pushAllow(const json& stmt)
-{
-	static const set<string> kinds = {"maybe_empty", "maybe_freed", "aliased_arg", "left_empty"}; // LCOV_EXCL_BR_LINE
-	set<string> allowed;
-	for (auto& k : stmt.value("allow", json::array())) {
-		string kind = k.get<string>();
-		if (!kinds.count(kind)) {
-			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_UnknownWarningKind, kind) << endl;
-			exit(1);
-		}
-		allowed.insert(kind);
-	}
-	allowStack_.push_back(move(allowed));
-}
-
 void PlnSemanticAnalyzer::declareVar(const string& name, const json& type, const json* loc_node)
 {
 	bool taken = constDecls_.count(name) > 0;
@@ -150,13 +116,13 @@ void PlnSemanticAnalyzer::declareVar(const string& name, const json& type, const
 		             || (*v->second.stmt)["loc"] != loc_node->value("loc", json()) || v->second.type == type);
 	}
 	varScopes.back()[name] = type;
-	forgetGivenPaths(name);
-	GivenState& st = given_.flow.paths[name] = {false, given_.seq};
-	auto declared = given_.declaredMaybe.find(name);
-	if (declared != given_.declaredMaybe.end()) {
+	safety_.forgetGivenPaths(name);
+	GivenState& st = safety_.given_.flow.paths[name] = {false, safety_.given_.seq};
+	auto declared = safety_.given_.declaredMaybe.find(name);
+	if (declared != safety_.given_.declaredMaybe.end()) {
 		st.maybe = declared->second.first;
 		st.maybeBelow = declared->second.second;
-		given_.declaredMaybe.erase(declared);
+		safety_.given_.declaredMaybe.erase(declared);
 	}
 	st.filled = !st.maybe;
 }
@@ -192,6 +158,27 @@ bool PlnSemanticAnalyzer::isFrameVar(const string& name) const
 		for (auto& v : scope)
 			if (v.name == name) return !v.owned;
 	return false;
+}
+
+const json* PlnSemanticAnalyzer::globalType(const string& name) const
+{
+	auto g = globals_.find(name);
+	return g != globals_.end() ? &g->second.type : findVar(name);
+}
+
+const StructDef* PlnSemanticAnalyzer::findStructDef(const string& name) const
+{
+	auto def = structDefs_.find(name);
+	return def != structDefs_.end() ? &def->second : nullptr;
+}
+
+bool PlnSemanticAnalyzer::returnsGuaranteed(const string& name) const
+{
+	auto callees = findCallees(name);
+	if (callees.empty()) return false;
+	for (auto& c : callees)
+		if (!c.def->value("_written-ret-type", json::object()).value("guaranteed", false)) return false;
+	return true;
 }
 
 void PlnSemanticAnalyzer::removeFromArrayScope(const string& name)
@@ -1515,9 +1502,9 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	// The end belongs to the last statement, whose '#allow' covers it.
 	if (!ast["ast"]["statements"].empty()) {
 		const json& last = ast["ast"]["statements"].back();
-		pushAllow(last);
-		checkFilledAtExit(last, W_LeftEmptyAtEnd);
-		allowStack_.pop_back();
+		safety_.pushAllow(last);
+		safety_.checkFilledAtExit(last, W_LeftEmptyAtEnd);
+		safety_.allowStack_.pop_back();
 	}
 	if (argsUsed_) {
 		json stmts = implicitArgsDecl();
