@@ -1,0 +1,6 @@
+type P { int64 x; };
+[2]@P e; [2]@P f;
+@[2]@P r = @e;
+if 1 == 1 { @f -> r; }
+{ P x; [@x, @x] -> e; }
+int64 n = r[0].x;

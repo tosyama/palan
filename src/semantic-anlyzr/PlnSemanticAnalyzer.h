@@ -347,7 +347,11 @@ class PlnSemanticAnalyzer {
 		// A first use of a borrow reaching the head, with the origins it took from this
 		// iteration, which a later one has too.
 		// `range`: what a 'for' reads its elements from, at the head of each iteration.
-		struct BorrowUse { GivenUse use; string shown; set<Origin> fromIteration; bool whole; bool range = false; };
+		// `through`: the storage reached through a borrow, as storagePathsOf gives it.
+		struct BorrowUse {
+			GivenUse use; string shown; set<Origin> fromIteration; bool whole; bool range = false;
+			vector<pair<string, bool>> through;
+		};
 		map<string, BorrowUse> exposedBorrow;
 	};
 	// A path given away, filled, or lent writable to a call, which may fill
@@ -553,6 +557,9 @@ class PlnSemanticAnalyzer {
 	set<Origin> valueOrigins(const json& location, bool copied = false);
 	set<Origin> originsAt(const string& path) const;
 	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
+	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key);
+	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
+	                                  bool below);
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
 	void        checkNotFreed(const json& location, const json& vt, bool whole);
 	void        judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,

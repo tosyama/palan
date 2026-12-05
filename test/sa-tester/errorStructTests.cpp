@@ -1147,6 +1147,12 @@ TEST(sa_error, use_after_freed)
 		{"error_1562_dict_lit_var_borrow_freed.pa", freed(":4:11", "d[\"a\"]", "s")},
 		{"error_1563_struct_dict_lit_borrow_freed.pa", freed(":5:11", "h.m[\"a\"]", "s")},
 		{"error_1566_returned_arr_borrow_freed.pa", freed(":5:8", "r", "k")},
+		// Read through a borrow of what holds it.
+		{"error_1568_arr_through_borrow_freed.pa", freed(":5:11", "r[0]", "x")},
+		{"error_1569_struct_through_borrow_freed.pa", freed(":6:11", "r.p", "x")},
+		{"error_1570_dict_through_borrow_freed.pa", freed(":5:11", "r[\"a\"]", "x")},
+		{"error_1571_ret_param_through_borrow_freed.pa", freed(":6:11", "r[0]", "x")},
+		{"error_1572_loop_through_borrow_freed.pa", freed(":9:5", "r.p", "x")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1194,6 +1200,7 @@ TEST(sa, maybe_freed_warning)
 		{"1565_returned_held_borrow_maybe_freed.pa", {warning(":14:11", "ra", "s"), warning(":14:18", "rd", "s"),
 		                                              warning(":14:25", "rh", "s")}},
 		{"1567_returned_arr_borrow_maybe_freed.pa", {warning(":4:11", "r", "j")}},
+		{"1573_through_borrow_maybe_freed.pa", {warning(":6:11", "r[0]", "x")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

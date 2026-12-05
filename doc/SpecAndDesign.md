@@ -854,6 +854,8 @@ its origin names. A give or fill through it is a give or fill of that storage's 
 is exact, and makes what is below each candidate unknown when it is not; a borrow stored as a
 dictionary's value carries its origin as any element does. Not taken: leaving the storage
 unfollowed once a writable borrow of it is stored, which hides `s.p ->> q; s.p.x` behind `b`.
+A borrow read through another (`r[0]`, `r` a borrow of `e`) is followed the same way, to what holds
+for `e[0]` or, as candidates, for each storage `r` may point into.
 
 **Borrows never NULL (`@&T`).** `&` marks a borrow as it marks an owned value, and a borrow is given
 where it is declared: a variable's initializer, a struct literal's field, an array literal's element.

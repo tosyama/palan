@@ -1428,16 +1428,52 @@ void PlnSemanticAnalyzer::checkNotFreed(const json& location, const json& vt, bo
 	whole = whole && p->key != throughPath_;
 	if (!borrow && !whole) return;
 	set<string> allowed = allowedWarnings();
-	set<Origin> origins = originsIn(given_.flow, p->key, whole);
+	vector<pair<string, bool>> through = storagePathsOf(location, p->key);
+	set<Origin> origins = originsThrough(given_.flow, p->key, through, whole);
 	judgeFreed(origins, p->shown, location, allowed);
 	int since = originsSetAt(given_.flow, p->key, whole);
+	for (auto& [path, maybe] : through) since = max(since, originsSetAt(given_.flow, path, whole));
 	for (auto& loop : given_.loops) {
 		if (loop.entry <= since) continue;
-		set<Origin> atEntry = originsIn(loop.entry_flow, p->key, whole), fromIteration;
+		set<Origin> atEntry = originsThrough(loop.entry_flow, p->key, through, whole), fromIteration;
 		for (auto& o : origins)
 			if (!atEntry.count(o)) fromIteration.insert(o);
-		loop.exposedBorrow.emplace(p->key, GivenLoop::BorrowUse{{location, allowed}, p->shown, move(fromIteration), whole}); // LCOV_EXCL_BR_LINE
+		GivenLoop::BorrowUse use{{location, allowed}, p->shown, move(fromIteration), whole};
+		use.through = through;
+		loop.exposedBorrow.emplace(p->key, move(use)); // LCOV_EXCL_BR_LINE
 	}
+}
+
+// The storage a location below a borrow is in, other than its own path: the
+// one the borrow points into, or else each candidate, marked as maybe.
+vector<pair<string, bool>> PlnSemanticAnalyzer::storagePathsOf(const json& location, const string& key)
+{
+	vector<pair<string, bool>> paths;
+	if (location.value("expr-type", "") == "id") return paths;
+	set<Origin> storages = storageOrigins(location);
+	bool exact = exactStorage(storages).has_value();
+	for (auto& o : storages)
+		if ((o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param) && !o.path.empty() && o.path != key)
+			paths.push_back({o.path, !exact || o.maybe});
+	return paths;
+}
+
+// What holds for the path, or, below a borrow, what holds for the storage it
+// reaches, all of which only may be there when the borrow is not known to point
+// into it. The records above the path are then those of the borrow, not of it.
+set<PlnSemanticAnalyzer::Origin> PlnSemanticAnalyzer::originsThrough(const GivenFlow& flow, const string& path,
+                                                                     const vector<pair<string, bool>>& through, bool below)
+{
+	if (through.empty()) return originsIn(flow, path, below);
+	set<Origin> found;
+	for (auto r = flow.origins.lower_bound(path); r != flow.origins.end() && r->first.compare(0, path.size(), path) == 0; ++r)
+		if (r->first == path || (below && isBelowPath(r->first, path))) found.insert(r->second.begin(), r->second.end());
+	for (auto& [at, maybe] : through)
+		for (Origin o : originsIn(flow, at, below)) {
+			o.maybe = o.maybe || maybe;
+			found.insert(o);
+		}
+	return found;
 }
 
 // Every storage the borrow may point into freed is an error; some of them, or
@@ -1986,7 +2022,7 @@ void PlnSemanticAnalyzer::leaveGivenLoop()
 	// what it sets before the use.
 	for (auto& [path, b] : loop.exposedBorrow) {
 		if (!loop.back.reachable) break;
-		set<Origin> origins = originsIn(loop.back, path, b.whole);
+		set<Origin> origins = originsThrough(loop.back, path, b.through, b.whole);
 		origins.insert(b.fromIteration.begin(), b.fromIteration.end());
 		judgeFreed(origins, b.shown, b.use.loc, b.use.allowed, b.range);
 	}
