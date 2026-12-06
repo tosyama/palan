@@ -517,7 +517,19 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 		return sa_dict_store_stmt(stmt, move(sa_base), litAddr, targetPlace);
 	if (isStructPntr(sa_base["value-type"])) {
 		vector<Callee> puts = subscriptCallees("->[]", sa_base["value-type"]);
-		if (!puts.empty()) return json::array({sa_subscript_put_stmt(stmt, move(sa_base), puts)});
+		if (!puts.empty()) {
+			json base = targetPlace ? sa_base : json();
+			json put = sa_subscript_put_stmt(stmt, move(sa_base), puts);
+			// The element the store changes is the one a read names.
+			if (targetPlace) {
+				auto finding = safety_.findingOrigins();
+				json place = base["_place"];
+				json elem = indexElem(stmt["target"], false, move(base), place);
+				place.push_back(elem["value-type"]);
+				*targetPlace = move(place);
+			}
+			return json::array({move(put)});
+		}
 	}
 	json sa_target = sa_expr_arr_index(stmt["target"], /*forWrite=*/true, move(sa_base));
 	json place = takePlace(sa_target);
