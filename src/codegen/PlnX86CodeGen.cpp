@@ -18,7 +18,10 @@ const PhysRegs PlnX86CodeGen::x86PhysRegs = {
     sysvSyscallArgs,
     { "%r10", "%r11" },
     { "%xmm10", "%xmm11", "%xmm12", "%xmm13", "%xmm14", "%xmm15" },
-    x86Clobbers
+    x86Clobbers,
+    // Not %rax (most emitters' scratch) nor %rdx (a C call's second return
+    // register, copied out after the first).
+    { "%rsi", "%rdi", "%r8", "%r9", "%rcx" }
 };
 
 // Whether some function negates a float of `type`, which takes a sign mask (emitInstrNeg).

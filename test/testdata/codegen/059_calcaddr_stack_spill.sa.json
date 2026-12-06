@@ -277,6 +277,19 @@
         },
         {
             "body": {
+                "args": [],
+                "expr-type": "call",
+                "func-type": "c",
+                "name": "getpid",
+                "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int32"
+                }
+            },
+            "stmt-type": "expr"
+        },
+        {
+            "body": {
                 "args": [
                     {
                         "expr-type": "lit-str",

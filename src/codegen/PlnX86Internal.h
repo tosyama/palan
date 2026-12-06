@@ -24,6 +24,10 @@ inline vector<string> x86Clobbers(const VInstr& instr)
         "%xmm0", "%xmm1", "%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7",
         "%xmm8", "%xmm9", "%xmm10", "%xmm11", "%xmm12", "%xmm13", "%xmm14", "%xmm15" };
     if (holds_alternative<CallC>(instr) || holds_alternative<CallPln>(instr)) return callerSaved;
+    // A return moves its values into the return registers one by one.
+    if (holds_alternative<RetPln>(instr))
+        return { "%rax", "%rcx", "%rdx", "%rsi", "%rdi", "%r8", "%r9",
+                 "%xmm0", "%xmm1", "%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7" };
     // The kernel keeps all but %rax, %rcx and %r11; the arguments are moved into theirs first.
     if (auto* s = get_if<CallSys>(&instr)) {
         vector<string> regs = { "%rax", "%rcx", "%r11" };

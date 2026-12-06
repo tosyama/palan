@@ -17,8 +17,9 @@ version: 0.3.3 — strict mode and unsafe
   field (doc/Issues.md #4); a read at an index known only at run time, and a `for`, see the elements'
   borrows (#5); a C function keeping a borrow where no argument shows it is part of the strict
   mode's design (#1).
-- Register allocation tracks what each instruction clobbers explicitly and reuses callee-saved
-  registers across live ranges that do not overlap (3.5).
+- Register allocation tracks what each instruction clobbers explicitly, reuses callee-saved
+  registers across live ranges that do not overlap, and puts values no call clobbers in
+  caller-saved registers (3.5).
 
 Out of scope: doc/Issues.md #2, #3.
 
@@ -242,11 +243,15 @@ Design:
    each placement checks on its own, which took a system call as a call and kept rax for a
    returned value only when no code lay between.
  - An integer or pointer value used only as a call's argument, with nothing clobbering it in
-   between, takes that argument register; one living across a call takes a callee-saved register
-   (rbx, r12-r15). A callee-saved register is free again once the live range holding it ends, so
-   values that do not overlap share it, and only those used are saved and restored. When they run
-   short, the values accessed most (weighted as for floats below) keep them. The rest, and locals
-   initialized by a literal, take stack slots.
+   between, takes that argument register. Any other takes, where nothing in its live range
+   clobbers it, a caller-saved register (rsi, rdi, r8, r9, rcx), else a callee-saved register
+   (rbx, r12-r15). Not rax, the emitters' scratch, nor rdx, a C call's second return register.
+   A parameter moved off its argument register at entry goes to a callee-saved one, as the
+   moves at entry are not ordered against each other. A register is free again once the live
+   range holding it ends, so values that do not overlap share it, and only the callee-saved ones
+   used are saved and restored. When callee-saved registers run short, the values accessed most
+   (weighted as for floats below) keep them. The rest, and locals initialized by a literal, take
+   stack slots.
  - A float value takes one of xmm10-xmm15 (xmm0-xmm7 carry arguments and return values, xmm8 and
    xmm9 are the emitter's scratch). Every XMM register is caller-saved, so a value living across
    a call also gets a home stack slot: it is stored there after each write and reloaded after

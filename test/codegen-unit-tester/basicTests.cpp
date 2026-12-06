@@ -132,6 +132,57 @@ TEST(regalloc, callee_saved_spill_to_stack) {
     EXPECT_EQ(r.frameSize, 16);
 }
 
+// -------- Caller-saved registers for values nothing clobbers --------
+
+static const PhysRegs callerPhys = {
+    { "%rdi", "%rsi" }, {}, { "%rbx" }, {}, {}, {}, x86Clobbers, { "%rdi", "%rsi" }
+};
+
+// A temporary in a function without calls takes a caller-saved register,
+// leaving nothing to save and restore.
+TEST(regalloc, temp_without_call_caller_saved) {
+    VFunc func;
+    func.instrs.push_back(MovImm{0, VRegType::Int64, 1});
+    func.instrs.push_back(Add{1, 0, 0, VRegType::Int64});
+    func.instrs.push_back(DerefStore{1, 0, 1, VRegType::Int64});
+
+    auto r = allocateRegisters(func, callerPhys);
+
+    EXPECT_EQ(r.regMap.at(0).base, "%rdi");
+    EXPECT_EQ(r.regMap.at(1).base, "%rsi");
+    EXPECT_TRUE(r.usedCalleeSaved.empty());
+}
+
+// A value living across a call, or read by one, needs a register the call keeps.
+TEST(regalloc, call_clobbered_value_callee_saved) {
+    for (bool across : {false, true}) {
+        VFunc func;
+        func.instrs.push_back(MovImm{0, VRegType::Ptr64, 0});
+        func.instrs.push_back(CallC{"f", {0}, {}, {}});
+        func.instrs.push_back(CallC{"g", {0}, {}, {}});
+        if (across) func.instrs.push_back(DerefLoad{1, 0, 0, VRegType::Int64});
+
+        auto r = allocateRegisters(func, callerPhys);
+
+        EXPECT_EQ(r.regMap.at(0).base, "%rbx") << across;
+    }
+}
+
+// A parameter kept in its argument register holds it for its live range.
+TEST(regalloc, caller_saved_not_over_param) {
+    VFunc func;
+    func.params = {{0, VRegType::Int64}};
+    func.instrs.push_back(MovImm{1, VRegType::Int64, 1});
+    func.instrs.push_back(Add{2, 1, 1, VRegType::Int64});
+    func.instrs.push_back(DerefStore{0, 0, 2, VRegType::Int64});
+
+    auto r = allocateRegisters(func, callerPhys);
+
+    EXPECT_EQ(r.regMap.at(0).base, "%rdi");
+    EXPECT_EQ(r.regMap.at(1).base, "%rsi");
+    EXPECT_NE(r.regMap.at(2).base, "%rdi");
+}
+
 // A callee-saved register frees when its value's live range ends.
 TEST(regalloc, callee_saved_shared_after_range_ends) {
     VFunc func;

@@ -254,13 +254,13 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
     };
 
-    // Integer values needing a register no call clobbers; they are given
-    // callee-saved registers together, once all are known (below).
-    vector<VReg> calleeCands;
-    auto allocCalleeSavedOrStack = [&](VReg vreg, VRegType type) {
+    // Integer values not bound to a register their instructions name; they are
+    // given registers together, once all are known (below).
+    vector<VReg> intCands;
+    auto allocIntRegOrStack = [&](VReg vreg, VRegType type) {
         // Float VRegs cannot use integer callee-saved registers; always spill to stack.
         if (isFloat(type) || isX87(type)) allocStack(vreg, type);
-        else calleeCands.push_back(vreg);
+        else intCands.push_back(vreg);
     };
 
     // Pre-bind parameters to argument registers, each class in its own
@@ -289,7 +289,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         const string& argReg = phys.intArgs[paramSlots[pi]];
 
         if (clobbered(argReg, -1, meta[vreg].live_end)) {
-            allocCalleeSavedOrStack(vreg, type);
+            allocIntRegOrStack(vreg, type);
             pendingParamCopies.push_back({argReg, vreg, type});
         } else {
             result[vreg] = PhysLoc{argReg, type}; // LCOV_EXCL_BR_LINE
@@ -398,14 +398,14 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
                 if (!clobbered("%rax", m.def_idx, m.live_end)) {
                     result[vreg] = PhysLoc{"%rax", m.type}; // LCOV_EXCL_BR_LINE
                 } else {
-                    allocCalleeSavedOrStack(vreg, m.type);
+                    allocIntRegOrStack(vreg, m.type);
                 }
             } else if (m.isRetValue) {
                 // Multi-return value: use callee-saved so each survives until RetPln.
-                allocCalleeSavedOrStack(vreg, m.type);
+                allocIntRegOrStack(vreg, m.type);
             } else if (m.last_any_use >= 0) {
                 // Used only as Add operand (not directly by any call)
-                allocCalleeSavedOrStack(vreg, m.type);
+                allocIntRegOrStack(vreg, m.type);
             }
             // else: dead — no allocation needed
             continue;
@@ -421,7 +421,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             || clobbered(desired, m.def_idx, use_idx);
 
         if (needs_callee_saved) {
-            allocCalleeSavedOrStack(vreg, m.type);
+            allocIntRegOrStack(vreg, m.type);
         } else {
             // If another vreg mapped to the desired register is still live at this vreg's
             // definition point, we'd clobber it.  Detect this and use callee-saved instead.
@@ -442,21 +442,27 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
                 if (u_last > m.def_idx) { conflict = true; break; }
             }
             if (conflict) {
-                allocCalleeSavedOrStack(vreg, m.type);
+                allocIntRegOrStack(vreg, m.type);
             } else {
                 result[vreg] = PhysLoc{desired, m.type}; // LCOV_EXCL_BR_LINE
             }
         }
     }
 
-    // Linear scan over callee-saved registers: one frees when its value's live
-    // range ends, so values that do not overlap share it. When registers run
-    // short, the values accessed most (weighted by loop depth) keep them.
+    // Linear scan: a value takes a caller-saved register of phys.intAlloc that
+    // nothing in its live range clobbers, else a callee-saved one. A register
+    // frees when its value's live range ends, so values that do not overlap
+    // share it. When callee-saved registers run short, the values accessed
+    // most (weighted by loop depth) keep them.
     vector<string> usedCallee;
     {
-        struct Cand { VReg vr; int start, end; double gain; int reg = -1; };
+        struct Cand { VReg vr; int start, end; double gain; int reg = -1; bool callee = false; };
+        // Values already bound to an intAlloc register, as the live ranges holding it.
+        map<string, vector<pair<int,int>>> bound;
+        for (auto& [vr, loc] : result)
+            if (!loc.isStack()) bound[loc.base].push_back({meta[vr].first_def, meta[vr].live_end});
         vector<Cand> cands;
-        for (VReg vr : calleeCands) {
+        for (VReg vr : intCands) {
             const VRegMeta& m = meta[vr];
             double gain = 0;
             for (int a : m.accesses) gain += weight[a];
@@ -464,10 +470,29 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
         stable_sort(cands.begin(), cands.end(),
                     [](const Cand& a, const Cand& b) { return a.start < b.start; });
+        // An instruction both reading the value and clobbering the register
+        // (a call taking it as an argument) may clobber it before the read.
+        // A parameter is moved at entry together with others, so stays out.
+        auto callerFits = [&](const string& reg, const Cand& c) {
+            if (c.start < 0 || clobbered(reg, c.start, c.end + 1)) return false;
+            for (auto& [s, e] : bound[reg])
+                if (!(e < c.start || c.end < s)) return false;
+            return true;
+        };
+        vector<int> callerOwner(phys.intAlloc.size(), -1);
         vector<int> owner(phys.calleeSaved.size(), -1);  // cands index holding each reg
         vector<bool> used(phys.calleeSaved.size(), false);
         for (int k = 0; k < (int)cands.size(); k++) {
             int pick = -1;
+            for (int r = 0; r < (int)callerOwner.size(); r++) {
+                if (callerOwner[r] >= 0 && cands[callerOwner[r]].end < cands[k].start) callerOwner[r] = -1;
+                if (callerOwner[r] < 0 && pick < 0 && callerFits(phys.intAlloc[r], cands[k])) pick = r;
+            }
+            if (pick >= 0) {
+                callerOwner[pick] = k;
+                cands[k].reg = pick;
+                continue;
+            }
             for (int r = 0; r < (int)owner.size(); r++) {
                 // Strictly before: an operand dying at this instruction is still read by it.
                 if (owner[r] >= 0 && cands[owner[r]].end < cands[k].start) owner[r] = -1;
@@ -481,12 +506,16 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             }
             owner[pick] = k;
             cands[k].reg = pick;
+            cands[k].callee = true;
         }
         for (auto& c : cands) {
+            VRegType type = meta[c.vr].type;
             if (c.reg < 0) {
-                allocStack(c.vr, meta[c.vr].type);
+                allocStack(c.vr, type);
+            } else if (!c.callee) {
+                result[c.vr] = PhysLoc{phys.intAlloc[c.reg], type}; // LCOV_EXCL_BR_LINE
             } else {
-                result[c.vr] = PhysLoc{phys.calleeSaved[c.reg], meta[c.vr].type}; // LCOV_EXCL_BR_LINE
+                result[c.vr] = PhysLoc{phys.calleeSaved[c.reg], type}; // LCOV_EXCL_BR_LINE
                 used[c.reg] = true;
             }
         }

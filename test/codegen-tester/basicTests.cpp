@@ -296,10 +296,10 @@ TEST(codegen, named_ret_double_assign) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("test:"),        string::npos);
     ASSERT_NE(asm_text.find("call test"),    string::npos);
-    size_t first = asm_text.find("movl %ebx, -28(%rbp)");
+    size_t first = asm_text.find("movl %esi, -4(%rbp)");
     ASSERT_NE(first, string::npos);
-    ASSERT_NE(asm_text.find("movl %ebx, -28(%rbp)", first + 1), string::npos);
-    ASSERT_NE(asm_text.find("movl -28(%rbp), %eax"), string::npos);
+    ASSERT_NE(asm_text.find("movl %esi, -4(%rbp)", first + 1), string::npos);
+    ASSERT_NE(asm_text.find("movl -4(%rbp), %eax"), string::npos);
     ASSERT_NE(asm_text.find("ret"),          string::npos);
 }
 
@@ -1080,8 +1080,9 @@ TEST(codegen, deref_stack_spill) {
     ASSERT_NE(asm_text.find("(%r10),"),      string::npos);  // DerefLoad via reload
 }
 
-// Six spilled Widget struct pointers force w.tris[0].x through the
-// address-only CalcAddr path (not DerefLoad/DerefStore) while spilled.
+// Six Widget struct pointers living across a call exhaust the callee-saved
+// registers; the spilled one takes w.tris[0].x through the address-only
+// CalcAddr path (not DerefLoad/DerefStore).
 TEST(codegen, calcaddr_stack_spill) {
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/059_calcaddr_stack_spill.sa.json";
@@ -1534,9 +1535,9 @@ TEST(codegen, frame_alloc)
 
     // Each `$` variable is the address of its own block in the frame.
     string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("leaq -40(%rbp)"), string::npos);
     ASSERT_NE(asm_text.find("leaq -48(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("leaq -56(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("leaq -32(%rbp)"), string::npos);  // below the top level's two callee-saved slots
+    ASSERT_NE(asm_text.find("leaq -24(%rbp)"), string::npos);  // below the top level's callee-saved slot
     ASSERT_NE(asm_text.find("call memset"), string::npos);
 
     ASSERT_EQ(execTestCommand("as " + asmf + " -o out/077_frame_alloc.o"), "");
