@@ -11,12 +11,12 @@ version: 0.3.3 — strict mode and unsafe
 
 - palan-sa's memory safety checks are a component of their own (3.4), so what they check can be
   chosen in one place.
-- A strict mode raises what is checked, C calls included, and `unsafe` marks code left unchecked;
-  the default balances safety, compile time and ease of writing (design to come).
+- `#strict` makes a module take the checks of C calls that warn in ordinary C use, and `#unsafe`
+  marks code left unchecked; the default keeps every other check (3.13, Modes).
 - What a borrow `@&T` requires is checked for a global used in a function and a C struct's pointer
   field (doc/Issues.md #4); a read at an index known only at run time, and a `for`, see the elements'
-  borrows (#5); a C function keeping a borrow where no argument shows it is part of the strict
-  mode's design (#1).
+  borrows (#5); a C function keeping a borrow where no argument shows it (#1) stays unchecked in
+  every mode.
 - Register allocation tracks what each instruction clobbers explicitly, reuses callee-saved
   registers across live ranges that do not overlap, and puts values no call clobbers in
   caller-saved registers (3.5).
@@ -911,6 +911,27 @@ A global's written type is taken from its declaration and carried wherever the g
 (a function the `global` statement names, an importer), and a C struct's field has its C type as
 the written one, a pointer being `@T`. A `@T` global may be NULL in a function and in an importer,
 as code they do not see may have changed it.
+
+**Modes.** The default is what a program from the command line (`palan app.pa`) is checked by, so it
+holds the checks that are cheap and seldom warn: every check above, which takes 3–9% of palan-sa
+(0.04 s a file at most) and warns nowhere in std or the samples. Not taken: a lighter default with the
+costlier checks moved to strict, which the measure does not call for.
+
+- `#strict`, before a module's first statement, is an attribute of the module: its writer promises it
+  passes, which a command-line `--strict` could not say. It adds the checks of C calls that would warn
+  in ordinary C use, each a warning of its kind silenced by `#allow` as any other: a C global's
+  pointer given to `@&T` may be empty (`maybe_empty`), as C may change it at any time; a pointer given
+  to C's `free` or `realloc` that may not be one C allocated.
+- In every mode, as nothing makes them right: a borrow of a local stored in a C global is followed as
+  one stored in a Palan global; a borrow of storage Palan owns given to `free` or `realloc` is an
+  error, the storage being freed again at its owner's end or being a frame's.
+- Not checked in any mode, as a C declaration gives nothing to check them by: a C function keeping a
+  borrow no argument shows (doc/Issues.md #1), which would warn at nearly every C call; whether a C
+  pointer returned is NULL beyond what `@&T` requires, or is the caller's to free; whether a pointer
+  made an owner by `as` can be freed by Palan, which the writer's `as` asserts.
+- `#unsafe`, before a statement, a block or a function as `#allow` is, leaves the safety checks out
+  inside it, errors and warnings alike; the rules of types (`&` declarations, read-only pointers) stay.
+  Outside, what it gives, fills and stores is followed as before.
 
 ## 4. Expression Value Categories
 
