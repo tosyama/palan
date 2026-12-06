@@ -248,8 +248,9 @@ inline bool funcSigOwnershipOk(const json& from, const json& to)
 // struct array ([n]$T) shares the shape but is an array, not one struct.
 inline bool isStructPntr(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("base-type")
-	    && vt["base-type"].value("type-kind","") == "struct" && !vt.value("embedded", false);
+	if (!isKind(vt, "pntr")) return false;
+	auto base = vt.find("base-type");
+	return base != vt.end() && isKind(*base, "struct") && !vt.value("embedded", false);
 }
 // A '@T'/'@!T' pointer to any T, including one to contiguous rows or structs of
 // unknown count (a '[n]@![]$T' slot). A borrowed array level also has
@@ -257,13 +258,12 @@ inline bool isStructPntr(const json& vt)
 // "unsized"; an owned array level has no "mutable".
 inline bool isPtrBorrow(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("mutable")
-	    && !vt.contains("arr-size") && !vt.contains("unsized");
+	return isKind(vt, "pntr") && vt.contains("mutable") && !vt.contains("arr-size") && !vt.contains("unsized");
 }
 // A borrow of any kind: a pointer or an array level that does not own.
 inline bool isBorrowValue(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("mutable"); // LCOV_EXCL_BR_LINE
+	return isKind(vt, "pntr") && vt.contains("mutable"); // LCOV_EXCL_BR_LINE
 }
 // NULL, as gen-ast folds the C macro.
 inline bool isNullPtrLit(const json& expr)
@@ -318,8 +318,9 @@ inline const json* palanVariadicParam(const json& params)
 // A `[+]T` value: one word pointing at its {len, cap, data} header.
 inline bool isVarrPntr(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("base-type")
-	    && vt["base-type"].value("type-kind","") == "varr";
+	if (!isKind(vt, "pntr")) return false;
+	auto base = vt.find("base-type");
+	return base != vt.end() && isKind(*base, "varr");
 }
 inline bool isVarrStorage(const json& vt) { return isVarrPntr(vt) && !vt.contains("mutable"); }
 inline bool isDictFamily(AllocFamily f) { return f == AllocFamily::Dict || f == AllocFamily::EDict; }
@@ -333,8 +334,9 @@ constexpr int DictValuesOffset = 48;
 // written.
 inline bool isDictPntr(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("base-type")
-	    && vt["base-type"].value("type-kind","") == "strdict";
+	if (!isKind(vt, "pntr")) return false;
+	auto base = vt.find("base-type");
+	return base != vt.end() && isKind(*base, "strdict");
 }
 inline bool isDictStorage(const json& vt) { return isDictPntr(vt) && !vt.contains("mutable"); }
 // elem and `embedded` are as a `[+]T`'s (varrPntrType), its values being one.
@@ -746,7 +748,10 @@ inline void setArrSize(json& pntrType, const json& saSize) {
 // The array levels stop at an element that is a struct's own storage or a
 // '@T'/'@!T' pointer.
 inline bool isArrLevel(const json& t) {
-	return t.value("type-kind","") == "pntr" && !isStructStorage(t) && !isPtrBorrow(t) && !isVarrPntr(t) && !isDictPntr(t);
+	if (!isKind(t, "pntr")) return false;
+	auto base = t.find("base-type");
+	if (base != t.end() && (isKind(*base, "varr") || isKind(*base, "strdict"))) return false;
+	return !isStructStorage(t) && !isPtrBorrow(t);
 }
 // An array whose elements are blocks of their own (structs, `[+]U`s, rows of
 // any length), built and freed through the generated helpers, rather than
