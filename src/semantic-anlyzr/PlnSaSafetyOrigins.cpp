@@ -343,9 +343,9 @@ set<PlnSaSafety::Origin> PlnSaSafety::keptOrigins(const json& call)
 } // LCOV_EXCL_BR_LINE
 
 // A temporary given to a call is one its result may point into.
-set<PlnSaSafety::Origin> PlnSaSafety::argOriginsOf(const json& argAst, const json& saArg)
+set<PlnSaSafety::Origin> PlnSaSafety::argOriginsOf(const json& argAst, const json& saArg, const json* place)
 {
-	if (saArg.value("expr-type", "") != "temp") return originsOf(argAst, &saArg);
+	if (saArg.value("expr-type", "") != "temp") return originsOf(argAst, &saArg, false, place);
 	set<Origin> origins = keptOrigins(saArg["value"]);
 	origins.insert({Origin::Kind::Temp});
 	return origins;
@@ -450,14 +450,14 @@ void PlnSaSafety::checkAliasedArgs(const json& locNode, const vector<json>& argA
 
 // What the borrows a value holds may point into. `copied`: the value is
 // copied into storage of its own, which holds only what it holds.
-set<PlnSaSafety::Origin> PlnSaSafety::originsOf(const json& ast, const json* sa, bool copied)
+set<PlnSaSafety::Origin> PlnSaSafety::originsOf(const json& ast, const json* sa, bool copied, const json* place)
 {
 	using K = Origin::Kind;
 	string et = ast.value("expr-type", "");
 	const json& located = et == "addr-of" ? ast["object"] : ast;
 	// The analysis keeps the place of what '@' borrows.
-	const json* place = sa && sa->contains(et == "addr-of" ? "_object-place" : "_place")
-	                  ? &(*sa)[et == "addr-of" ? "_object-place" : "_place"] : nullptr;
+	if (!place && sa && sa->contains(et == "addr-of" ? "_object-place" : "_place"))
+		place = &(*sa)[et == "addr-of" ? "_object-place" : "_place"];
 	// An array given as its elements (`[]T`) points below it.
 	if (sa && isValuesData(*sa) && isLocationExpr(located))
 		return originsBelow(place ? containerOrigins(located, place->back()["type"], *place) : containerOrigins(located), ValuesStep);
@@ -707,18 +707,19 @@ void PlnSaSafety::addOrigins(const string& path, const set<Origin>& origins)
 	given_.flow.originsSince[at] = given_.seq;
 }
 
-void PlnSaSafety::noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType)
+void PlnSaSafety::noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType,
+                              const json* targetPlace, const json* valuePlace)
 {
 	if (!mayHoldBorrow(dstType)) return;
-	if (optional<GivenPath> p = givenPath(target, true))
-		storeOrigins(target, p->key, originsOf(valueAst, saValue, isOwnedBlock(dstType)));
+	if (optional<GivenPath> p = givenPath(target, true, targetPlace))
+		storeOrigins(target, p->key, originsOf(valueAst, saValue, isOwnedBlock(dstType), valuePlace), targetPlace);
 }
 
 // A store through a borrow happens in the storage it points into, or may
 // happen in any of the candidates, beside what each held.
-void PlnSaSafety::storeOrigins(const json& target, const string& key, const set<Origin>& origins)
+void PlnSaSafety::storeOrigins(const json& target, const string& key, const set<Origin>& origins, const json* place)
 {
-	vector<pair<string, bool>> through = storagePathsOf(target, key);
+	vector<pair<string, bool>> through = storagePathsOf(target, key, place);
 	if (through.empty()) return setOrigins(key, origins);
 	for (auto& [path, maybe] : through) {
 		if (!maybe) {
@@ -928,10 +929,11 @@ void PlnSaSafety::moveOrigins(const Origin& from, const Origin& to)
 }
 
 // The storages a location of a container names: where it points for a borrow.
-set<PlnSaSafety::Origin> PlnSaSafety::containerOrigins(const json& location)
+set<PlnSaSafety::Origin> PlnSaSafety::containerOrigins(const json& location, const json* place)
 {
-	json place = placeOf(location);
-	return containerOrigins(location, place.back()["type"], place);
+	if (place) return containerOrigins(location, place->back()["type"], *place);
+	json own = placeOf(location);
+	return containerOrigins(location, own.back()["type"], own);
 }
 
 set<PlnSaSafety::Origin> PlnSaSafety::containerOrigins(const json& location, const json& vt, const json& place)
@@ -943,15 +945,22 @@ set<PlnSaSafety::Origin> PlnSaSafety::containerOrigins(const json& location, con
 // Found while origins are found, so what the analysis checks again was checked already.
 json PlnSaSafety::placeOf(const json& location)
 {
+	// A variable's place is its declared type; a name not declared (a C global) is
+	// followed by no check, which takes it as a global before its type.
+	if (location.value("expr-type", "") == "id") {
+		const string& name = location["name"].get_ref<const string&>();
+		const json* vt = q_.findVar(name);
+		return json::array({{{"type", vt ? *vt : json::object()}, {"name", name}, {"shown", location.value("shown", name)}}});
+	}
 	auto finding = findingOrigins();
 	return q_.locationPlace(location);
 }
 
 // A borrow of a variant's contents points below the union, so changing the
 // variant ends it.
-set<PlnSaSafety::Origin> PlnSaSafety::variantOrigins(const json& location, const string& variant)
+set<PlnSaSafety::Origin> PlnSaSafety::variantOrigins(const json& location, const string& variant, const json* place)
 {
-	return originsBelow(containerOrigins(location), "." + variant);
+	return originsBelow(containerOrigins(location, place), "." + variant);
 }
 
 // The origins one step below those given, where that step can be followed.
@@ -1059,13 +1068,13 @@ void PlnSaSafety::noteExit(const json& locNode, const json& rets)
 
 // A borrow viewed as the owner `b` takes over (`T b <<= p as T`) points into
 // b from then on.
-void PlnSaSafety::noteTakenOver(const json& init, const string& name)
+void PlnSaSafety::noteTakenOver(const json& init, const string& name, const json* place)
 {
 	const json* src = &init;
 	while (src->value("expr-type", "") == "cast") src = &(*src)["src"];
-	optional<GivenPath> p = givenPath(*src, true);
+	optional<GivenPath> p = givenPath(*src, true, place);
 	if (!p) return;
-	if (isBorrowValue(placeOf(*src).back()["type"])) setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
+	if (isBorrowValue(place ? place->back()["type"] : placeOf(*src).back()["type"])) setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 void PlnSaSafety::noteCall(json& call, const json& locNode, const json& params, const CallArgOrigins& args,

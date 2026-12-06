@@ -165,6 +165,7 @@ json PlnSemanticAnalyzer::sa_if_is_stmt(const json& stmt)
 		if (a.contains("bind") && a["bind"]["borrow"] && a["bind"]["mutable"]) writes = true;
 	json saX;
 	const StructDef& def = testedUnion(x, writes, saX);
+	json xPlace = isLocationExpr(x) ? partPlace(x, saX) : rootPlace(x, saX["value-type"]);
 
 	set<string> handled;
 	for (auto& a : arms) {
@@ -208,7 +209,7 @@ json PlnSemanticAnalyzer::sa_if_is_stmt(const json& stmt)
 		block.push_back({{"stmt-type","var-decl"},{"vars",json::array({{{"name",name},{"var-type",type},{"init",move(init)}}})}});
 		return json{{"expr-type","id"},{"name",name},{"var-type",type},{"value-type",type}};
 	};
-	set<Origin> unionOrigins = safety_.containerOrigins(x);
+	set<Origin> unionOrigins = safety_.containerOrigins(x, placeOrNull(xPlace));
 	json base = ptrDecl("__is_" + to_string(tempVarCounter_++), writes, saX);
 	safety_.setOrigins(base["name"], unionOrigins);
 
@@ -435,6 +436,7 @@ void PlnSemanticAnalyzer::checkRangeBorrowBinding(const json& locNode, const jso
 json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 {
 	// LCOV_EXCL_BR_START
+	json rangePlace = partPlace(stmt["range"], range);
 	const json& loc = stmt["loc"];
 	const json& elem = stmt["elem"];
 	auto id = [&](const string& name) { return json{{"expr-type","id"},{"name",name},{"loc",loc}}; };
@@ -480,7 +482,8 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 		// `arr` points into the range, or where the range points.
 		const json& rangeAst = stmt["range"];
 		safety_.setOrigins(arr, rangeBorrow || rangeAst.value("expr-type", "") == "addr-of"
-		                ? safety_.originsOf(rangeAst, &range) : safety_.storageOrigins(rangeAst));
+		                ? safety_.originsOf(rangeAst, &range, false, placeOrNull(rangePlace))
+		                : safety_.storageOriginsAt(rangeAst, placeOrNull(rangePlace)));
 	}
 	block.push_back({{"stmt-type","var-decl"},
 	                 {"vars",json::array({{{"name",arr},{"var-type",arrType},{"init",move(range)}}})}});
@@ -584,7 +587,7 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
 	string held = "__for_held_" + to_string(tempVarCounter_++);
-	safety_.enterRangeLoop(held, viaAddrOf ? rangeAst["object"] : rangeAst, {idx, idxName}, idxName, stmt);
+	safety_.enterRangeLoop(held, viaAddrOf ? rangeAst["object"] : rangeAst, {idx, idxName}, idxName, stmt, placeOrNull(rangePlace));
 	json body = sa_loop_body(astBody, heads, move(step));
 	safety_.leaveRangeLoop(held);
 	forIndexVars_.erase(idxName);

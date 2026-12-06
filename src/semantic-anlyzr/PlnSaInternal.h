@@ -492,6 +492,19 @@ inline size_t partDepth(const json& location)
 	for (const json* at = &location; isPartExpr(*at); at = &partOwner(*at)) depth++;
 	return depth;
 }
+
+// The place a part carries once analyzed, kept before what it is analyzed into
+// wraps it; none for a variable, whose place is its declaration.
+inline json partPlace(const json& ast, const json& sa)
+{
+	const char* key = ast.value("expr-type", "") == "addr-of" ? "_object-place" : "_place";
+	const json& located = ast.value("expr-type", "") == "addr-of" ? ast["object"] : ast;
+	if (!isPartExpr(located)) return json();
+	auto p = sa.find(key);
+	return p == sa.end() ? json() : *p;
+}
+
+inline const json* placeOrNull(const json& place) { return place.is_null() ? nullptr : &place; }
 inline bool isLocationExpr(const json& e)
 {
 	string et = e.value("expr-type", "");

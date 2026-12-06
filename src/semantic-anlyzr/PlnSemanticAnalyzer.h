@@ -420,15 +420,16 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json heapStructRet(json value, json& pre);
 	json   withStrLitBytes(const json& stmt, const json& targetAst, const json& targetType);
 	// The source of a move, which alone may be an array cast to other sizes.
-	json sa_move_source(const json& ast, const PlnType* expectedType = nullptr);
+	json sa_move_source(const json& ast, const PlnType* expectedType = nullptr, json* place = nullptr);
 	// The lengths of the levels of the array `value` has, outermost first.
 	json valueLens(const json& value);
 	void checkMoveShape(const json& locNode, const json& value, const json& to, bool inherits);
 	json inheritRunLens(const string& name, const json& varType, const json& value);
 	// targetPlace: set to the target's place where the store knows it.
 	json sa_field_assign(const json& stmt, json* litAddr = nullptr, json* targetPlace = nullptr);  // returns json::array()
-	json sa_field_store(const json& stmt, const FieldChain& chain, const FieldLayout& field, json* litAddr);
-	json sa_variant_assign(const json& stmt, const FieldChain& chain, json* litAddr);
+	json sa_field_store(const json& stmt, const FieldChain& chain, const FieldLayout& field, json* litAddr,
+	                    const json* targetPlace = nullptr);
+	json sa_variant_assign(const json& stmt, const FieldChain& chain, json* litAddr, const json* targetPlace);
 	void takeValueFirst(json& s, const json& toType, bool borrows, json& body, json& post);
 	json makeFieldAssign(const FieldChain& chain, const FieldLayout& field, json value);
 	json sa_assign_stmt(const json& stmt);  // returns json::array()
@@ -439,11 +440,14 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// With litAddr, returns the statements without a scope of their own and
 	// sets litAddr to the target's address, held in a temp, to read it back.
 	json sa_aggregate_lit_assign(const json& stmt, const json& targetAst, const json& targetType,
-	                             json* litAddr = nullptr);
+	                             json* litAddr = nullptr, const json* targetPlace = nullptr);
 	void appendTransferSourceReset(json& stmts, const json& stmt, const json& saValue, const string& op = "->>");
 	// What srcAst owns, given away by `op`: held in a temp declared in body, with
 	// the owner reset to NULL after it. Typed as the owned value, category "expiring".
-	json giveValue(const json& srcAst, const json& locNode, const string& op, json& body, json& reset);
+	json giveValue(const json& srcAst, const json& locNode, const string& op, json& body, json& reset,
+	               json* srcPlace = nullptr);
+	bool initReadsPlace(const json& var) const;
+	void noteVarInitChecks(const json& var, const json* initPlace, const json& locNode);
 	// `value ->> target`: releases what target holds, stores, and resets the source.
 	json transferStmts(const json& stmt, json targetRelease, json store, const json& value);
 	json sa_tapple_decl(const json& stmt);       // returns array of statements
@@ -517,7 +521,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json enumTypeNamed(const string& name) const; // enum value-type for a type name, or null
 	string typeNameWritten(const json& obj) const;
 	json aliasCast(const json& expr, const string& typeName);
-	json sa_expr_cast(const json& expr, bool moving);
+	json sa_expr_cast(const json& expr, bool moving, json* srcPlace = nullptr);
 	json castLens(const json& expr, const json& written, json view);
 	json resolveEnumerator(const json& expr);     // `Name.X` as a lit-int, or null for a field access
 	vector<string> enumeratorSpellings(const string& name) const;
@@ -777,7 +781,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json  resolveKnownType(const json& locNode, const json& type) const;
 	json sa_opaque_var_decl(const json& stmt, VarStorage storage);
 	// `T b <<= v`: the initializer as a pinned value b takes over; its evaluation goes to pre.
-	json takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre);
+	json takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre, json& srcPlace);
 
 	// PlnSaStorage.cpp: storage of structs and arrays
 	json sa_arr_var_decl(const json& stmt, VarStorage storage);       // returns array of statements

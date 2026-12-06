@@ -45,13 +45,14 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	}
 	if (varType->contains("arr-size") && !isOwnedVar(name))
 		checkArrBorrowBinding(stmt, stmt["value"], value, *varType);
+	json valuePlace = partPlace(stmt["value"], value);
 	value = convertForBinding(stmt, value, toType, registry_.toJson(toType));
 	checkElemShape(stmt, value, *varType);
 	checkBorrowSource(stmt, value, *varType);
 	checkPtrPermission(stmt, value["value-type"], *varType);
 	checkRangeBorrowBinding(stmt, stmt["value"], *varType);
-	safety_.noteBorrowRebound(targetAst, stmt["value"], stmt);
-	safety_.noteOrigins(targetAst, stmt["value"], &value, *varType);
+	safety_.noteBorrowRebound(targetAst, stmt["value"], stmt, nullptr, placeOrNull(valuePlace));
+	safety_.noteOrigins(targetAst, stmt["value"], &value, *varType, nullptr, placeOrNull(valuePlace));
 	return json::array({{{"stmt-type", "assign"}, {"name", name}, {"value", value}}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
@@ -142,15 +143,16 @@ json PlnSemanticAnalyzer::sa_transfer_to_var(const json& stmt, const string& nam
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferToSelf, name) << endl;
 		exit(1);
 	}
-	json value = sa_move_source(src, toType);
-	safety_.noteOrigins({{"expr-type","id"},{"name",name}}, src, &value, varType); // LCOV_EXCL_BR_LINE
+	json srcPlace;
+	json value = sa_move_source(src, toType, &srcPlace);
+	safety_.noteOrigins({{"expr-type","id"},{"name",name}}, src, &value, varType, nullptr, placeOrNull(srcPlace)); // LCOV_EXCL_BR_LINE
 	json store = {{"stmt-type", "assign"}, {"name", name}, {"value", value}}; // LCOV_EXCL_BR_LINE
 	// Whether the source owns what it gives is told first.
 	json result = transferStmts(stmt, scopeRelease(name), move(store), value);
 	checkMoveShape(stmt, value, varType, /*inherits=*/true);
 	// Its block was released by the lengths it had.
 	for (auto& s : inheritRunLens(name, varType, value)) result.push_back(move(s));
-	safety_.noteFilled(name, &src, &stmt);
+	safety_.noteFilled(name, &src, &stmt, placeOrNull(srcPlace));
 	return result;
 } // LCOV_EXCL_BR_LINE
 
@@ -227,7 +229,7 @@ json PlnSemanticAnalyzer::sa_transfer_to_owner_view(const json& stmt, const json
 // `[v.y, v.x] -> v[0]` swaps, and the target's address is taken once, so an
 // index expression in it is evaluated once rather than once per element.
 json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& targetAst, const json& targetType,
-                                                   json* litAddr)
+                                                   json* litAddr, const json* targetPlace)
 {
 	if (stmt.value("ownership-transfer", false)) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferFromNonOwner, "->>") << endl;
@@ -335,11 +337,12 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 	} else {
 		emitArrLitAssigns(target, shape, values, body);
 	}
-	if (optional<GivenPath> p = litAddr ? nullopt : safety_.givenPath(targetAst, true)) {
-		vector<pair<string, bool>> through = safety_.storagePathsOf(targetAst, p->key);
+	if (optional<GivenPath> p = litAddr ? nullopt : safety_.givenPath(targetAst, true, targetPlace)) {
+		vector<pair<string, bool>> through = safety_.storagePathsOf(targetAst, p->key, targetPlace);
 		if (through.size() == 1 && !through[0].second) safety_.noteLitOrigins(through[0].first, stmt["value"], targetType);
 		else if (through.empty()) safety_.noteLitOrigins(p->key, stmt["value"], targetType);
-		else if (safety_.mayHoldBorrow(targetType)) safety_.storeOrigins(targetAst, p->key, safety_.originsOf(stmt["value"], nullptr, true));
+		else if (safety_.mayHoldBorrow(targetType))
+			safety_.storeOrigins(targetAst, p->key, safety_.originsOf(stmt["value"], nullptr, true), targetPlace);
 	}
 	// The caller's scope holds the temps and releases them.
 	if (litAddr) {
@@ -466,10 +469,13 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 	exit(1);
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::sa_move_source(const json& ast, const PlnType* expectedType)
+// `place`: that of the location the value is given from, a cast's source's.
+json PlnSemanticAnalyzer::sa_move_source(const json& ast, const PlnType* expectedType, json* place)
 {
-	if (ast.value("expr-type", "") == "cast") return sa_expr_cast(ast, true);
-	return sa_expression(ast, expectedType);
+	if (ast.value("expr-type", "") == "cast") return sa_expr_cast(ast, true, place);
+	json sa = sa_expression(ast, expectedType);
+	if (place) *place = partPlace(ast, sa);
+	return sa;
 }
 
 // A length known only at run time is read where the array keeps it: a cast
@@ -499,11 +505,16 @@ json PlnSemanticAnalyzer::valueLens(const json& value)
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::giveValue(const json& srcAst, const json& locNode, const string& op, json& body, json& reset)
+json PlnSemanticAnalyzer::giveValue(const json& srcAst, const json& locNode, const string& op, json& body, json& reset,
+                                    json* srcPlace)
 {
 	// The location is read again to reset it; its calls run once.
-	json src = isLocationExpr(srcAst) && hasCall(srcAst) ? pinLocation(srcAst, body) : srcAst;
-	json saValue = sa_move_source(src);
+	bool pinned = isLocationExpr(srcAst) && hasCall(srcAst);
+	json src = pinned ? pinLocation(srcAst, body) : srcAst;
+	json place;
+	json saValue = sa_move_source(src, nullptr, &place);
+	// A pinned location's place names the temporaries, not what is written.
+	if (srcPlace && !pinned) *srcPlace = move(place);
 	if (!isOwnedBlock(saValue["value-type"])) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_TransferFromNonOwner, op) << endl;
 		exit(1);
@@ -655,7 +666,7 @@ json PlnSemanticAnalyzer::sa_tapple_assign(const json& stmt)
 // first when it reads the union's variable, as making it another variant
 // releases what it held; a value reached through another pointer is not
 // followed.
-json PlnSemanticAnalyzer::sa_variant_assign(const json& stmt, const FieldChain& chain, json* litAddr)
+json PlnSemanticAnalyzer::sa_variant_assign(const json& stmt, const FieldChain& chain, json* litAddr, const json* targetPlace)
 {
 	bool transfer = stmt.value("ownership-transfer", false);
 	const FieldLayout& fld = findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, true);
@@ -675,7 +686,7 @@ json PlnSemanticAnalyzer::sa_variant_assign(const json& stmt, const FieldChain& 
 	json args = json::array({unionAddr(chain), variantTag(def, fld.name),
 		{{"expr-type","lit-int"},{"value",transfer ? "0" : "1"},{"value-type",{{"type-kind","prim"},{"type-name","bool"}}}}});
 	body.push_back({{"stmt-type","expr"},{"body",allocHelperCall(structShape(chain.structName), "become", move(args))}});
-	for (auto& st : sa_field_store(s, chain, fld, litAddr)) body.push_back(move(st));
+	for (auto& st : sa_field_store(s, chain, fld, litAddr, targetPlace)) body.push_back(move(st));
 	for (auto& p : post) body.push_back(move(p));
 	return body;
 	// LCOV_EXCL_BR_STOP
@@ -709,8 +720,8 @@ json PlnSemanticAnalyzer::sa_field_assign(const json& stmt, json* litAddr, json*
 	json place = chain.place;
 	extendPlace(place, target, json());
 	safety_.noteStoreTarget(stmt, target, &place);
-	json stored = structDefs_.at(chain.structName).isTagged ? sa_variant_assign(stmt, chain, litAddr)
-	            : sa_field_store(stmt, chain, findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, true), litAddr);
+	json stored = structDefs_.at(chain.structName).isTagged ? sa_variant_assign(stmt, chain, litAddr, &place)
+	            : sa_field_store(stmt, chain, findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, true), litAddr, &place);
 	if (targetPlace) {
 		place.back()["type"] = fieldValueType(findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, false));
 		*targetPlace = move(place);
@@ -719,7 +730,7 @@ json PlnSemanticAnalyzer::sa_field_assign(const json& stmt, json* litAddr, json*
 }
 
 json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& chain, const FieldLayout& field,
-                                         json* litAddr)
+                                         json* litAddr, const json* targetPlace)
 {
 	string fn = stmt["field"].get<string>();
 	const FieldLayout* it = &field;
@@ -736,7 +747,7 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 		return sa_lit_assign_via_temp(litStmt, fieldType, litAddr);
 	if (lit && (isStructPntr(fieldType) || isArrLevel(fieldType))) {
 		json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
-		json lit = sa_aggregate_lit_assign(litStmt, fieldAst, fieldType, litAddr);
+		json lit = sa_aggregate_lit_assign(litStmt, fieldAst, fieldType, litAddr, targetPlace);
 		return litAddr ? lit : json::array({move(lit)}); // LCOV_EXCL_BR_LINE
 	}
 	const PlnType* toType = registry_.fromJson(fieldType);
@@ -746,14 +757,15 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 		return json::array({makeCopyStmt(stmt, makeFieldAccess(chain, *it), value, CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
 	if (it->typeKind == "raw-ptr" && fieldType.contains("arr-size"))
 		checkArrBorrowBinding(stmt, stmt["value"], value, fieldType);
+	json valuePlace = partPlace(stmt["value"], value);
 	value = convertForBinding(stmt, value, toType, fieldType);
 	checkElemShape(stmt, value, fieldType);
 	checkBorrowSource(stmt, value, fieldType);
 	checkPtrPermission(stmt, value["value-type"], fieldType);
 	checkRangeBorrowBinding(stmt, stmt["value"], fieldType);
 	json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
-	if (!transfer) safety_.noteBorrowRebound(fieldAst, stmt["value"], stmt);
-	safety_.noteOrigins(fieldAst, stmt["value"], &value, fieldType);
+	if (!transfer) safety_.noteBorrowRebound(fieldAst, stmt["value"], stmt, targetPlace, placeOrNull(valuePlace));
+	safety_.noteOrigins(fieldAst, stmt["value"], &value, fieldType, targetPlace, placeOrNull(valuePlace));
 	if (!transfer)
 		return json::array({makeFieldAssign(chain, *it, move(value))}); // LCOV_EXCL_BR_LINE
 	// The field owns what it held, so '->>' releases that before taking over.

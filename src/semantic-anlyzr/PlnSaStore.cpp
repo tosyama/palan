@@ -482,8 +482,13 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 	const json& value = stmt["value"];
 	const json elem = saDict["value-type"]["base-type"]["base-type"];
 	json litStmt = withStrLitBytes(stmt, stmt["target"]["array"], elem);
-	if (isAggregateLit(litStmt["value"]) && !isUnionPntr(elem) && (isStructPntr(elem) || isCopiedByValue(elem) || elem["type-kind"] == "struct"))
+	if (isAggregateLit(litStmt["value"]) && !isUnionPntr(elem) && (isStructPntr(elem) || isCopiedByValue(elem) || elem["type-kind"] == "struct")) {
+		if (targetPlace) {
+			*targetPlace = saDict["_place"];
+			extendPlace(*targetPlace, stmt["target"], elem);
+		}
 		return sa_lit_assign_via_temp(litStmt, elem, litAddr);
+	}
 	// LCOV_EXCL_BR_START
 	const json& target = stmt["target"];
 	json body = json::array();
@@ -492,20 +497,20 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 		json saValue = stmt.value("ownership-transfer", false) ? sa_move_source(value) : sa_expression(value);
 		store["value"] = pinValue(move(saValue), value, body);
 	}
-	if (!stmt.value("ownership-transfer", false)) safety_.noteBorrowRebound(target, value, stmt);
 	json dictPlace = saDict["_place"];
 	extendPlace(dictPlace, target, json());
+	if (!stmt.value("ownership-transfer", false)) safety_.noteBorrowRebound(target, value, stmt, &dictPlace);
 	json addr = dictValueAddr(move(saDict), target["array"], target["index"], "put", stmt);
 	store["target"] = {{"expr-type","arr-index"},{"array",pinValue(move(addr), target, body)},
 	                   {"index",{{"expr-type","lit-int"},{"value","0"}}},{"loc",target.value("loc", json::array())}};
 	json valuePlace;
 	for (auto& s : sa_arr_assign_stmt(store, nullptr, &valuePlace)) body.push_back(move(s));
+	// The store above writes through the address, which names no key.
+	safety_.noteOrigins(target, value, nullptr, elem, &dictPlace);
 	if (targetPlace && !valuePlace.is_null()) {
 		dictPlace.back()["type"] = valuePlace.back()["type"];
 		*targetPlace = move(dictPlace);
 	}
-	// The store above writes through the address, which names no key.
-	safety_.noteOrigins(target, value, nullptr, elem);
 	return body;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
@@ -549,7 +554,7 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	    || assignsByFunc(withoutArrPermission(sa_target["value-type"])))) // LCOV_EXCL_BR_LINE
 		return sa_lit_assign_via_temp(litStmt, sa_target["value-type"], litAddr);
 	if (lit && (isStructPntr(sa_target["value-type"]) || isArrLevel(sa_target["value-type"]))) {
-		json lit = sa_aggregate_lit_assign(litStmt, stmt["target"], sa_target["value-type"], litAddr);
+		json lit = sa_aggregate_lit_assign(litStmt, stmt["target"], sa_target["value-type"], litAddr, &place);
 		return litAddr ? lit : json::array({move(lit)}); // LCOV_EXCL_BR_LINE
 	}
 	if (!transfer && isCopiedByValue(sa_target["value-type"]))
@@ -570,13 +575,14 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	const PlnType* toType = registry_.fromJson(targetType);
 	json sa_value = transfer ? sa_move_source(stmt["value"], toType)
 	                         : typedNull(sa_expression_for(literalConversion(stmt["value"], targetType), targetType), targetType); // LCOV_EXCL_BR_LINE
+	json valuePlace = partPlace(stmt["value"], sa_value);
 	sa_value = convertForBinding(stmt, sa_value, toType, registry_.toJson(toType));
 	checkElemShape(stmt, sa_value, targetType);
 	checkBorrowSource(stmt, sa_value, targetType);
 	checkPtrPermission(stmt, sa_value["value-type"], targetType);
 	checkRangeBorrowBinding(stmt, stmt["value"], targetType);
-	if (!transfer) safety_.noteBorrowRebound(stmt["target"], stmt["value"], stmt);
-	safety_.noteOrigins(stmt["target"], stmt["value"], &sa_value, targetType);
+	if (!transfer) safety_.noteBorrowRebound(stmt["target"], stmt["value"], stmt, &place, placeOrNull(valuePlace));
+	safety_.noteOrigins(stmt["target"], stmt["value"], &sa_value, targetType, &place, placeOrNull(valuePlace));
 
 	json arr_assign = {{"stmt-type", "arr-assign"}, {"target", sa_target}, {"value", sa_value}}; // LCOV_EXCL_BR_LINE
 	if (!transfer)

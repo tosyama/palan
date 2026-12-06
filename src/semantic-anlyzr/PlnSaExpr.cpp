@@ -323,11 +323,12 @@ json PlnSemanticAnalyzer::isBindingTest(const json& expr, const StructDef& def, 
 		for (auto& s : sa_statements(json::array({astStmt}))) into.push_back(move(s));
 	};
 	auto id = [](const string& name) { return json{{"expr-type","id"},{"name",name}}; };
+	json xPlace = isLocationExpr(x) ? partPlace(x, saX) : rootPlace(x, saX["value-type"]);
 	saX = holdTestedUnion(move(saX), x, isScope_->prefix, body);
 
 	string ptr = expr["ptr-var"];
 	json ptrType = {{"type-kind","pntr"},{"mutable",mut},{"base-type",saX["value-type"]["base-type"]}};
-	set<Origin> origins = borrow ? safety_.variantOrigins(x, variant) : safety_.containerOrigins(x);
+	set<Origin> origins = borrow ? safety_.variantOrigins(x, variant, placeOrNull(xPlace)) : safety_.containerOrigins(x, placeOrNull(xPlace));
 	declareVar(ptr, ptrType);
 	safety_.setOrigins(ptr, move(origins));
 	isScope_->prefix.push_back({{"stmt-type","var-decl"},{"vars",json::array({{{"name",ptr},{"var-type",ptrType},
@@ -1870,7 +1871,7 @@ json PlnSemanticAnalyzer::castLens(const json& expr, const json& written, json v
 	return view;
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving)
+json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving, json* srcPlace)
 {
 	if (expr["src"].value("expr-type", "") == "transfer") {
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_TransferCast) << endl;
@@ -1882,6 +1883,7 @@ json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving)
 		exit(1);
 	}
 	json src = sa_expression(expr["src"]);
+	if (srcPlace) *srcPlace = partPlace(expr["src"], src);
 	// An address cast to an integer can be cast back.
 	noteEscape(src);
 	const json& from = src["value-type"];

@@ -408,11 +408,8 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 		storage.push_back(takeVarStorage(var["var-type"]));
 		var["var-type"] = resolveKnownType(stmt2, var["var-type"]);
 		const json& written = var["var-type"];
-		bool isBorrow = written.value("type-kind", "") == "pntr";
 		if (!var.contains("init")) requireNoGuaranteedBorrow(stmt2, var["name"], written);
-		bool maybe = var.contains("init") ? safety_.valueMayBeEmpty(var["init"]) : isBorrow;
-		safety_.noteDeclaring(var["name"], written, maybe && !written.value("guaranteed", false), maybe || isBorrow);
-		if (var.contains("init")) safety_.noteVarInit(written, var["init"], stmt2);
+		if (!initReadsPlace(var)) noteVarInitChecks(var, nullptr, stmt2);
 		if (var.contains("init")) var["init"] = strLitAsBytes(var["init"], var["var-type"], var["name"]);
 		takes = takes || var.value("ownership-transfer", false);
 	}
@@ -424,24 +421,52 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	json result = json::array();
 	const json& vars = stmt2["vars"];
 	for (size_t i = 0; i < vars.size(); i++) {
-		json one = stmt2;
+		json one = stmt2, takenPlace;
 		one["vars"] = json::array({vars[i]});
 		if (vars[i].value("ownership-transfer", false)) {
 			json& var = one["vars"][0];
-			var["init"] = takeOverInit(one, var, storage[i], result);
+			json srcPlace;
+			var["init"] = takeOverInit(one, var, storage[i], result, srcPlace);
+			if (initReadsPlace(vars[i])) noteVarInitChecks(vars[i], placeOrNull(srcPlace), one);
+			takenPlace = move(srcPlace);
 			var.erase("ownership-transfer");
 			// The next variable's initializer runs after this one has taken it.
 			safety_.applyPendingGiven();
 		}
 		for (auto& s : sa_resolved_var_decl(one, {storage[i]}))
 			result.push_back(move(s));
-		if (vars[i].value("ownership-transfer", false)) safety_.noteTakenOver(vars[i]["init"], vars[i]["name"]);
+		if (vars[i].value("ownership-transfer", false)) safety_.noteTakenOver(vars[i]["init"], vars[i]["name"], placeOrNull(takenPlace));
 	}
 	return result;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre)
+// What an initializer names when it is a location, or what '@' borrows of one.
+static const json& initLocation(const json& init)
+{
+	const json* e = &init;
+	for (string et = e->value("expr-type", ""); et == "transfer" || et == "cast"; et = e->value("expr-type", ""))
+		e = &(*e)[et == "transfer" ? "value" : "src"];
+	return e->value("expr-type", "") == "addr-of" ? (*e)["object"] : *e;
+}
+
+// The checks of an initializer that read where it is run once it is analyzed
+// when it is part of a location, whose place the analysis finds.
+bool PlnSemanticAnalyzer::initReadsPlace(const json& var) const
+{
+	return var.contains("init") && isPartExpr(initLocation(var["init"]));
+}
+
+void PlnSemanticAnalyzer::noteVarInitChecks(const json& var, const json* initPlace, const json& locNode)
+{
+	const json& written = var["var-type"];
+	bool isBorrow = written.value("type-kind", "") == "pntr";
+	bool maybe = var.contains("init") ? safety_.valueMayBeEmpty(var["init"], initPlace) : isBorrow;
+	safety_.noteDeclaring(var["name"], written, maybe && !written.value("guaranteed", false), maybe || isBorrow);
+	if (var.contains("init")) safety_.noteVarInit(written, var["init"], locNode, initPlace);
+}
+
+json PlnSemanticAnalyzer::takeOverInit(const json& stmt, json& var, VarStorage storage, json& pre, json& srcPlace)
 {
 	const string& name = var["name"].get<string>();
 	if (storage == VarStorage::Frame) {
@@ -453,7 +478,7 @@ json PlnSemanticAnalyzer::takeOverInit(const json& stmt, json& var, VarStorage s
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferToNonOwnedVar, name, "<<=") << endl;
 		exit(1);
 	}
-	json value = giveValue(var["init"], stmt, "<<=", pre, pre);
+	json value = giveValue(var["init"], stmt, "<<=", pre, pre, &srcPlace);
 	checkMoveShape(stmt, value, owned, /*inherits=*/true);
 	// A length the declaration leaves to run time is the one the array has,
 	// held in a temp so that the level stays one known only at run time.
@@ -534,6 +559,7 @@ json PlnSemanticAnalyzer::sa_arr_copy_var_decl(const json& stmt, VarStorage stor
 	// Evaluated before the declaration so the variable is not in scope in its
 	// own initializer.
 	json src = sa_expression(var["init"]);
+	if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], src)), stmt);
 	// A heap `[+]T` or `[n]T` takes over a returned block instead of copying from it.
 	if (storage == VarStorage::Heap && isExpiringOwned(src)) {
 		json vt = takeOverType(stmt, var["var-type"]);
@@ -587,6 +613,7 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			// should be an error, not silently read uninitialized z).
 			const PlnType* toType = registry_.fromJson(varType);
 			json init = typedNull(sa_expression_for(literalConversion(var["init"], varType), varType), varType);
+			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], init)), stmt2);
 			if (isArrBorrow)
 				checkArrBorrowBinding(stmt2, var["init"], init, varType);
 			init = convertForBinding(stmt2, init, toType, varType);
@@ -1969,6 +1996,7 @@ json PlnSemanticAnalyzer::sa_opaque_var_decl(const json& stmt, VarStorage storag
 		json init, copySrc;
 		if (var.contains("init")) {
 			json given = sa_expression(var["init"]);
+			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], given)), stmt);
 			if (given.value("category", "") == "opaque-convert") {
 				cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_OpaqueConvertMove) << endl;
 				exit(1);
@@ -2026,6 +2054,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 			// Evaluate before declareVar: the initializer must not see the
 			// variable it is initializing (same rule as sa_var_decl).
 			json userInit = sa_expression_for(literalConversion(var["init"], pntr_type), pntr_type);
+			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], userInit)), stmt);
 			if (safety_.mayHoldBorrow(pntr_type)) origins = safety_.originsOf(var["init"], &userInit, true);
 			bool sameStruct = userInit.contains("value-type")
 				&& userInit["value-type"].value("base-type", json()) == pntr_type["base-type"];

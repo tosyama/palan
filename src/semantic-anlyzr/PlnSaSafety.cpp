@@ -236,11 +236,11 @@ void PlnSaSafety::noteGiven(GivenEvent::Kind kind, const json& location, const j
 // Whether a location in a local variable may hold no value, as far as the
 // flow shows: '&' always holds one where it is not given away, and a borrow
 // without it is NULL unless the flow shows what it was given.
-bool PlnSaSafety::mayBeEmpty(const json& location)
+bool PlnSaSafety::mayBeEmpty(const json& location, const json* place)
 {
-	json written = writtenTypeAt(location);
+	json written = writtenTypeAt(location, place);
 	if (written.value("guaranteed", false)) return false;
-	optional<GivenPath> p = givenPath(location);
+	optional<GivenPath> p = givenPath(location, false, place);
 	if (!p) return false;
 	auto& paths = given_.flow.paths;
 	auto exact = paths.find(p->key);
@@ -250,11 +250,11 @@ bool PlnSaSafety::mayBeEmpty(const json& location)
 
 // A value given where '&' is required: a location as the flow shows it, the
 // result of a call by the '&' its declaration writes, and any other as made.
-bool PlnSaSafety::valueMayBeEmpty(const json& value)
+bool PlnSaSafety::valueMayBeEmpty(const json& value, const json* place)
 {
 	string et = value.value("expr-type", "");
-	if (et == "transfer") return valueMayBeEmpty(value["value"]);
-	if (et == "id" || et == "field-access" || et == "arr-index") return mayBeEmpty(value);
+	if (et == "transfer") return valueMayBeEmpty(value["value"], place);
+	if (et == "id" || et == "field-access" || et == "arr-index") return mayBeEmpty(value, place);
 	if (isNullPtrLit(q_.foldConstExpr(value))) return true;
 	if (et == "cast") {
 		const json& target = value["target-type"];
@@ -267,7 +267,7 @@ bool PlnSaSafety::valueMayBeEmpty(const json& value)
 	return et == "member-call" || et == "chain-call" || et == "call-ptr";
 }
 
-void PlnSaSafety::checkGuaranteedGiven(const json& written, const json& value, const json& locNode)
+void PlnSaSafety::checkGuaranteedGiven(const json& written, const json& value, const json& locNode, const json* place)
 {
 	if (!written.is_object() || !written.value("guaranteed", false) || !given_.flow.reachable) return; // LCOV_EXCL_BR_LINE
 	if (written.value("type-kind", "") == "pntr" && isNullPtrLit(q_.foldConstExpr(value))) { // LCOV_EXCL_BR_LINE
@@ -275,7 +275,7 @@ void PlnSaSafety::checkGuaranteedGiven(const json& written, const json& value, c
 		     << PlnSaMessage::getMessage(E_NullToGuaranteedBorrow, q_.typeDisplayName(written)) << endl;
 		exit(1);
 	}
-	if (valueMayBeEmpty(value))
+	if (valueMayBeEmpty(value, place))
 		warn("maybe_empty", value.contains("loc") ? value : locNode, PlnSaMessage::getMessage(W_MaybeEmptyGuarantee, // LCOV_EXCL_BR_LINE
 			q_.typeDisplayName(written)));
 }
@@ -292,16 +292,21 @@ json PlnSaSafety::writtenLeafOf(json written)
 }
 
 // A borrow bound with '->' holds what it is given; '@&' is checked first.
-void PlnSaSafety::noteBorrowRebound(const json& target, const json& value, const json& locNode)
+void PlnSaSafety::noteBorrowRebound(const json& target, const json& value, const json& locNode,
+                                    const json* targetPlace, const json* valuePlace)
 {
-	json written = writtenTypeAt(target);
+	if (isPartExpr(target) && !targetPlace) {
+		json above = placeOf(partOwner(target));
+		return noteBorrowRebound(target, value, locNode, &above, valuePlace);
+	}
+	json written = writtenTypeAt(target, targetPlace);
 	if (written.value("type-kind", "") != "pntr") return;
-	checkGuaranteedGiven(written, value, locNode);
-	optional<GivenPath> p = givenPath(target);
+	checkGuaranteedGiven(written, value, locNode, valuePlace);
+	optional<GivenPath> p = givenPath(target, false, targetPlace);
 	if (!p || !given_.flow.reachable) return; // LCOV_EXCL_BR_LINE
 	eraseBelow(given_.flow.paths, p->key);
 	GivenState& st = given_.flow.paths[p->key];
-	st.maybe = !written.value("guaranteed", false) && valueMayBeEmpty(value);
+	st.maybe = !written.value("guaranteed", false) && valueMayBeEmpty(value, valuePlace);
 	st.filled = !st.maybe;
 }
 
@@ -558,12 +563,12 @@ void PlnSaSafety::noteDeclared(const string& name)
 	st.filled = !st.maybe;
 }
 
-void PlnSaSafety::noteVarInit(const json& written, const json& init, const json& locNode)
+void PlnSaSafety::noteVarInit(const json& written, const json& init, const json& locNode, const json* place)
 {
-	checkGuaranteedGiven(written, init, locNode);
+	checkGuaranteedGiven(written, init, locNode, place);
 	if (written.value("type-kind", "") == "pntr" && written.value("mutable", false) && init.value("expr-type", "") == "addr-of" // LCOV_EXCL_BR_LINE
-	    && weakensGuarantee(writtenTypeAt(init["object"]), written)) // LCOV_EXCL_BR_LINE
-		if (auto p = givenPath(init["object"])) { // LCOV_EXCL_BR_LINE
+	    && weakensGuarantee(writtenTypeAt(init["object"], place), written)) // LCOV_EXCL_BR_LINE
+		if (auto p = givenPath(init["object"], false, place)) { // LCOV_EXCL_BR_LINE
 			const json* root = &init["object"];
 			while (root->contains("object") || root->contains("array"))
 				root = &(*root)[root->contains("object") ? "object" : "array"];
@@ -604,11 +609,11 @@ void PlnSaSafety::noteContinue()
 // The loop reads the range's elements at the head of each iteration, so a
 // change through another borrow ends what it reads.
 void PlnSaSafety::enterRangeLoop(const string& held, const json& rangeLoc, vector<string> steps, const string& forIndex,
-                                 const json& locNode)
+                                 const json& locNode, const json* place)
 {
-	setOrigins(held, isLocationExpr(rangeLoc) ? originsBelow(containerOrigins(rangeLoc), ValuesStep) : set<Origin>{});
+	setOrigins(held, isLocationExpr(rangeLoc) ? originsBelow(containerOrigins(rangeLoc, place), ValuesStep) : set<Origin>{});
 	enterLoop(move(steps), forIndex);
-	optional<GivenPath> shownRange = isLocationExpr(rangeLoc) ? givenPath(rangeLoc, true) : nullopt;
+	optional<GivenPath> shownRange = isLocationExpr(rangeLoc) ? givenPath(rangeLoc, true, place) : nullopt;
 	given_.loops.back().exposedBorrow.emplace(held, GivenLoop::BorrowUse{{locNode, allowedWarnings()},
 		shownRange ? shownRange->shown : "", {}, false, true});
 }
@@ -620,19 +625,20 @@ void PlnSaSafety::leaveRangeLoop(const string& held)
 	given_.flow.originsSince.erase(held);
 }
 
-void PlnSaSafety::noteFilled(const string& name, const json* src, const json* locNode)
+void PlnSaSafety::noteFilled(const string& name, const json* src, const json* locNode, const json* srcPlace)
 {
-	if (src) checkGuaranteedGiven(given_.written.count(name) ? given_.written[name] : json::object(), *src, *locNode);
+	if (src) checkGuaranteedGiven(given_.written.count(name) ? given_.written[name] : json::object(), *src, *locNode, srcPlace);
 	given_.pending.push_back({GivenEvent::Kind::Fill, name, name});
-	if (src) given_.pending.back().maybe = valueMayBeEmpty(*src);
+	if (src) given_.pending.back().maybe = valueMayBeEmpty(*src, srcPlace);
 }
 
-void PlnSaSafety::noteLent(const json& lent, bool through)
+void PlnSaSafety::noteLent(const json& lent, bool through, const json* place)
 {
 	size_t before = given_.pending.size();
-	noteGiven(GivenEvent::Kind::Lend, lent);
+	noteGiven(GivenEvent::Kind::Lend, lent, place);
 	if (through && given_.pending.size() > before)
-		noteGivenThrough(GivenEvent::Kind::Lend, valueOrigins(lent), given_.pending.back().shown);
+		noteGivenThrough(GivenEvent::Kind::Lend, place ? valueOrigins(lent, false, *place) : valueOrigins(lent),
+		                 given_.pending.back().shown);
 }
 
 void PlnSaSafety::enterLoop(vector<string> steps, string forIndex)
