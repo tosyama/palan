@@ -425,7 +425,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json valueLens(const json& value);
 	void checkMoveShape(const json& locNode, const json& value, const json& to, bool inherits);
 	json inheritRunLens(const string& name, const json& varType, const json& value);
-	json sa_field_assign(const json& stmt, json* litAddr = nullptr);  // returns json::array()
+	// targetPlace: set to the target's place where the store knows it.
+	json sa_field_assign(const json& stmt, json* litAddr = nullptr, json* targetPlace = nullptr);  // returns json::array()
 	json sa_field_store(const json& stmt, const FieldChain& chain, const FieldLayout& field, json* litAddr);
 	json sa_variant_assign(const json& stmt, const FieldChain& chain, json* litAddr);
 	void takeValueFirst(json& s, const json& toType, bool borrows, json& body, json& post);
@@ -452,7 +453,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// PlnSaStore.cpp: stores with '->'
 	json sa_store_scope(const json& stmt);  // returns json::array()
 	json sa_store_stmt(const json& stmt, json* litAddr = nullptr);  // returns json::array()
-	json storeInto(const json& stmt, const json& target, json* litAddr);
+	json storeInto(const json& stmt, const json& target, json* litAddr, json* targetPlace);
 	void hoistStores(json& value, json& body);
 	json sa_store_steps(const json& stmt, json& body, bool readBack);
 	json storeTargetType(const json& stmt);
@@ -466,8 +467,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void noteEscape(const json& saValue);
 	bool storageRoots(const json& v, set<string>& roots, bool contents);
 	void resolvePending(json& stmts);
-	json sa_arr_assign_stmt(const json& stmt, json* litAddr = nullptr);  // returns json::array()
-	json sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr);
+	json sa_arr_assign_stmt(const json& stmt, json* litAddr = nullptr, json* targetPlace = nullptr);  // returns json::array()
+	json sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr, json* targetPlace);
 
 	// PlnSaExpr.cpp: expressions
 	void   rejectArrowOperand(const json& expr, const string& op) const;
@@ -505,7 +506,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// the same rule resolveObjectChain applies to struct field chains.
 	json sa_index_base(const json& arr, bool forWrite);
 	json sa_expr_arr_index(const json& expr, bool forWrite = false, json saBase = json());
-	json indexElem(const json& expr, bool forWrite, json sa_array);
+	json indexElem(const json& expr, bool forWrite, json sa_array, const json& place);
 	json sa_expr_field_access(const json& expr, bool forWrite);
 	json dictValueAddr(json saDict, const json& dictAst, const json& keyAst, const string& op, const json& locNode);
 	json enumTypeNamed(const string& name) const; // enum value-type for a type name, or null

@@ -1237,7 +1237,10 @@ TEST(sa, maybe_freed_warning)
 		for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << file << ": " << sa;
 		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), (long)expected.size()) << file << ": " << sa;
 	}
-	for (const char* file : {"398_freed_not_used.pa", "1600_index_read_not_freed.pa"}) {
+	// Reaching an element of a borrow's field, or comparing the field with NULL, uses no
+	// borrow the field holds, through a borrow as directly.
+	for (const char* file : {"398_freed_not_used.pa", "1600_index_read_not_freed.pa",
+	                         "1601_element_through_borrow_not_whole.pa", "1602_null_test_through_borrow.pa"}) {
 		cleanTestEnv();
 		ASSERT_EQ(execTestCommand(string("palan-gen-ast ../test/testdata/sa/") + file + " -o out/test.ast.json"), "");
 		EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "") << file;

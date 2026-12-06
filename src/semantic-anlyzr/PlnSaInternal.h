@@ -495,6 +495,13 @@ inline const json& partOwner(const json& part)
 {
 	return part[part.value("expr-type", "") == "arr-index" ? "array" : "object"];
 }
+// How many fields and elements a location is below what it starts from.
+inline size_t partDepth(const json& location)
+{
+	size_t depth = 0;
+	for (const json* at = &location; isPartExpr(*at); at = &partOwner(*at)) depth++;
+	return depth;
+}
 inline bool isLocationExpr(const json& e)
 {
 	string et = e.value("expr-type", "");

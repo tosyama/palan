@@ -113,11 +113,13 @@ int PlnSaSafety::givenSince(const string& path, bool below) const
 // holds it is seen once it is used as a whole: given to a call (a borrow of
 // it too), stored, returned or copied. Merely reaching an element through it
 // is not such a use.
-void PlnSaSafety::checkHolderFilled(const json& location)
+void PlnSaSafety::checkHolderFilled(const json& location, const json* place)
 {
 	if (findingOrigins_) return;
-	optional<GivenPath> p = givenPath(location);
-	if (!p || p->key == notUsePath_ || p->key == throughPath_) return;
+	string written = writtenPath(location);
+	if (written.empty() || written == notUsePath_ || written == throughPath_) return;
+	optional<GivenPath> p = givenPath(location, false, place);
+	if (!p) return;
 	checkSeenFilled(p->key, location);
 }
 
@@ -212,18 +214,22 @@ string PlnSaSafety::givenIndexStep(const json& index, string& shown)
 	return "[=" + withoutLoc(key).dump() + "]";
 }
 
-void PlnSaSafety::noteGiven(GivenEvent::Kind kind, const json& location)
+void PlnSaSafety::noteGiven(GivenEvent::Kind kind, const json& location, const json* place)
 {
 	if (kind == GivenEvent::Kind::Give && location.value("expr-type", "") == "id" && q_.isRetParam(location["name"])) { // LCOV_EXCL_BR_LINE
 		cerr << q_.locPrefix(location) << PlnSaMessage::getMessage(E_RetParamGiven, location["name"].get<string>()) << endl;
 		exit(1);
 	}
-	optional<GivenPath> p = givenPath(location);
+	if (isPartExpr(location) && !place) {
+		json above = placeOf(partOwner(location));
+		return noteGiven(kind, location, &above);
+	}
+	optional<GivenPath> p = givenPath(location, false, place);
 	if (!p) return;
 	given_.pending.push_back({kind, p->key, p->shown,
 	                          kind == GivenEvent::Kind::Give && writtenTypeAt(location).value("guaranteed", false)}); // LCOV_EXCL_BR_LINE
 	if (location.value("expr-type", "") != "id")
-		if (set<Origin> origins = storageOrigins(location); !exactStorage(origins))
+		if (set<Origin> origins = storageOriginsAt(location, place); !exactStorage(origins))
 			noteGivenThrough(kind, origins, p->shown);
 } // LCOV_EXCL_BR_LINE
 
@@ -337,14 +343,14 @@ void PlnSaSafety::noteVarWritten(GivenFlow& flow, const string& name)
 
 // '->>' fills the target; '->' writes into what it holds, which must be there,
 // and may fill what is below it.
-void PlnSaSafety::noteStoreTarget(const json& stmt, const json& target)
+void PlnSaSafety::noteStoreTarget(const json& stmt, const json& target, const json* place)
 {
 	bool transfer = stmt.value("ownership-transfer", false);
-	optional<GivenPath> p = givenPath(target);
+	optional<GivenPath> p = givenPath(target, false, place);
 	if (p && !transfer) checkNotGiven(p->key, target.contains("loc") ? target : stmt);
 	bool maybe = transfer && stmt.contains("value") && valueMayBeEmpty(stmt["value"]); // LCOV_EXCL_BR_LINE
 	if (transfer && stmt.contains("value")) checkGuaranteedGiven(writtenTypeAt(target), stmt["value"], stmt); // LCOV_EXCL_BR_LINE
-	noteGiven(transfer ? GivenEvent::Kind::Fill : GivenEvent::Kind::Lend, target);
+	noteGiven(transfer ? GivenEvent::Kind::Fill : GivenEvent::Kind::Lend, target, place);
 	if (maybe && !given_.pending.empty() && p && given_.pending.back().path == p->key)
 		given_.pending.back().maybe = true;
 }

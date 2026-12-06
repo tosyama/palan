@@ -416,8 +416,8 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 	}
 	const json& src = stmt["value"];
 	checkRangeChange(stmt, src, RangeChange::Give);
-	if (isLocationExpr(src)) safety_.noteGivenFrom(src);
 	string et = src.value("expr-type", "");
+	if (et == "id") safety_.noteGivenFrom(src);
 	auto nullOf = [](const json& vt) -> json {
 		return {{"expr-type","lit-int"},{"value","0"},{"value-type",vt}}; // LCOV_EXCL_BR_LINE
 	}; // LCOV_EXCL_BR_LINE
@@ -430,6 +430,8 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 	if (et == "field-access" || et == "arr-index") {
 		json loc = et == "field-access" ? sa_expr_field_access(src, /*forWrite=*/true)
 		                                : sa_expr_arr_index(src, /*forWrite=*/true);
+		json place = takePlace(loc);
+		safety_.noteGivenFrom(src, &place);
 		if (!loc.value("addr-only", false) && isCopiedByValue(loc["value-type"])) {
 			// A union given its contents away is its first variant, so no
 			// variant is left with NULL contents.
@@ -456,7 +458,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 				else reset["ptr-expr"] = loc["ptr-expr"];
 				stmts.push_back(move(reset));
 			}
-			safety_.noteGivenAway(src);
+			safety_.noteGivenAway(src, &place);
 			return;
 		}
 	}
@@ -698,16 +700,19 @@ void PlnSemanticAnalyzer::takeValueFirst(json& s, const json& toType, bool borro
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::sa_field_assign(const json& stmt, json* litAddr)
+json PlnSemanticAnalyzer::sa_field_assign(const json& stmt, json* litAddr, json* targetPlace)
 {
 	json target = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", stmt["field"]}}; // LCOV_EXCL_BR_LINE
 	if (stmt["object"].contains("loc")) target["loc"] = stmt["object"]["loc"];
-	safety_.noteStoreTarget(stmt, target);
 	FieldChain chain = resolveObjectChain(stmt["object"], /*forWrite=*/true);
-	if (structDefs_.at(chain.structName).isTagged)
-		return sa_variant_assign(stmt, chain, litAddr);
-	const FieldLayout& fld = findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, true);
-	return sa_field_store(stmt, chain, fld, litAddr);
+	safety_.noteStoreTarget(stmt, target, &chain.place);
+	json stored = structDefs_.at(chain.structName).isTagged ? sa_variant_assign(stmt, chain, litAddr)
+	            : sa_field_store(stmt, chain, findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, true), litAddr);
+	if (targetPlace) {
+		*targetPlace = move(chain.place);
+		targetPlace->push_back(fieldValueType(findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, false)));
+	}
+	return stored;
 }
 
 json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& chain, const FieldLayout& field,

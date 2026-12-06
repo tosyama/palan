@@ -1523,12 +1523,13 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	for (auto& lib : linkLibs_) sa["libs"].push_back(lib);
 	for (auto& obj : linkObjs_) sa["objs"].push_back(obj);
 	leaveScope();
-	// What a call keeps for the analysis (keepResultOrigins), and a location's
-	// place, are not for codegen.
+	// What a call keeps for the analysis (keepResultOrigins), and the places of
+	// locations and of what '@' borrows, are not for codegen.
 	function<void(json&)> strip = [&](json& j) {
 		if (j.is_object()) {
 			j.erase("_origins");
 			j.erase("_place");
+			j.erase("_object-place");
 		}
 		if (j.is_structured())
 			for (auto& v : j) strip(v);

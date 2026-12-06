@@ -88,12 +88,13 @@ json PlnSemanticAnalyzer::sa_store_stmt(const json& stmt, json* litAddr)
 	checkRangeChange(stmt, target, stmt.value("ownership-transfer", false) ? RangeChange::Transfer : RangeChange::Copy);
 	if (stmt.contains("owner-view-type"))
 		return sa_transfer_to_owner_view(stmt, target);
-	json result = storeInto(stmt, target, litAddr);
-	safety_.endChangedByStore(stmt, target);
+	json place;
+	json result = storeInto(stmt, target, litAddr, &place);
+	safety_.endChangedByStore(stmt, target, place.is_null() ? nullptr : &place);
 	return result;
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::storeInto(const json& stmt, const json& target, json* litAddr)
+json PlnSemanticAnalyzer::storeInto(const json& stmt, const json& target, json* litAddr, json* targetPlace)
 {
 	string t = stmt["stmt-type"];
 	// A whole union written from its own parts: the generated store releases
@@ -116,8 +117,8 @@ json PlnSemanticAnalyzer::storeInto(const json& stmt, const json& target, json* 
 	if (t == "assign")
 		return sa_assign_stmt(stmt);
 	if (t == "arr-assign")
-		return sa_arr_assign_stmt(stmt, litAddr);
-	return sa_field_assign(stmt, litAddr);
+		return sa_arr_assign_stmt(stmt, litAddr, targetPlace);
+	return sa_field_assign(stmt, litAddr, targetPlace);
 } // LCOV_EXCL_BR_LINE
 
 // Runs the store `value` is, or the store a chained call's value starts from,
@@ -471,7 +472,7 @@ json PlnSemanticAnalyzer::pinValue(json saValue, const json& astValue, json& bod
 // `x -> d[k]` adds k if it is not there, which may move the values, so x is
 // evaluated first (`len(@d) -> d["n"]` counts without "n") and stored at the
 // address the adding returns.
-json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr)
+json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr, json* targetPlace)
 {
 	checkRangeChange(stmt, stmt["target"]["array"], RangeChange::Borrow);
 	if (!isWritableThrough(saDict["value-type"])) {
@@ -492,27 +493,35 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 		store["value"] = pinValue(move(saValue), value, body);
 	}
 	if (!stmt.value("ownership-transfer", false)) safety_.noteBorrowRebound(target, value, stmt);
+	json dictPlace = saDict["_place"];
 	json addr = dictValueAddr(move(saDict), target["array"], target["index"], "put", stmt);
 	store["target"] = {{"expr-type","arr-index"},{"array",pinValue(move(addr), target, body)},
 	                   {"index",{{"expr-type","lit-int"},{"value","0"}}},{"loc",target.value("loc", json::array())}};
-	for (auto& s : sa_arr_assign_stmt(store)) body.push_back(move(s));
+	json valuePlace;
+	for (auto& s : sa_arr_assign_stmt(store, nullptr, &valuePlace)) body.push_back(move(s));
+	if (targetPlace && !valuePlace.is_null()) {
+		*targetPlace = move(dictPlace);
+		targetPlace->push_back(valuePlace.back());
+	}
 	// The store above writes through the address, which names no key.
 	safety_.noteOrigins(target, value, nullptr, elem);
 	return body;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr)
+json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, json* targetPlace)
 {
-	safety_.noteStoreTarget(stmt, stmt["target"]);
 	json sa_base = sa_index_base(stmt["target"]["array"], /*forWrite=*/true);
+	safety_.noteStoreTarget(stmt, stmt["target"], &sa_base["_place"]);
 	if (isDictPntr(sa_base["value-type"]))
-		return sa_dict_store_stmt(stmt, move(sa_base), litAddr);
+		return sa_dict_store_stmt(stmt, move(sa_base), litAddr, targetPlace);
 	if (isStructPntr(sa_base["value-type"])) {
 		vector<Callee> puts = subscriptCallees("->[]", sa_base["value-type"]);
 		if (!puts.empty()) return json::array({sa_subscript_put_stmt(stmt, move(sa_base), puts)});
 	}
 	json sa_target = sa_expr_arr_index(stmt["target"], /*forWrite=*/true, move(sa_base));
+	json place = takePlace(sa_target);
+	if (targetPlace) *targetPlace = place;
 	bool transfer = stmt.value("ownership-transfer", false);
 	if (!isWritableThrough(sa_target["array"]["value-type"])) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_WriteThroughReadOnlyPtr) << endl;

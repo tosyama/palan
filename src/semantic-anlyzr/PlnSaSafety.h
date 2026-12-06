@@ -186,10 +186,10 @@ public:
 
 	// The warnings the statement's `#allow` silences, until the result goes out of scope.
 	Allowing    allowing(const json& stmt);
-	// The path is compared with NULL, which is no use of it.
-	Restore<string> comparingWithNull(string path) { return {notUsePath_, move(path)}; }
-	// The path is only reached through, to an element of it.
-	Restore<string> reachingThrough(string path) { return {throughPath_, move(path)}; }
+	// The location is compared with NULL, which is no use of it.
+	Restore<string> comparingWithNull(const json& location) { return {notUsePath_, writtenPath(location)}; }
+	// The location is only reached through, to an element of it.
+	Restore<string> reachingThrough(const json& location) { return {throughPath_, writtenPath(location)}; }
 	// What the analysis does while origins are found was used already.
 	Restore<bool> findingOrigins() { return {findingOrigins_, true}; }
 
@@ -239,19 +239,23 @@ public:
 	};
 	void        noteCall(json& call, const json& locNode, const json& params, const CallArgOrigins& args,
 	                     const CallKind& kind);
-	void        noteGivenAway(const json& location) { noteGiven(GivenEvent::Kind::Give, location); }
+	void        noteGivenAway(const json& location, const json* place = nullptr)
+	{ noteGiven(GivenEvent::Kind::Give, location, place); }
 	// What a statement gives away from a location, which a store keeps under its target.
-	void        noteGivenFrom(const json& location) { givenSources_.push_back(storageOrigins(location)); }
+	void        noteGivenFrom(const json& location, const json* place = nullptr)
+	{ givenSources_.push_back(storageOriginsAt(location, place)); }
 
 	void        checkNotGiven(const string& path, const json& locNode);
-	void        checkPathNotGiven(const json& location);
+	// A location's check given `place` (as storageOrigins takes it) has the types it
+	// needs already; without it, the analysis is asked for them.
+	void        checkPathNotGiven(const json& location, const json* place = nullptr);
 	bool        valueMayBeEmpty(const json& value);
 	void        checkGuaranteedGiven(const json& written, const json& value, const json& locNode);
 	void        noteBorrowRebound(const json& target, const json& value, const json& locNode);
-	void        checkHolderFilled(const json& location);
+	void        checkHolderFilled(const json& location, const json* place = nullptr);
 	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
 	json        writtenTypeAt(const json& location) const;
-	optional<GivenPath> givenPath(const json& location, bool asStorage = false);
+	optional<GivenPath> givenPath(const json& location, bool asStorage = false, const json* place = nullptr);
 	bool        mayHoldBorrow(const json& vt) const;
 	static set<Origin> resultOrigins(const json& sa, bool copied = false);
 	set<Origin> argOriginsOf(const json& argAst, const json& saArg);
@@ -260,18 +264,19 @@ public:
 	set<Origin> originsOf(const json& ast, const json* sa, bool copied = false);
 	set<Origin> storageOrigins(const json& location);
 	set<Origin> originsAt(const string& path) const;
-	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key);
+	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key, const json* place = nullptr);
 	void        storeOrigins(const json& target, const string& key, const set<Origin>& origins);
-	void        checkNotFreed(const json& location, const json& vt, bool whole);
+	void        checkNotFreed(const json& location, const json& vt, bool whole, const json* place = nullptr);
 	void        endOrigins(const function<bool(const Origin&)>& ends);
-	void        endChangedByStore(const json& stmt, const json& target);
+	// `targetPlace`: the target's place, which the analysis is asked for without it.
+	void        endChangedByStore(const json& stmt, const json& target, const json* targetPlace = nullptr);
 	void        endGivenSources();
 	set<Origin> containerOrigins(const json& location);
 	set<Origin> variantOrigins(const json& location, const string& variant);
 	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType);
 	void        setOrigins(const string& path, set<Origin> origins);
 	bool        holdsTempBorrow(const json& sa);
-	void        noteStoreTarget(const json& stmt, const json& target);
+	void        noteStoreTarget(const json& stmt, const json& target, const json* place = nullptr);
 	void        noteNonNull(const json& cond, bool whenTrue);
 	void        applyPendingGiven();
 	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
@@ -324,11 +329,14 @@ private:
 	void        keepResultOrigins(json& call, const json& params, const string& retParam,
 	                              const CallArgOrigins& argOrigins) const;
 	set<Origin> valueOrigins(const json& location, bool copied = false);
-	// The places before place[top] are those of the locations above the location.
-	set<Origin> valueOrigins(const json& location, bool copied, const json& place, size_t top);
-	set<Origin> storageOrigins(const json& location, const json& place, size_t top);
-	set<Origin> containerOrigins(const json& location, const json& place);
+	// `place`: the place of the location, of its owner or of a location below it;
+	// only what is above the location is read.
+	set<Origin> valueOrigins(const json& location, bool copied, const json& place);
+	set<Origin> storageOrigins(const json& location, const json& place);
+	set<Origin> containerOrigins(const json& location, const json& vt, const json& place);
 	json        placeOf(const json& location);
+	set<Origin> storageOriginsAt(const json& location, const json* place);
+	string      writtenPath(const json& location);
 	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
 	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
 	                                  bool below);
@@ -343,6 +351,6 @@ private:
 	void        endChangedByCall(const json& params, const vector<set<Origin>>& argOrigins, bool exact);
 	void        moveOrigins(const Origin& from, const Origin& to);
 	string givenIndexStep(const json& index, string& shown);
-	void        noteGiven(GivenEvent::Kind kind, const json& location);
+	void        noteGiven(GivenEvent::Kind kind, const json& location, const json* place = nullptr);
 	void        forgetGivenPaths(const string& name);
 };

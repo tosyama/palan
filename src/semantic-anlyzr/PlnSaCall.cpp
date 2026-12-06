@@ -537,6 +537,7 @@ CallArg PlnSemanticAnalyzer::subscriptContainer(const json& locNode, const json&
 	if (isStructStorage(vt)) {
 		saBase["value-type"]["mutable"] = forWrite;
 		recv = {{"expr-type","addr-of"},{"object",move(recv)},{"mutable",forWrite}}; // LCOV_EXCL_BR_LINE
+		saBase["_object-place"] = takePlace(saBase);
 	}
 	return CallArg{move(recv), false, move(saBase)};
 } // LCOV_EXCL_LINE -- only exception cleanup is attributed here
