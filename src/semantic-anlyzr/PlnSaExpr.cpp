@@ -850,7 +850,8 @@ const json* PlnSemanticAnalyzer::lenOperand(const json& expr)
 	}
 	bool isLocation = isLocationExpr(*arr);
 	if (!isLocation && (isAggregateLit(*arr) || userLenExists())) return nullptr;
-	json vt = operandValueType(*arr);
+	json place = locationPlace(*arr);
+	const json& vt = place.back()["type"];
 	if (isArrLevel(vt) && isLocation) {
 		// Without '@' it is a call; one of the user's functions may take the array.
 		if (!borrowed) {
@@ -859,7 +860,7 @@ const json* PlnSemanticAnalyzer::lenOperand(const json& expr)
 			exit(1);
 		}
 		// A constant length reads nothing, but the variable holds no array.
-		safety_.checkPathNotGiven(*arr);
+		safety_.checkPathNotGiven(*arr, &place);
 		return arr;
 	}
 	if (isArrLevel(vt) || isVarrPntr(vt) || isDictPntr(vt) || userLenExists()) return nullptr;
@@ -1866,6 +1867,15 @@ json PlnSemanticAnalyzer::castLens(const json& expr, const json& written, json v
 
 json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving, json* srcPlace)
 {
+	json place;
+	json cast = castOf(expr, moving, place);
+	if (!place.is_null()) cast[placeKey(expr)] = place;
+	if (srcPlace) *srcPlace = move(place);
+	return cast;
+}
+
+json PlnSemanticAnalyzer::castOf(const json& expr, bool moving, json& srcPlace)
+{
 	if (expr["src"].value("expr-type", "") == "transfer") {
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_TransferCast) << endl;
 		exit(1);
@@ -1876,7 +1886,7 @@ json PlnSemanticAnalyzer::sa_expr_cast(const json& expr, bool moving, json* srcP
 		exit(1);
 	}
 	json src = sa_expression(expr["src"]);
-	if (srcPlace) *srcPlace = partPlace(expr["src"], src);
+	srcPlace = partPlace(expr["src"], src);
 	// An address cast to an integer can be cast back.
 	noteEscape(src);
 	const json& from = src["value-type"];
@@ -2137,6 +2147,18 @@ void PlnSemanticAnalyzer::extendPlace(json& place, const json& part, json type)
 	}
 	level["shown"] = part.value("shown", shown);
 	place.push_back(move(level));
+}
+
+// The place of `ast` from that of the location pinLocation made of it, which
+// names the temporaries its indices were evaluated into.
+json PlnSemanticAnalyzer::unpinnedPlace(const json& pinned, const json& ast)
+{
+	vector<const json*> parts;
+	for (const json* at = &ast; isPartExpr(*at); at = &partOwner(*at)) parts.push_back(at);
+	BOOST_ASSERT(pinned.size() == parts.size() + 1);
+	json place = json::array({pinned[0]});
+	for (size_t i = parts.size(); i-- > 0;) extendPlace(place, *parts[i], pinned[place.size()]["type"]);
+	return place;
 }
 
 // What `arr[i]` indexes, as a write through it needs it, with its place.

@@ -77,7 +77,7 @@ json PlnSemanticAnalyzer::sa_store_scope(const json& stmt)
 	return json::array({{{"stmt-type", "block"}, {"body", move(body)}}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::sa_store_stmt(const json& stmt, json* litAddr)
+json PlnSemanticAnalyzer::sa_store_stmt(const json& stmt, json* litAddr, json* targetPlace)
 {
 	string t = stmt["stmt-type"];
 	// LCOV_EXCL_BR_START
@@ -90,7 +90,8 @@ json PlnSemanticAnalyzer::sa_store_stmt(const json& stmt, json* litAddr)
 		return sa_transfer_to_owner_view(stmt, target);
 	json place;
 	json result = storeInto(stmt, target, litAddr, &place);
-	safety_.endChangedByStore(stmt, target, place.is_null() ? nullptr : &place);
+	safety_.endChangedByStore(stmt, target, placeOrNull(place));
+	if (targetPlace) *targetPlace = move(place);
 	return result;
 } // LCOV_EXCL_BR_LINE
 
@@ -108,7 +109,7 @@ json PlnSemanticAnalyzer::storeInto(const json& stmt, const json& target, json* 
 			// LCOV_EXCL_BR_START
 			json s = stmt, body = json::array(), post = json::array();
 			takeValueFirst(s, toType, false, body, post);
-			for (auto& st : sa_store_stmt(s, litAddr)) body.push_back(move(st));
+			for (auto& st : sa_store_stmt(s, litAddr, targetPlace)) body.push_back(move(st));
 			for (auto& p : post) body.push_back(move(p));
 			return body;
 			// LCOV_EXCL_BR_STOP
@@ -472,7 +473,8 @@ json PlnSemanticAnalyzer::pinValue(json saValue, const json& astValue, json& bod
 // `x -> d[k]` adds k if it is not there, which may move the values, so x is
 // evaluated first (`len(@d) -> d["n"]` counts without "n") and stored at the
 // address the adding returns.
-json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr, json* targetPlace)
+json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr, json* targetPlace,
+                                             json* valuePlace)
 {
 	checkRangeChange(stmt, stmt["target"]["array"], RangeChange::Borrow);
 	if (!isWritableThrough(saDict["value-type"])) {
@@ -493,48 +495,54 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 	const json& target = stmt["target"];
 	json body = json::array();
 	json store = stmt;
+	json valueAt;
 	if (hasCall(value)) {
 		json saValue = stmt.value("ownership-transfer", false) ? sa_move_source(value) : sa_expression(value);
+		valueAt = partPlace(value, saValue);
 		store["value"] = pinValue(move(saValue), value, body);
 	}
 	json dictPlace = saDict["_place"];
 	extendPlace(dictPlace, target, json());
-	if (!stmt.value("ownership-transfer", false)) safety_.noteBorrowRebound(target, value, stmt, &dictPlace);
 	json addr = dictValueAddr(move(saDict), target["array"], target["index"], "put", stmt);
 	store["target"] = {{"expr-type","arr-index"},{"array",pinValue(move(addr), target, body)},
 	                   {"index",{{"expr-type","lit-int"},{"value","0"}}},{"loc",target.value("loc", json::array())}};
-	json valuePlace;
-	for (auto& s : sa_arr_assign_stmt(store, nullptr, &valuePlace)) body.push_back(move(s));
+	json storedAt;
+	for (auto& s : sa_arr_assign_stmt(store, nullptr, &storedAt, hasCall(value) ? nullptr : &valueAt)) body.push_back(move(s));
 	// The store above writes through the address, which names no key.
-	safety_.noteOrigins(target, value, nullptr, elem, &dictPlace);
-	if (targetPlace && !valuePlace.is_null()) {
-		dictPlace.back()["type"] = valuePlace.back()["type"];
+	if (!stmt.value("ownership-transfer", false))
+		safety_.noteBorrowRebound(target, value, stmt, &dictPlace, placeOrNull(valueAt));
+	safety_.noteOrigins(target, value, nullptr, elem, &dictPlace, placeOrNull(valueAt));
+	if (valuePlace) *valuePlace = valueAt;
+	if (targetPlace && !storedAt.is_null()) {
+		dictPlace.back()["type"] = storedAt.back()["type"];
 		*targetPlace = move(dictPlace);
 	}
 	return body;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, json* targetPlace)
+json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, json* targetPlace, json* valuePlace)
 {
 	json sa_base = sa_index_base(stmt["target"]["array"], /*forWrite=*/true);
 	// The element's type is found once the store has analyzed it.
 	json targetAt = sa_base["_place"];
 	extendPlace(targetAt, stmt["target"], json());
 	safety_.noteStoreTarget(stmt, stmt["target"], &targetAt);
-	if (isDictPntr(sa_base["value-type"]))
-		return sa_dict_store_stmt(stmt, move(sa_base), litAddr, targetPlace);
+	bool transfer = stmt.value("ownership-transfer", false);
+	if (isDictPntr(sa_base["value-type"])) {
+		json stored, result = sa_dict_store_stmt(stmt, move(sa_base), litAddr, targetPlace, &stored);
+		if (transfer) safety_.noteTransferredValue(stmt, stmt["target"], &targetAt, placeOrNull(stored));
+		return result;
+	}
 	if (isStructPntr(sa_base["value-type"])) {
 		vector<Callee> puts = subscriptCallees("->[]", sa_base["value-type"]);
 		if (!puts.empty()) {
-			json base = targetPlace ? sa_base : json();
-			json put = sa_subscript_put_stmt(stmt, move(sa_base), puts);
 			// The element the store changes is the one a read names.
+			json stored, readType;
+			json put = sa_subscript_put_stmt(stmt, move(sa_base), puts, targetPlace ? &readType : nullptr, &stored);
+			if (transfer) safety_.noteTransferredValue(stmt, stmt["target"], &targetAt, placeOrNull(stored));
 			if (targetPlace) {
-				auto finding = safety_.findingOrigins();
-				json basePlace = base["_place"];
-				json elem = indexElem(stmt["target"], false, move(base), basePlace);
-				targetAt.back()["type"] = elem["value-type"];
+				targetAt.back()["type"] = move(readType);
 				*targetPlace = move(targetAt);
 			}
 			return json::array({move(put)});
@@ -543,7 +551,6 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	json sa_target = sa_expr_arr_index(stmt["target"], /*forWrite=*/true, move(sa_base));
 	json place = takePlace(sa_target, stmt["target"]);
 	if (targetPlace) *targetPlace = place;
-	bool transfer = stmt.value("ownership-transfer", false);
 	if (!isWritableThrough(sa_target["array"]["value-type"])) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_WriteThroughReadOnlyPtr) << endl;
 		exit(1);
@@ -575,14 +582,16 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	const PlnType* toType = registry_.fromJson(targetType);
 	json sa_value = transfer ? sa_move_source(stmt["value"], toType)
 	                         : typedNull(sa_expression_for(literalConversion(stmt["value"], targetType), targetType), targetType); // LCOV_EXCL_BR_LINE
-	json valuePlace = partPlace(stmt["value"], sa_value);
+	json storedPlace = partPlace(stmt["value"], sa_value);
+	if (transfer) safety_.noteTransferredValue(stmt, stmt["target"], &place, placeOrNull(storedPlace));
+	if (valuePlace) *valuePlace = storedPlace;
 	sa_value = convertForBinding(stmt, sa_value, toType, registry_.toJson(toType));
 	checkElemShape(stmt, sa_value, targetType);
 	checkBorrowSource(stmt, sa_value, targetType);
 	checkPtrPermission(stmt, sa_value["value-type"], targetType);
 	checkRangeBorrowBinding(stmt, stmt["value"], targetType);
-	if (!transfer) safety_.noteBorrowRebound(stmt["target"], stmt["value"], stmt, &place, placeOrNull(valuePlace));
-	safety_.noteOrigins(stmt["target"], stmt["value"], &sa_value, targetType, &place, placeOrNull(valuePlace));
+	if (!transfer) safety_.noteBorrowRebound(stmt["target"], stmt["value"], stmt, &place, placeOrNull(storedPlace));
+	safety_.noteOrigins(stmt["target"], stmt["value"], &sa_value, targetType, &place, placeOrNull(storedPlace));
 
 	json arr_assign = {{"stmt-type", "arr-assign"}, {"target", sa_target}, {"value", sa_value}}; // LCOV_EXCL_BR_LINE
 	if (!transfer)

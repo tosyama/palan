@@ -1165,6 +1165,10 @@ TEST(sa_error, use_after_freed)
 		{"error_1585_lend_holder_arr_freed.pa", freed(":5:3", "e", "x")},
 		// A borrow parameter's copy points where it does.
 		{"error_1588_param_copy_freed.pa", freed(":5:12", "c[0]", "x")},
+		// Below a part of a part: a literal's item, and a value stored in a dictionary.
+		{"error_1604_nested_lit_item_freed.pa", freed(":6:11", "a[0]", "r")},
+		{"error_1605_nested_struct_lit_freed.pa", freed(":7:11", "h.p", "r")},
+		{"error_1606_nested_dict_store_freed.pa", freed(":6:11", "d[\"k\"]", "x")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

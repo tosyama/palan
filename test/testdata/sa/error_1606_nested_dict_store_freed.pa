@@ -1,0 +1,6 @@
+type P { int64 x; };
+type Q { @P p; };
+type R { Q q; };
+[""]@P d;
+{ P x; R r; @x -> r.q.p; r.q.p -> d["k"]; }
+int64 n = d["k"].x;

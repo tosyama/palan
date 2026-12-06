@@ -644,6 +644,7 @@ TEST(sa_error, use_after_given_path)
 		// The top-level statements see a global as a function does; only they can give it all away.
 		{"error_1528_toplevel_global_given.pa", ":6:11:" + given("g.p")},
 		{"error_1529_toplevel_global_whole_given.pa", ":5:11:" + given("g")},
+		{"error_1607_nested_len_given.pa", ":5:16:" + given("t.s.a")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -723,6 +724,8 @@ TEST(sa, maybe_empty_warning)
 		{"374_warn_init.pa", warning(":4:22", required)},
 		{"375_warn_return.pa", warning(":4:28", required)},
 		{"378_warn_lent_stored.pa", warning(":8:4", lent)},
+		// '<<=' from an element whose index calls a function: the element is pinned first.
+		{"1608_pinned_take_over_given.pa", warning(":6:11", elem("hh.a[...]"))},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -734,6 +737,19 @@ TEST(sa, maybe_empty_warning)
 		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
 	}
+}
+
+// A value below a part of a part, in each place one is given where '&' is required.
+TEST(sa, maybe_empty_nested_part)
+{
+	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; "
+	                        "compare it with NULL or fill it first. [maybe_empty]";
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1603_nested_part_maybe_empty.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	for (const char* at : {":6:32", ":8:17", ":10:6", ":11:6", ":12:13", ":13:19", ":14:1", ":15:11"})
+		EXPECT_NE(sa.find(at + required), string::npos) << at << ": " << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 8) << sa;
 }
 
 // What is below a borrow parameter is left as the caller lent it: filled.

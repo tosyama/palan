@@ -397,7 +397,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json returnIntoSlot(const json& stmt, json& ret, const string& returned);
 	void sa_functions(const json& funcs);
 	void sa_function(const json& funcDef, bool topLevel = false);
-	json sa_return_stmt(const json& stmt);
+	// `valuePlace`: set to the place of the value where it reads a part.
+	json sa_return_stmt(const json& stmt, json* valuePlace = nullptr);
 	json bindReturnValueToTemp(const json& stmt, json& ret);
 	json bindReturnLit(json& stmt);
 	json copyReturnBlock(const json& stmt, json& ret);
@@ -463,7 +464,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 
 	// PlnSaStore.cpp: stores with '->'
 	json sa_store_scope(const json& stmt);  // returns json::array()
-	json sa_store_stmt(const json& stmt, json* litAddr = nullptr);  // returns json::array()
+	// Returns json::array(); `targetPlace`: set to the target's place, as storeInto sets it.
+	json sa_store_stmt(const json& stmt, json* litAddr = nullptr, json* targetPlace = nullptr);
 	json storeInto(const json& stmt, const json& target, json* litAddr, json* targetPlace);
 	void hoistStores(json& value, json& body);
 	json sa_store_steps(const json& stmt, json& body, bool readBack);
@@ -478,8 +480,10 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void noteEscape(const json& saValue);
 	bool storageRoots(const json& v, set<string>& roots, bool contents);
 	void resolvePending(json& stmts);
-	json sa_arr_assign_stmt(const json& stmt, json* litAddr = nullptr, json* targetPlace = nullptr);  // returns json::array()
-	json sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr, json* targetPlace);
+	// Returns json::array(); `valuePlace`: set to the place of the value stored where it reads a part.
+	json sa_arr_assign_stmt(const json& stmt, json* litAddr = nullptr, json* targetPlace = nullptr,
+	                        json* valuePlace = nullptr);
+	json sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr, json* targetPlace, json* valuePlace);
 
 	// PlnSaExpr.cpp: expressions
 	void   rejectArrowOperand(const json& expr, const string& op) const;
@@ -518,17 +522,20 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_index_base(const json& arr, bool forWrite);
 	json sa_expr_arr_index(const json& expr, bool forWrite = false, json saBase = json());
 	json indexElem(const json& expr, bool forWrite, json sa_array, const json& place);
-	// Places (PlnSaSafetyQueries::locationPlace): of what `ast` is, its value of type `type`;
+	// Places (as PlnSaSafety takes them): of what `ast` is, its value of type `type`;
 	// the one `sa`, analyzed from `ast`, carries, taken off it; and one step below a place.
 	json rootPlace(const json& ast, json type) const;
 	json takePlace(json& sa, const json& ast) const;
 	void extendPlace(json& place, const json& part, json type);
+	json unpinnedPlace(const json& pinned, const json& ast);
 	json sa_expr_field_access(const json& expr, bool forWrite);
 	json dictValueAddr(json saDict, const json& dictAst, const json& keyAst, const string& op, const json& locNode);
 	json enumTypeNamed(const string& name) const; // enum value-type for a type name, or null
 	string typeNameWritten(const json& obj) const;
 	json aliasCast(const json& expr, const string& typeName);
+	// The result carries the place of what the cast reads (placeKey).
 	json sa_expr_cast(const json& expr, bool moving, json* srcPlace = nullptr);
+	json castOf(const json& expr, bool moving, json& srcPlace);
 	json castLens(const json& expr, const json& written, json view);
 	json resolveEnumerator(const json& expr);     // `Name.X` as a lit-int, or null for a field access
 	vector<string> enumeratorSpellings(const string& name) const;
@@ -580,7 +587,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_expr_addr_of(const json& expr);
 
 	// PlnSaCall.cpp: calls
-	void        checkBuiltinElems(const string& name, const json& args, const json& locNode);
+	void        checkBuiltinElems(const string& name, const json& args, const json& locNode,
+	                              const vector<json>& argPlaces);
 	const json* findPlnFuncDef(const json& funcDef) const;
 	string calleeKey(const json& def, bool isC) const;
 	vector<Callee> findCallees(const string& name) const;
@@ -626,7 +634,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	const json* findCalleeByName(const string& name, bool& isCFunc) const;
 	const json* findCallee(const json& call, bool& isCFunc) const;
 	json operandValueType(const json& obj);
-	json locationPlace(const json& location) override;
+	json locationPlace(const json& location);
 	json chainArg(const json& value, const json* paramVT, bool isCFunc, const json* valueType = nullptr);
 	size_t chainRetCount(const json& value) const;
 	json chainTarget(const json& call, size_t& at);
@@ -643,8 +651,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	vector<CallArg> analyzeCallArgs(const json& args);
 	optional<SaDiag> callArgMismatch(const json& argAst, const json& saArg, const json& param,
 	                                 size_t argIdx, bool isCFunc, const string& funcName);
+	// `place`: set to the argument's place where it is a part.
 	json ownedBlockArg(const json& locNode, const json& arg, CallArg& ca, const json& param,
-	                   size_t argIdx, const string& funcName);
+	                   size_t argIdx, const string& funcName, json& place);
 	json variadicArrayArg(const json& locNode, const json& elemVT, json elems);
 	CallArg spreadCallArg(const json& rawArg, bool last);
 	optional<SaDiag> spreadMismatch(const json& vt, const json& elemVT) const;
@@ -660,9 +669,14 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json  sa_lit_arg(const json& arg, const json* paramVT, const json& writtenParam, const string& paramName,
 	                 const string& funcName, json& argAst, json& body, json& release);
 	json  bindCallTemp(json saArg);
+	// `argPlaces`: set to each argument's place (CallArgOrigins::places).
 	json  makeCallNode(const json& expr, const Callee& callee, const string& writtenName,
-	                   vector<CallArg>* analyzedArgs = nullptr);
-	json sa_subscript_put_stmt(const json& stmt, json saBase, const vector<Callee>& puts);
+	                   vector<CallArg>* analyzedArgs = nullptr, vector<json>* argPlaces = nullptr);
+	// `readType`: set to what a read `t[k]` names (subscriptReadType); `valuePlace`: to the
+	// place of the value stored where it reads a part.
+	json sa_subscript_put_stmt(const json& stmt, json saBase, const vector<Callee>& puts, json* readType = nullptr,
+	                           json* valuePlace = nullptr);
+	json subscriptReadType(const json& target, json saBase, vector<CallArg> keys);
 	json sa_expr_transfer(const json& expr);
 	json sa_arg_expression(const json& ast, const json* toType = nullptr);
 	void checkGivenOwners(const json& locNode, const vector<json>& argAsts, const json& saArgs);

@@ -36,11 +36,6 @@ public:
 	virtual size_t structDefsVersion() const = 0;
 	// Whether every function a call by the name may mean returns a value marked '&'.
 	virtual bool returnsGuaranteed(const string& name) const = 0;
-	// A location's place: a level for the location and for each location above
-	// it, its root's first. Each holds the value type there (`type`, null where
-	// it is not known yet) and how it is shown; the root, a variable's `name`
-	// unless it is no variable, and each level below it its `step` in a path.
-	virtual json locationPlace(const json& location) = 0;
 	virtual json foldConstExpr(const json& expr) = 0;
 	virtual optional<ConstVal> evalConst(const json& expr) = 0;
 	virtual string typeDisplayName(const json& t) const = 0;
@@ -49,6 +44,13 @@ protected:
 	~PlnSaSafetyQueries() = default;
 };
 
+// A location's place, which the analysis gives with it: a level for the
+// location and for each location above it, its root's first. Each holds the
+// value type there (`type`, null where it is not known yet) and how it is
+// shown; the root, a variable's `name` unless it is no variable, and each
+// level below it its `step` in a path. The checks find what they need of a
+// location from it and never analyze it, so a location below a part comes
+// with its place, or with that of a location above or below it.
 class PlnSaSafety {
 	PlnSaSafetyQueries& q_;
 public:
@@ -104,6 +106,7 @@ public:
 		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; json arg; json borrowType; };
 		vector<set<Origin>> byArg;
 		vector<Pointing> pointing;
+		vector<json> places;  // by argument, its place where it is a part
 	};
 	// An argument pointing into storage, as what a borrow from the call may
 	// point into: the types it reaches, and the origins that borrow takes.
@@ -193,8 +196,6 @@ public:
 	Restore<string> comparingWithNull(const json& location) { return {notUsePath_, writtenPath(location)}; }
 	// The location is only reached through, to an element of it.
 	Restore<string> reachingThrough(const json& location) { return {throughPath_, writtenPath(location)}; }
-	// What the analysis does while origins are found was used already.
-	Restore<bool> findingOrigins() { return {findingOrigins_, true}; }
 
 	Saved       enterFunction(const json& funcDef);
 	void        leaveFunction(Saved saved);
@@ -206,6 +207,8 @@ public:
 	// Before a variable is declared: its written type, and whether it, and what is below it, may be empty.
 	void        noteDeclaring(const string& name, const json& written, bool maybe, bool maybeBelow);
 	void        noteDeclared(const string& name);
+	// Whether the flow shows a variable may hold no value.
+	bool        declaredMaybeEmpty(const string& name) const;
 	// A variable's initializer, given where `written` is declared.
 	void        noteVarInit(const json& written, const json& init, const json& locNode, const json* place = nullptr);
 	void        noteScopeEnd(const map<string, json>& vars);
@@ -250,8 +253,6 @@ public:
 	{ givenSources_.push_back(storageOriginsAt(location, place)); }
 
 	void        checkNotGiven(const string& path, const json& locNode);
-	// A location's check given `place` (as storageOrigins takes it) has the types it
-	// needs already; without it, the analysis is asked for them.
 	void        checkPathNotGiven(const json& location, const json* place = nullptr);
 	// A location read: checkPathNotGiven, with `filled` checkHolderFilled, and with
 	// `freedType` checkNotFreed, sharing what they find of it.
@@ -280,7 +281,6 @@ public:
 	void        storeOrigins(const json& target, const string& key, const set<Origin>& origins, const json* place = nullptr);
 	void        checkNotFreed(const json& location, const json& vt, bool whole, const json* place = nullptr);
 	void        endOrigins(const function<bool(const Origin&)>& ends);
-	// `targetPlace`: the target's place, which the analysis is asked for without it.
 	void        endChangedByStore(const json& stmt, const json& target, const json* targetPlace = nullptr);
 	void        endGivenSources();
 	set<Origin> containerOrigins(const json& location, const json* place = nullptr);
@@ -290,12 +290,17 @@ public:
 	void        setOrigins(const string& path, set<Origin> origins);
 	bool        holdsTempBorrow(const json& sa);
 	void        noteStoreTarget(const json& stmt, const json& target, const json* place = nullptr);
+	void        noteTransferredValue(const json& stmt, const json& target, const json* targetPlace,
+	                                 const json* valuePlace);
 	void        noteNonNull(const json& cond, bool whenTrue);
 	void        applyPendingGiven();
 	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
 	void        enterLoop(vector<string> steps = {}, string forIndex = "");
 	void        leaveLoop();
 	void        noteLitOrigins(const string& path, const json& lit, const json& vt);
+	// A literal's item as analyzed: its place, null where it reads no part. What the
+	// literal's borrows point into is found from it until the statement ends.
+	void        noteLitItem(const json& item, json place) { litItemPlaces_[&item] = move(place); }
 	static json writtenLeafOf(json written);
 	void        checkReturnedOrigins(const json& stmt, const json& valueAst, const json* saValue, const json& retType);
 	// Where the function returns, or the top level ends: what the caller sees, and named return values.
@@ -310,8 +315,6 @@ private:
 	set<string> warned_;
 	string notUsePath_;  // the path being analyzed is compared with NULL, which is no use of it
 	string throughPath_;  // the path being analyzed is only reached through, to an element of it
-	// Origins are being found: what that analyzes again was used already.
-	bool findingOrigins_ = false;
 	// A location and what its checks share: its path as written, its path, and
 	// the storage it is in when it is a part.
 	struct Located {
@@ -334,6 +337,10 @@ private:
 	// What the statement gives away from locations, by their storages, which
 	// a store keeps under its target.
 	vector<set<Origin>> givenSources_;
+	// By the item, as noteLitItem was told: a literal is in its statement's AST,
+	// which stays where it is until the statement ends.
+	map<const json*, json> litItemPlaces_;
+	const json* litItemPlace(const json& item) const;
 
 	void        noteVarWritten(GivenFlow& flow, const string& name);
 	void        warn(const string& kind, const json& locNode, const string& message,
@@ -345,7 +352,7 @@ private:
 	void        checkSeenFilled(const string& path, const json& locNode);
 	void        noteCallReadsGlobals(const json& locNode);
 	void        noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing);
-	void        notePushedOrigins(const json& args, const json& saArgs, const json& elemType);
+	void        notePushedOrigins(const json& args, const json& saArgs, const json& elemType, const vector<json>& places);
 	vector<BorrowSource> borrowSources(const vector<CallArgOrigins::Pointing>& pointing) const;
 	static bool reachesPointee(const BorrowSource& source, const json& pointee);
 	static vector<string> storagePaths(const set<Origin>& storages);

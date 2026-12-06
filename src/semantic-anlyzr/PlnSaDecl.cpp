@@ -899,11 +899,13 @@ json PlnSemanticAnalyzer::sa_arr_lit_values(const json& lit, const ArrLitShape& 
 			values.push_back(sa_struct_lit(item, *shape.structDef));
 		} else {
 			json value = typedNull(sa_expression_for(literalConversion(item, shape.leaf), shape.leaf), shape.leaf);
+			json place = partPlace(item, value);
+			safety_.noteLitItem(item, place);
 			value = convertForBinding(item, value, elemType, shape.leaf);
 			if (isPtrBorrow(shape.leaf)) {
 				checkBorrowSource(item, value, shape.leaf);
 				checkPtrPermission(item, value["value-type"], shape.leaf);
-				safety_.checkGuaranteedGiven(shape.writtenLeaf, item, item);
+				safety_.checkGuaranteedGiven(shape.writtenLeaf, item, item, placeOrNull(place));
 			}
 			values.push_back(move(value));
 		}
@@ -1081,6 +1083,7 @@ json PlnSemanticAnalyzer::sa_struct_lit(const json& item, const StructDef& def)
 				typeDisplayName(structVT), typeDisplayName(vt)) << endl;
 			exit(1);
 		} // LCOV_EXCL_LINE -- only cleanup skipped by exit(1) is attributed here
+		safety_.noteLitItem(item, partPlace(item, value));
 		return value;
 	}
 	if (def.isTagged) {
@@ -1175,6 +1178,8 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 	json fieldType = fieldValueType(f);
 	const PlnType* toType = registry_.fromJson(fieldType);
 	json value = typedNull(sa_expression_for(v, fieldType), fieldType);
+	json place = partPlace(v, value);
+	safety_.noteLitItem(v, place);
 	if (fieldType.contains("arr-size"))
 		checkArrBorrowBinding(v, v, value, fieldType);
 	value = convertForBinding(v, value, toType, fieldType);
@@ -1182,7 +1187,7 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 		checkElemShape(v, value, fieldType);
 		checkBorrowSource(v, value, fieldType);
 		checkPtrPermission(v, value["value-type"], fieldType);
-		safety_.checkGuaranteedGiven(f.written, v, v);
+		safety_.checkGuaranteedGiven(f.written, v, v, placeOrNull(place));
 	}
 	return value;
 } // LCOV_EXCL_BR_LINE
@@ -2184,8 +2189,6 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	// `..init` runs before the top-level statements, apart from what they give away.
 	GivenFlow topFlow = safety_.takeFlow();
 	json written = globalWrittenType(stmt);
-	const json& var = stmt["vars"][0];
-	bool maybe = var.contains("init") ? safety_.valueMayBeEmpty(var["init"]) : true;
 	bool labeled = false;
 	for (auto& s : sa_var_decl(plain)) {
 		if (!labeled && s.value("stmt-type", "") == "var-decl")
@@ -2202,6 +2205,8 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	}
 	BOOST_ASSERT(labeled);
 	globalInitTopScope_ = nullptr;
+	// As its declaration left it, from what its initializer may be.
+	bool maybe = !stmt["vars"][0].contains("init") || safety_.declaredMaybeEmpty(name);
 	safety_.setFlow(move(topFlow));
 	optional<ScopeVar> scopeVar;
 	for (auto& v : arrayScopeVars_.back())

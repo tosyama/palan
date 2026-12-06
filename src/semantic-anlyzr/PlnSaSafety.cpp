@@ -67,7 +67,7 @@ void PlnSaSafety::pushAllow(const json& stmt)
 // against what its iterations leave.
 void PlnSaSafety::checkNotGiven(const string& path, const json& locNode)
 {
-	if (!given_.flow.reachable || path == notUsePath_ || findingOrigins_) return;
+	if (!given_.flow.reachable || path == notUsePath_) return;
 	int since = 0;
 	vector<string> steps = givenSteps(path);
 	string prefix;
@@ -115,7 +115,6 @@ int PlnSaSafety::givenSince(const string& path, bool below) const
 // is not such a use.
 void PlnSaSafety::checkHolderFilled(const json& location, const json* place)
 {
-	if (findingOrigins_) return;
 	checkHolderFilled(locate(location, place));
 }
 
@@ -129,7 +128,7 @@ void PlnSaSafety::checkHolderFilled(const Located& at)
 
 void PlnSaSafety::checkSeenFilled(const string& path, const json& locNode)
 {
-	if (!given_.flow.reachable || findingOrigins_) return;
+	if (!given_.flow.reachable) return;
 	if (auto st = metGiven(given_.flow.paths, path, true, true)) {
 		cerr << q_.locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown) << endl;
 		exit(1);
@@ -254,6 +253,7 @@ bool PlnSaSafety::mayBeEmpty(const json& location, const json* place)
 
 // A value given where '&' is required: a location as the flow shows it, the
 // result of a call by the '&' its declaration writes, and any other as made.
+// `place`: that of the location it reads, below a cast or a transfer.
 bool PlnSaSafety::valueMayBeEmpty(const json& value, const json* place)
 {
 	string et = value.value("expr-type", "");
@@ -263,7 +263,7 @@ bool PlnSaSafety::valueMayBeEmpty(const json& value, const json* place)
 	if (et == "cast") {
 		const json& target = value["target-type"];
 		if (target.value("type-kind", "") != "pntr") return false;
-		return !target.value("guaranteed", false) && valueMayBeEmpty(value["src"]);
+		return !target.value("guaranteed", false) && valueMayBeEmpty(value["src"], place);
 	}
 	if (et == "call") {
 		return !q_.returnsGuaranteed(value["name"].get<string>());
@@ -350,18 +350,31 @@ void PlnSaSafety::noteVarWritten(GivenFlow& flow, const string& name)
 	for (auto& [path, at] : changed) makeUncertain(flow.paths, path, at);
 }
 
-// '->>' fills the target; '->' writes into what it holds, which must be there,
-// and may fill what is below it.
+// '->>' fills the target (noteTransferredValue tells with what); '->' writes
+// into what it holds, which must be there, and may fill what is below it.
 void PlnSaSafety::noteStoreTarget(const json& stmt, const json& target, const json* place)
 {
 	bool transfer = stmt.value("ownership-transfer", false);
 	optional<GivenPath> p = givenPath(target, false, place);
 	if (p && !transfer) checkNotGiven(p->key, target.contains("loc") ? target : stmt);
-	bool maybe = transfer && stmt.contains("value") && valueMayBeEmpty(stmt["value"]); // LCOV_EXCL_BR_LINE
-	if (transfer && stmt.contains("value")) checkGuaranteedGiven(writtenTypeAt(target, place), stmt["value"], stmt); // LCOV_EXCL_BR_LINE
 	noteGiven(transfer ? GivenEvent::Kind::Fill : GivenEvent::Kind::Lend, target, place);
-	if (maybe && !given_.pending.empty() && p && given_.pending.back().path == p->key)
-		given_.pending.back().maybe = true;
+}
+
+// The value '->>' fills the target with, once analyzed: the fill noteStoreTarget
+// noted may leave the target empty.
+void PlnSaSafety::noteTransferredValue(const json& stmt, const json& target, const json* targetPlace,
+                                       const json* valuePlace)
+{
+	const json& value = stmt["value"];
+	bool maybe = valueMayBeEmpty(value, valuePlace);
+	checkGuaranteedGiven(writtenTypeAt(target, targetPlace), value, stmt, valuePlace);
+	optional<GivenPath> p = maybe ? givenPath(target, false, targetPlace) : nullopt;
+	if (!p) return;
+	for (auto e = given_.pending.rbegin(); e != given_.pending.rend(); ++e)
+		if (e->kind == GivenEvent::Kind::Fill && e->path == p->key) {
+			e->maybe = true;
+			return;
+		}
 }
 
 void PlnSaSafety::forgetGivenPaths(const string& name)
@@ -396,6 +409,7 @@ void PlnSaSafety::noteNonNull(const json& cond, bool whenTrue)
 
 void PlnSaSafety::applyPendingGiven()
 {
+	litItemPlaces_.clear();
 	if (given_.flow.reachable) {
 		auto& paths = given_.flow.paths;
 		// A statement stores after it gives what its value takes, and a call it
@@ -565,6 +579,12 @@ void PlnSaSafety::noteDeclared(const string& name)
 		given_.declaredMaybe.erase(declared);
 	}
 	st.filled = !st.maybe;
+}
+
+bool PlnSaSafety::declaredMaybeEmpty(const string& name) const
+{
+	auto p = given_.flow.paths.find(name);
+	return p != given_.flow.paths.end() && p->second.maybe;
 }
 
 void PlnSaSafety::noteVarInit(const json& written, const json& init, const json& locNode, const json* place)

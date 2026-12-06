@@ -141,14 +141,16 @@ Design:
  given, and makes every decision of 3.13. The analysis tells it what each statement does (a
  declaration, a give, a fill, a store, a lend, a call, a branch, a loop's entry and end, a scope's
  end); it asks the analysis back only through a narrow query interface (a name's variable and
- kind, an expression's value type). What is checked can then change in one place, which a strict
+ kind, a struct's layout), which analyzes nothing. What is checked can then change in one place, which a strict
  mode and `unsafe` need. Not taken: splitting the files alone, which leaves the checks members of
  the analyzer called from everywhere, so a mode would be a condition at each call.
  The checks see a location (a variable, or a field or element below one) as a place: its variable,
  then a step per field or index, each with the value type there and whether it is reached through
  a borrow, and how it is shown. The analysis makes it once, as it analyzes the location, and keeps
  it on the expression (`_place`, stripped from sa.json as `_origins` is); the checks read a
- location's path, the storage it names and its written type from the place. Not taken: asking the
+ location's path, the storage it names and its written type from the place. A location below a
+ part always comes with its place: a value carries that of the location it reads, below a cast or
+ a transfer, and a literal's items are told as the literal is analyzed. Not taken: asking the
  analysis for each step's type, which analyzed the step again, the more the deeper the location
  (17% of palan-sa on std/json); remembering those answers, which keeps the AST, the path and the
  types as three forms of one location to reconcile; deriving the types in the checks from the

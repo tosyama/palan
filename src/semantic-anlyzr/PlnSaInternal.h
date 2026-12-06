@@ -501,12 +501,28 @@ inline size_t partDepth(const json& location)
 	return depth;
 }
 
+// What a value reads, below its casts and a transfer.
+inline const json& readSource(const json& ast)
+{
+	const json* at = &ast;
+	for (string et = at->value("expr-type", ""); et == "cast" || et == "transfer"; et = at->value("expr-type", ""))
+		at = &(*at)[et == "cast" ? "src" : "value"];
+	return *at;
+}
+// The key of the place an analyzed value carries: that of what '@' borrows,
+// or of the location it reads (readSource).
+inline const char* placeKey(const json& ast)
+{
+	return readSource(ast).value("expr-type", "") == "addr-of" ? "_object-place" : "_place";
+}
+
 // The place a part carries once analyzed, kept before what it is analyzed into
 // wraps it; none for a variable, whose place is its declaration.
 inline json partPlace(const json& ast, const json& sa)
 {
-	const char* key = ast.value("expr-type", "") == "addr-of" ? "_object-place" : "_place";
-	const json& located = ast.value("expr-type", "") == "addr-of" ? ast["object"] : ast;
+	const json& read = readSource(ast);
+	const char* key = placeKey(ast);
+	const json& located = read.value("expr-type", "") == "addr-of" ? read["object"] : read;
 	if (!isPartExpr(located)) return json();
 	auto p = sa.find(key);
 	return p == sa.end() ? json() : *p;

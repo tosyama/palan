@@ -62,7 +62,8 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 					if (isOwnedVar(name) || (!retSlot_.empty() && name != retSlot_ && isFrameVar(name)))
 						returned = name;
 				}
-				json ret = sa_return_stmt(retStmt);
+				json valuePlace;
+				json ret = sa_return_stmt(retStmt, &valuePlace);
 				// `return x as T` between an opaque type and its contents, or
 				// setting an array's sizes, moves x.
 				string retCategory = ret.contains("values") ? ret["values"][0].value("category", "") : "";
@@ -83,7 +84,8 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 				for (auto& s : frees) result.push_back(s);
 				result.push_back(ret);
 				if (retStmt.contains("values") && retStmt["values"].size() == 1 && currentFuncDef_) // LCOV_EXCL_BR_LINE
-					safety_.checkGuaranteedGiven(currentFuncDef_->value("ret-type", json::object()), retStmt["values"][0], stmt);
+					safety_.checkGuaranteedGiven(currentFuncDef_->value("ret-type", json::object()), retStmt["values"][0], stmt,
+					                             placeOrNull(valuePlace));
 				safety_.noteExit(stmt, currentFunc_ ? currentFunc_->value("rets", json::array()) : json::array());
 			} else
 				result.push_back(sa_return_stmt(stmt)); // LCOV_EXCL_BR_LINE
@@ -474,7 +476,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	sa["functions"].push_back(saFunc);
 } // LCOV_EXCL_BR_LINE
 
-json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt)
+json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt, json* valuePlace)
 {
 	if (currentFunc_ == nullptr) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ReturnOutsideFunction) << endl;
@@ -503,6 +505,7 @@ json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt)
 		const json& valueAst = stmt["values"][0];
 		json value = valueAst.value("expr-type", "") == "cast" && isArrLevel(retType) ? sa_move_source(valueAst)
 		           : typedNull(sa_expression_for(literalConversion(valueAst, retType), retType), retType); // LCOV_EXCL_BR_LINE
+		if (valuePlace) *valuePlace = partPlace(valueAst, value);
 		// A borrow is returned as a copy (copyReturnBlock), which checks its shape.
 		if (isOwnedBlock(retType) && isPtrBorrow(value["value-type"]))
 			return {{"stmt-type", "return"}, {"values", json::array({value})}}; // LCOV_EXCL_BR_LINE

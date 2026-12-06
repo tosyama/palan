@@ -119,7 +119,7 @@ struct FieldChain {
 	int    offset;          // accumulated byte offset
 	json   ptrExpr;         // partial SA json when isPointerBased
 	string structName;      // struct type currently being resolved
-	json   place;           // the object's place (PlnSaSafetyQueries::locationPlace)
+	json   place;           // the object's place, as PlnSaSafety takes it
 };
 
 // A function a call can name: from a cinclude (isC) or a Palan definition.

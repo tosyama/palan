@@ -513,8 +513,7 @@ json PlnSemanticAnalyzer::giveValue(const json& srcAst, const json& locNode, con
 	json src = pinned ? pinLocation(srcAst, body) : srcAst;
 	json place;
 	json saValue = sa_move_source(src, nullptr, &place);
-	// A pinned location's place names the temporaries, not what is written.
-	if (srcPlace && !pinned) *srcPlace = move(place);
+	if (srcPlace && !place.is_null()) *srcPlace = pinned ? unpinnedPlace(place, srcAst) : move(place);
 	if (!isOwnedBlock(saValue["value-type"])) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_TransferFromNonOwner, op) << endl;
 		exit(1);
@@ -758,12 +757,13 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 	if (it->typeKind == "raw-ptr" && fieldType.contains("arr-size"))
 		checkArrBorrowBinding(stmt, stmt["value"], value, fieldType);
 	json valuePlace = partPlace(stmt["value"], value);
+	json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
+	if (transfer) safety_.noteTransferredValue(stmt, fieldAst, targetPlace, placeOrNull(valuePlace));
 	value = convertForBinding(stmt, value, toType, fieldType);
 	checkElemShape(stmt, value, fieldType);
 	checkBorrowSource(stmt, value, fieldType);
 	checkPtrPermission(stmt, value["value-type"], fieldType);
 	checkRangeBorrowBinding(stmt, stmt["value"], fieldType);
-	json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
 	if (!transfer) safety_.noteBorrowRebound(fieldAst, stmt["value"], stmt, targetPlace, placeOrNull(valuePlace));
 	safety_.noteOrigins(fieldAst, stmt["value"], &value, fieldType, targetPlace, placeOrNull(valuePlace));
 	if (!transfer)

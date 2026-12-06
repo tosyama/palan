@@ -1,0 +1,7 @@
+type P { int64 x; };
+type Q { P p; };
+type R { Q q; };
+type H { @P p; };
+H h;
+{ R r; {p: @r.q.p} -> h; }
+int64 n = h.p.x;
