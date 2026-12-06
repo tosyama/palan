@@ -30,6 +30,16 @@ inline bool isTypeDecl(const string& stmtType)
 	return declaresStructType(stmtType) || stmtType == "enum-def" || stmtType == "type-alias";
 }
 
+// The place an analyzed location carries, taken off it; anything else is a place of its own.
+inline json takePlace(json& sa)
+{
+	auto p = sa.find("_place");
+	if (p == sa.end()) return json::array({sa.value("value-type", json())});
+	json place = move(*p);
+	sa.erase(p);
+	return place;
+}
+
 // LCOV_EXCL_BR_START
 inline json wrapConvert(const json& expr, const json& to_type) {
 	// Adding or dropping an enum label changes no bits, so no convert node.
@@ -474,6 +484,16 @@ inline bool isValuesData(const json& sa)
 	if (!sa.contains("ptr-expr")) return false;
 	const json& from = sa["ptr-expr"].value("value-type", json::object());
 	return isVarrPntr(from) || isDictPntr(from);
+}
+// A field or an element of what is above it.
+inline bool isPartExpr(const json& e)
+{
+	string et = e.value("expr-type", "");
+	return et == "arr-index" || et == "field-access";
+}
+inline const json& partOwner(const json& part)
+{
+	return part[part.value("expr-type", "") == "arr-index" ? "array" : "object"];
 }
 inline bool isLocationExpr(const json& e)
 {

@@ -182,6 +182,7 @@ json PlnSaSafety::writtenTypeAt(const json& location) const
 // A location (`a`, `a.f[i]`) read, or what is below it reached through it.
 void PlnSaSafety::checkPathNotGiven(const json& location)
 {
+	if (findingOrigins_) return;
 	if (auto p = givenPath(location))
 		checkNotGiven(p->key, location);
 }
@@ -440,18 +441,25 @@ set<PlnSaSafety::Origin> PlnSaSafety::originsOf(const json& ast, const json* sa,
 // through a borrow, whose origins it then has.
 set<PlnSaSafety::Origin> PlnSaSafety::storageOrigins(const json& location)
 {
+	if (!isPartExpr(location)) return storageOrigins(location, json::array(), 0);
+	json above = placeOf(partOwner(location));
+	return storageOrigins(location, above, above.size());
+}
+
+set<PlnSaSafety::Origin> PlnSaSafety::storageOrigins(const json& location, const json& place, size_t top)
+{
 	using K = Origin::Kind;
 	struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
 	findingOrigins_ = true;
 	// Below a borrow, the steps after it go below where it points, so a
 	// borrow of an element is told from one of the whole. `p[0]` of a borrow
 	// of a struct or a primitive is what it points to.
-	auto throughBorrow = [&](const json& borrow) {
-		set<Origin> origins = valueOrigins(borrow);
+	auto throughBorrow = [&](const json& borrow, size_t level) {
+		set<Origin> origins = valueOrigins(borrow, false, place, level);
 		optional<GivenPath> to = givenPath(location, true), from = givenPath(borrow, true);
 		if (!to || !from || !isBelowPath(to->key, from->key)) return origins;
 		string steps = to->key.substr(from->key.size());
-		string pointee = q_.operandValueType(borrow).value("base-type", json::object()).value("type-kind", "");
+		string pointee = place[level].value("base-type", json::object()).value("type-kind", "");
 		if ((pointee == "struct" || pointee == "prim") && steps.compare(1, 1, "[") == 0) {
 			size_t next = steps.find(GivenStepSep, 1);
 			steps = next == string::npos ? "" : steps.substr(next);
@@ -464,13 +472,13 @@ set<PlnSaSafety::Origin> PlnSaSafety::storageOrigins(const json& location)
 		return below;
 	};
 	const json* at = &location;
-	while (at->value("expr-type", "") != "id") {
-		string et = at->value("expr-type", "");
-		if (et != "field-access" && et != "arr-index") return originsOf(*at, nullptr);
-		at = &(*at)[et == "arr-index" ? "array" : "object"];
+	for (size_t level = top; at->value("expr-type", "") != "id";) {
+		if (!isPartExpr(*at)) return originsOf(*at, nullptr);
+		at = &partOwner(*at);
 		if (at->value("expr-type", "") == "id" && !q_.findVar((*at)["name"])) return {{K::Global}}; // LCOV_EXCL_BR_LINE
-		json vt = q_.operandValueType(*at);
-		if (!isOwnedBlock(vt) || vt.contains("mutable")) return throughBorrow(*at);
+		BOOST_ASSERT(level > 0);
+		const json& vt = place[--level];
+		if (!isOwnedBlock(vt) || vt.contains("mutable")) return throughBorrow(*at, level);
 	}
 	const string& name = (*at)["name"].get_ref<const string&>();
 	const json* vt = q_.findVar(name);
@@ -486,6 +494,13 @@ set<PlnSaSafety::Origin> PlnSaSafety::storageOrigins(const json& location)
 // itself.
 set<PlnSaSafety::Origin> PlnSaSafety::valueOrigins(const json& location, bool copied)
 {
+	if (!isPartExpr(location)) return valueOrigins(location, copied, json::array(), 0);
+	json above = placeOf(partOwner(location));
+	return valueOrigins(location, copied, above, above.size());
+}
+
+set<PlnSaSafety::Origin> PlnSaSafety::valueOrigins(const json& location, bool copied, const json& place, size_t top)
+{
 	using K = Origin::Kind;
 	struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
 	findingOrigins_ = true;
@@ -495,13 +510,14 @@ set<PlnSaSafety::Origin> PlnSaSafety::valueOrigins(const json& location, bool co
 		if (!vt || q_.isGlobalName(name)) return {{K::Global}}; // LCOV_EXCL_BR_LINE
 		if (!copied && q_.isFrameVar(name) && isArrLevel(*vt)) return {{K::Own, name}}; // LCOV_EXCL_BR_LINE
 	}
-	for (const json* at = &location; at->value("expr-type", "") != "id";) {
-		string et = at->value("expr-type", "");
-		if (et != "field-access" && et != "arr-index") return originsOf(*at, nullptr);
-		at = &(*at)[et == "arr-index" ? "array" : "object"];
+	const json* at = &location;
+	for (size_t level = top; at->value("expr-type", "") != "id";) {
+		if (!isPartExpr(*at)) return originsOf(*at, nullptr);
+		at = &partOwner(*at);
 		if (at->value("expr-type", "") == "id" && (!q_.findVar((*at)["name"]) || q_.isGlobalName((*at)["name"]))) // LCOV_EXCL_BR_LINE
 			return {{K::Global}}; // LCOV_EXCL_BR_LINE
-		json vt = q_.operandValueType(*at);
+		BOOST_ASSERT(level > 0);
+		const json& vt = place[--level];
 		if (!isOwnedBlock(vt) || vt.contains("mutable")) return {{K::Unknown}}; // LCOV_EXCL_BR_LINE
 	}
 	optional<GivenPath> p = givenPath(location, true);
@@ -862,10 +878,21 @@ void PlnSaSafety::moveOrigins(const Origin& from, const Origin& to)
 // The storages a location of a container names: where it points for a borrow.
 set<PlnSaSafety::Origin> PlnSaSafety::containerOrigins(const json& location)
 {
-	struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
-	findingOrigins_ = true;
-	json vt = q_.operandValueType(location);
-	return !isOwnedBlock(vt) || vt.contains("mutable") ? valueOrigins(location) : storageOrigins(location);
+	return containerOrigins(location, placeOf(location));
+}
+
+set<PlnSaSafety::Origin> PlnSaSafety::containerOrigins(const json& location, const json& place)
+{
+	const json& vt = place.back();
+	return !isOwnedBlock(vt) || vt.contains("mutable") ? valueOrigins(location, false, place, place.size() - 1)
+	                                                    : storageOrigins(location, place, place.size() - 1);
+}
+
+// Found while origins are found, so what the analysis checks again was checked already.
+json PlnSaSafety::placeOf(const json& location)
+{
+	auto finding = findingOrigins();
+	return q_.locationPlace(location);
 }
 
 // A borrow of a variant's contents points below the union, so changing the
@@ -896,25 +923,22 @@ void PlnSaSafety::endChangedByStore(const json& stmt, const json& target)
 	if (!given_.flow.reachable) return;
 	string t = stmt["stmt-type"];
 	bool transfer = stmt.value("ownership-transfer", false);
-	auto typeOf = [&](const json& location) {
-		struct Finding { bool& f; bool was; ~Finding() { f = was; } } finding{findingOrigins_, findingOrigins_};
-		findingOrigins_ = true;
-		return q_.operandValueType(location);
-	};
 	if (t != "assign") {
 		const json& owner = target[t == "arr-assign" ? "array" : "object"];
-		json ownerType = typeOf(owner);
+		json ownerPlace = placeOf(owner);
+		const json& ownerType = ownerPlace.back();
 		const json& base = ownerType.value("type-kind", "") == "pntr" ? ownerType["base-type"] : ownerType; // LCOV_EXCL_BR_LINE
-		if (isDictPntr(ownerType)) endChanged(containerOrigins(owner), false);
+		if (isDictPntr(ownerType)) endChanged(containerOrigins(owner, ownerPlace), false);
 		if (base.value("type-kind", "") == "struct" && q_.findStructDef(base["type-name"].get<string>()) // LCOV_EXCL_BR_LINE
 		    && q_.findStructDef(base["type-name"].get<string>())->isTagged) // LCOV_EXCL_BR_LINE
-			endChanged(containerOrigins(owner), true);
+			endChanged(containerOrigins(owner, ownerPlace), true);
 	}
 	// '->>' frees the storage the target held; a copy may move what it holds.
 	const json* named = t == "assign" ? q_.findVar(stmt["name"].get<string>()) : nullptr; // LCOV_EXCL_BR_LINE
-	json vt = named ? *named : t == "assign" ? json::object() : typeOf(target);
+	json place = named ? json::array({*named}) : t == "assign" ? json::array({json::object()}) : placeOf(target);
+	const json& vt = place.back();
 	bool owned = !vt.contains("mutable") && isOwnedBlock(vt);
-	set<Origin> to = owned ? storageOrigins(target) : set<Origin>{};
+	set<Origin> to = !owned ? set<Origin>{} : named ? storageOrigins(target) : storageOrigins(target, place, place.size() - 1);
 	if (owned && (transfer || holdsMovable(vt))) endChanged(to, true, transfer);
 	if (!transfer) return;
 	bool kept = to.size() == 1 && !to.begin()->maybe && !to.begin()->path.empty()
@@ -989,12 +1013,7 @@ void PlnSaSafety::noteTakenOver(const json& init, const string& name)
 	while (src->value("expr-type", "") == "cast") src = &(*src)["src"];
 	optional<GivenPath> p = givenPath(*src, true);
 	if (!p) return;
-	bool borrow;
-	{
-		auto finding = findingOrigins();
-		borrow = isBorrowValue(q_.operandValueType(*src));
-	}
-	if (borrow) setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
+	if (isBorrowValue(placeOf(*src).back())) setOrigins(p->key, {{Origin::Kind::Own, name}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 void PlnSaSafety::noteCall(json& call, const json& locNode, const json& params, const CallArgOrigins& args,

@@ -144,6 +144,15 @@ Design:
  kind, an expression's value type). What is checked can then change in one place, which a strict
  mode and `unsafe` need. Not taken: splitting the files alone, which leaves the checks members of
  the analyzer called from everywhere, so a mode would be a condition at each call.
+ The checks see a location (a variable, or a field or element below one) as a place: its variable,
+ then a step per field or index, each with the value type there and whether it is reached through
+ a borrow, and how it is shown. The analysis makes it once, as it analyzes the location, and keeps
+ it on the expression (`_place`, stripped from sa.json as `_origins` is); the checks read a
+ location's path, the storage it names and its written type from the place. Not taken: asking the
+ analysis for each step's type, which analyzed the step again, the more the deeper the location
+ (17% of palan-sa on std/json); remembering those answers, which keeps the AST, the path and the
+ types as three forms of one location to reconcile; deriving the types in the checks from the
+ variable's, which keeps the type rules in two places.
  An imported module's AST is read from the same work tree as its own: the root is the AST file's
  path without its `original` and `.ast.json`, since work files mirror their sources'
  absolute paths (5.1). An AST outside that layout can import no Palan module. An `import <...>` is

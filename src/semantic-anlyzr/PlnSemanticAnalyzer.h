@@ -505,6 +505,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// the same rule resolveObjectChain applies to struct field chains.
 	json sa_index_base(const json& arr, bool forWrite);
 	json sa_expr_arr_index(const json& expr, bool forWrite = false, json saBase = json());
+	json indexElem(const json& expr, bool forWrite, json sa_array);
 	json sa_expr_field_access(const json& expr, bool forWrite);
 	json dictValueAddr(json saDict, const json& dictAst, const json& keyAst, const string& op, const json& locNode);
 	json enumTypeNamed(const string& name) const; // enum value-type for a type name, or null
@@ -607,7 +608,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	bool isMethodForm(const json& memberCall) const;
 	const json* findCalleeByName(const string& name, bool& isCFunc) const;
 	const json* findCallee(const json& call, bool& isCFunc) const;
-	json operandValueType(const json& obj) override;
+	json operandValueType(const json& obj);
+	json locationPlace(const json& location) override;
 	json chainArg(const json& value, const json* paramVT, bool isCFunc, const json* valueType = nullptr);
 	size_t chainRetCount(const json& value) const;
 	json chainTarget(const json& call, size_t& at);

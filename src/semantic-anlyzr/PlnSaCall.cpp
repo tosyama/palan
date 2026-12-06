@@ -1845,11 +1845,18 @@ const json* PlnSemanticAnalyzer::findCallee(const json& call, bool& isCFunc) con
 // evaluated as a value, so its type comes from the layout.
 json PlnSemanticAnalyzer::operandValueType(const json& obj)
 {
-	if (obj.value("expr-type", "") == "field-access") {
-		FieldChain chain = resolveObjectChain(obj["object"], /*forWrite=*/false);
-		return fieldValueType(findFieldOrExit(chain.structName, obj["field"].get<string>(), obj, false));
+	return locationPlace(obj).back();
+}
+
+json PlnSemanticAnalyzer::locationPlace(const json& location)
+{
+	if (location.value("expr-type", "") == "field-access") {
+		FieldChain chain = resolveObjectChain(location["object"], /*forWrite=*/false);
+		chain.place.push_back(fieldValueType(findFieldOrExit(chain.structName, location["field"].get<string>(), location, false)));
+		return move(chain.place);
 	}
-	return sa_expression(obj)["value-type"];
+	json sa = sa_expression(location);
+	return takePlace(sa);
 }
 
 // Rewrites a method-form call `aa.f(args)` to the call `f(@!aa, args)`. Any

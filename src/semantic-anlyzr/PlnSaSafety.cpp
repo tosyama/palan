@@ -115,8 +115,9 @@ int PlnSaSafety::givenSince(const string& path, bool below) const
 // is not such a use.
 void PlnSaSafety::checkHolderFilled(const json& location)
 {
+	if (findingOrigins_) return;
 	optional<GivenPath> p = givenPath(location);
-	if (!p || p->key == notUsePath_ || p->key == throughPath_ || findingOrigins_) return;
+	if (!p || p->key == notUsePath_ || p->key == throughPath_) return;
 	checkSeenFilled(p->key, location);
 }
 

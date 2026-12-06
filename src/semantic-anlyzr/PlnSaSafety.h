@@ -34,7 +34,10 @@ public:
 	virtual const StructDef* findStructDef(const string& name) const = 0;
 	// Whether every function a call by the name may mean returns a value marked '&'.
 	virtual bool returnsGuaranteed(const string& name) const = 0;
-	virtual json operandValueType(const json& expr) = 0;
+	// A location's place: the value types of the location and of each location
+	// above it, its root's first; the root is a variable, or what is no field
+	// or element.
+	virtual json locationPlace(const json& location) = 0;
 	virtual json foldConstExpr(const json& expr) = 0;
 	virtual optional<ConstVal> evalConst(const json& expr) = 0;
 	virtual string typeDisplayName(const json& t) const = 0;
@@ -321,6 +324,11 @@ private:
 	void        keepResultOrigins(json& call, const json& params, const string& retParam,
 	                              const CallArgOrigins& argOrigins) const;
 	set<Origin> valueOrigins(const json& location, bool copied = false);
+	// The places before place[top] are those of the locations above the location.
+	set<Origin> valueOrigins(const json& location, bool copied, const json& place, size_t top);
+	set<Origin> storageOrigins(const json& location, const json& place, size_t top);
+	set<Origin> containerOrigins(const json& location, const json& place);
+	json        placeOf(const json& location);
 	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
 	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
 	                                  bool below);

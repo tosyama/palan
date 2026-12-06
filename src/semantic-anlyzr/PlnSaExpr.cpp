@@ -28,7 +28,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 			cerr << locPrefix(obj) << PlnSaMessage::getMessage(E_WriteThroughReadOnlyPtr) << endl;
 			exit(1);
 		}
-		return {false, varName, 0, {}, (*vt)["base-type"]["type-name"].get<string>()};
+		return {false, varName, 0, {}, (*vt)["base-type"]["type-name"].get<string>(), json::array({*vt})};
 	}
 	if (obj.value("expr-type","") == "arr-index") {
 		safety_.checkPathNotGiven(obj);
@@ -49,7 +49,8 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 			exit(1);
 		}
 		string struct_name = vt["base-type"]["type-name"].get<string>();
-		return {true, "", 0, move(sa_idx), struct_name};
+		json place = takePlace(sa_idx);
+		return {true, "", 0, move(sa_idx), struct_name, move(place)};
 	}
 	if (obj.value("expr-type","") != "field-access") {
 		json saBase = sa_expression(obj);
@@ -64,7 +65,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 			exit(1);
 		}
 		string structName = vt["base-type"]["type-name"].get<string>();
-		return {true, "", 0, move(saBase), structName};
+		return {true, "", 0, move(saBase), structName, json::array({vt})};
 	}
 	safety_.checkPathNotGiven(obj);
 	FieldChain base = resolveObjectChain(obj["object"], forWrite);
@@ -91,6 +92,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 	if (it->typeKind == "embed") {
 		base.offset += it->offset;
 		base.structName = it->typeName;
+		base.place.push_back(fieldValueType(*it));
 		return base;
 	}
 	// LCOV_EXCL_BR_START
@@ -103,7 +105,8 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 	else
 		ptrNode = {{"expr-type","field-access"},{"ptr-expr",base.ptrExpr},
 		           {"offset",base.offset+it->offset},{"value-type",pntr_type}};
-	return {true, "", 0, move(ptrNode), structName};
+	base.place.push_back(pntr_type);
+	return {true, "", 0, move(ptrNode), structName, move(base.place)};
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
@@ -180,7 +183,7 @@ void PlnSemanticAnalyzer::checkVariant(FieldChain& chain, const FieldLayout& fld
 	json self = at["value-type"];
 	json call = {{"expr-type","call"},{"name","__pln_variant"},{"func-type","c"},
 		{"args",json::array({move(at), variantTag(def, fld.name)})},{"value-type",move(self)}};
-	chain = {true, "", 0, move(call), chain.structName};
+	chain = {true, "", 0, move(call), chain.structName, move(chain.place)};
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
@@ -2073,6 +2076,8 @@ json PlnSemanticAnalyzer::sa_expr_field_access(const json& expr, bool forWrite)
 	const FieldLayout& fld = findFieldOrExit(chain.structName, fn, expr, forWrite);
 	checkVariant(chain, fld);
 	json out = makeFieldAccess(chain, fld);
+	out["_place"] = move(chain.place);
+	out["_place"].push_back(fieldValueType(fld));
 	// A read-only field's pointer, read outside, must not lend its pointee for writing.
 	if (fld.access == "readonly" && fld.typeKind == "raw-ptr" && outsideTypeModule(chain.structName))
 		for (json* t = &out["value-type"]; t->value("type-kind", "") == "pntr"; t = &(*t)["base-type"])
@@ -2163,9 +2168,18 @@ json PlnSemanticAnalyzer::dictValueAddr(json saDict, const json& dictAst, const 
 
 json PlnSemanticAnalyzer::sa_expr_arr_index(const json& expr, bool forWrite, json saBase)
 {
+	json sa_array = saBase.is_null() ? sa_index_base(expr["array"], forWrite) : move(saBase);
+	json place = takePlace(sa_array);
+	json elem = indexElem(expr, forWrite, move(sa_array));
+	place.push_back(elem["value-type"]);
+	elem["_place"] = move(place);
+	return elem;
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::indexElem(const json& expr, bool forWrite, json sa_array)
+{
 	json sa_expr = expr;
 	const json& arr = expr["array"];
-	json sa_array = saBase.is_null() ? sa_index_base(arr, forWrite) : move(saBase);
 	json sa_index;
 	if (isDictPntr(sa_array["value-type"])) {
 		sa_array = dictValueAddr(move(sa_array), arr, expr["index"], "at", expr);
