@@ -179,7 +179,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     }
 
     // A value defined before a loop and used inside it is re-read on the next
-    // iteration, so it must survive until the backward jump, not just its last
+    // iteration (even if the loop defines it again), so it must survive until the backward jump, not just its last
     // textual use. Repeat until stable so nested loops extend to the outermost.
     for (auto& [vreg, m] : meta) {
         m.live_end = m.last_any_use;
@@ -188,7 +188,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         while (changed) {
             changed = false;
             for (auto& [ls, le] : loop_regions) {
-                if (m.def_idx < ls && ls <= m.live_end && m.live_end < le) {
+                if (m.first_def < ls && ls <= m.live_end && m.live_end < le) {
                     m.live_end = le;
                     changed = true;
                 }
@@ -204,7 +204,6 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     // Step 2: Assign physical registers or stack slots.
     RegMap result;
 
-    int callee_idx  = 0;
     int stack_bytes = 0;  // bytes consumed below %rbp so far
 
     static auto sizeOfType = [](VRegType type) -> int {
@@ -246,19 +245,22 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         allocStackSlot(vreg, type);
     };
 
+    auto allocStack = [&](VReg vreg, VRegType type) {
+        const VRegMeta& vm = meta[vreg];
+        if (!vm.isVar && !vm.isRetValue && vm.call_uses.empty()) {
+            allocTempStackSlot(vreg, type, vm.def_idx);
+        } else {
+            allocStackSlot(vreg, type);
+        }
+    };
+
+    // Integer values needing a register no call clobbers; they are given
+    // callee-saved registers together, once all are known (below).
+    vector<VReg> calleeCands;
     auto allocCalleeSavedOrStack = [&](VReg vreg, VRegType type) {
         // Float VRegs cannot use integer callee-saved registers; always spill to stack.
-        bool is_flt = isFloat(type) || isX87(type);
-        if (!is_flt && callee_idx < (int)phys.calleeSaved.size()) {
-            result[vreg] = PhysLoc{phys.calleeSaved[callee_idx++], type}; // LCOV_EXCL_BR_LINE
-        } else {
-            const VRegMeta& vm = meta[vreg];
-            if (!vm.isVar && !vm.isRetValue && vm.call_uses.empty()) {
-                allocTempStackSlot(vreg, type, vm.def_idx);
-            } else {
-                allocStackSlot(vreg, type);
-            }
-        }
+        if (isFloat(type) || isX87(type)) allocStack(vreg, type);
+        else calleeCands.push_back(vreg);
     };
 
     // Pre-bind parameters to argument registers, each class in its own
@@ -447,6 +449,51 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
     }
 
+    // Linear scan over callee-saved registers: one frees when its value's live
+    // range ends, so values that do not overlap share it. When registers run
+    // short, the values accessed most (weighted by loop depth) keep them.
+    vector<string> usedCallee;
+    {
+        struct Cand { VReg vr; int start, end; double gain; int reg = -1; };
+        vector<Cand> cands;
+        for (VReg vr : calleeCands) {
+            const VRegMeta& m = meta[vr];
+            double gain = 0;
+            for (int a : m.accesses) gain += weight[a];
+            cands.push_back({vr, m.first_def, m.live_end, gain});
+        }
+        stable_sort(cands.begin(), cands.end(),
+                    [](const Cand& a, const Cand& b) { return a.start < b.start; });
+        vector<int> owner(phys.calleeSaved.size(), -1);  // cands index holding each reg
+        vector<bool> used(phys.calleeSaved.size(), false);
+        for (int k = 0; k < (int)cands.size(); k++) {
+            int pick = -1;
+            for (int r = 0; r < (int)owner.size(); r++) {
+                // Strictly before: an operand dying at this instruction is still read by it.
+                if (owner[r] >= 0 && cands[owner[r]].end < cands[k].start) owner[r] = -1;
+                if (owner[r] < 0 && pick < 0) pick = r;
+            }
+            if (pick < 0) {
+                for (int r = 0; r < (int)owner.size(); r++)
+                    if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
+                if (pick < 0 || cands[owner[pick]].gain >= cands[k].gain) continue;
+                cands[owner[pick]].reg = -1;
+            }
+            owner[pick] = k;
+            cands[k].reg = pick;
+        }
+        for (auto& c : cands) {
+            if (c.reg < 0) {
+                allocStack(c.vr, meta[c.vr].type);
+            } else {
+                result[c.vr] = PhysLoc{phys.calleeSaved[c.reg], meta[c.vr].type}; // LCOV_EXCL_BR_LINE
+                used[c.reg] = true;
+            }
+        }
+        for (int r = 0; r < (int)used.size(); r++)
+            if (used[r]) usedCallee.push_back(phys.calleeSaved[r]);
+    }
+
     // Pass B: assign stack slots to isVar VRegs in instruction-definition order,
     // reusing freed slots via freePool. isVar is set either by InitVar/InitVarF
     // (literal-initialized locals) or by LeaLocal (address-taken locals,
@@ -493,7 +540,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     // Reserve stack slots at the top of the frame to save any callee-saved
     // registers that were allocated.  Shift existing stack slot offsets down to
     // make room, then include the save area in stack_bytes.
-    int k = callee_idx;
+    int k = usedCallee.size();
     if (k > 0) {
         int save_area = k * 8;
         for (auto& [vreg, loc] : result) {
@@ -520,10 +567,6 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     // address, then pushq %rbp restores 16-byte alignment, so frameSize must
     // be a multiple of 16.
     int frameSize = alignUp(stack_bytes, 16);
-
-    vector<string> usedCallee;
-    for (int i = 0; i < k; i++)
-        usedCallee.push_back(phys.calleeSaved[i]);
 
     vector<RegAllocResult::ParamCopy> paramCopies;
     for (auto& [argReg, vreg, ptype] : pendingParamCopies)

@@ -242,9 +242,10 @@ Design:
    each placement checks on its own, which took a system call as a call and kept rax for a
    returned value only when no code lay between.
  - An integer or pointer value used only as a call's argument, with nothing clobbering it in
-   between, takes that argument register; one living across a call takes a callee-saved register (rbx, r12-r15).
-   A callee-saved register is free again once the live range holding it ends, so values that do
-   not overlap share it, and only those used are saved and restored. The rest, and locals
+   between, takes that argument register; one living across a call takes a callee-saved register
+   (rbx, r12-r15). A callee-saved register is free again once the live range holding it ends, so
+   values that do not overlap share it, and only those used are saved and restored. When they run
+   short, the values accessed most (weighted as for floats below) keep them. The rest, and locals
    initialized by a literal, take stack slots.
  - A float value takes one of xmm10-xmm15 (xmm0-xmm7 carry arguments and return values, xmm8 and
    xmm9 are the emitter's scratch). Every XMM register is caller-saved, so a value living across

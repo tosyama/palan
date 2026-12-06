@@ -122,7 +122,7 @@ TEST(regalloc, callee_saved_spill_to_stack) {
 
     auto r = allocateRegisters(func, testPhys);
 
-    // r0 (processed first, VReg 0 < 1) claims the only callee-saved register
+    // r0 (live first, same access count) keeps the only callee-saved register
     ASSERT_FALSE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).base, "%rbx");
     // r1 spills; must use 4-byte slot (Int32), not 8-byte
@@ -130,6 +130,40 @@ TEST(regalloc, callee_saved_spill_to_stack) {
     EXPECT_EQ(r.regMap.at(1).stackOffset, -12);  // below the %rbx save slot
     EXPECT_EQ(r.regMap.at(1).type, VRegType::Int32);
     EXPECT_EQ(r.frameSize, 16);
+}
+
+// A callee-saved register frees when its value's live range ends.
+TEST(regalloc, callee_saved_shared_after_range_ends) {
+    VFunc func;
+    func.instrs.push_back(MovImm{0, VRegType::Ptr64, 0});
+    func.instrs.push_back(CallC{"foo", {}, {}, {}});
+    func.instrs.push_back(DerefLoad{1, 0, 0, VRegType::Int64});
+    func.instrs.push_back(MovImm{2, VRegType::Ptr64, 0});
+    func.instrs.push_back(CallC{"bar", {}, {}, {}});
+    func.instrs.push_back(DerefLoad{3, 2, 0, VRegType::Int64});
+
+    auto r = allocateRegisters(func, testPhys);
+
+    EXPECT_EQ(r.regMap.at(0).base, "%rbx");
+    EXPECT_EQ(r.regMap.at(2).base, "%rbx");
+    EXPECT_EQ(r.usedCalleeSaved, vector<string>{"%rbx"});
+}
+
+// When callee-saved registers run short, the value accessed more keeps one.
+TEST(regalloc, callee_saved_pressure_keeps_most_used) {
+    VFunc func;
+    func.instrs.push_back(MovImm{0, VRegType::Ptr64, 0});
+    func.instrs.push_back(MovImm{1, VRegType::Ptr64, 0});
+    func.instrs.push_back(CallC{"foo", {}, {}, {}});
+    func.instrs.push_back(DerefLoad{2, 1, 0, VRegType::Int64});
+    func.instrs.push_back(DerefLoad{3, 1, 8, VRegType::Int64});
+    func.instrs.push_back(DerefLoad{4, 0, 0, VRegType::Int64});
+    func.instrs.push_back(DerefStore{1, 0, 2, VRegType::Int64});
+
+    auto r = allocateRegisters(func, testPhys);
+
+    EXPECT_TRUE(r.regMap.at(0).isStack());
+    EXPECT_EQ(r.regMap.at(1).base, "%rbx");
 }
 
 // Convert src: has last_any_use but no call_uses → allocCalleeSavedOrStack path
