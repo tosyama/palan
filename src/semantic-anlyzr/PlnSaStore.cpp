@@ -494,14 +494,15 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 	}
 	if (!stmt.value("ownership-transfer", false)) safety_.noteBorrowRebound(target, value, stmt);
 	json dictPlace = saDict["_place"];
+	extendPlace(dictPlace, target, json());
 	json addr = dictValueAddr(move(saDict), target["array"], target["index"], "put", stmt);
 	store["target"] = {{"expr-type","arr-index"},{"array",pinValue(move(addr), target, body)},
 	                   {"index",{{"expr-type","lit-int"},{"value","0"}}},{"loc",target.value("loc", json::array())}};
 	json valuePlace;
 	for (auto& s : sa_arr_assign_stmt(store, nullptr, &valuePlace)) body.push_back(move(s));
 	if (targetPlace && !valuePlace.is_null()) {
+		dictPlace.back()["type"] = valuePlace.back()["type"];
 		*targetPlace = move(dictPlace);
-		targetPlace->push_back(valuePlace.back());
 	}
 	// The store above writes through the address, which names no key.
 	safety_.noteOrigins(target, value, nullptr, elem);
@@ -512,7 +513,10 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, json* targetPlace)
 {
 	json sa_base = sa_index_base(stmt["target"]["array"], /*forWrite=*/true);
-	safety_.noteStoreTarget(stmt, stmt["target"], &sa_base["_place"]);
+	// The element's type is found once the store has analyzed it.
+	json targetAt = sa_base["_place"];
+	extendPlace(targetAt, stmt["target"], json());
+	safety_.noteStoreTarget(stmt, stmt["target"], &targetAt);
 	if (isDictPntr(sa_base["value-type"]))
 		return sa_dict_store_stmt(stmt, move(sa_base), litAddr, targetPlace);
 	if (isStructPntr(sa_base["value-type"])) {
@@ -523,16 +527,16 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 			// The element the store changes is the one a read names.
 			if (targetPlace) {
 				auto finding = safety_.findingOrigins();
-				json place = base["_place"];
-				json elem = indexElem(stmt["target"], false, move(base), place);
-				place.push_back(elem["value-type"]);
-				*targetPlace = move(place);
+				json basePlace = base["_place"];
+				json elem = indexElem(stmt["target"], false, move(base), basePlace);
+				targetAt.back()["type"] = elem["value-type"];
+				*targetPlace = move(targetAt);
 			}
 			return json::array({move(put)});
 		}
 	}
 	json sa_target = sa_expr_arr_index(stmt["target"], /*forWrite=*/true, move(sa_base));
-	json place = takePlace(sa_target);
+	json place = takePlace(sa_target, stmt["target"]);
 	if (targetPlace) *targetPlace = place;
 	bool transfer = stmt.value("ownership-transfer", false);
 	if (!isWritableThrough(sa_target["array"]["value-type"])) {

@@ -537,7 +537,7 @@ CallArg PlnSemanticAnalyzer::subscriptContainer(const json& locNode, const json&
 	if (isStructStorage(vt)) {
 		saBase["value-type"]["mutable"] = forWrite;
 		recv = {{"expr-type","addr-of"},{"object",move(recv)},{"mutable",forWrite}}; // LCOV_EXCL_BR_LINE
-		saBase["_object-place"] = takePlace(saBase);
+		saBase["_object-place"] = takePlace(saBase, ast);
 	}
 	return CallArg{move(recv), false, move(saBase)};
 } // LCOV_EXCL_LINE -- only exception cleanup is attributed here
@@ -1846,18 +1846,18 @@ const json* PlnSemanticAnalyzer::findCallee(const json& call, bool& isCFunc) con
 // evaluated as a value, so its type comes from the layout.
 json PlnSemanticAnalyzer::operandValueType(const json& obj)
 {
-	return locationPlace(obj).back();
+	return locationPlace(obj).back()["type"];
 }
 
 json PlnSemanticAnalyzer::locationPlace(const json& location)
 {
 	if (location.value("expr-type", "") == "field-access") {
 		FieldChain chain = resolveObjectChain(location["object"], /*forWrite=*/false);
-		chain.place.push_back(fieldValueType(findFieldOrExit(chain.structName, location["field"].get<string>(), location, false)));
+		extendPlace(chain.place, location, fieldValueType(findFieldOrExit(chain.structName, location["field"].get<string>(), location, false)));
 		return move(chain.place);
 	}
 	json sa = sa_expression(location);
-	return takePlace(sa);
+	return takePlace(sa, location);
 }
 
 // Rewrites a method-form call `aa.f(args)` to the call `f(@!aa, args)`. Any

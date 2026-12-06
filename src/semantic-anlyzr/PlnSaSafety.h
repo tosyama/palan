@@ -34,9 +34,10 @@ public:
 	virtual const StructDef* findStructDef(const string& name) const = 0;
 	// Whether every function a call by the name may mean returns a value marked '&'.
 	virtual bool returnsGuaranteed(const string& name) const = 0;
-	// A location's place: the value types of the location and of each location
-	// above it, its root's first; the root is a variable, or what is no field
-	// or element.
+	// A location's place: a level for the location and for each location above
+	// it, its root's first. Each holds the value type there (`type`, null where
+	// it is not known yet) and how it is shown; the root, a variable's `name`
+	// unless it is no variable, and each level below it its `step` in a path.
 	virtual json locationPlace(const json& location) = 0;
 	virtual json foldConstExpr(const json& expr) = 0;
 	virtual optional<ConstVal> evalConst(const json& expr) = 0;
@@ -254,8 +255,10 @@ public:
 	void        noteBorrowRebound(const json& target, const json& value, const json& locNode);
 	void        checkHolderFilled(const json& location, const json* place = nullptr);
 	void        checkFilledAtExit(const json& locNode, PlnSaMessageCode leftEmpty = W_LeftEmpty);
-	json        writtenTypeAt(const json& location) const;
+	json        writtenTypeAt(const json& location, const json* place = nullptr) const;
 	optional<GivenPath> givenPath(const json& location, bool asStorage = false, const json* place = nullptr);
+	// An index's step in a path, and how it is shown.
+	string      givenIndexStep(const json& index, string& shown);
 	bool        mayHoldBorrow(const json& vt) const;
 	static set<Origin> resultOrigins(const json& sa, bool copied = false);
 	set<Origin> argOriginsOf(const json& argAst, const json& saArg);
@@ -350,7 +353,6 @@ private:
 	bool        holdsMovable(const json& vt) const;
 	void        endChangedByCall(const json& params, const vector<set<Origin>>& argOrigins, bool exact);
 	void        moveOrigins(const Origin& from, const Origin& to);
-	string givenIndexStep(const json& index, string& shown);
 	void        noteGiven(GivenEvent::Kind kind, const json& location, const json* place = nullptr);
 	void        forgetGivenPaths(const string& name);
 };

@@ -227,7 +227,7 @@ void PlnSaSafety::noteGiven(GivenEvent::Kind kind, const json& location, const j
 	optional<GivenPath> p = givenPath(location, false, place);
 	if (!p) return;
 	given_.pending.push_back({kind, p->key, p->shown,
-	                          kind == GivenEvent::Kind::Give && writtenTypeAt(location).value("guaranteed", false)}); // LCOV_EXCL_BR_LINE
+	                          kind == GivenEvent::Kind::Give && writtenTypeAt(location, place).value("guaranteed", false)}); // LCOV_EXCL_BR_LINE
 	if (location.value("expr-type", "") != "id")
 		if (set<Origin> origins = storageOriginsAt(location, place); !exactStorage(origins))
 			noteGivenThrough(kind, origins, p->shown);
@@ -349,7 +349,7 @@ void PlnSaSafety::noteStoreTarget(const json& stmt, const json& target, const js
 	optional<GivenPath> p = givenPath(target, false, place);
 	if (p && !transfer) checkNotGiven(p->key, target.contains("loc") ? target : stmt);
 	bool maybe = transfer && stmt.contains("value") && valueMayBeEmpty(stmt["value"]); // LCOV_EXCL_BR_LINE
-	if (transfer && stmt.contains("value")) checkGuaranteedGiven(writtenTypeAt(target), stmt["value"], stmt); // LCOV_EXCL_BR_LINE
+	if (transfer && stmt.contains("value")) checkGuaranteedGiven(writtenTypeAt(target, place), stmt["value"], stmt); // LCOV_EXCL_BR_LINE
 	noteGiven(transfer ? GivenEvent::Kind::Fill : GivenEvent::Kind::Lend, target, place);
 	if (maybe && !given_.pending.empty() && p && given_.pending.back().path == p->key)
 		given_.pending.back().maybe = true;

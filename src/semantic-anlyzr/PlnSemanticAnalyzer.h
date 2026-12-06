@@ -507,6 +507,11 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_index_base(const json& arr, bool forWrite);
 	json sa_expr_arr_index(const json& expr, bool forWrite = false, json saBase = json());
 	json indexElem(const json& expr, bool forWrite, json sa_array, const json& place);
+	// Places (PlnSaSafetyQueries::locationPlace): of what `ast` is, its value of type `type`;
+	// the one `sa`, analyzed from `ast`, carries, taken off it; and one step below a place.
+	json rootPlace(const json& ast, json type) const;
+	json takePlace(json& sa, const json& ast) const;
+	void extendPlace(json& place, const json& part, json type);
 	json sa_expr_field_access(const json& expr, bool forWrite);
 	json dictValueAddr(json saDict, const json& dictAst, const json& keyAst, const string& op, const json& locNode);
 	json enumTypeNamed(const string& name) const; // enum value-type for a type name, or null

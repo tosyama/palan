@@ -430,7 +430,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 	if (et == "field-access" || et == "arr-index") {
 		json loc = et == "field-access" ? sa_expr_field_access(src, /*forWrite=*/true)
 		                                : sa_expr_arr_index(src, /*forWrite=*/true);
-		json place = takePlace(loc);
+		json place = takePlace(loc, src);
 		safety_.noteGivenFrom(src, &place);
 		if (!loc.value("addr-only", false) && isCopiedByValue(loc["value-type"])) {
 			// A union given its contents away is its first variant, so no
@@ -705,12 +705,15 @@ json PlnSemanticAnalyzer::sa_field_assign(const json& stmt, json* litAddr, json*
 	json target = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", stmt["field"]}}; // LCOV_EXCL_BR_LINE
 	if (stmt["object"].contains("loc")) target["loc"] = stmt["object"]["loc"];
 	FieldChain chain = resolveObjectChain(stmt["object"], /*forWrite=*/true);
-	safety_.noteStoreTarget(stmt, target, &chain.place);
+	// The field's type is found once the store has told a missing field.
+	json place = chain.place;
+	extendPlace(place, target, json());
+	safety_.noteStoreTarget(stmt, target, &place);
 	json stored = structDefs_.at(chain.structName).isTagged ? sa_variant_assign(stmt, chain, litAddr)
 	            : sa_field_store(stmt, chain, findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, true), litAddr);
 	if (targetPlace) {
-		*targetPlace = move(chain.place);
-		targetPlace->push_back(fieldValueType(findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, false)));
+		place.back()["type"] = fieldValueType(findFieldOrExit(chain.structName, stmt["field"].get<string>(), stmt, false));
+		*targetPlace = move(place);
 	}
 	return stored;
 }
