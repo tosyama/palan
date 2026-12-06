@@ -244,6 +244,9 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 		f.unsupported = "packed bit-field across two units";
 	}
 	setFieldInits(def, fields);
+	for (auto& f : fields)
+		for (auto& fl : def.fields)
+			if (fl.name == f.value("name", "")) fl.written = f["var-type"];
 	return def;
 } // LCOV_EXCL_BR_LINE
 
@@ -1284,9 +1287,6 @@ json PlnSemanticAnalyzer::sa_struct_def(const json& stmt)
 	resolveFieldTypes(stmt, fields);
 	StructDef def = buildStructDef(name, fields, stmt);
 	if (copyFuncStructs_.count(&stmt)) def.copyFunc = copyFuncSymbol(name);
-	for (auto& f : fields)
-		for (auto& fl : def.fields)
-			if (fl.name == f.value("name", "")) fl.written = f["var-type"];
 	for (auto& f : fields) {
 		if (!f.contains("access")) continue;
 		if (!stmt.value("export", false)) {
@@ -2154,6 +2154,9 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	globalInitName_ = name;
 	// `..init` runs before the top-level statements, apart from what they give away.
 	GivenFlow topFlow = safety_.takeFlow();
+	json written = globalWrittenType(stmt);
+	const json& var = stmt["vars"][0];
+	bool maybe = var.contains("init") ? safety_.valueMayBeEmpty(var["init"]) : true;
 	bool labeled = false;
 	for (auto& s : sa_var_decl(plain)) {
 		if (!labeled && s.value("stmt-type", "") == "var-decl")
@@ -2184,26 +2187,27 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 
 	BOOST_ASSERT(!exported || importedType == type);
 
-	bindGlobal(name, label, type, scopeVar, &stmt);
-	registerGlobal(name, label, type, &stmt);
+	bindGlobal(name, label, type, written, maybe, scopeVar, &stmt);
+	registerGlobal(name, label, type, written, &stmt);
 	json entry = {{"label", label}, {"var-type", type}}; // LCOV_EXCL_BR_LINE
 	if (exported) entry["export"] = true; // LCOV_EXCL_BR_LINE
 	sa["globals"].push_back(move(entry));
 } // LCOV_EXCL_BR_LINE
 
-void PlnSemanticAnalyzer::bindGlobal(const string& name, const string& label, const json& type,
-                                     const optional<ScopeVar>& scopeVar, const json* locNode)
+void PlnSemanticAnalyzer::bindGlobal(const string& name, const string& label, const json& type, const json& written,
+                                     bool maybe, const optional<ScopeVar>& scopeVar, const json* locNode)
 {
+	safety_.followGlobal(name, written, maybe);
 	declareVar(name, type, locNode);
 	if (scopeVar) arrayScopeVars_.back().push_back(*scopeVar);
 	bindStatic(name, label, type);
-	safety_.followGlobal(name);
 }
 
 // After bindGlobal: a function's view of an owned block depends on its ScopeVar.
-void PlnSemanticAnalyzer::registerGlobal(const string& name, const string& label, const json& type, const json* decl)
+void PlnSemanticAnalyzer::registerGlobal(const string& name, const string& label, const json& type,
+                                         const json& written, const json* decl)
 {
-	GlobalVar g{label, type, decl, {}, {}}; // LCOV_EXCL_BR_LINE
+	GlobalVar g{label, type, written, decl, {}, {}}; // LCOV_EXCL_BR_LINE
 	if (!isArrBorrowVar(type) && !isStructBorrow(type)) {
 		g.view[0] = storageBorrowType(name, type, false);
 		g.view[1] = storageBorrowType(name, type, true);
@@ -2254,9 +2258,10 @@ void PlnSemanticAnalyzer::declarePermittedGlobals(const string& funcName, const 
 		bool writable = f->second;
 		const json& borrowed = g.view[writable];
 		const json& type = borrowed.is_null() ? g.type : borrowed;
+		// Any function may have changed it before this one runs.
+		safety_.followGlobal(name, g.written, g.written.value("type-kind", "") == "pntr");
 		declareVar(name, type, &funcDef);
 		bindStatic(name, g.label, type);
-		safety_.followGlobal(name);
 		if (!borrowed.is_null()) readOnlyGlobals_[name] = true;
 		else if (!writable) readOnlyGlobals_[name] = false;
 	}

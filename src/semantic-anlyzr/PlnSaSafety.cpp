@@ -575,8 +575,9 @@ void PlnSaSafety::noteScopeEnd(const map<string, json>& vars)
 	}
 }
 
-void PlnSaSafety::followGlobal(const string& name)
+void PlnSaSafety::followGlobal(const string& name, const json& written, bool maybe)
 {
+	noteDeclaring(name, written, maybe && !written.value("guaranteed", false), true);
 	if (given_.globals.insert(name).second) given_.lentAtExit.push_back(name);
 }
 

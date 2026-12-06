@@ -897,6 +897,10 @@ A borrow has no value to start from as an owned value does, so allowing it empty
 leave every declaration without one to be checked until it is seen. Not taken: starting it empty
 and filling it by the deadline `&` has; allowing it only on variables, parameters and return values.
 An array literal holds borrows so that an array of `@&T` has a declaration that gives it.
+A global's written type is taken from its declaration and carried wherever the global is bound
+(a function the `global` statement names, an importer), and a C struct's field has its C type as
+the written one, a pointer being `@T`. A `@T` global may be NULL in a function and in an importer,
+as code they do not see may have changed it.
 
 ## 4. Expression Value Categories
 

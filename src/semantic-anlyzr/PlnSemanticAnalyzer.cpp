@@ -1406,6 +1406,13 @@ json PlnSemanticAnalyzer::exportedGlobalType(const json& stmt)
 	return vt;
 } // LCOV_EXCL_BR_LINE
 
+json PlnSemanticAnalyzer::globalWrittenType(const json& stmt)
+{
+	json vt = stmt["vars"][0]["var-type"];
+	takeVarStorage(vt);
+	return resolveKnownType(stmt, vt);
+}
+
 // A const left to its statement is unknown until then.
 void PlnSemanticAnalyzer::rejectDeferredConstRefs(const json& locNode, const json& node) const
 {
@@ -1896,6 +1903,9 @@ void PlnSemanticAnalyzer::importGlobals(const json& stmt, PlnSemanticAnalyzer& s
 			continue;
 
 		json type = owner.exportedGlobalType(d);
+		json writtenType = owner.globalWrittenType(d);
+		// What the owner's top level and its functions did to it is not seen here.
+		bool maybe = writtenType.value("type-kind", "") == "pntr";
 		adoptVarTypeDeps(owner, type, stmt);
 		optional<ScopeVar> scopeVar;
 		if (isOwnedBlock(type)) {
@@ -1904,17 +1914,17 @@ void PlnSemanticAnalyzer::importGlobals(const json& stmt, PlnSemanticAnalyzer& s
 			// Only `->>` into the global releases what it held.
 			scopeVar = ScopeVar{written, heap ? makeOwnedFreeStmt(written, type) : json(), heap, true};
 		}
-		bindGlobal(written, label, type, scopeVar, &stmt);
+		bindGlobal(written, label, type, writtenType, maybe, scopeVar, &stmt);
 		if (topLevel) {
 			// The module's own globals initialized after the import may read it.
 			swap(varScopes, initVarScopes_);
 			swap(arrayScopeVars_, initScopeVars_);
 			swap(staticBindings_, initBindings_);
-			bindGlobal(written, label, type, scopeVar, &stmt);
+			bindGlobal(written, label, type, writtenType, maybe, scopeVar, &stmt);
 			swap(varScopes, initVarScopes_);
 			swap(arrayScopeVars_, initScopeVars_);
 			swap(staticBindings_, initBindings_);
-			registerGlobal(written, label, type, &d);
+			registerGlobal(written, label, type, writtenType, &d);
 		}
 		if (!alias.empty()) {
 			importScopes.back()[alias];

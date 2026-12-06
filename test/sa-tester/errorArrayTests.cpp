@@ -853,6 +853,32 @@ TEST(sa, borrow_guaranteed)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// A global or a C struct's field is checked by its written type where the flow does not show it.
+TEST(sa, borrow_guaranteed_global_c_field)
+{
+	auto required = [](const string& type) {
+		return ": warning: a value that may be NULL is given where '" + type + "' requires one; compare it "
+		       "with NULL or fill it first. [maybe_empty]";
+	};
+	const tuple<string, string, string> cases[] = {
+		{"1590_warn_global_field_in_func.pa", ":5:19", "@&P"},
+		{"1591_warn_global_borrow_in_func.pa", ":4:19", "@&P"},
+		{"1592_warn_global_borrow_top.pa", ":4:6", "@&P"},
+		{"1594_warn_c_struct_ptr_field.pa", ":3:24", "@&Node"},
+	};
+	for (auto& [file, at, type] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(at + required(type)), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1595_global_borrow_filled.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 TEST(sa, maybe_empty_silenced)
 {
 	cleanTestEnv();

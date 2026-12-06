@@ -1,0 +1,3 @@
+cinclude "1594_warn_c_struct_ptr_field.h";
+func need(@&Node n) { }
+func f(@Node n) { need(n.next); }

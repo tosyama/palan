@@ -1983,12 +1983,11 @@ N n = {p: @x, v: 1};
 
 - A borrow given where `@&T` is required follows the same rule as an owned value: one known to be
   `NULL` is an error; `@x`, one marked `@&` and one inside `if q != NULL { }` are fine; any other
-  (a `@T` parameter or field, a C function's result) is a warning, `maybe_empty`. `q as @&P` states
-  that it holds one, without a warning.
+  (a `@T` parameter or field, a `@T` global inside a function, a C struct's pointer field, a C
+  function's result) is a warning, `maybe_empty`. `q as @&P` states that it holds one, without a
+  warning.
 - `resize` of an array of `@&T` elements, or of structs holding one, is an error, as the new
   elements would have nothing to point to; `push` adds them instead.
-- A global's borrow used inside a function, and a C struct's field, are not yet checked when given
-  where `@&T` is required.
 
 #### Ownership Across C Functions
 

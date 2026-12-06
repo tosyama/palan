@@ -1,0 +1,5 @@
+import "lib_sa_global_borrow.pa";
+global gp for use;
+func need(@&P p) { }
+func use() { need(gp); }
+need(gp);

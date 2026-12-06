@@ -33,21 +33,6 @@ Following it needs a C function's declaration to say what it keeps, which a C he
 
 ---
 
-## 4. What Is Given Where `@&T` Is Required Is Not Always Checked
-
-**Summary:** A borrow given where `@&T` (a borrow that is never NULL, v0.3.2) is required must be known to hold a value, or it is a warning (`maybe_empty`). palan-sa knows this from the borrow's written type and from what the code shows, but two kinds of borrow carry neither, so one that may be NULL is given without a warning: a global's borrow used inside a function, whose written type the function does not see, and a C struct's pointer field.
-
-```
-type G { @P p; };
-global G g for use;
-func need(@&P p) { }
-func use() { need(g.p); }   // g.p may be NULL; no warning
-```
-
-Checking them needs a global's written type carried into the functions that see it, and a C struct's pointer fields taken as `@T`.
-
----
-
 ## 5. A Read at an Index Known Only at Run Time Does Not See the Elements' Borrows
 
 **Summary:** palan-sa follows a borrow stored at a constant index (`@x -> b[0]`) by that element's path. A read at an index known only at run time (`b[i]`), or a `for` over the array, reads any element, but sees only what holds for the array as a whole, so reading a borrow whose storage was freed is not detected:

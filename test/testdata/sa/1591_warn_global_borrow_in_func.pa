@@ -1,0 +1,4 @@
+type P { int64 x; };
+global @P gp for use;
+func need(@&P p) { }
+func use() { need(gp); }

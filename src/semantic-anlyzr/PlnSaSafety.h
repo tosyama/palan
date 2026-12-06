@@ -203,7 +203,8 @@ public:
 	// A variable's initializer, given where `written` is declared.
 	void        noteVarInit(const json& written, const json& init, const json& locNode);
 	void        noteScopeEnd(const map<string, json>& vars);
-	void        followGlobal(const string& name);
+	// Before a global is declared where it is seen: `maybe`, whether it may be empty there.
+	void        followGlobal(const string& name, const json& written, bool maybe);
 
 	bool        reachable() const { return given_.flow.reachable; }
 	GivenFlow   flow() const { return given_.flow; }

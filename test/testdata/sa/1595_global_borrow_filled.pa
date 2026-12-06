@@ -1,0 +1,18 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type G { @P p; };
+global G g;
+global g for use!;
+global P y;
+global @&P gq = @y;
+global @P gr = @y;
+global gq for use;
+func need(@&P p) { }
+func use(@P x) {
+	need(gq);
+	if x != NULL {
+		x -> g.p;
+		need(g.p);
+	}
+}
+need(gr);

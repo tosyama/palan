@@ -76,6 +76,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	struct GlobalVar {
 		string            label;
 		json              type;
+		json              written;
 		const json*       decl;
 		json              view[2];  // an array or struct as a function sees it: [writable]; else null
 		map<string, bool> funcs;    // permitted top-level function name -> writable
@@ -275,6 +276,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// The type an exported global has wherever it is imported, from its declaration
 	// alone: the initializer gives only an array literal's sizes.
 	json        exportedGlobalType(const json& stmt);
+	// A global's type as written and resolved, which alone keeps its '&' marks.
+	json        globalWrittenType(const json& stmt);
 	void        importGlobals(const json& stmt, PlnSemanticAnalyzer& sub);
 	bool        isLocalVar(const string& name) const override;
 	bool        isOwnedVar(const string& name) const;
@@ -658,10 +661,12 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	bool        isStaticBound(const string& name) const;
 	void        sa_global_decl(const json& stmt);
 	// Declares a global in the current scope and binds it to its label.
-	void        bindGlobal(const string& name, const string& label, const json& type,
+	// `maybe`: whether it may be empty where it is bound.
+	void        bindGlobal(const string& name, const string& label, const json& type, const json& written, bool maybe,
 	                       const optional<ScopeVar>& scopeVar, const json* locNode);
 	// Lets `global` statements name a global bound at the top level.
-	void        registerGlobal(const string& name, const string& label, const json& type, const json* decl);
+	void        registerGlobal(const string& name, const string& label, const json& type, const json& written,
+	                           const json* decl);
 	void        sa_global_permit(const json& stmt);
 	void        declarePermittedGlobals(const string& funcName, const json& funcDef);
 	void        emitInitFunc();

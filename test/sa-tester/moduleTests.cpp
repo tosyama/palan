@@ -857,6 +857,27 @@ TEST(sa, import_global) {
 	}
 }
 
+// What the owner's code did to an imported '@P' global is not seen, so it may be NULL
+// wherever the importer uses it, its interface giving the type its source does.
+TEST(sa, import_global_borrow_maybe_empty) {
+	const string lib = "../test/testdata/sa/lib_sa_global_borrow.pa";
+	const string entry = "../test/testdata/sa/1593_warn_imported_global_borrow.pa";
+	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; compare it "
+		"with NULL or fill it first. [maybe_empty]";
+	for (bool fromInterface : {false, true}) {
+		cleanTestEnv();
+		string libAst = moduleAstPath(lib);
+		ASSERT_EQ(execTestCommand("palan-gen-ast " + lib + " -o " + libAst + " --interface out/lib.pai"), "");
+		if (fromInterface) ASSERT_EQ(execTestCommand("palan-gen-ast out/lib.pai -o " + libAst), "");
+		string entryAst = moduleAstPath(entry);
+		ASSERT_EQ(execTestCommand("palan-gen-ast " + entry + " -o " + entryAst), "");
+		string sa = execTestCommand("palan-sa " + entryAst + " -o out/test.sa.json");
+		for (auto at : {":4:19", ":5:6"})
+			EXPECT_NE(sa.find(at + required), string::npos) << fromInterface << at << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 2) << fromInterface << ": " << sa;
+	}
+}
+
 // Its interface gives an imported global the type its source does.
 TEST(sa, import_global_through_interface) {
 	cleanTestEnv();
