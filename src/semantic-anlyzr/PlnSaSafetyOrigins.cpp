@@ -143,9 +143,23 @@ void PlnSaSafety::reachableTypes(const json& vt, set<string>& out, set<string>& 
 	}
 	if (tk != "struct") return;
 	const string& name = vt["type-name"].get_ref<const string&>();
+	if (!seen.empty()) return structReachable(name, out, seen);
+	// The first struct met reaches all a value of it does, kept as for mayHoldBorrow.
+	syncStructCache();
+	auto c = structReach_.find(name);
+	if (c == structReach_.end()) {
+		set<string> reach;
+		structReachable(name, reach, seen);
+		c = structReach_.emplace(name, move(reach)).first;
+	}
+	out.insert(c->second.begin(), c->second.end());
+}
+
+void PlnSaSafety::structReachable(const string& name, set<string>& out, set<string>& seen) const
+{
 	out.insert("struct " + name);
 	const StructDef* def = q_.findStructDef(name);
-	if (!def || !seen.insert(name).second) return; // LCOV_EXCL_BR_LINE
+	if (!seen.insert(name).second || !def) return; // LCOV_EXCL_BR_LINE
 	for (auto& f : def->fields)
 		if (f.unsupported.empty()) reachableTypes(fieldValueType(f), out, seen);
 }
@@ -204,17 +218,58 @@ json PlnSaSafety::writtenTypeAt(const json& location, const json* place) const
 // A location (`a`, `a.f[i]`) read, or what is below it reached through it.
 void PlnSaSafety::checkPathNotGiven(const json& location, const json* place)
 {
-	if (findingOrigins_ || writtenPath(location) == notUsePath_) return;
-	if (auto p = givenPath(location, false, place))
-		checkNotGiven(p->key, location);
+	if (findingOrigins_) return;
+	checkPathNotGiven(locate(location, place));
+}
+
+void PlnSaSafety::checkPathNotGiven(const Located& at)
+{
+	if ((at.written ? at.written->key : "") == notUsePath_) return;
+	if (at.path) checkNotGiven(at.path->key, at.location);
+}
+
+void PlnSaSafety::checkLocation(const json& location, const json* place, bool filled, const json* freedType, bool whole)
+{
+	if (findingOrigins_) return;
+	Located at = locate(location, place);
+	checkPathNotGiven(at);
+	if (filled) checkHolderFilled(at);
+	if (freedType) checkNotFreed(at, *freedType, whole);
+}
+
+// givenPath's two paths of a location, and the storage below a borrow that
+// tells the second.
+PlnSaSafety::Located PlnSaSafety::locate(const json& location, const json* place)
+{
+	Located at{location, place};
+	at.written = givenPath(location, true, place);
+	if (!at.written) return at;
+	at.path = at.written;
+	if (isPartExpr(location)) {
+		at.storages = storageOriginsAt(location, place);
+		if (optional<string> storage = exactStorage(at.storages)) at.path->key = *storage;
+	}
+	return at;
 }
 
 // A location's path as written, which names the location however it is
 // reached; empty for one not in a local variable.
-string PlnSaSafety::writtenPath(const json& location)
+string PlnSaSafety::writtenPath(const json& location, const json* place)
 {
-	optional<GivenPath> p = location.is_object() ? givenPath(location, true) : nullopt;
+	optional<GivenPath> p = location.is_object() ? givenPath(location, true, place) : nullopt;
 	return p ? p->key : "";
+}
+
+optional<PlnSaSafety::GivenPath> PlnSaSafety::placePath(const json& place, size_t levels)
+{
+	const json& root = place[0];
+	auto n = root.find("name");
+	if (n == root.end()) return nullopt;
+	const string& name = n->get_ref<const string&>();
+	if (!q_.findVar(name) || (q_.isGlobalName(name) && !given_.globals.count(name))) return nullopt; // LCOV_EXCL_BR_LINE
+	GivenPath at{name, place[levels - 1]["shown"].get<string>()};
+	for (size_t i = 1; i < levels; i++) at.key += GivenStepSep + place[i]["step"].get_ref<const string&>();
+	return at;
 }
 
 // The path of a location in a local variable; none for any other. Reached
@@ -224,14 +279,10 @@ string PlnSaSafety::writtenPath(const json& location)
 optional<PlnSaSafety::GivenPath> PlnSaSafety::givenPath(const json& location, bool asStorage, const json* place)
 {
 	if (place && place->size() == partDepth(location) + 1) {
-		const json& root = (*place)[0];
-		if (!root.contains("name")) return nullopt;
-		const string& name = root["name"].get_ref<const string&>();
-		if (!q_.findVar(name) || (q_.isGlobalName(name) && !given_.globals.count(name))) return nullopt; // LCOV_EXCL_BR_LINE
-		GivenPath at{name, place->back()["shown"].get<string>()};
-		for (size_t i = 1; i < place->size(); i++) at.key += GivenStepSep + (*place)[i]["step"].get<string>();
+		optional<GivenPath> at = placePath(*place, place->size());
+		if (!at) return nullopt;
 		if (!asStorage && place->size() > 1)
-			if (optional<string> storage = exactStorage(storageOriginsAt(location, place))) at.key = *storage;
+			if (optional<string> storage = exactStorage(storageOriginsAt(location, place))) at->key = *storage;
 		return at;
 	}
 	string et = location.value("expr-type", "");
@@ -291,25 +342,47 @@ void PlnSaSafety::noteGivenThrough(GivenEvent::Kind kind, const set<Origin>& ori
 
 // Whether a value of the type may hold a borrow: is one, or owns a struct or
 // array that may.
+void PlnSaSafety::syncStructCache() const
+{
+	if (structCacheVersion_ == q_.structDefsVersion()) return;
+	structHolds_.clear();
+	structReach_.clear();
+	structCacheVersion_ = q_.structDefsVersion();
+}
+
 bool PlnSaSafety::mayHoldBorrow(const json& vt) const
 {
+	syncStructCache();
 	set<string> seen;
-	function<bool(const json&)> holds = [&](const json& t) {
-		// A dictionary's level is not a pointer but holds its values below.
-		if (t.value("type-kind", "") != "pntr") return t.contains("base-type") && holds(t["base-type"]);
-		if (t.contains("mutable")) return true;
-		const json& base = t.value("base-type", json::object());
-		if (base.value("type-kind", "") == "struct") {
-			const string& name = base["type-name"].get_ref<const string&>();
-			const StructDef* def = q_.findStructDef(name);
-			if (!def || !seen.insert(name).second) return false;
-			for (auto& f : def->fields)
-				if (f.unsupported.empty() && f.typeKind != "prim" && holds(fieldValueType(f))) return true;
-			return false;
+	return mayHoldBorrowIn(vt, seen);
+}
+
+bool PlnSaSafety::mayHoldBorrowIn(const json& t, set<string>& seen) const
+{
+	auto base = t.find("base-type");
+	// A dictionary's level is not a pointer but holds its values below.
+	if (!isKind(t, "pntr")) return base != t.end() && mayHoldBorrowIn(*base, seen);
+	if (t.contains("mutable")) return true;
+	if (base == t.end()) return false;
+	if (isKind(*base, "struct")) return structMayHoldBorrow((*base)["type-name"].get_ref<const string&>(), seen);
+	return mayHoldBorrowIn(*base, seen);
+}
+
+// A struct met again below itself adds nothing, so only the answer for one
+// met first is whole, and kept.
+bool PlnSaSafety::structMayHoldBorrow(const string& name, set<string>& seen) const
+{
+	if (auto c = structHolds_.find(name); c != structHolds_.end()) return c->second;
+	const StructDef* def = q_.findStructDef(name);
+	if (!seen.insert(name).second || !def) return false;
+	bool first = seen.size() == 1, holds = false;
+	for (auto& f : def->fields)
+		if (f.unsupported.empty() && f.typeKind != "prim" && mayHoldBorrowIn(fieldValueType(f), seen)) {
+			holds = true;
+			break;
 		}
-		return holds(base);
-	};
-	return holds(vt);
+	if (first) structHolds_[name] = holds;
+	return holds;
 }
 
 // What the borrows a call's result holds may point into, or that it is a
@@ -505,9 +578,13 @@ set<PlnSaSafety::Origin> PlnSaSafety::storageOrigins(const json& location, const
 	// Below a borrow, the steps after it go below where it points, so a
 	// borrow of an element is told from one of the whole. `p[0]` of a borrow
 	// of a struct or a primitive is what it points to.
+	size_t depth = partDepth(location);
+	BOOST_ASSERT(place.size() >= depth);
+	bool ownPlace = place.size() == depth + 1;
 	auto throughBorrow = [&](const json& borrow, size_t level) {
 		set<Origin> origins = valueOrigins(borrow, false, place);
-		optional<GivenPath> to = givenPath(location, true), from = givenPath(borrow, true);
+		optional<GivenPath> to = ownPlace ? placePath(place, place.size()) : givenPath(location, true);
+		optional<GivenPath> from = placePath(place, level + 1);
 		if (!to || !from || !isBelowPath(to->key, from->key)) return origins;
 		string steps = to->key.substr(from->key.size());
 		string pointee = place[level]["type"].value("base-type", json::object()).value("type-kind", "");
@@ -523,8 +600,6 @@ set<PlnSaSafety::Origin> PlnSaSafety::storageOrigins(const json& location, const
 		return below;
 	};
 	const json* at = &location;
-	size_t depth = partDepth(location);
-	BOOST_ASSERT(place.size() >= depth);
 	for (size_t level = depth; at->value("expr-type", "") != "id";) {
 		if (!isPartExpr(*at)) return originsOf(*at, nullptr);
 		at = &partOwner(*at);
@@ -537,7 +612,7 @@ set<PlnSaSafety::Origin> PlnSaSafety::storageOrigins(const json& location, const
 	if (!vt || q_.isGlobalName(name)) return {{K::Global}}; // LCOV_EXCL_BR_LINE
 	// isLocalVar leaves out the parameters; an owned one is the function's too.
 	if (!q_.isLocalVar(name) && !isOwnedBlock(*vt)) return {{K::Param, paramStorage(name)}}; // LCOV_EXCL_BR_LINE
-	optional<GivenPath> p = givenPath(location, true);
+	optional<GivenPath> p = ownPlace ? placePath(place, place.size()) : givenPath(location, true);
 	return {{K::Own, p ? p->key : name}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
@@ -572,7 +647,7 @@ set<PlnSaSafety::Origin> PlnSaSafety::valueOrigins(const json& location, bool co
 		const json& vt = place[--level]["type"];
 		if (!isOwnedBlock(vt) || vt.contains("mutable")) return {{K::Unknown}}; // LCOV_EXCL_BR_LINE
 	}
-	optional<GivenPath> p = givenPath(location, true);
+	optional<GivenPath> p = place.size() == depth + 1 ? placePath(place, place.size()) : givenPath(location, true);
 	if (!p) return {{K::Unknown}}; // LCOV_EXCL_BR_LINE
 	return originsAt(p->key);
 } // LCOV_EXCL_BR_LINE
@@ -748,14 +823,22 @@ bool PlnSaSafety::holdsTempBorrow(const json& sa)
 void PlnSaSafety::checkNotFreed(const json& location, const json& vt, bool whole, const json* place)
 {
 	if (!given_.flow.reachable || findingOrigins_) return;
+	if (!isBorrowValue(vt) && !(whole && mayHoldBorrow(vt))) return;
+	checkNotFreed(locate(location, place), vt, whole);
+}
+
+void PlnSaSafety::checkNotFreed(const Located& at, const json& vt, bool whole)
+{
+	if (!given_.flow.reachable || findingOrigins_) return;
 	bool borrow = isBorrowValue(vt);
 	if (!borrow && !(whole && mayHoldBorrow(vt))) return;
-	optional<GivenPath> p = givenPath(location, true);
+	const json& location = at.location;
+	const optional<GivenPath>& p = at.written;
 	if (!p || p->key == notUsePath_) return;
 	whole = whole && p->key != throughPath_;
 	if (!borrow && !whole) return;
 	set<string> allowed = allowedWarnings();
-	vector<pair<string, bool>> through = storagePathsOf(location, p->key, place);
+	vector<pair<string, bool>> through = storagePathsIn(at.storages, p->key);
 	set<Origin> origins = originsThrough(given_.flow, p->key, through, whole);
 	judgeFreed(origins, p->shown, location, allowed);
 	int since = originsSetAt(given_.flow, p->key, whole);
@@ -775,9 +858,13 @@ void PlnSaSafety::checkNotFreed(const json& location, const json& vt, bool whole
 // one the borrow points into, or else each candidate, marked as maybe.
 vector<pair<string, bool>> PlnSaSafety::storagePathsOf(const json& location, const string& key, const json* place)
 {
+	if (location.value("expr-type", "") == "id") return {};
+	return storagePathsIn(storageOriginsAt(location, place), key);
+}
+
+vector<pair<string, bool>> PlnSaSafety::storagePathsIn(const set<Origin>& storages, const string& key)
+{
 	vector<pair<string, bool>> paths;
-	if (location.value("expr-type", "") == "id") return paths;
-	set<Origin> storages = storageOriginsAt(location, place);
 	bool exact = exactStorage(storages).has_value();
 	for (auto& o : storages)
 		if ((o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param) && !o.path.empty() && o.path != key) // LCOV_EXCL_BR_LINE

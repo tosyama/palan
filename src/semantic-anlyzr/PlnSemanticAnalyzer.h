@@ -138,6 +138,12 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	int pendingAliases_ = 0;
 	// Registered struct type definitions
 	map<string, StructDef> structDefs_;
+	size_t structDefsVersion_ = 0;
+	void setStructDef(const string& name, StructDef def)
+	{
+		structDefs_[name] = move(def);
+		structDefsVersion_++;
+	}
 	// C struct tag -> the typedef name messages call it by (from c2ast).
 	map<string, string>    cStructDisplayNames_;
 	set<string>            elemShapeKeys_;    // the same for element alloc-shapes
@@ -379,6 +385,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void emitVariantMakers();
 	const json* globalType(const string& name) const override;
 	const StructDef* findStructDef(const string& name) const override;
+	size_t structDefsVersion() const override { return structDefsVersion_; }
 	bool returnsGuaranteed(const string& name) const override;
 
 	// PlnSaStmt.cpp: statements, blocks, functions, returns

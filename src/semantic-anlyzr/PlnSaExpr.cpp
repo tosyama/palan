@@ -72,8 +72,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 	const FieldLayout* it = &findFieldOrExit(base.structName, fn, obj, forWrite);
 	checkVariant(base, *it);
 	extendPlace(base.place, obj, fieldValueType(*it));
-	safety_.checkPathNotGiven(obj, &base.place);
-	if (it->typeKind == "raw-ptr") safety_.checkNotFreed(obj, it->type, false, &base.place);
+	safety_.checkLocation(obj, &base.place, false, it->typeKind == "raw-ptr" ? &it->type : nullptr);
 	if (it->typeKind == "prim" || it->typeKind == "embed-varr" || (it->typeKind == "owned" && !isStructPntr(it->type))) {
 		cerr << locPrefix(obj) << PlnSaMessage::getMessage(E_FieldAccessOnNonStruct) << endl;
 		exit(1);
@@ -596,8 +595,7 @@ json PlnSemanticAnalyzer::sa_expr_addr_of(const json& expr)
 		const FieldLayout& fld = findFieldOrExit(chain.structName, fn, obj, isMutable);
 		checkVariant(chain, fld);
 		extendPlace(chain.place, obj, fieldValueType(fld));
-		safety_.checkPathNotGiven(obj, &chain.place);
-		safety_.checkHolderFilled(obj, &chain.place);
+		safety_.checkLocation(obj, &chain.place, true);
 		if (fld.bitWidth) {
 			cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_AddrOfBitField, fn) << endl;
 			exit(1);
@@ -641,8 +639,7 @@ json PlnSemanticAnalyzer::sa_expr_addr_of(const json& expr)
 	if (obj_type == "arr-index") {
 		json sa_idx = sa_expr_arr_index(obj, isMutable);
 		json place = takePlace(sa_idx, obj);
-		safety_.checkPathNotGiven(obj, &place);
-		safety_.checkHolderFilled(obj, &place);
+		safety_.checkLocation(obj, &place, true);
 		requireOwnedBase(sa_idx, obj);
 		// A struct or `[+]T` element or a row is already a pointer to its storage,
 		// so '@' only marks it as a borrow, as for a whole array variable. Any other
@@ -1325,16 +1322,12 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		json enumerator = resolveEnumerator(expr);
 		if (!enumerator.is_null()) return enumerator;
 		json field = sa_expr_field_access(expr, /*forWrite=*/false);
-		safety_.checkPathNotGiven(expr, &field["_place"]);
-		safety_.checkHolderFilled(expr, &field["_place"]);
-		safety_.checkNotFreed(expr, field["value-type"], true, &field["_place"]);
+		safety_.checkLocation(expr, &field["_place"], true, &field["value-type"], true);
 		return field;
 
 	} else if (expr_type == "arr-index") {
 		json elem = sa_expr_arr_index(expr);
-		safety_.checkPathNotGiven(expr, &elem["_place"]);
-		safety_.checkHolderFilled(expr, &elem["_place"]);
-		safety_.checkNotFreed(expr, elem["value-type"], true, &elem["_place"]);
+		safety_.checkLocation(expr, &elem["_place"], true, &elem["value-type"], true);
 		return elem;
 	}
 	return sa_expr;

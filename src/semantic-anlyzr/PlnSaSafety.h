@@ -32,6 +32,8 @@ public:
 	// A global's type as declared, else as the function sees it; null for no variable.
 	virtual const json* globalType(const string& name) const = 0;
 	virtual const StructDef* findStructDef(const string& name) const = 0;
+	// Changes whenever a struct is defined or redefined.
+	virtual size_t structDefsVersion() const = 0;
 	// Whether every function a call by the name may mean returns a value marked '&'.
 	virtual bool returnsGuaranteed(const string& name) const = 0;
 	// A location's place: a level for the location and for each location above
@@ -251,6 +253,10 @@ public:
 	// A location's check given `place` (as storageOrigins takes it) has the types it
 	// needs already; without it, the analysis is asked for them.
 	void        checkPathNotGiven(const json& location, const json* place = nullptr);
+	// A location read: checkPathNotGiven, with `filled` checkHolderFilled, and with
+	// `freedType` checkNotFreed, sharing what they find of it.
+	void        checkLocation(const json& location, const json* place, bool filled, const json* freedType = nullptr,
+	                          bool whole = false);
 	bool        valueMayBeEmpty(const json& value, const json* place = nullptr);
 	void        checkGuaranteedGiven(const json& written, const json& value, const json& locNode, const json* place = nullptr);
 	void        noteBorrowRebound(const json& target, const json& value, const json& locNode,
@@ -306,6 +312,25 @@ private:
 	string throughPath_;  // the path being analyzed is only reached through, to an element of it
 	// Origins are being found: what that analyzes again was used already.
 	bool findingOrigins_ = false;
+	// A location and what its checks share: its path as written, its path, and
+	// the storage it is in when it is a part.
+	struct Located {
+		const json& location;
+		const json* place;
+		optional<GivenPath> written, path;
+		set<Origin> storages;
+	};
+	Located     locate(const json& location, const json* place);
+	void        checkPathNotGiven(const Located& at);
+	void        checkHolderFilled(const Located& at);
+	void        checkNotFreed(const Located& at, const json& vt, bool whole);
+	vector<pair<string, bool>> storagePathsIn(const set<Origin>& storages, const string& key);
+	// By struct: whether it may hold a borrow, and the types it reaches, while
+	// no struct is defined again (structDefsVersion).
+	mutable map<string, bool> structHolds_;
+	mutable map<string, set<string>> structReach_;
+	mutable size_t structCacheVersion_ = 0;
+	void        syncStructCache() const;
 	// What the statement gives away from locations, by their storages, which
 	// a store keeps under its target.
 	vector<set<Origin>> givenSources_;
@@ -326,6 +351,9 @@ private:
 	static vector<string> storagePaths(const set<Origin>& storages);
 	void        borrowSlots(const json& vt, const string& at, vector<pair<string, json>>& out, set<string>& open) const;
 	void        reachableTypes(const json& vt, set<string>& out, set<string>& seen) const;
+	void        structReachable(const string& name, set<string>& out, set<string>& seen) const;
+	bool        mayHoldBorrowIn(const json& t, set<string>& seen) const;
+	bool        structMayHoldBorrow(const string& name, set<string>& seen) const;
 	void        addOrigins(const string& path, const set<Origin>& origins);
 	const GivenState* givenAtOrBelow(const string& path) const;
 	int         givenSince(const string& path, bool below) const;
@@ -342,7 +370,9 @@ private:
 	set<Origin> storageOrigins(const json& location, const json& place);
 	set<Origin> containerOrigins(const json& location, const json& vt, const json& place);
 	json        placeOf(const json& location);
-	string      writtenPath(const json& location);
+	string      writtenPath(const json& location, const json* place = nullptr);
+	// The path as written of the location a place's first `levels` levels name.
+	optional<GivenPath> placePath(const json& place, size_t levels);
 	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
 	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
 	                                  bool below);

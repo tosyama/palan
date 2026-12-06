@@ -116,11 +116,15 @@ int PlnSaSafety::givenSince(const string& path, bool below) const
 void PlnSaSafety::checkHolderFilled(const json& location, const json* place)
 {
 	if (findingOrigins_) return;
-	string written = writtenPath(location);
+	checkHolderFilled(locate(location, place));
+}
+
+void PlnSaSafety::checkHolderFilled(const Located& at)
+{
+	if (!at.written) return;
+	const string& written = at.written->key;
 	if (written.empty() || written == notUsePath_ || written == throughPath_) return;
-	optional<GivenPath> p = givenPath(location, false, place);
-	if (!p) return;
-	checkSeenFilled(p->key, location);
+	checkSeenFilled(at.path->key, at.location);
 }
 
 void PlnSaSafety::checkSeenFilled(const string& path, const json& locNode)
@@ -658,16 +662,21 @@ void PlnSaSafety::leaveLoop()
 	mergeGivenFlow(loop.back, given_.flow);
 	GivenFlow lastBack = loop.back;
 	for (auto& name : loop.steps) noteVarWritten(loop.back, name);
-	auto backFor = [&](const string& path) {
-		GivenFlow f = forgetEarlierIterations(lastBack, path, loop.forIndex);
-		for (auto& name : loop.steps) noteVarWritten(f, name);
-		return f;
+	// Only a path naming the 'for' index forgets anything, so the others share one flow.
+	string bareIndex = loop.forIndex.empty() ? ""
+	                 : "[=" + json{{"expr-type","id"},{"name",loop.forIndex}}.dump() + "]"; // LCOV_EXCL_BR_LINE
+	optional<GivenFlow> forgotten;
+	auto backFor = [&](const string& path) -> const GivenFlow& {
+		if (bareIndex.empty() || path.find(bareIndex) == string::npos) return loop.back;
+		forgotten = forgetEarlierIterations(lastBack, path, loop.forIndex);
+		for (auto& name : loop.steps) noteVarWritten(*forgotten, name);
+		return *forgotten;
 	};
 	// A body usually lets what holds an emptied value be seen before it gives
 	// that value again, so the earlier error is reported.
 	for (auto& [path, use] : loop.exposedWhole) {
 		if (!loop.back.reachable) break;
-		GivenFlow back = backFor(path);
+		const GivenFlow& back = backFor(path);
 		if (auto st = metGiven(back.paths, path, true, true)) {
 			cerr << q_.locPrefix(use.loc) << PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown) << endl;
 			exit(1);
@@ -686,7 +695,7 @@ void PlnSaSafety::leaveLoop()
 				exit(1);
 			}
 		}
-		GivenFlow back = backFor(path);
+		const GivenFlow& back = backFor(path);
 		if (auto st = metGiven(back.paths, path, false, true)) {
 			cerr << q_.locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown) << endl;
 			exit(1);

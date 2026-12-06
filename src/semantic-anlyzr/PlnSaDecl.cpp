@@ -1324,7 +1324,7 @@ json PlnSemanticAnalyzer::sa_struct_def(const json& stmt)
 		for (auto& fl : def.fields)
 			if (fl.name == f["name"].get<string>()) fl.access = f["access"].get<string>();
 	}
-	structDefs_[name] = move(def);
+	setStructDef(name, move(def));
 	return json::array();
 } // LCOV_EXCL_BR_LINE
 
@@ -1381,7 +1381,7 @@ json PlnSemanticAnalyzer::sa_union_def(const json& stmt)
 	def.hasInits = true;
 	def.isComplete = true;
 	if (copyFuncStructs_.count(&stmt)) def.copyFunc = copyFuncSymbol(name);
-	structDefs_[name] = move(def);
+	setStructDef(name, move(def));
 	return json::array();
 } // LCOV_EXCL_BR_LINE
 
@@ -1474,7 +1474,7 @@ void PlnSemanticAnalyzer::registerCStruct(const json& cincludeStmt, const json& 
 			def.name             = name;
 			def.isUnion          = s.value("union", false);
 			def.incompleteReason = "forward-declared";
-			structDefs_[name] = def;
+			setStructDef(name, def);
 		}
 		return;
 	}
@@ -1494,7 +1494,7 @@ void PlnSemanticAnalyzer::registerCStruct(const json& cincludeStmt, const json& 
 			def.name             = name;
 			def.isUnion          = s.value("union", false);
 			def.incompleteReason = "unsupported-field";
-			structDefs_[name] = def;
+			setStructDef(name, def);
 			return;
 		}
 		json field = {{"var-type", vt}}; // LCOV_EXCL_BR_LINE
@@ -1506,8 +1506,8 @@ void PlnSemanticAnalyzer::registerCStruct(const json& cincludeStmt, const json& 
 			if (f.contains(key)) field[key] = f[key];
 		fields.push_back(field);
 	}
-	structDefs_[name] = buildStructDef(name, fields, cincludeStmt,
-	                                   s.value("union", false), s.value("packed", false), s.value("aligned", 1));
+	setStructDef(name, buildStructDef(name, fields, cincludeStmt,
+	                                   s.value("union", false), s.value("packed", false), s.value("aligned", 1)));
 } // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::sa_type_alias(const json& stmt)
@@ -1544,7 +1544,7 @@ json PlnSemanticAnalyzer::sa_opaque_def(const json& stmt)
 		def.contents = move(resolved);
 		def.contentsOwned = move(owned);
 	}
-	structDefs_[name] = move(def);
+	setStructDef(name, move(def));
 	return json::array();
 } // LCOV_EXCL_BR_LINE
 
@@ -1898,10 +1898,10 @@ void PlnSemanticAnalyzer::adoptStruct(PlnSemanticAnalyzer& sub, const string& na
 		// A C struct, global as in C: first complete definition wins, as for a cinclude.
 		auto it = structDefs_.find(name);
 		adopted = it == structDefs_.end() || (!it->second.isComplete && def.isComplete);
-		if (adopted) structDefs_[name] = def;
+		if (adopted) setStructDef(name, def);
 	} else {
 		adopted = claimTypeName(name, origin->second);
-		if (adopted) structDefs_[name] = def;
+		if (adopted) setStructDef(name, def);
 		if (!written.empty() && alias.empty())
 			bindImportedTypeName(locNode, written, {{"type-kind", "prim"}, {"type-name", name}}); // LCOV_EXCL_BR_LINE
 		if (!written.empty()) setTypeNameable(written, alias.empty(), alias);

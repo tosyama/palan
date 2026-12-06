@@ -168,6 +168,12 @@ enum class PtrPermission { Ok, Upgrade, InnerNarrowing, FuncSigMismatch };
 // an owner or an array's shape.
 inline bool funcSigPermissionOk(const json& from, const json& to);
 inline bool isOwnedBlock(const json& vt);
+// Whether a type's kind is `kind`, without making a string of it.
+inline bool isKind(const json& t, const char* kind)
+{
+	auto k = t.find("type-kind");
+	return k != t.end() && k->is_string() && k->get_ref<const string&>() == kind;
+}
 inline bool sigShapeOk(const json& from, const json& to);
 
 inline PtrPermission ptrPermission(const json& from, const json& to)
