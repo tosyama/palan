@@ -30,18 +30,3 @@ Following it needs a C function's declaration to say what it keeps, which a C he
 ## 3. A Borrow of a Sized Array as an Element or Pointee
 
 **Summary:** `[2]@[3]int32`, `[+]@[3]int32` and `@@[3]int32` are compile errors, while `@[]T`, `@[+]T` and `@[""]T` can be an element or what a pointer points to. palan-sa types a row of a borrowed array (`@[2][3]T`) and a borrow held as an element (`@[2]@[3]T`) the same way, so it would copy the contents where the element should be bound again, and replace the element's own permission by the outer borrow's. Supporting it needs the two told apart in the type, and every place that takes a level of an array for owned rows to be revisited.
-
----
-
-## 5. A Read at an Index Known Only at Run Time Does Not See the Elements' Borrows
-
-**Summary:** palan-sa follows a borrow stored at a constant index (`@x -> b[0]`) by that element's path. A read at an index known only at run time (`b[i]`), or a `for` over the array, reads any element, but sees only what holds for the array as a whole, so reading a borrow whose storage was freed is not detected:
-
-```
-[2]@P b; int64 i = 0;
-{ P x; @x -> b[0]; }
-@P q = b[i];                         // may be b[0], pointing into freed x; not detected
-for copy r in @b { int64 n = r.x; }  // not detected either
-```
-
-Detecting it needs such a read to take the records of the elements below as candidates, as a store at such an index adds to them.

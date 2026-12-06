@@ -568,9 +568,11 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 		}
 		// The name stays declared so the body can't declare it again.
 		declareVar(elem["name"], {{"type-kind","pntr"},{"mutable",mut},{"base-type",move(declType)}});
-		aliasName(astBody, elem["name"], {{"expr-type","arr-index"},{"array",id(view)},{"index",id(idx)}});
+		aliasName(astBody, elem["name"], {{"expr-type","arr-index"},{"array",id(view)},{"index",id(idx)},
+		                                  {"shown",elem["name"]}});
 	} else {
-		json init = {{"expr-type","arr-index"},{"array",id(arr)},{"index",id(idx)},{"loc",elem["loc"]}};
+		json init = {{"expr-type","arr-index"},{"array",id(arr)},{"index",id(idx)},{"loc",elem["loc"]},
+		             {"shown",elem["name"]}};
 		heads.push_back(varDecl(elem["name"], declType, move(init), elem["loc"]));
 	}
 
@@ -798,7 +800,8 @@ json PlnSemanticAnalyzer::sa_for_struct(const json& stmt, const json& rangeVT, j
 	// A borrowed array is the element as it is; any other borrow is read
 	// and written through `[0]`.
 	json through = isArrLevel(eType) ? id(e)
-	             : json{{"expr-type","arr-index"},{"array",id(e)},{"index",{{"expr-type","lit-int"},{"value","0"},{"loc",loc}}}};
+	             : json{{"expr-type","arr-index"},{"array",id(e)},{"index",{{"expr-type","lit-int"},{"value","0"},{"loc",loc}}},
+	                    {"shown",elem["name"]}};
 	json astBody = stmt["body"];
 	if (elem["borrow"]) {
 		declareVar(elem["name"], recvType);

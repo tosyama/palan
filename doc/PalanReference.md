@@ -3173,7 +3173,8 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
   points to them, so changing the array ends them; changing one element does not.
 - A path that may or may not end the storage is a warning, `maybe_freed`: it ended on only some
   paths; a call was given `@!v` of storage that can move (the call may change it); `x -> d[k]`
-  (the key may be there already); a borrow a call returns (below).
+  (the key may be there already); an element read at an index known only at run time (`b[i]`, a
+  `for`), which may be any of them; a borrow a call returns (below).
 - A borrow, or a struct holding one, that a call returns may point into any argument given as a
   borrow, or where a borrow it holds of the type returned points (`first(@a)` returning `a[0]`),
   so using it after one of those ends is `maybe_freed`. A function that returns a

@@ -1222,6 +1222,11 @@ TEST(sa, maybe_freed_warning)
 		{"1580_thru_writable_maybe_freed.pa", {warning(":8:11", "h.p", "x"), warning(":8:19", "g.p", "x")}},
 		{"1574_push_borrow_maybe_freed.pa", {warning(":5:11", "v[0]", "x"), warning(":5:20", "w[0]", "x"),
 		                                     warning(":5:29", "s.vs[0]", "x"), warning(":5:41", "a[0][0]", "x")}},
+		// A read at an index known only at run time may be any element.
+		{"1596_index_read_maybe_freed.pa", {warning(":4:8", "b[i]", "x")}},
+		{"1597_for_copy_maybe_freed.pa", {warning(":4:5", "r", "x")}},
+		{"1598_for_borrow_maybe_freed.pa", {warning(":5:11", "b", "x"), warning(":5:25", "r", "x")}},
+		{"1599_index_read_in_loop_maybe_freed.pa", {warning(":5:12", "b[i]", "x")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1232,9 +1237,11 @@ TEST(sa, maybe_freed_warning)
 		for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << file << ": " << sa;
 		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), (long)expected.size()) << file << ": " << sa;
 	}
-	cleanTestEnv();
-	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/398_freed_not_used.pa -o out/test.ast.json"), "");
-	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+	for (const char* file : {"398_freed_not_used.pa", "1600_index_read_not_freed.pa"}) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(string("palan-gen-ast ../test/testdata/sa/") + file + " -o out/test.ast.json"), "");
+		EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "") << file;
+	}
 }
 
 TEST(sa_error, use_after_changed)

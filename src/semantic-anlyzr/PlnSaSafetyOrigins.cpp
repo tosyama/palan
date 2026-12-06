@@ -211,6 +211,7 @@ optional<PlnSaSafety::GivenPath> PlnSaSafety::givenPath(const json& location, bo
 		string step = givenIndexStep(location["index"], shown);
 		at = {p->key + GivenStepSep + step, p->shown + "[" + shown + "]"}; // LCOV_EXCL_BR_LINE
 	} // LCOV_EXCL_BR_LINE
+	if (location.contains("shown")) at.shown = location["shown"].get<string>();
 	if (!asStorage)
 		if (optional<string> storage = exactStorage(storageOrigins(location))) at.key = *storage;
 	return at;
@@ -515,26 +516,42 @@ set<PlnSaSafety::Origin> PlnSaSafety::originsAt(const string& path) const
 }
 
 // The records holding for the path: its own, those above it, and with `below`,
-// those below it, each visited once.
+// those below it, each visited once; then, as candidates, those of an element
+// an index known only at run time may also name (`b[0]` for `b[i]`).
 template <class Records, class Visit>
 static void visitOriginRecords(const Records& records, const string& path, bool below, Visit visit)
 {
 	vector<string> steps = givenSteps(path);
 	for (size_t n = 1; n <= steps.size(); n++) {
 		auto r = records.find(joinGivenSteps(vector<string>(steps.begin(), steps.begin() + n)));
-		if (r != records.end()) visit(*r);
+		if (r != records.end()) visit(*r, false);
 	}
 	if (below)
 		for (auto r = records.upper_bound(path); r != records.end() && r->first.compare(0, path.size(), path) == 0; ++r)
-			if (isBelowPath(r->first, path)) visit(*r);
+			if (isBelowPath(r->first, path)) visit(*r, false);
+	for (auto r = records.lower_bound(steps[0]); r != records.end() && r->first.compare(0, steps[0].size(), steps[0]) == 0; ++r) {
+		vector<string> at = givenSteps(r->first);
+		if (at[0] != steps[0] || (at.size() > steps.size() && !below)) continue;
+		size_t common = min(at.size(), steps.size());
+		if (equal(at.begin() + 1, at.begin() + common, steps.begin() + 1)) continue;
+		if (equal(at.begin() + 1, at.begin() + common, steps.begin() + 1, mayBeSameStep)) visit(*r, true);
+	}
 }
 
 set<PlnSaSafety::Origin> PlnSaSafety::originsIn(const GivenFlow& flow, const string& path, bool below)
 {
 	set<Origin> found;
-	visitOriginRecords(flow.origins, path, below, [&](auto& r) {
-		if (isBelowPath(r.first, path)) found.insert(r.second.begin(), r.second.end());
-		else found = r.second;
+	visitOriginRecords(flow.origins, path, below, [&](auto& r, bool candidate) {
+		if (candidate) {
+			for (Origin o : r.second) {
+				o.maybe = true;
+				found.insert(move(o));
+			}
+		} else if (isBelowPath(r.first, path)) {
+			found.insert(r.second.begin(), r.second.end());
+		} else {
+			found = r.second;
+		}
 	});
 	return found;
 }
@@ -544,7 +561,7 @@ set<PlnSaSafety::Origin> PlnSaSafety::originsIn(const GivenFlow& flow, const str
 int PlnSaSafety::originsSetAt(const GivenFlow& flow, const string& path, bool below)
 {
 	int since = 0;
-	visitOriginRecords(flow.originsSince, path, below, [&](auto& r) { since = max(since, r.second); });
+	visitOriginRecords(flow.originsSince, path, below, [&](auto& r, bool) { since = max(since, r.second); });
 	return since;
 }
 
