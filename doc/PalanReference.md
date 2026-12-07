@@ -2917,7 +2917,8 @@ json j = [1, true, {"k": []}];   // json([json(1), json(true), json({"k": json([
   error.
 - An array or dictionary literal converts only to a union: for a struct it gives the fields. Its
   elements convert by the parameter's type, so nested literals convert too. With no function to
-  convert it, it is a compile error.
+  convert it, it is a compile error. A dictionary literal naming a variant (`{i: 5}`) is not
+  converted: it makes that variant, as described in [Tagged Unions](#tagged-unions).
 - The functions are those of the name visible at the literal, including those of a module
   imported with an alias (`import "names.pa" as N;` converts for `N.name`). Among those callable
   with the literal alone, one is chosen as for an [overloaded](#overloading) call: `big(int64)` for
@@ -3024,6 +3025,10 @@ contain itself through a `[+]T` or `[""]T` as a struct may.
 - **`json.i(5)`** is a value holding a variant, its argument given as to a `T` parameter;
   `json.Null` is the value of a variant without contents. Literals, arrays and dictionaries too,
   [convert](#conversion-from-a-literal) by functions named like the union.
+- **`{i: 5}`**, a struct literal naming one variant, is `json.i(5)` wherever a struct literal may
+  be written: `json j = {i: 5};`, `{s: "x"} -> j;`, an argument, a field or an element. The name is
+  the variant's even where a string constant has it too; `{"i": 5}` is a dictionary. Naming two
+  variants, or one without contents (`{Null: 0}`), is a compile error.
 - Copying, `->`, `->>` and release work as for a struct, on the variant held. `func ->` may be
   defined as for a struct; comparisons are not generated.
 - **Layout**: a `uint32` tag (the variant's index in declaration order), then the contents of every

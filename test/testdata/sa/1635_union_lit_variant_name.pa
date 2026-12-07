@@ -1,0 +1,6 @@
+type U union { Null; int64 i; [""]U members; };
+func U(int64 v) -> U { return U.i(v); }
+func U([""]U v) -> U { return U.members(v>>); }
+const i = "k";
+U a = {i: 3};
+U b = {"i": 3};

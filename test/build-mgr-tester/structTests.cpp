@@ -1495,6 +1495,12 @@ TEST(build_mgr, field_init_values_mtrace) {
 	expectMtraceRun("435_field_init_values_mtrace", r + r + r + "3 3 7 1 5\n2 9 3\n3 3 9 1 8\n", 103);
 }
 
+// A struct literal naming a variant makes the union, wherever a literal is taken
+// for one: a declaration, '->', a borrowed argument, a field, an element, a return.
+TEST(build_mgr, union_struct_lit_mtrace) {
+	expectMtraceRun("493_union_struct_lit_mtrace", "s i s s s s \n", 30);
+}
+
 // A union lives as a struct does, its first variant when declared.
 TEST(build_mgr, union_mtrace) {
 	expectMtraceRun("472_union_mtrace", "1\ncopy C\n16 16 56 24 1\n", 60);

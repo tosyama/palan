@@ -300,6 +300,7 @@ enum PlnSaMessageCode {
 	E_CFreesOwner,	// arg1: C function name, arg2: the owner given, quoted
 	E_CFreesPalanStorage,	// arg1: C function name, arg2: the argument, quoted or described, arg3: the variable, or "" for a temporary
 	W_MaybeNotC,	// arg1: C function name, arg2: the argument, quoted or described
+	E_UnionLitOneVariant,	// arg1: union name
 };
 
 class PlnSaMessage

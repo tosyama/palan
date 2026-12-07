@@ -1998,21 +1998,27 @@ json PlnSemanticAnalyzer::variantValue(const json& expr, bool isCall)
 	string written;
 	const StructDef* def = unionNamed(expr["object"], written);
 	if (!def) return json();
-	string variant = expr[isCall ? "method" : "field"].get<string>();
+	return variantCall(*def, expr[isCall ? "method" : "field"].get<string>(), isCall ? expr["args"] : json::array(),
+	                   isCall, expr, written);
+}
+
+json PlnSemanticAnalyzer::variantCall(const StructDef& def, const string& variant, const json& args, bool isCall,
+                                      const json& locNode, const string& written)
+{
 	string shown = written + "." + variant;
-	if (find(def->variants.begin(), def->variants.end(), variant) == def->variants.end()) {
-		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_UnknownVariant, variant, written) << endl;
+	if (find(def.variants.begin(), def.variants.end(), variant) == def.variants.end()) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UnknownVariant, variant, written) << endl;
 		exit(1);
 	}
-	json maker = variantMakerDef(*def, variant);
+	json maker = variantMakerDef(def, variant);
 	bool hasContents = !maker["parameters"].empty();
 	if (hasContents != isCall) {
-		cerr << locPrefix(expr) << PlnSaMessage::getMessage(isCall ? E_VariantTakesNoValue : E_VariantNeedsValue, shown) << endl;
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(isCall ? E_VariantTakesNoValue : E_VariantNeedsValue, shown) << endl;
 		exit(1);
 	}
 	// LCOV_EXCL_BR_START
-	json call = {{"expr-type","call"},{"name",maker["symbol"]},{"args",isCall ? expr["args"] : json::array()}};
-	if (expr.contains("loc")) call["loc"] = expr["loc"];
+	json call = {{"expr-type","call"},{"name",maker["symbol"]},{"args",args}};
+	if (locNode.contains("loc")) call["loc"] = locNode["loc"];
 	return makeCallNode(call, Callee{&maker, false}, shown);
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE

@@ -1329,6 +1329,10 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "'" + arg1 + "' is given " + arg2 + ", which points into "
 			       + (arg3.empty() ? string("a temporary") : "the storage of '" + arg3 + "'") + "; Palan frees it itself."; // LCOV_EXCL_BR_LINE
 
+		case E_UnionLitOneVariant:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "a '{..}' literal of union '" + arg1 + "' names one variant.";
+
 		case W_MaybeNotC:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "'" + arg1 + "' is given " + arg2 + ", which may point into storage C did not allocate.";

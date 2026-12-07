@@ -1692,6 +1692,8 @@ TEST(sa_error, union) {
 		{"error_1404_if_is_change_variant.pa", ":5:7: error: cannot change the variant of a union whose contents 'is' binds ('j')."},
 		{"error_1405_if_is_bind_other_arm.pa", ":5:9: error: Undefined variable or module alias 'a'."},
 		{"error_1406_union_lit_no_conversion.pa", ":2:7: error: a '{..}' literal does not convert to union 'U': no function 'U' takes it alone."},
+		{"error_1633_union_lit_two_variants.pa", ":2:7: error: a '{..}' literal of union 'U' names one variant."},
+		{"error_1634_union_lit_no_contents.pa", ":2:7: error: 'U.Null' has no contents: it is written 'U.Null', without '()'."},
 		{"error_1440_union_arr_lit_no_conversion.pa", ":2:7: error: a '[..]' literal does not convert to union 'U': no function 'U' takes it alone."},
 		{"error_1442_is_on_struct.pa", ":3:4: error: 'is' tests a union's variant, not a value of type 'Q'."},
 		// A name of a struct or an array type is not a union's to make a variant of.
@@ -1811,6 +1813,20 @@ TEST(sa_error, subscript_func) {
 		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+}
+
+// A name in '{..}' is the variant's even where it is a string constant too; a
+// string key is the dictionary's.
+TEST(sa, union_lit_variant_name)
+{
+	cleanTestEnv();
+	json sa = run_sa("../test/testdata/sa/1635_union_lit_variant_name.pa");
+	ASSERT_TRUE(sa.is_object());
+	// Only `a` makes variant 1 (i) here; `b` is made by U([""]U), whose body is a function's.
+	string stmts = sa["statements"].dump();
+	size_t at = stmts.find("__pln_mk1_");
+	EXPECT_NE(at, string::npos) << stmts;
+	EXPECT_EQ(stmts.find("__pln_mk1_", at + 1), string::npos) << stmts;
 }
 
 // '@[..]' given to a '@U' makes the union by its conversion, as '[..]' does.

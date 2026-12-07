@@ -1157,6 +1157,7 @@ vector<Callee> PlnSemanticAnalyzer::literalConversions(const json& structVT, con
 json PlnSemanticAnalyzer::literalConversion(const json& ast, const json& toVT)
 {
 	if (!isStructPntr(toVT) || toVT.value("mutable", false)) return ast; // LCOV_EXCL_BR_LINE
+	if (json made = variantLiteral(ast, toVT); !made.is_null()) return made;
 	json lit = convertibleLiteral(ast, isUnionPntr(toVT));
 	if (lit.is_null()) return ast;
 	json storage = toVT;
@@ -1169,6 +1170,36 @@ json PlnSemanticAnalyzer::literalConversion(const json& ast, const json& toVT)
 	             {"args", json::array({lit})}, {"converts-to", storage}};
 	if (ast.contains("loc")) call["loc"] = ast["loc"];
 	if (isStructStorage(toVT)) return call;
+	json borrow = {{"expr-type", "addr-of"}, {"mutable", false}, {"object", move(call)}};
+	if (ast.contains("loc")) borrow["loc"] = ast["loc"];
+	return borrow;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// `{v: x}` where a union is expected names its variant as a struct literal names
+// a field, a string constant `v` too: `U.v(x)`, marked to be made from the
+// union's own name, which an import may not let the source write. Null when no
+// name is a variant.
+json PlnSemanticAnalyzer::variantLiteral(const json& ast, const json& unionVT)
+{
+	if (ast.value("expr-type", "") != "dict-lit" || !isUnionPntr(unionVT)) return json();
+	const StructDef& def = structDefs_.at(unionVT["base-type"]["type-name"].get<string>());
+	const json& items = ast["items"];
+	auto isVariant = [&](const json& item) {
+		return !item.contains("key") && find(def.variants.begin(), def.variants.end(), item["name"].get<string>()) != def.variants.end();
+	};
+	if (none_of(items.begin(), items.end(), isVariant)) return json();
+	string written = PlnSaMessage::writtenTypeName(def.name);
+	if (items.size() > 1) {
+		cerr << locPrefix(ast) << PlnSaMessage::getMessage(E_UnionLitOneVariant, written) << endl;
+		exit(1);
+	}
+	// LCOV_EXCL_BR_START
+	const string& variant = items[0]["name"].get_ref<const string&>();
+	json call = {{"expr-type", "call"}, {"name", written + "." + variant}, {"args", json::array({items[0]["value"]})},
+	             {"makes-variant", {{"union", def.name}, {"variant", variant}}}};
+	if (ast.contains("loc")) call["loc"] = ast["loc"];
+	if (isStructStorage(unionVT)) return call;
 	json borrow = {{"expr-type", "addr-of"}, {"mutable", false}, {"object", move(call)}};
 	if (ast.contains("loc")) borrow["loc"] = ast["loc"];
 	return borrow;
@@ -1191,6 +1222,11 @@ json PlnSemanticAnalyzer::sa_expr_call(const json& expr)
 		json call = expr;
 		call.erase("converts-to");
 		return makeCall(call, literalConversions(expr["converts-to"], expr["args"][0]), callName);
+	}
+	if (expr.contains("makes-variant")) {
+		const json& made = expr["makes-variant"];
+		return variantCall(structDefs_.at(made["union"].get<string>()), made["variant"].get<string>(), expr["args"], true, expr,
+		                   PlnSaMessage::writtenTypeName(made["union"].get<string>()));
 	}
 	if (expr.contains("iterates")) {
 		json call = expr;

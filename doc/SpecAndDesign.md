@@ -20,6 +20,7 @@ version: 0.3.3 — strict mode and unsafe
 - Register allocation tracks what each instruction clobbers explicitly, reuses callee-saved
   registers across live ranges that do not overlap, and puts values no call clobbers in
   caller-saved registers (3.5).
+- A union is made by a struct literal naming its variant, `U u = {i: 10};` (3.11, Making one).
 
 Out of scope: doc/Issues.md #2, #3.
 
@@ -764,7 +765,10 @@ PalanReference.md states what a union does; this section keeps why.
 - **Making one.** Literals convert by functions named as the type (3.8), extended to bool, and to array
   and dictionary literals where a union is expected, since a struct already gives those literals a
   meaning. The author of the type, not the compiler, decides which variant `1` is. Variables do not
-  convert.
+  convert. A dictionary literal naming one variant, `{i: 10}`, is `U.i(10)`, as a struct literal names
+  a field: the name is the variant's even where it is a string constant too, which `{"k": 10}` writes
+  as a key. It is made where a literal is taken for its type, so what follows sees only `U.i(10)`.
+  Naming two variants is an error; a literal naming none converts as before.
 - **Layout.** The tag, then space for the largest contents; an owned value is a pointer, as in a struct,
   unless written `$T`. Allocation, release and copy are functions generated per type (3.6) that branch
   on the tag and treat each variant as they treat a struct's field. Comparisons are not generated.

@@ -555,6 +555,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void pinBoundVariant(const json& x, const string& ptr, const string& variant, const string& name);
 	const StructDef* unionNamed(const json& obj, string& written) const;
 	json variantValue(const json& expr, bool isCall);
+	json variantCall(const StructDef& def, const string& variant, const json& args, bool isCall,
+	                 const json& locNode, const string& written);
+	json variantLiteral(const json& ast, const json& unionVT);
 	json variantMakerDef(const StructDef& def, const string& variant) const;
 	void requireOwnedBase(const json& saBase, const json& locNode);
 	json makeFieldAccess(const FieldChain& chain, const FieldLayout& field);
