@@ -6,6 +6,8 @@
 #pragma once
 #include <string>
 #include <vector>
+#include <set>
+#include <map>
 #include <algorithm>
 #include <nlohmann/json.hpp>
 #include "PlnSaSafety.h"
@@ -13,6 +15,19 @@
 using namespace std;
 using json = nlohmann::json;
 
+// In a set of the warnings silenced, `#unsafe`: every error and warning of the checks.
+const string UnsafeMark = "*";
+inline bool silencesAll(const set<string>& allowed) { return allowed.count(UnsafeMark) > 0; }
+
+inline const set<string>& allowedOf(const PlnSaSafety::GivenUse& u) { return u.allowed; }
+inline const set<string>& allowedOf(const PlnSaSafety::GivenLoop::BorrowUse& b) { return b.use.allowed; }
+// A loop's first use of a path is checked again at its end, but one in `#unsafe`
+// gives way to a later one outside it.
+template<class U> void exposeUse(map<string, U>& uses, const string& path, U use)
+{
+	auto [at, added] = uses.emplace(path, use);
+	if (!added && silencesAll(allowedOf(at->second)) && !silencesAll(allowedOf(use))) at->second = move(use);
+}
 
 inline vector<string> givenSteps(const string& path)
 {

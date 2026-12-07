@@ -426,10 +426,7 @@ string PlnSemanticAnalyzer::pinTemp(json saValue, const json& locNode, json& bod
 {
 	// The temps the value was given are released once it is evaluated, before
 	// the rest of the statement uses it.
-	if (safety_.holdsTempBorrow(saValue)) {
-		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
-		exit(1);
-	}
+	safety_.checkTempNotKept(saValue, locNode);
 	// LCOV_EXCL_BR_START
 	string name = "__pin_" + to_string(tempVarCounter_++);
 	const json type = saValue["value-type"];

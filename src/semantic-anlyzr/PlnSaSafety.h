@@ -190,13 +190,16 @@ public:
 	// What a function's analysis replaces, given back when it ends.
 	struct Saved { GivenTracking given; vector<set<string>> allow; };
 
-	// The warnings the statement's `#allow` silences, until the result goes out of scope.
+	// The warnings the statement's `#allow` silences, and with `#unsafe` every
+	// error and warning of the checks, until the result goes out of scope.
 	Allowing    allowing(const json& stmt);
 	// The location is compared with NULL, which is no use of it.
 	Restore<string> comparingWithNull(const json& location) { return {notUsePath_, writtenPath(location)}; }
 	// The location is only reached through, to an element of it.
 	Restore<string> reachingThrough(const json& location) { return {throughPath_, writtenPath(location)}; }
 
+	// The module is `#strict`.
+	void        setStrict(bool strict) { strict_ = strict; }
 	Saved       enterFunction(const json& funcDef);
 	void        leaveFunction(Saved saved);
 	// Before a parameter is declared, and after.
@@ -288,7 +291,9 @@ public:
 	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType,
 	                        const json* targetPlace = nullptr, const json* valuePlace = nullptr);
 	void        setOrigins(const string& path, set<Origin> origins);
-	bool        holdsTempBorrow(const json& sa);
+	// A value holding a borrow of a temporary is kept past the statement that ends it.
+	void        checkTempNotKept(const json& sa, const json& locNode);
+	void        checkGivenOwners(const json& locNode, const vector<json>& argAsts, const json& saArgs);
 	void        noteStoreTarget(const json& stmt, const json& target, const json* place = nullptr);
 	void        noteTransferredValue(const json& stmt, const json& target, const json* targetPlace,
 	                                 const json* valuePlace);
@@ -313,6 +318,7 @@ private:
 	// and the warnings given, each once.
 	vector<set<string>> allowStack_;
 	set<string> warned_;
+	bool strict_ = false;
 	string notUsePath_;  // the path being analyzed is compared with NULL, which is no use of it
 	string throughPath_;  // the path being analyzed is only reached through, to an element of it
 	// A location and what its checks share: its path as written, its path, and
@@ -345,6 +351,10 @@ private:
 	void        noteVarWritten(GivenFlow& flow, const string& name);
 	void        warn(const string& kind, const json& locNode, const string& message,
 	                 const set<string>* allowed = nullptr);
+	// An error of the checks, which ends the analysis unless `#unsafe` silences
+	// it; the check then goes on as if it had passed.
+	void        fail(const json& locNode, const string& message, const set<string>* allowed = nullptr);
+	bool        holdsTempBorrow(const json& sa);
 	set<string> allowedWarnings() const;
 	void        pushAllow(const json& stmt);
 	bool        mayBeEmpty(const json& location, const json* place = nullptr);

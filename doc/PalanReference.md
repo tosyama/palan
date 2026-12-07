@@ -1,6 +1,6 @@
 # Palan Language Reference
 
-**Version:** v0.3.2
+**Version:** v0.3.3
 
 Palan is a compiled systems programming language designed as a simpler, safer, and more enjoyable alternative to C. It targets developers who want low-level control and direct access to C libraries, without the sharp edges of C syntax. Palan code compiles to native x86-64 binaries via AT&T assembly, with no runtime overhead.
 
@@ -897,6 +897,26 @@ it; before a function, in the whole function. An unknown kind is a compile error
 #allow(maybe_freed, aliased_arg)
 func fill(@![+]P v) { ... }
 ```
+
+### `#unsafe` and `#strict`
+
+`#unsafe` before a statement, a block or a function, where `#allow` may be written, leaves the
+memory safety checks out inside it: no error and no warning of [Using a Variable After It Is
+Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)
+or [Borrow Lifetimes](#borrow-lifetimes) is given there. The rules of types stay: what `&` may
+mark, `NULL` given to `@&T`, read-only pointers.
+
+What the code inside gives away, fills and stores is still followed, so a use outside it is
+checked as before:
+
+```palan
+#unsafe a ->> b;
+int64 n = a.x;        // error: 'a' was given away
+```
+
+`#strict` as the first thing in a file (before `library`) makes the module strict, a promise by
+its writer that it passes stricter checks. This version adds none yet. Written elsewhere or twice,
+it is a compile error.
 
 ### Optional Semicolons
 

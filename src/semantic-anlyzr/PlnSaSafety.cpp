@@ -34,9 +34,16 @@ void PlnSaSafety::warn(const string& kind, const json& locNode, const string& me
                        const set<string>* allowed)
 {
 	set<string> now = allowed ? *allowed : allowedWarnings();
-	if (now.count(kind)) return;
+	if (now.count(kind) || silencesAll(now)) return;
 	string text = q_.locPrefix(locNode, "warning") + message + " [" + kind + "]";
 	if (warned_.insert(text).second) cerr << text << endl;
+}
+
+void PlnSaSafety::fail(const json& locNode, const string& message, const set<string>* allowed)
+{
+	if (silencesAll(allowed ? *allowed : allowedWarnings())) return;
+	cerr << q_.locPrefix(locNode) << message << endl;
+	exit(1);
 }
 
 set<string> PlnSaSafety::allowedWarnings() const
@@ -58,6 +65,7 @@ void PlnSaSafety::pushAllow(const json& stmt)
 		}
 		allowed.insert(kind);
 	}
+	if (stmt.value("unsafe", false)) allowed.insert(UnsafeMark);
 	allowStack_.push_back(move(allowed));
 }
 
@@ -76,19 +84,17 @@ void PlnSaSafety::checkNotGiven(const string& path, const json& locNode)
 		auto st = given_.flow.paths.find(prefix);
 		if (st == given_.flow.paths.end()) continue;
 		if (st->second.given && !isUncertainPath(prefix)) {
-			cerr << q_.locPrefix(locNode) << PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown) << endl;
-			exit(1);
+			fail(locNode, PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown));
+			break;
 		}
 		since = max(since, st->second.since);
 	}
-	if (auto st = metGiven(given_.flow.paths, path, false, true)) {
-		cerr << q_.locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown) << endl;
-		exit(1);
-	}
-	if (auto st = metGiven(given_.flow.paths, path, false, false))
+	if (auto st = metGiven(given_.flow.paths, path, false, true))
+		fail(locNode, PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown));
+	else if (auto st = metGiven(given_.flow.paths, path, false, false))
 		warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeGivenElem, st->shown));
 	for (auto& loop : given_.loops)
-		if (loop.entry > since) loop.exposed.emplace(path, GivenUse{locNode, allowedWarnings()}); // LCOV_EXCL_BR_LINE
+		if (loop.entry > since) exposeUse(loop.exposed, path, GivenUse{locNode, allowedWarnings()});
 }
 
 // The latest loop entry count at which the path, what is above it, or with
@@ -130,8 +136,8 @@ void PlnSaSafety::checkSeenFilled(const string& path, const json& locNode)
 {
 	if (!given_.flow.reachable) return;
 	if (auto st = metGiven(given_.flow.paths, path, true, true)) {
-		cerr << q_.locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown) << endl;
-		exit(1);
+		fail(locNode, PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown));
+		return;
 	}
 	for (auto& [p, st] : given_.flow.paths)
 		if (st.maybeGuaranteed && (p == path || isBelowPath(p, path))) {
@@ -140,7 +146,7 @@ void PlnSaSafety::checkSeenFilled(const string& path, const json& locNode)
 		}
 	int since = givenSince(path, true);
 	for (auto& loop : given_.loops)
-		if (loop.entry > since) loop.exposedWhole.emplace(path, GivenUse{locNode, allowedWarnings()}); // LCOV_EXCL_BR_LINE
+		if (loop.entry > since) exposeUse(loop.exposedWhole, path, GivenUse{locNode, allowedWarnings()});
 }
 
 // The caller sees what it lent the function, and the named return values.
@@ -220,8 +226,7 @@ string PlnSaSafety::givenIndexStep(const json& index, string& shown)
 void PlnSaSafety::noteGiven(GivenEvent::Kind kind, const json& location, const json* place)
 {
 	if (kind == GivenEvent::Kind::Give && location.value("expr-type", "") == "id" && q_.isRetParam(location["name"])) { // LCOV_EXCL_BR_LINE
-		cerr << q_.locPrefix(location) << PlnSaMessage::getMessage(E_RetParamGiven, location["name"].get<string>()) << endl;
-		exit(1);
+		fail(location, PlnSaMessage::getMessage(E_RetParamGiven, location["name"].get<string>()));
 	}
 	if (isPartExpr(location) && !place) {
 		json above = placeOf(partOwner(location));
@@ -697,10 +702,8 @@ void PlnSaSafety::leaveLoop()
 	for (auto& [path, use] : loop.exposedWhole) {
 		if (!loop.back.reachable) break;
 		const GivenFlow& back = backFor(path);
-		if (auto st = metGiven(back.paths, path, true, true)) {
-			cerr << q_.locPrefix(use.loc) << PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown) << endl;
-			exit(1);
-		}
+		if (auto st = metGiven(back.paths, path, true, true))
+			fail(use.loc, PlnSaMessage::getMessage(E_GuaranteedLeftEmpty, st->shown), &use.allowed);
 	}
 	for (auto& [path, use] : loop.exposed) {
 		if (!loop.back.reachable) break;
@@ -711,16 +714,14 @@ void PlnSaSafety::leaveLoop()
 			prefix += (i ? string(1, GivenStepSep) : "") + steps[i]; // LCOV_EXCL_BR_LINE
 			auto st = loop.back.paths.find(prefix);
 			if (st != loop.back.paths.end() && st->second.given && !isUncertainPath(prefix)) {
-				cerr << q_.locPrefix(locNode) << PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown) << endl;
-				exit(1);
+				fail(locNode, PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown), &use.allowed);
+				break;
 			}
 		}
 		const GivenFlow& back = backFor(path);
-		if (auto st = metGiven(back.paths, path, false, true)) {
-			cerr << q_.locPrefix(locNode) << PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown) << endl;
-			exit(1);
-		}
-		if (auto st = metGiven(back.paths, path, false, false))
+		if (auto st = metGiven(back.paths, path, false, true))
+			fail(locNode, PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown), &use.allowed);
+		else if (auto st = metGiven(back.paths, path, false, false))
 			warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeGivenElem, st->shown), &use.allowed);
 	}
 	// A later iteration reaches the use with what the body left, and with
@@ -734,4 +735,130 @@ void PlnSaSafety::leaveLoop()
 	given_.flow = move(loop.entry_flow);
 	mergeGivenFlow(given_.flow, loop.back);
 	mergeGivenFlow(given_.flow, loop.exit);
+}
+
+static json withoutLoc(const json& e)
+{
+	if (e.is_object()) {
+		json out = json::object();
+		for (auto& [k, v] : e.items())
+			if (k != "loc") out[k] = withoutLoc(v);
+		return out;
+	}
+	if (e.is_array()) {
+		json out = json::array();
+		for (auto& v : e) out.push_back(withoutLoc(v));
+		return out;
+	}
+	return e;
+}
+
+// The steps of a location path from its variable: "v:name", ".field",
+// "[index]"; empty for anything but a path.
+static vector<string> pathKeys(const json& e)
+{
+	string et = e.value("expr-type", "");
+	vector<string> keys;
+	if (et == "id") {
+		keys.push_back("v:" + e["name"].get<string>());
+	} else if (et == "field-access" || et == "arr-index") {
+		bool field = et == "field-access";
+		keys = pathKeys(e[field ? "object" : "array"]);
+		if (!keys.empty())
+			keys.push_back(field ? "." + e["field"].get<string>() : "[" + withoutLoc(e["index"]).dump() + "]");
+	}
+	return keys;
+}
+
+static bool isPrefixOf(const vector<string>& a, const vector<string>& b)
+{
+	return a.size() <= b.size() && equal(a.begin(), a.end(), b.begin());
+}
+
+// Each path read in e, and each of their own prefixes.
+static void collectPaths(const json& e, set<vector<string>>& paths, set<string>& vars)
+{
+	if (e.is_array()) {
+		for (auto& v : e) collectPaths(v, paths, vars);
+		return;
+	}
+	if (!e.is_object()) return;
+	vector<string> keys = pathKeys(e);
+	if (!keys.empty()) {
+		paths.insert(keys);
+		vars.insert(keys[0].substr(2));
+	}
+	for (auto& [k, v] : e.items()) collectPaths(v, paths, vars);
+}
+
+// What a later argument must not change while the owner given away by
+// `given` waits to be reset: the containers of the path (not the path itself,
+// whose borrow only reaches what it owns), and every path its indices read.
+struct GivenOwner {
+	string                 text;
+	vector<string>         path;
+	set<vector<string>>    changeable;
+	set<string>            vars;
+};
+
+static GivenOwner givenOwnerOf(const json& given)
+{
+	GivenOwner g;
+	g.path = pathKeys(given["value"]);
+	for (size_t n = 1; n < g.path.size(); n++)
+		g.changeable.insert(vector<string>(g.path.begin(), g.path.begin() + n));
+	if (g.path.empty()) return g;
+	g.vars.insert(g.path[0].substr(2));
+	for (auto& k : g.path)
+		g.text += k[0] == 'v' ? k.substr(2) : k[0] == '.' ? k : "[..]";
+	for (const json* e = &given["value"]; e->value("expr-type", "") != "id"; ) {
+		bool field = (*e)["expr-type"] == "field-access";
+		if (!field) collectPaths((*e)["index"], g.changeable, g.vars);
+		e = &(*e)[field ? "object" : "array"];
+	}
+	return g;
+} // LCOV_EXCL_LINE
+
+// The node in e that may change the owner g waits to reset, if any.
+static const json* changesGiven(const json& e, const GivenOwner& g)
+{
+	if (e.is_array()) {
+		for (auto& v : e)
+			if (const json* c = changesGiven(v, g)) return c;
+		return nullptr;
+	}
+	if (!e.is_object()) return nullptr;
+	string et = e.value("expr-type", "");
+	if (et == "transfer") {
+		vector<string> p = pathKeys(e["value"]);
+		if (!p.empty() && (isPrefixOf(p, g.path) || isPrefixOf(g.path, p))) return &e;
+	} // LCOV_EXCL_BR_LINE
+	if (et == "addr-of" && e.value("mutable", false) && g.changeable.count(pathKeys(e["object"])))
+		return &e;
+	// A method-form receiver is borrowed with '@!'.
+	if (et == "member-call" && g.changeable.count(pathKeys(e["object"])))
+		return &e;
+	for (auto& [k, v] : e.items())
+		if (const json* c = changesGiven(v, g)) return c;
+	return nullptr;
+}
+
+// An owner given away with '>>' is reset only after all of the call's
+// arguments, so none after it may change it in between.
+void PlnSaSafety::checkGivenOwners(const json& locNode, const vector<json>& argAsts, const json& saArgs)
+{
+	for (size_t i = 0; i < argAsts.size(); i++) {
+		if (argAsts[i].value("expr-type", "") != "transfer" || !saArgs[i].contains("reset")) continue;
+		GivenOwner g = givenOwnerOf(argAsts[i]);
+		if (g.path.empty()) continue;
+		bool global = any_of(g.vars.begin(), g.vars.end(), [&](const string& v) { return q_.isGlobalName(v); });
+		for (size_t j = i + 1; j < argAsts.size(); j++) {
+			const json* c = changesGiven(argAsts[j], g);
+			// A function a global permits may write it.
+			if (!c && global && hasCall(saArgs[j])) c = &argAsts[j];
+			if (!c) continue;
+			fail(c->contains("loc") ? *c : locNode, PlnSaMessage::getMessage(E_GivenChangedByLaterArg, g.text));
+			return;
+		}
+	}
 }

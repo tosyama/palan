@@ -813,6 +813,11 @@ void PlnSaSafety::storeOrigins(const json& target, const string& key, const set<
 }
 
 // A call's result holding a borrow that may point into a temporary it was given.
+void PlnSaSafety::checkTempNotKept(const json& sa, const json& locNode)
+{
+	if (holdsTempBorrow(sa)) fail(locNode, PlnSaMessage::getMessage(E_BorrowOfTempEscapes));
+}
+
 bool PlnSaSafety::holdsTempBorrow(const json& sa)
 {
 	if (isExpiringOwned(sa)) return false;
@@ -852,7 +857,7 @@ void PlnSaSafety::checkNotFreed(const Located& at, const json& vt, bool whole)
 			if (!atEntry.count(o)) fromIteration.insert(o);
 		GivenLoop::BorrowUse use{{location, allowed}, p->shown, move(fromIteration), whole}; // LCOV_EXCL_BR_LINE
 		use.through = through;
-		loop.exposedBorrow.emplace(p->key, move(use)); // LCOV_EXCL_BR_LINE
+		exposeUse(loop.exposedBorrow, p->key, move(use));
 	}
 }
 
@@ -923,9 +928,9 @@ void PlnSaSafety::judgeFreed(const set<Origin>& origins, const string& shown, co
 	string var = first->path.empty() ? "" : pathVar(first->path); // LCOV_EXCL_BR_LINE
 	bool changed = first->kind == K::Changed;
 	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ended(o) && !o.maybe; })) {
-		cerr << q_.locPrefix(locNode) << PlnSaMessage::getMessage(range ? E_ForRangeChanged : changed ? E_UseAfterChanged
-		                                                       : E_UseAfterFreed, shown, var) << endl;
-		exit(1);
+		fail(locNode, PlnSaMessage::getMessage(range ? E_ForRangeChanged : changed ? E_UseAfterChanged : E_UseAfterFreed,
+		                                       shown, var), &allowed);
+		return;
 	}
 	warn("maybe_freed", locNode, PlnSaMessage::getMessage(range ? W_MaybeForRangeChanged : changed ? W_MaybeChanged
 	                                                      : W_MaybeFreed, shown, var), &allowed);
@@ -1128,14 +1133,14 @@ void PlnSaSafety::checkReturnedOrigins(const json& stmt, const json& valueAst, c
 	string shown = p ? p->shown : "the returned value";
 	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ends(o) && !o.maybe; })) {
 		if (valueAst.value("expr-type", "") == "id" && q_.isFrameVar(valueAst["name"])) { // LCOV_EXCL_BR_LINE
-			cerr << q_.locPrefix(stmt) << PlnSaMessage::getMessage(E_ReturnFrameArr, valueAst["name"].get<string>()) << endl;
-			exit(1);
+			fail(stmt, PlnSaMessage::getMessage(E_ReturnFrameArr, valueAst["name"].get<string>()));
+			return;
 		}
-		cerr << q_.locPrefix(stmt) << (ended->kind == K::Own ? PlnSaMessage::getMessage(E_ReturnOwnBorrow, var) // LCOV_EXCL_BR_LINE
-		                             : ended->kind == K::Temp ? PlnSaMessage::getMessage(E_BorrowOfTempEscapes) // LCOV_EXCL_BR_LINE
-		                             : ended->kind == K::Changed ? PlnSaMessage::getMessage(E_UseAfterChanged, shown, var) // LCOV_EXCL_BR_LINE
-		                             : PlnSaMessage::getMessage(E_UseAfterFreed, shown, var)) << endl; // LCOV_EXCL_BR_LINE
-		exit(1);
+		fail(stmt, ended->kind == K::Own ? PlnSaMessage::getMessage(E_ReturnOwnBorrow, var) // LCOV_EXCL_BR_LINE
+		         : ended->kind == K::Temp ? PlnSaMessage::getMessage(E_BorrowOfTempEscapes) // LCOV_EXCL_BR_LINE
+		         : ended->kind == K::Changed ? PlnSaMessage::getMessage(E_UseAfterChanged, shown, var) // LCOV_EXCL_BR_LINE
+		         : PlnSaMessage::getMessage(E_UseAfterFreed, shown, var)); // LCOV_EXCL_BR_LINE
+		return;
 	}
 	bool changed = any_of(origins.begin(), origins.end(), [](const Origin& o) { return o.kind == K::Changed; });
 	warn("maybe_freed", stmt, PlnSaMessage::getMessage(changed ? W_MaybeChanged : W_MaybeFreed, shown, var)); // LCOV_EXCL_BR_LINE

@@ -50,6 +50,7 @@ enum PlnMessageCode {
 	E_DictKeyTypeNotEmpty,
 	E_ExpectedIsBinding,	// the variant, the word before it
 	E_MisplacedGuaranteed,
+	E_MisplacedStrict,
 };
 
 class PlnGenAstMessage

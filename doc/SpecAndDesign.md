@@ -919,7 +919,7 @@ holds the checks that are cheap and seldom warn: every check above, which takes 
 (0.04 s a file at most) and warns nowhere in std or the samples. Not taken: a lighter default with the
 costlier checks moved to strict, which the measure does not call for.
 
-- `#strict`, before a module's first statement, is an attribute of the module: its writer promises it
+- `#strict`, the first thing in a module's file (before `library`), is an attribute of the module: its writer promises it
   passes, which a command-line `--strict` could not say. It adds the checks of C calls that would warn
   in ordinary C use, each a warning of its kind silenced by `#allow` as any other: a C global's
   pointer given to `@&T` may be empty (`maybe_empty`), as C may change it at any time; a pointer given
@@ -932,8 +932,14 @@ costlier checks moved to strict, which the measure does not call for.
   pointer returned is NULL beyond what `@&T` requires, or is the caller's to free; whether a pointer
   made an owner by `as` can be freed by Palan, which the writer's `as` asserts.
 - `#unsafe`, before a statement, a block or a function as `#allow` is, leaves the safety checks out
-  inside it, errors and warnings alike; the rules of types (`&` declarations, read-only pointers) stay.
-  Outside, what it gives, fills and stores is followed as before.
+  inside it, errors and warnings alike: every check `PlnSaSafety` makes, a borrow of a temporary
+  kept past its statement and a `v>>` changed by a later argument among them. The rules of types
+  stay: `&` declarations, `NULL` given to `@&T`, resizing an array of `@&T`, read-only pointers.
+- Inside, what it gives, fills and stores is still followed, and only what is found there is left
+  unsaid; a check made again at a loop's end is judged by where its use was. So a `&` emptied inside
+  and not filled by a deadline outside, or a borrow stored inside and used outside after its
+  storage ends, is an error outside. Not taken: trusting what `#unsafe` code leaves, which would make
+  every value it touches unchecked from there on, so a short `#unsafe` would hide errors far from it.
 
 ## 4. Expression Value Categories
 

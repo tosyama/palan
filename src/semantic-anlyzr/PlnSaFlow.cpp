@@ -471,10 +471,7 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 		declareVar(arr, arrType);
 		addOwnedScopeVar(arr, makeOwnedFreeStmt(arr, arrType));
 	} else {
-		if (safety_.holdsTempBorrow(range)) {
-			cerr << locPrefix(stmt["range"]) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
-			exit(1);
-		}
+		safety_.checkTempNotKept(range, stmt["range"]);
 		// Through a read-only '@a', the range is only read.
 		if (isWritableThrough(arrType) && !(elem["borrow"] && !elem["mutable"])) arrType["mutable"] = true;
 		else arrType = readOnly(move(arrType));

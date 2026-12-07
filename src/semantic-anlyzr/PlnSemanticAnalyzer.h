@@ -679,7 +679,6 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json subscriptReadType(const json& target, json saBase, vector<CallArg> keys);
 	json sa_expr_transfer(const json& expr);
 	json sa_arg_expression(const json& ast, const json* toType = nullptr);
-	void checkGivenOwners(const json& locNode, const vector<json>& argAsts, const json& saArgs);
 	bool isGlobalName(const string& name) const override;
 	void checkMultiRetCall(const json& stmt, const json& callExpr, size_t recvCount);
 

@@ -113,10 +113,7 @@ FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrit
 // a call returns, and a borrow of a temp given to the call outlives that temp.
 void PlnSemanticAnalyzer::requireOwnedBase(const json& saBase, const json& locNode)
 {
-	if (safety_.holdsTempBorrow(saBase)) {
-		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
-		exit(1);
-	}
+	safety_.checkTempNotKept(saBase, locNode);
 	json vt = saBase.value("value-type", json::object());
 	if (saBase.value("category", "") == "expiring" && !isPtrBorrow(vt)) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UnownedCallResult) << endl;
@@ -263,10 +260,7 @@ json PlnSemanticAnalyzer::holdTestedUnion(json saX, const json& x, json& decls, 
 		return sa_expression({{"expr-type","id"},{"name",held}});
 	}
 	// LCOV_EXCL_BR_STOP
-	if (safety_.holdsTempBorrow(saX)) {
-		cerr << locPrefix(x) << PlnSaMessage::getMessage(E_BorrowOfTempEscapes) << endl;
-		exit(1);
-	}
+	safety_.checkTempNotKept(saX, x);
 	return saX;
 } // LCOV_EXCL_BR_LINE
 

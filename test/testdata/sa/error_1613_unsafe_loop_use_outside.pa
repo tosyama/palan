@@ -1,0 +1,10 @@
+type P { int64 x; };
+P a;
+P b;
+int32 i = 0;
+while i < 2 {
+	#unsafe int64 n = a.x;
+	int64 m = a.x;
+	a ->> b;
+	i + 1 -> i;
+}

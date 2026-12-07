@@ -99,9 +99,16 @@ inline NodeRef leafNode(json j) { return std::make_shared<const LazyNode>(LazyNo
 inline NodeRef blockStmtNode(const PList<NodeRef>& body) {
 	return std::make_shared<const LazyNode>(LazyNode{ {{"stmt-type", "block"}}, {}, {{"body", body}} }); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
-inline NodeRef withAllow(const NodeRef& stmt, const json& kinds) {
+// `#allow` lists add up; `#unsafe` is a flag.
+inline void addMarks(json& node, const json& marks) {
+	for (auto& [k, v] : marks.items()) {
+		if (k != "allow") node[k] = v;
+		else for (auto& kind : v) node["allow"].push_back(kind);
+	}
+}
+inline NodeRef withMarks(const NodeRef& stmt, const json& marks) {
 	LazyNode n = *stmt;
-	n.self["allow"] = kinds;
+	addMarks(n.self, marks);
 	return std::make_shared<const LazyNode>(std::move(n));
 }
 
@@ -521,6 +528,8 @@ struct BodyList {
 %token KW_CONTINUE	"continue"
 %token KW_SYSCALL	"syscall"
 %token DIR_ALLOW	"#allow"
+%token DIR_UNSAFE	"#unsafe"
+%token DIR_STRICT	"#strict"
 %token KW_SIZEOF	"sizeof"
 %token KW_TRUE	"true"
 %token KW_FALSE	"false"
@@ -547,7 +556,8 @@ struct BodyList {
 %type <BodyList>	body_list_e body_list_b
 %type <json>	import cinclude import_path
 %type <PList<string>>	import_ids link_libs c_type_names cinclude_export allow_kinds
-%type <json>	allow_mark
+%type <json>	check_mark
+%type <bool>	strict_mark
 %type <vector<string>>	link_clause
 %type <string>	field_name import_as func_name op_func_name library_decl library_name
 %type <json>	expression value term store_loc argument
@@ -601,12 +611,13 @@ struct BodyList {
 %start module
 
 %%
-module: library_decl statements
+module: strict_mark library_decl statements
 	{
-		ast["module"] = moduleIdentity($1, lexer.inputFile);
+		if ($1) ast["strict"] = true;
+		ast["module"] = moduleIdentity($2, lexer.inputFile);
 		if (!ast["ast"].contains("functions"))
 			ast["ast"]["functions"] = json::array();
-		ast["ast"]["statements"] = LazyNode::toJsonArray($2);
+		ast["ast"]["statements"] = LazyNode::toJsonArray($3);
 		for (auto& stmt : ast["ast"]["statements"]) {
 			string kind = stmt.value("stmt-type", "");
 			if (kind != "cinclude" && kind != "import") rejectNestedExport(stmt, lexer.inputFile);
@@ -619,6 +630,12 @@ module: library_decl statements
 			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, 1, 1,
 				PlnGenAstMessage::getMessage(E_InterfaceNoTarget)));
 	}
+	;
+
+strict_mark: /* empty */
+	{ $$ = false; }
+	| DIR_STRICT
+	{ $$ = true; }
 	;
 
 library_decl: /* empty */
@@ -651,15 +668,17 @@ block_stmt: standalone_block
 	{ $$ = $1; }
 	| if_stmt
 	{ $$ = $1; }
-	| allow_mark block_stmt
-	{ $$ = withAllow($2, $1); }
+	| check_mark block_stmt
+	{ $$ = withMarks($2, $1); }
 	;
 
-allow_mark: DIR_ALLOW '(' allow_kinds ')'
+check_mark: DIR_ALLOW '(' allow_kinds ')'
 	{
-		$$ = json::array();
-		for (auto& k : $3.toVector()) $$.push_back(k);
+		$$ = {{"allow", json::array()}};
+		for (auto& k : $3.toVector()) $$["allow"].push_back(k);
 	}
+	| DIR_UNSAFE
+	{ $$ = {{"unsafe", true}}; }
 	;
 
 allow_kinds: ID
@@ -668,11 +687,11 @@ allow_kinds: ID
 	{ $$ = $1.push($3); }
 	;
 
-expr_stmt: allow_mark expr_stmt
+expr_stmt: check_mark expr_stmt
 	{
 		$$ = $2;
-		if ($$.is_array()) for (auto& s : $$) s["allow"] = $1; // LCOV_EXCL_BR_LINE
-		else $$["allow"] = $1;
+		if ($$.is_array()) for (auto& s : $$) addMarks(s, $1); // LCOV_EXCL_BR_LINE
+		else addMarks($$, $1);
 	}
 	| import
 	{
@@ -1618,8 +1637,8 @@ op_func_name: '+' { $$ = "+"; }
 
 func_item: func_def
 	{ $$ = $1; }
-	| allow_mark func_item
-	{ $$ = withAllow($2, $1); }
+	| check_mark func_item
+	{ $$ = withMarks($2, $1); }
 	| syscall_decl
 	{ $$ = $1; }
 	;

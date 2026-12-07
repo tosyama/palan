@@ -1073,6 +1073,7 @@ void PlnSemanticAnalyzer::beginModule(const json& ast)
 	inputFilePath = ast["original"];
 	moduleId_     = ast["module"];
 	symbolScope_  = moduleId_;
+	safety_.setStrict(ast.value("strict", false));
 	sa["original"]      = ast["original"];
 	sa["target"]        = ast["target"];
 	// LCOV_EXCL_BR_START

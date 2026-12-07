@@ -903,6 +903,34 @@ TEST(sa, maybe_empty_silenced)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// '#unsafe' leaves out every error and warning of the checks inside it.
+TEST(sa, unsafe_silenced)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1609_unsafe_silenced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// What '#unsafe' code gives, fills and stores is still followed outside it, and the rules of types stay.
+TEST(sa_error, unsafe_outside)
+{
+	const pair<string, string> cases[] = {
+		{"error_1610_unsafe_given_used_outside.pa", ":5:11: error: 'a' was given away and is NULL here; fill it with '->>' before using it."},
+		{"error_1611_unsafe_stored_used_outside.pa", ":5:11: error: 'p' points into 's', freed at the end of its scope."},
+		{"error_1612_unsafe_null_guaranteed.pa", ":3:17: error: NULL is given where '@&P' requires a value."},
+		// The loop's first use is in '#unsafe'; the one after it is checked again.
+		{"error_1613_unsafe_loop_use_outside.pa", ":7:12: error: 'a' was given away and is NULL here; fill it with '->>' before using it."},
+		{"error_1614_unsafe_guaranteed_outside.pa", ":3:1: error: 'b.p' is marked '&' but was given away and is NULL here; "
+		                                            "fill it with '->>' before what holds it can be seen from outside."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
 TEST(sa_error, allow_unknown_kind)
 {
 	cleanTestEnv();
