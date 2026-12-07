@@ -882,6 +882,16 @@ body; a lifetime naming the parameter (`-> @P from a`).
   it, so it is not an error, and the warning comes once, at the function that empties it. Not
   taken: an error, which forbids taking a value out through a borrow and leaving `NULL`; warning
   at the caller's uses after `@!v` is given, which warns at nearly every use.
+- What the caller sees when the function returns, the globals and what is below a writable
+  borrow parameter, holds no borrow into what ends with the function, as a returned borrow does
+  not: the origins there are judged as a returned value's are, at each `return` and the end of the
+  body. A borrow parameter itself is not, as rebinding it is not seen by the caller, nor what is
+  below a read-only one, where nothing is stored though a result taken as possibly pointing into it
+  may say so.
+  Storage that may have changed only is taken as still there: given away to a call also lent `@!h`,
+  it is what C does with a handle it keeps (libuv's `uv_accept`, `uv_read_start`), and warning there
+  would warn in ordinary C use. Not taken: judging it in `#strict` only, which would need origins to
+  tell a C call's candidates from others, and a use in the body already warns in every mode.
 - A global is, seen from a function, what a borrow parameter is, and must be filled at a call too,
   which may read it. Every call counts, a C function's too, as it may call back a Palan function it
   was given earlier (`qsort`, `atexit`, a libuv handle). Not taken: counting a C call only where the

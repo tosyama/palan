@@ -1,0 +1,9 @@
+type P { int64 x; };
+global P g0 for f!;
+global @!P gp for f!;
+func f(int64 n) {
+	P x;
+	@!x -> gp;
+	if (n > 0) { return; }
+	g0 -> gp;
+}

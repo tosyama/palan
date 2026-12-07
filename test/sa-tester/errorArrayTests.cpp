@@ -931,6 +931,39 @@ TEST(sa_error, unsafe_outside)
 	}
 }
 
+TEST(sa_error, kept_past_return)
+{
+	auto kept = [](const string& at, const string& where, const string& var) {
+		return at + ": error: '" + where + "' still points into the storage of '" + var
+		     + "' when the function returns; it ends with the function.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1615_kept_in_global.pa", kept(":3:1", "gp", "x")},
+		{"error_1616_kept_in_global_field.pa", kept(":4:1", "gh.p", "x")},
+		{"error_1617_kept_below_param.pa", kept(":3:1", "h.p", "x")},
+		{"error_1618_kept_at_return.pa", kept(":7:15", "gp", "x")},
+		{"error_1619_kept_owned_param.pa", kept(":3:1", "gp", "p")},
+		{"error_1621_kept_changed.pa", ":3:1: error: 'h.p' points into 'v', which has changed since, moving or freeing what it held."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa, kept_maybe_freed)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1620_kept_maybe_freed.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	string warning = ":5:1: warning: 'gp' may point into 'x', freed at the end of its scope. [maybe_freed]";
+	EXPECT_NE(sa.find(warning), string::npos) << sa;
+	EXPECT_EQ(sa.find("warning", sa.find(warning) + warning.size()), string::npos) << sa;
+	EXPECT_EQ(sa.find("error"), string::npos) << sa;
+}
+
 TEST(sa_error, allow_unknown_kind)
 {
 	cleanTestEnv();

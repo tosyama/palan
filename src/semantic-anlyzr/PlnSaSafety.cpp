@@ -533,11 +533,15 @@ void PlnSaSafety::leaveFunction(Saved saved)
 
 void PlnSaSafety::noteParam(const string& name, const json& written, const json& vt)
 {
-	if (!isOwnedBlock(vt))
+	if (!isOwnedBlock(vt)) {
 		for (string seen : {name, paramStorage(name)}) { // LCOV_EXCL_BR_LINE
 			given_.seenAtExit.push_back(seen);
 			given_.lentAtExit.push_back(seen);
 		} // LCOV_EXCL_BR_LINE
+		// Lent read-only, it holds nothing the function stored, though a
+		// result taken as possibly pointing into it may say otherwise.
+		if (vt.value("mutable", false)) given_.keptAtExit.push_back(paramStorage(name));
+	}
 	bool marked = written.value("guaranteed", false);
 	bool borrow = written.value("type-kind", "") == "pntr";
 	noteDeclaring(name, written, (isOwnedBlock(vt) || borrow) && !marked, true);
@@ -619,7 +623,10 @@ void PlnSaSafety::noteScopeEnd(const map<string, json>& vars)
 void PlnSaSafety::followGlobal(const string& name, const json& written, bool maybe)
 {
 	noteDeclaring(name, written, maybe && !written.value("guaranteed", false), true);
-	if (given_.globals.insert(name).second) given_.lentAtExit.push_back(name);
+	if (given_.globals.insert(name).second) {
+		given_.lentAtExit.push_back(name);
+		given_.keptAtExit.push_back(name);
+	}
 }
 
 void PlnSaSafety::noteBreak()

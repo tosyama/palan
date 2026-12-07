@@ -164,6 +164,9 @@ public:
 		vector<string> lentAtExit;
 		// The globals the function sees, followed as a borrow parameter is.
 		set<string> globals;
+		// Where the caller finds what the function stores: the globals, and
+		// what a writable borrow parameter points to, not the parameter itself.
+		vector<string> keptAtExit;
 		// What declareVar records of a variable about to be declared: whether
 		// it, and what is below it, may be empty.
 		map<string, pair<bool, bool>> declaredMaybe;
@@ -395,6 +398,9 @@ private:
 	                                  bool below);
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
 	void        checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType, bool writable);
+	bool        judgeOutlived(const set<Origin>& origins, const string& shown, const json& locNode,
+	                          const function<string(const string&)>& ownMessage, bool maybeChanged = true);
+	void        checkKeptOrigins(const json& locNode);
 	void        judgeFreed(const set<Origin>& origins, const string& shown, const json& locNode,
 	                       const set<string>& allowed, bool range = false);
 	void        endScopeOrigins(const map<string, json>& vars);

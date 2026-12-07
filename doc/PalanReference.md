@@ -3236,7 +3236,20 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
 - A call given `@!v` of storage that can move and also a borrow of something inside `v`
   (`grow(@!v, @!v[0])`) is a warning, `aliased_arg`: the call may move what the second points to.
 - Returning a borrow of the function's own storage (a local variable or a by-value parameter)
-  is an error on every path, and `maybe_freed` on some of them.
+  is an error on every path, and `maybe_freed` on some of them. So is leaving one, when the
+  function returns, where the caller finds it: in a global, or below a writable borrow parameter
+  (`h.p` for `@!H h`). Rebinding the parameter itself (`@!x -> h`) is not seen by the caller.
+  Storage given away to a call (`take(x>>, h)`) may be kept by it, so pointing into it there is
+  not reported.
+
+  ```palan
+  global @!P gp for f!;
+  func f(@!H h) {
+      P x;
+      @!x -> gp;
+      @!x -> h.p;
+  }   // error: 'gp' still points into the storage of 'x' when the function returns
+  ```
 
 ### Restrictions
 

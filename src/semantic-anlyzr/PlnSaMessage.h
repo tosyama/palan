@@ -171,6 +171,7 @@ enum PlnSaMessageCode {
 	E_FrameArrSizeNotConst,	// arg1: variable name
 	E_ReturnFrameArr,	// arg1: variable name
 	E_ReturnOwnBorrow,	// arg1: variable name
+	E_KeptOwnBorrow,	// arg1: where it is kept, arg2: variable name
 	E_NoMatchingFunc,	// arg1: function name, arg2: argument types, arg3: candidates
 	E_FuncNameNeedsType,	// arg1: function name, arg2: candidates
 	E_VarrBorrowNeedsAddrOf,

@@ -1,0 +1,4 @@
+type P { int64 x; };
+type H { @!P p; };
+global H gh for f!;
+func f() { P x; @!x -> gh.p; }

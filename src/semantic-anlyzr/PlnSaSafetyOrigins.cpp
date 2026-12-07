@@ -1113,37 +1113,66 @@ void PlnSaSafety::endGivenSources()
 }
 
 // A borrow the function returns, or a struct holding one, cannot point into
-// what ends with the function or before it: its own storage, a temporary, or
-// what is freed. Some of them is a warning. An owned block returned is a copy
+// what ends with the function or before it. An owned block returned is a copy
 // (copyReturnBlock) unless it holds borrows.
 void PlnSaSafety::checkReturnedOrigins(const json& stmt, const json& valueAst, const json* saValue,
                                        const json& retType)
 {
-	using K = Origin::Kind;
 	bool copied = isOwnedBlock(retType);
 	if (copied ? !mayHoldBorrow(retType) : retType.value("type-kind", "") != "pntr") return; // LCOV_EXCL_BR_LINE
-	set<Origin> origins = originsOf(valueAst, saValue, copied);
-	auto ends = [](const Origin& o) {
-		return o.kind == K::Own || o.kind == K::Temp || o.kind == K::Freed || o.kind == K::Changed;
+	optional<GivenPath> p = givenPath(valueAst, true);
+	judgeOutlived(originsOf(valueAst, saValue, copied), p ? p->shown : "the returned value", stmt,
+	              [&](const string& var) {
+		if (valueAst.value("expr-type", "") == "id" && q_.isFrameVar(valueAst["name"])) // LCOV_EXCL_BR_LINE
+			return PlnSaMessage::getMessage(E_ReturnFrameArr, valueAst["name"].get<string>());
+		return PlnSaMessage::getMessage(E_ReturnOwnBorrow, var);
+	});
+}
+
+// What a borrow the caller sees after the function returns may point into: the
+// function's own storage, a temporary, or what is freed. All of it is an error,
+// some of it a warning; whether either is found. Without `maybeChanged`, storage
+// that may have changed only (given away, to a call too) is taken as still there.
+bool PlnSaSafety::judgeOutlived(const set<Origin>& origins, const string& shown, const json& locNode,
+                                const function<string(const string&)>& ownMessage, bool maybeChanged)
+{
+	using K = Origin::Kind;
+	auto ends = [&](const Origin& o) {
+		return o.kind == K::Own || o.kind == K::Temp || o.kind == K::Freed
+		    || (o.kind == K::Changed && (maybeChanged || !o.maybe));
 	};
 	auto ended = find_if(origins.begin(), origins.end(), ends);
-	if (ended == origins.end()) return;
+	if (ended == origins.end()) return false;
 	string var = ended->path.empty() ? "" : pathVar(ended->path); // LCOV_EXCL_BR_LINE
-	optional<GivenPath> p = givenPath(valueAst, true);
-	string shown = p ? p->shown : "the returned value";
 	if (all_of(origins.begin(), origins.end(), [&](const Origin& o) { return ends(o) && !o.maybe; })) {
-		if (valueAst.value("expr-type", "") == "id" && q_.isFrameVar(valueAst["name"])) { // LCOV_EXCL_BR_LINE
-			fail(stmt, PlnSaMessage::getMessage(E_ReturnFrameArr, valueAst["name"].get<string>()));
-			return;
-		}
-		fail(stmt, ended->kind == K::Own ? PlnSaMessage::getMessage(E_ReturnOwnBorrow, var) // LCOV_EXCL_BR_LINE
+		fail(locNode, ended->kind == K::Own ? ownMessage(var) // LCOV_EXCL_BR_LINE
 		         : ended->kind == K::Temp ? PlnSaMessage::getMessage(E_BorrowOfTempEscapes) // LCOV_EXCL_BR_LINE
 		         : ended->kind == K::Changed ? PlnSaMessage::getMessage(E_UseAfterChanged, shown, var) // LCOV_EXCL_BR_LINE
 		         : PlnSaMessage::getMessage(E_UseAfterFreed, shown, var)); // LCOV_EXCL_BR_LINE
-		return;
+		return true;
 	}
-	bool changed = any_of(origins.begin(), origins.end(), [](const Origin& o) { return o.kind == K::Changed; });
-	warn("maybe_freed", stmt, PlnSaMessage::getMessage(changed ? W_MaybeChanged : W_MaybeFreed, shown, var)); // LCOV_EXCL_BR_LINE
+	bool changed = any_of(origins.begin(), origins.end(), [&](const Origin& o) { return ends(o) && o.kind == K::Changed; });
+	warn("maybe_freed", locNode, PlnSaMessage::getMessage(changed ? W_MaybeChanged : W_MaybeFreed, shown, var)); // LCOV_EXCL_BR_LINE
+	return true;
+}
+
+// A borrow stored where the caller finds it, in a global or below a borrow
+// parameter, outlives the function as a returned one does. One is told of
+// each global or parameter, as a call storing in it gives each of its fields.
+// Storage that may have changed is not judged here: given to a C call with
+// '@!h', it is taken as kept below h, as C keeps a handle it is given (libuv).
+void PlnSaSafety::checkKeptOrigins(const json& locNode)
+{
+	for (auto& at : given_.keptAtExit)
+		for (auto& [path, origins] : given_.flow.origins) {
+			if (path != at && !isBelowPath(path, at)) continue;
+			vector<string> steps = givenSteps(path);
+			string shown = pathVar(path);
+			for (size_t i = 1; i < steps.size(); i++) shown += steps[i] == "[]" ? "[...]" : steps[i];
+			if (judgeOutlived(origins, shown, locNode, [&](const string& var) {
+				return PlnSaMessage::getMessage(E_KeptOwnBorrow, shown, var);
+			}, false)) break;
+		}
 }
 
 // Named return values are seen by the caller as they are when the function returns.
@@ -1151,6 +1180,7 @@ void PlnSaSafety::noteExit(const json& locNode, const json& rets)
 {
 	checkFilledAtExit(locNode);
 	if (!given_.flow.reachable) return;
+	checkKeptOrigins(locNode);
 	for (auto& r : rets) {
 		const string& name = r["name"].get_ref<const string&>();
 		if (const json* vt = q_.findVar(name))

@@ -1,0 +1,19 @@
+type P { int64 x; };
+type H { @!P p; };
+global P g0 for f!, k!;
+global @!P gp for f!, k!, u!;
+func f(int64 n) {
+	P x;
+	if (n > 0) { @!x -> gp; } else { g0 -> gp; }
+}
+// What the caller lent, or a global, outlives the function; rebinding a parameter is not seen.
+func k(@!H h, @!P q) {
+	q -> h.p;
+	g0 -> gp;
+	P x;
+	@!x -> q;
+}
+#unsafe func u() { P x; @!x -> gp; }
+// Storage given to a call lent '@!h' too may be kept there by it.
+func take(P p, @!H h) { }
+func g(@!H h) { P x; take(x>>, h); }

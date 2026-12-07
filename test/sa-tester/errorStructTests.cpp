@@ -1218,10 +1218,12 @@ TEST(sa, maybe_freed_warning)
 		{"1567_returned_arr_borrow_maybe_freed.pa", {warning(":4:11", "r", "j")}},
 		{"1573_through_borrow_maybe_freed.pa", {warning(":6:11", "r[0]", "x")}},
 		// What push adds is an element at an index known only at run time.
-		{"1583_record_below_maybe_freed.pa", {warning(":7:11", "h.p", "x"), warning(":14:11", "e[0]", "x"),
-		                                      warning(":14:20", "k.p", "x")}},
+		// The caller finds what is stored where '@!h' points when the function returns too.
+		{"1583_record_below_maybe_freed.pa", {warning(":7:11", "h.p", "x"), warning(":5:1", "h.p", "x"),
+		                                      warning(":14:11", "e[0]", "x"), warning(":14:20", "k.p", "x")}},
 		{"1586_lend_holder_maybe_freed.pa", {warning(":11:7", "h", "x"), warning(":12:3", "t", "x")}},
-		{"1587_param_index_store_maybe_freed.pa", {warning(":6:12", "a[1]", "x"), warning(":10:12", "a[0]", "x")}},
+		{"1587_param_index_store_maybe_freed.pa", {warning(":6:12", "a[1]", "x"), warning(":3:1", "a", "x"),
+		                                           warning(":10:12", "a[0]", "x"), warning(":8:1", "a", "x")}},
 		{"1589_index_store_own_holder_maybe_freed.pa", {warning(":14:11", "e[0]", "x")}},
 		{"1580_thru_writable_maybe_freed.pa", {warning(":8:11", "h.p", "x"), warning(":8:19", "g.p", "x")}},
 		{"1574_push_borrow_maybe_freed.pa", {warning(":5:11", "v[0]", "x"), warning(":5:20", "w[0]", "x"),

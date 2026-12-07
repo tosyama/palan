@@ -1,0 +1,3 @@
+type P { int64 x; };
+type H { @!P p; };
+func f(@!H h, @![+]P v) { @!v[0] -> h.p; P n; v.push(n); }
