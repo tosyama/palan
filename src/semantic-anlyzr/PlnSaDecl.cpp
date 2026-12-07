@@ -2124,6 +2124,7 @@ const json* PlnSemanticAnalyzer::lookupCGlobal(const string& name, const json& l
 	if (!g) return nullptr;
 	requireSupportedCGlobal(*g, name, locNode);
 	bindStatic(name, name, (*g)["var-type"]);
+	safety_.followCGlobal(name, (*g)["var-type"]);
 	return &(*g)["var-type"];
 }
 
@@ -2263,6 +2264,7 @@ void PlnSemanticAnalyzer::sa_global_permit(const json& stmt)
 		funcs = &g->second.funcs;
 	} else if (dot == string::npos && !findVar(name) && findCGlobal(name)) { // LCOV_EXCL_BR_LINE
 		funcs = &cGlobalPermits_[name];
+		safety_.followCGlobal(name, (*findCGlobal(name))["var-type"]);
 	} else {
 		if (dot != string::npos) requireAlias(stmt, name.substr(0, dot));
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_GlobalPermitUnknownVar, name) << endl;
@@ -2299,6 +2301,9 @@ void PlnSemanticAnalyzer::declarePermittedGlobals(const string& funcName, const 
 		if (!borrowed.is_null()) readOnlyGlobals_[name] = true;
 		else if (!writable) readOnlyGlobals_[name] = false;
 	}
+	for (auto& [name, funcs] : cGlobalPermits_)
+		if (const json* g = findCGlobal(name); g && funcs.count(funcName))
+			safety_.followCGlobal(name, (*g)["var-type"]);
 }
 
 // Runs once: a circle of imports reaches it again while it runs. The flag is

@@ -1,0 +1,8 @@
+cinclude "1622_c_global.h";
+global gp for keep!;
+func keep(@!int64 p) { p -> gp; }
+func g(@&int64 p) { }
+// Without '#strict', a C global is not taken as possibly NULL.
+g(gp);
+{ int64 n = 1; keep(@!n); }
+int64 m = gp[0];

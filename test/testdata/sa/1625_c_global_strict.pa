@@ -1,0 +1,6 @@
+#strict
+cinclude "1622_c_global.h";
+cinclude <stddef.h>;
+func g(@&int64 p) { }
+g(gp);
+if gp != NULL { g(gp); }

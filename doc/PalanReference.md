@@ -915,8 +915,9 @@ int64 n = a.x;        // error: 'a' was given away
 ```
 
 `#strict` as the first thing in a file (before `library`) makes the module strict, a promise by
-its writer that it passes stricter checks. This version adds none yet. Written elsewhere or twice,
-it is a compile error.
+its writer that it passes stricter checks, of C as it is ordinarily used: a C global's pointer
+given to `@&T` is `maybe_empty`, as C may change it at any call; compare it with `NULL` first.
+Written elsewhere or twice, it is a compile error.
 
 ### Optional Semicolons
 
@@ -3950,7 +3951,8 @@ if (WIFEXITED(status)) { code = WEXITSTATUS(status); }
   assigning to it (`x -> stdout`) or taking a writable address (`@!optind`) is a compile error.
   This restricts the variable itself, not what it points to — the *pointee* keeps its own
   C-declared mutability, so `fwrite(data, 1, n, stdout)` (writing through the `FILE *` value
-  `stdout` holds) works normally.
+  `stdout` holds) works normally. A borrow stored in it is checked as one stored in a Palan
+  global ([Borrow Lifetimes](#borrow-lifetimes)).
 - Aliased cinclude (`cinclude <x.h> as X;`) does not namespace C globals either — like typedefs
   and constants, they are always registered globally; only a function call needs the `X.`
   qualifier.

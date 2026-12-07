@@ -976,3 +976,38 @@ TEST(sa_error, c_struct_typedef_name)
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
 }
+
+// A borrow stored in a C global is followed as one stored in a Palan global.
+TEST(sa_error, c_global_kept)
+{
+	const pair<string, string> cases[] = {
+		{"error_1622_c_global_kept_after_scope.pa", ":4:11: error: 'gp' points into 'n', freed at the end of its scope."},
+		{"error_1623_c_global_kept_past_return.pa", ":3:1: error: 'gp' still points into the storage of 'n' "
+		                                            "when the function returns; it ends with the function."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+// Only '#strict' takes a C global's pointer as possibly NULL.
+TEST(sa, c_global_followed)
+{
+	const pair<string, string> cases[] = {
+		{"1624_c_global_followed.pa", ":8:11: warning: 'gp' may point into 'n', freed at the end of its scope. [maybe_freed]"},
+		{"1625_c_global_strict.pa", ":5:3: warning: a value that may be NULL is given where '@&int64' requires one; "
+		                            "compare it with NULL or fill it first. [maybe_empty]"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		size_t at = sa.find(expected);
+		EXPECT_NE(at, string::npos) << file << ": " << sa;
+		EXPECT_EQ(sa.find("warning", at + expected.size()), string::npos) << file << ": " << sa;
+		EXPECT_EQ(sa.find("warning"), sa.find(expected) + expected.find("warning")) << file << ": " << sa;
+	}
+}

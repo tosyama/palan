@@ -937,6 +937,10 @@ costlier checks moved to strict, which the measure does not call for.
 - In every mode, as nothing makes them right: a borrow of a local stored in a C global is followed as
   one stored in a Palan global; a borrow of storage Palan owns given to `free` or `realloc` is an
   error, the storage being freed again at its owner's end or being a frame's.
+- A C global is followed from where the top level or a function first names it, or is permitted to
+  write it: only those can store in it, as a C function storing where no argument shows it is not
+  followed. It may be empty only in `#strict`, so the default warns as before and a `NULL`
+  comparison narrows it in either.
 - Not checked in any mode, as a C declaration gives nothing to check them by: a C function keeping a
   borrow no argument shows (doc/Issues.md #1), which would warn at nearly every C call; whether a C
   pointer returned is NULL beyond what `@&T` requires, or is the caller's to free; whether a pointer

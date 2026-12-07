@@ -620,13 +620,21 @@ void PlnSaSafety::noteScopeEnd(const map<string, json>& vars)
 	}
 }
 
-void PlnSaSafety::followGlobal(const string& name, const json& written, bool maybe)
+void PlnSaSafety::followGlobal(const string& name, const json& written, bool maybe, bool maybeBelow)
 {
-	noteDeclaring(name, written, maybe && !written.value("guaranteed", false), true);
+	noteDeclaring(name, written, maybe && !written.value("guaranteed", false), maybeBelow);
 	if (given_.globals.insert(name).second) {
 		given_.lentAtExit.push_back(name);
 		given_.keptAtExit.push_back(name);
 	}
+}
+
+// C may change a pointer it holds at any call, which only `#strict` warns of.
+void PlnSaSafety::followCGlobal(const string& name, const json& type)
+{
+	if (given_.globals.count(name)) return;
+	followGlobal(name, type, strict_ && type.value("type-kind", "") == "pntr", strict_);
+	noteDeclared(name);
 }
 
 void PlnSaSafety::noteBreak()

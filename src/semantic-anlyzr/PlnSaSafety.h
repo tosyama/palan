@@ -219,7 +219,10 @@ public:
 	void        noteVarInit(const json& written, const json& init, const json& locNode, const json* place = nullptr);
 	void        noteScopeEnd(const map<string, json>& vars);
 	// Before a global is declared where it is seen: `maybe`, whether it may be empty there.
-	void        followGlobal(const string& name, const json& written, bool maybe);
+	void        followGlobal(const string& name, const json& written, bool maybe, bool maybeBelow = true);
+	// A C global where the top level or a function first names it or may write it;
+	// it is no variable, so it is taken as declared here.
+	void        followCGlobal(const string& name, const json& type);
 
 	bool        reachable() const { return given_.flow.reachable; }
 	GivenFlow   flow() const { return given_.flow; }
@@ -390,6 +393,9 @@ private:
 	set<Origin> storageOrigins(const json& location, const json& place);
 	set<Origin> containerOrigins(const json& location, const json& vt, const json& place);
 	json        placeOf(const json& location);
+	// A variable's type, or that of a global the checks follow, which a C global is
+	// without being a variable.
+	const json* rootType(const string& name) const;
 	string      writtenPath(const json& location, const json* place = nullptr);
 	// The path as written of the location a place's first `levels` levels name.
 	optional<GivenPath> placePath(const json& place, size_t levels);

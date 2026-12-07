@@ -151,7 +151,10 @@ bool PlnSemanticAnalyzer::isFrameVar(const string& name) const
 const json* PlnSemanticAnalyzer::globalType(const string& name) const
 {
 	auto g = globals_.find(name);
-	return g != globals_.end() ? &g->second.type : findVar(name);
+	if (g != globals_.end()) return &g->second.type;
+	if (const json* vt = findVar(name)) return vt;
+	const json* c = findCGlobal(name);
+	return c ? &(*c)["var-type"] : nullptr;
 }
 
 const StructDef* PlnSemanticAnalyzer::findStructDef(const string& name) const
