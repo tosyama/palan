@@ -771,6 +771,8 @@ json PlnSemanticAnalyzer::sa_lit_arg(const json& arg, const json* paramVT, const
 		rejectContext();
 	bool isStruct = isStructPntr(*paramVT);
 	bool isDict = isDictPntr(*paramVT);
+	// A union is made from a literal by a call, never field by field.
+	bool isUnion = isUnionPntr(*paramVT);
 	if (isDict && lit["expr-type"] != "dict-lit")
 		rejectParamType(E_ArrLitArgType);
 	json declType = isStruct
@@ -787,16 +789,16 @@ json PlnSemanticAnalyzer::sa_lit_arg(const json& arg, const json* paramVT, const
 	// LCOV_EXCL_BR_START
 	string name = "__lit_" + to_string(tempVarCounter_++);
 	json declVar = {{"name",name},{"var-type",declType}};
-	if (isDict) declVar["init"] = lit;
+	if (isDict || isUnion) declVar["init"] = lit;
 	json decl = {{"stmt-type","var-decl"},{"loc",lit.value("loc", json::array())},
 		{"vars",json::array({move(declVar)})}};
 	body = sa_resolved_var_decl(decl);
 	json target = {{"expr-type","id"},{"name",name}};
 	const json varType = *findVar(name);
-	if (isStruct) {
+	if (isStruct && !isUnion) {
 		const StructDef& def = requireCompleteStruct(varType["base-type"]["type-name"].get<string>(), lit);
 		emitStructLitAssigns(target, def, sa_struct_lit(lit, def), body);
-	} else if (!isDict) {
+	} else if (!isDict && !isUnion) {
 		if (lit["expr-type"] != "arr-lit")
 			rejectParamType(E_DictLitArgType);
 		ArrLitShape shape = arrLitShape(lit, paramName, varType);

@@ -1812,3 +1812,10 @@ TEST(sa_error, subscript_func) {
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
 }
+
+// '@[..]' given to a '@U' makes the union by its conversion, as '[..]' does.
+TEST(sa, union_lit_borrowed_arg)
+{
+	cleanTestEnv();
+	EXPECT_TRUE(run_sa("../test/testdata/sa/1636_union_lit_borrowed_arg.pa").is_object());
+}

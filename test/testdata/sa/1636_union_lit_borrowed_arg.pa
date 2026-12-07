@@ -1,0 +1,6 @@
+type U union { Null; int64 i; [+]U items; };
+func U(int64 v) -> U { return U.i(v); }
+func U([+]U v) -> U { return U.items(v>>); }
+func show(@U u) { }
+show([1, 2]);
+show(@[1, 2]);
