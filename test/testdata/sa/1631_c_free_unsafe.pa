@@ -1,0 +1,8 @@
+#strict
+cinclude <stdlib.h>;
+type Q { int32 y; };
+#unsafe func f(@!void p) {
+	Q q;
+	free(q);
+	free(p);
+}

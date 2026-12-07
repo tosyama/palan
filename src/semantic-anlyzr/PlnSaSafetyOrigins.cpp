@@ -401,6 +401,7 @@ set<PlnSaSafety::Origin> PlnSaSafety::resultOrigins(const json& sa, bool copied)
 		if (set<Origin> kept = keptOrigins(sa); !kept.empty()) return kept;
 	if (isExpiringOwned(sa)) return copied ? keptOrigins(sa) : set<Origin>{{K::Temp}}; // LCOV_EXCL_BR_LINE
 	string et = sa.value("expr-type", "");
+	if (et == "call" && sa.value("func-type", "") == "c") return {{K::C}};
 	if (et == "call" || et == "call-ptr" || et == "temp") return {{K::Unknown}}; // LCOV_EXCL_BR_LINE
 	return {};
 } // LCOV_EXCL_BR_LINE
@@ -1217,4 +1218,37 @@ void PlnSaSafety::noteCall(json& call, const json& locNode, const json& params, 
 	keepResultOrigins(call, params, kind.retParam, args);
 	if (kind.pushArgs) notePushedOrigins(*kind.pushArgs, call["args"], kind.pushElemType, args.places);
 	endChangedByCall(params, args.byArg, kind.builtin);
+	if (!kind.cFrees.empty()) checkFreedByC(kind.cFrees, locNode, args);
+}
+
+// C's `free` and `realloc` free what their first argument points to: storage
+// Palan owns would be freed again at its end, or is a frame's. Only in
+// `#strict` is a pointer warned of that may not be one C allocated, as freeing
+// what a parameter or a Palan call gives is ordinary in a module wrapping C.
+// What is freed or changed is told where the argument is read.
+void PlnSaSafety::checkFreedByC(const string& func, const json& locNode, const CallArgOrigins& args)
+{
+	using K = Origin::Kind;
+	auto first = find_if(args.pointing.begin(), args.pointing.end(), [](auto& p) { return p.index == 0; });
+	if (first == args.pointing.end()) return;
+	bool addrOf = first->arg.value("expr-type", "") == "addr-of";
+	optional<GivenPath> p = givenPath(addrOf ? first->arg["object"] : first->arg, true,
+	                                  args.places.empty() ? nullptr : placeOrNull(args.places[0])); // LCOV_EXCL_BR_LINE
+	string shown = p ? "'" + string(!addrOf ? "" : first->arg.value("mutable", false) ? "@!" : "@") + p->shown + "'" // LCOV_EXCL_BR_LINE
+	                : "a pointer";
+	// An owner reached through a parameter is the caller's, which may free it here
+	// as the generated allocators do with what they are given.
+	const set<Origin>& origins = first->storages;
+	auto palans = [](const Origin& o) { return (o.kind == K::Own || o.kind == K::Temp) && !o.maybe; };
+	if (!origins.empty() && all_of(origins.begin(), origins.end(), palans)) {
+		const Origin& o = *origins.begin();
+		fail(locNode, !isBorrowValue(first->borrowType) ? PlnSaMessage::getMessage(E_CFreesOwner, func, shown)
+		         : PlnSaMessage::getMessage(E_CFreesPalanStorage, func, shown,
+		                                    o.kind == K::Temp || o.path.empty() ? "" : pathVar(o.path))); // LCOV_EXCL_BR_LINE
+		return;
+	}
+	if (strict_ && any_of(origins.begin(), origins.end(), [](const Origin& o) {
+		return o.kind != K::C && o.kind != K::Freed && o.kind != K::Changed;
+	}))
+		warn("maybe_not_c", locNode, PlnSaMessage::getMessage(W_MaybeNotC, func, shown));
 }

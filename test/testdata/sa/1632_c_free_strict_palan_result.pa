@@ -1,0 +1,4 @@
+#strict
+cinclude <stdlib.h>;
+func addr() -> int64 { return 0; }
+free(addr() as @!void);

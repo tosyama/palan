@@ -971,7 +971,7 @@ TEST(sa_error, allow_unknown_kind)
 		"palan-gen-ast ../test/testdata/sa/error_1480_allow_unknown_kind.pa -o out/test.ast.json"), "");
 	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
 	EXPECT_NE(sa.find(":2:20: error: unknown warning kind 'maybe_null' in '#allow': the kinds are maybe_empty, "
-	                  "maybe_freed, aliased_arg and left_empty."), string::npos) << sa;
+	                  "maybe_freed, aliased_arg, left_empty and maybe_not_c."), string::npos) << sa;
 }
 
 TEST(sa_error, dict)

@@ -90,12 +90,12 @@ public:
 	// A storage a borrow may point into: the function's own (a local or an
 	// owned parameter, at `path`), the caller's reached through a parameter,
 	// a global, a temporary of the statement, one not known, one freed (the
-	// function's own at `path`, or a temporary), or one changed since (at
-	// `path`), which may have moved or freed it. `maybe`: only a candidate, as
+	// function's own at `path`, or a temporary), one changed since (at
+	// `path`), which may have moved or freed it, or one a C call gave, which is not Palan's. `maybe`: only a candidate, as
 	// a call's result may point into what it was given; `within`: it may point
 	// below `path` too.
 	struct Origin {
-		enum class Kind { Own, Param, Global, Temp, Unknown, Freed, Changed } kind; string path; bool maybe = false;
+		enum class Kind { Own, Param, Global, Temp, Unknown, Freed, Changed, C } kind; string path; bool maybe = false;
 		bool within = false;
 		auto operator<=>(const Origin&) const = default;
 	};
@@ -103,7 +103,7 @@ public:
 	// point into; and each argument pointing into storage, with the type
 	// pointed to, which a writable one lets the callee store a borrow in.
 	struct CallArgOrigins {
-		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; json arg; json borrowType; };
+		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; json arg; json borrowType; size_t index; };
 		vector<set<Origin>> byArg;
 		vector<Pointing> pointing;
 		vector<json> places;  // by argument, its place where it is a part
@@ -250,6 +250,7 @@ public:
 	struct CallKind {
 		bool builtin = false, syscall = false, subscript = false;
 		string retParam;
+		string cFrees;  // C's `free` or `realloc`, which frees its first argument
 		const json* pushArgs = nullptr;  // `push`'s arguments, as written
 		json pushElemType;
 	};
@@ -367,6 +368,7 @@ private:
 	bool        weakensGuarantee(const json& from, const json& to) const;
 	void        checkSeenFilled(const string& path, const json& locNode);
 	void        noteCallReadsGlobals(const json& locNode);
+	void        checkFreedByC(const string& func, const json& locNode, const CallArgOrigins& args);
 	void        noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing);
 	void        notePushedOrigins(const json& args, const json& saArgs, const json& elemType, const vector<json>& places);
 	vector<BorrowSource> borrowSources(const vector<CallArgOrigins::Pointing>& pointing) const;

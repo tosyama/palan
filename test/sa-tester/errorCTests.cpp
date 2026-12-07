@@ -1011,3 +1011,43 @@ TEST(sa, c_global_followed)
 		EXPECT_EQ(sa.find("warning"), sa.find(expected) + expected.find("warning")) << file << ": " << sa;
 	}
 }
+
+// C's free and realloc are not to be given storage Palan frees itself.
+TEST(sa_error, c_frees_palan_storage)
+{
+	const pair<string, string> cases[] = {
+		{"error_1626_c_free_owner.pa", ":4:1: error: 'free' is given 'q', which Palan frees itself."},
+		{"error_1627_c_free_own_borrow.pa", ":6:2: error: 'free' is given 'p', which points into the storage of 'q'; "
+		                                    "Palan frees it itself."},
+		{"error_1628_c_realloc_addr.pa", ":4:13: error: 'realloc' is given '@!n', which points into the storage of 'n'; "
+		                                 "Palan frees it itself."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+// What C may not have allocated is warned of only in '#strict', and never what C gave.
+TEST(sa, c_frees_maybe_not_c)
+{
+	const pair<string, string> cases[] = {
+		{"1629_c_free_default.pa", ""},
+		{"1630_c_free_strict.pa", ":3:22: warning: 'free' is given 'p', which may point into storage C did not allocate. [maybe_not_c]"},
+		{"1631_c_free_unsafe.pa", ""},
+		{"1632_c_free_strict_palan_result.pa", ":4:1: warning: 'free' is given a pointer, which may point into storage C did not allocate. [maybe_not_c]"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		if (expected.empty()) {
+			EXPECT_EQ(sa, "") << file;
+			continue;
+		}
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(sa.find("warning", sa.find("warning") + 1), string::npos) << file << ": " << sa;
+	}
+}

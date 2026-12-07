@@ -1,0 +1,7 @@
+cinclude <stdlib.h>;
+type Q { int32 y; };
+func f() {
+	Q q;
+	@!Q p = @!q;
+	free(p);
+}

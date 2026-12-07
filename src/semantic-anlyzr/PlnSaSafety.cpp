@@ -55,7 +55,7 @@ set<string> PlnSaSafety::allowedWarnings() const
 
 void PlnSaSafety::pushAllow(const json& stmt)
 {
-	static const set<string> kinds = {"maybe_empty", "maybe_freed", "aliased_arg", "left_empty"}; // LCOV_EXCL_BR_LINE
+	static const set<string> kinds = {"maybe_empty", "maybe_freed", "aliased_arg", "left_empty", "maybe_not_c"}; // LCOV_EXCL_BR_LINE
 	set<string> allowed;
 	for (auto& k : stmt.value("allow", json::array())) {
 		string kind = k.get<string>();

@@ -884,6 +884,7 @@ A warning names its kind:
 | `maybe_empty` | a field or element that may have been given away is used, or a value that may be NULL is given where `&` requires one (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)) |
 | `maybe_freed` | a borrow is used whose storage may have been freed or moved (see [Borrow Lifetimes](#borrow-lifetimes)) |
 | `aliased_arg` | a call is given `@!v` and also a borrow of something inside `v` (see [Borrow Lifetimes](#borrow-lifetimes)) |
+| `maybe_not_c` | in a `#strict` module, C's `free` or `realloc` is given a pointer that may not be one C allocated (see [Ownership Across C Functions](#ownership-across-c-functions)) |
 | `left_empty` | a function returns with what is below a borrow parameter or a global given away, or calls with a global or what is below it given away, or the top-level statements end so (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away)) |
 
 No warning is given where the code shows the value is there: inside `if x != NULL { }`, in the
@@ -916,7 +917,9 @@ int64 n = a.x;        // error: 'a' was given away
 
 `#strict` as the first thing in a file (before `library`) makes the module strict, a promise by
 its writer that it passes stricter checks, of C as it is ordinarily used: a C global's pointer
-given to `@&T` is `maybe_empty`, as C may change it at any call; compare it with `NULL` first.
+given to `@&T` is `maybe_empty`, as C may change it at any call; compare it with `NULL` first. A
+pointer given to C's `free` or `realloc` that may not be one C allocated (a parameter, a global, or
+a Palan function's result) is `maybe_not_c`.
 Written elsewhere or twice, it is a compile error.
 
 ### Optional Semicolons
@@ -2054,6 +2057,9 @@ func alloc_buffer(@!uv_handle_t handle, uint64 size, @!uv_buf_t buf)
 - Whether a pointer really points to a `T` that Palan can free is not checked, as in C.
 - A Palan function owning a parameter frees what it owns inside it; C's `free` does not, so give
   C's `free` only a struct or array that owns nothing further.
+- Giving C's `free` or `realloc` storage Palan frees itself is an error: an owner (`free(q)`), or a
+  borrow of a local or a temporary (`free(@!q)`), which would be freed again at its end or is on
+  the stack. What a C function returned is C's to free.
 
 ### Two-Dimensional Arrays (`[m][n]T`)
 

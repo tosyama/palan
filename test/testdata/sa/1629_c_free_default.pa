@@ -1,0 +1,10 @@
+cinclude <stdlib.h>;
+cinclude <string.h>;
+func rel(@!void p) { free(p); }
+func addr() -> int64 { return 0; }
+@!void m = malloc(16);
+@!void r = realloc(m, 32);
+free(r);
+free(addr() as @!void);
+[4]int8 s;
+free(strchr(@!s, 0));

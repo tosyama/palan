@@ -857,6 +857,7 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 	if (argPlaces) *argPlaces = argOrigins.places;
 	PlnSaSafety::CallKind kind{def.value("builtin", false), def.value("func-type", "") == "syscall", writtenName == "[]", // LCOV_EXCL_BR_LINE
 	                           def.value("ret-param", "")};
+	if (callee.isC && (sa_expr["name"] == "free" || sa_expr["name"] == "realloc")) kind.cFrees = sa_expr["name"];
 	json pushed;
 	if (kind.builtin && writtenName == "push") { // LCOV_EXCL_BR_LINE
 		// A chained receiver is unwrapped only in the analyzed arguments.
@@ -1410,7 +1411,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		              || (paramVT && (*paramVT).value("base-type", json::object()).value("const", false)); // LCOV_EXCL_BR_LINE
 		bool writable = borrow ? vt.value("mutable", false) && !constBase : !constBase;
 		bool elements = vt.contains("arr-size") || vt.contains("unsized");
-		argOrigins.pointing.push_back({move(storages), vt["base-type"], elements, writable, argAst, vt});
+		argOrigins.pointing.push_back({move(storages), vt["base-type"], elements, writable, argAst, vt, argOrigins.byArg.size() - 1});
 	};
 	auto writtenParam = [&](size_t i) {
 		return writtenParams && i < writtenParams->size() ? (*writtenParams)[i] : json::object();

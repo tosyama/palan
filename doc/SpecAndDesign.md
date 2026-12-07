@@ -933,7 +933,10 @@ costlier checks moved to strict, which the measure does not call for.
   passes, which a command-line `--strict` could not say. It adds the checks of C calls that would warn
   in ordinary C use, each a warning of its kind silenced by `#allow` as any other: a C global's
   pointer given to `@&T` may be empty (`maybe_empty`), as C may change it at any time; a pointer given
-  to C's `free` or `realloc` that may not be one C allocated.
+  to C's `free` or `realloc` that may not be one C allocated (`maybe_not_c`). What a C call returns
+  pointing into none of its arguments is told from what else is not known as storage C gave, so
+  freeing it does not warn. A global is not known to be Palan's, as a borrow global's value and a
+  global's own storage are one origin; giving `@g` is left to this warning.
 - In every mode, as nothing makes them right: a borrow of a local stored in a C global is followed as
   one stored in a Palan global; a borrow of storage Palan owns given to `free` or `realloc` is an
   error, the storage being freed again at its owner's end or being a frame's.

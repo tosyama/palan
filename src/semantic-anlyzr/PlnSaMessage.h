@@ -297,6 +297,9 @@ enum PlnSaMessageCode {
 	E_NullToGuaranteedBorrow,	// arg1: '@&' type display name
 	E_GuaranteedBorrowNoInit,	// arg1: variable name, arg2: the '@&' type it holds
 	E_ResizeGuaranteedBorrow,	// arg1: the array's name, arg2: the '@&' type its elements hold
+	E_CFreesOwner,	// arg1: C function name, arg2: the owner given, quoted
+	E_CFreesPalanStorage,	// arg1: C function name, arg2: the argument, quoted or described, arg3: the variable, or "" for a temporary
+	W_MaybeNotC,	// arg1: C function name, arg2: the argument, quoted or described
 };
 
 class PlnSaMessage
