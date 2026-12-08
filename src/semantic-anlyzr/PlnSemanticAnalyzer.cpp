@@ -520,7 +520,7 @@ void PlnSemanticAnalyzer::registerCopyFunc(json& funcEntry, const string& scope)
 	if (scope != moduleId_ || origin == typeOrigins_.end() || origin->second != moduleId_) fail(E_CopyFuncPlace);
 	funcEntry["symbol"] = copyFuncSymbol(name);
 	funcEntry["export"] = true;
-	BOOST_ASSERT(structDefs_.at(name).copyFunc == funcEntry["symbol"].get<string>()); // LCOV_EXCL_BR_LINE
+	BOOST_ASSERT(structDefs_.at(name).copyFunc == funcEntry["symbol"].get<string>());
 }
 
 // The release function is reached only through the opaque type's own release

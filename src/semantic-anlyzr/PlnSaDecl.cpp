@@ -2085,7 +2085,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 		if (!takenOver.is_null()) {
 			// takeOverInit rejects '<<=' into frame storage, and a call's struct
 			// is `returned` instead, so a block is only taken over by the heap.
-			BOOST_ASSERT(storage == VarStorage::Heap); // LCOV_EXCL_BR_LINE
+			BOOST_ASSERT(storage == VarStorage::Heap);
 			init = move(takenOver);
 			addOwnedScopeVar(name, makeOwnedFreeStmt(name, pntr_type));
 		} else {

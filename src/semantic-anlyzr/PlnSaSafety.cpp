@@ -309,7 +309,7 @@ json PlnSaSafety::writtenLeafOf(json written)
 void PlnSaSafety::noteBorrowRebound(const json& target, const json& value, const json& locNode,
                                     const json* targetPlace, const json* valuePlace)
 {
-	BOOST_ASSERT(!isPartExpr(target) || targetPlace); // LCOV_EXCL_BR_LINE
+	BOOST_ASSERT(!isPartExpr(target) || targetPlace);
 	json written = writtenTypeAt(target, targetPlace);
 	if (written.value("type-kind", "") != "pntr") return;
 	checkGuaranteedGiven(written, value, locNode, valuePlace);
