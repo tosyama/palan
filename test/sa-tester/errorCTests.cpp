@@ -993,13 +993,15 @@ TEST(sa_error, c_global_kept)
 	}
 }
 
-// Only '#strict' takes a C global's pointer as possibly NULL.
+// Only '#strict' takes a C global's pointer as possibly NULL, at the start and after a call.
 TEST(sa, c_global_followed)
 {
 	const pair<string, string> cases[] = {
 		{"1624_c_global_followed.pa", ":8:11: warning: 'gp' may point into 'n', freed at the end of its scope. [maybe_freed]"},
 		{"1625_c_global_strict.pa", ":5:3: warning: a value that may be NULL is given where '@&int64' requires one; "
 		                            "compare it with NULL or fill it first. [maybe_empty]"},
+		{"1639_c_global_after_call_strict.pa", ":6:31: warning: a value that may be NULL is given where '@&int64' "
+		                                       "requires one; compare it with NULL or fill it first. [maybe_empty]"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1010,6 +1012,10 @@ TEST(sa, c_global_followed)
 		EXPECT_EQ(sa.find("warning", at + expected.size()), string::npos) << file << ": " << sa;
 		EXPECT_EQ(sa.find("warning"), sa.find(expected) + expected.find("warning")) << file << ": " << sa;
 	}
+
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1640_c_global_after_call.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 // C's free and realloc are not to be given storage Palan frees itself.

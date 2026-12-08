@@ -1210,7 +1210,7 @@ void PlnSaSafety::noteCall(json& call, const json& locNode, const json& params, 
                            const CallKind& kind)
 {
 	if (!kind.builtin && !kind.syscall) {
-		noteCallReadsGlobals(locNode);
+		noteCallOnGlobals(locNode);
 		noteCallStoresBorrows(args.pointing);
 	}
 	if (!kind.builtin && !kind.subscript)

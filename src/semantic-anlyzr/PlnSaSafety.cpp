@@ -168,8 +168,9 @@ const PlnSaSafety::GivenState* PlnSaSafety::givenAtOrBelow(const string& path) c
 }
 
 // A call may read a global the function sees, through a Palan function it
-// reaches, or one a C function calls back; it leaves it filled.
-void PlnSaSafety::noteCallReadsGlobals(const json& locNode)
+// reaches, or one a C function calls back; it leaves it filled, though a
+// pointer without '&' may have been changed to an empty one.
+void PlnSaSafety::noteCallOnGlobals(const json& locNode)
 {
 	for (auto& name : given_.globals) {
 		if (!given_.flow.reachable) break;
@@ -177,6 +178,10 @@ void PlnSaSafety::noteCallReadsGlobals(const json& locNode)
 		if (const GivenState* st = givenAtOrBelow(name))
 			warn("left_empty", locNode, PlnSaMessage::getMessage(W_LeftEmptyAtCall, st->shown));
 		given_.pending.push_back({GivenEvent::Kind::Lend, name, name});
+		if (given_.changedByCalls.count(name)) {
+			given_.pending.push_back({GivenEvent::Kind::Fill, name, name});
+			given_.pending.back().maybe = true;
+		}
 	}
 } // LCOV_EXCL_BR_LINE
 
@@ -627,6 +632,8 @@ void PlnSaSafety::followGlobal(const string& name, const json& written, bool may
 		given_.lentAtExit.push_back(name);
 		given_.keptAtExit.push_back(name);
 	}
+	if (written.value("type-kind", "") == "pntr" && !written.value("guaranteed", false))
+		given_.changedByCalls.insert(name);
 }
 
 // C may change a pointer it holds at any call, which only `#strict` warns of.
@@ -634,6 +641,7 @@ void PlnSaSafety::followCGlobal(const string& name, const json& type)
 {
 	if (given_.globals.count(name)) return;
 	followGlobal(name, type, strict_ && type.value("type-kind", "") == "pntr", strict_);
+	if (!strict_) given_.changedByCalls.erase(name);
 	noteDeclared(name);
 }
 

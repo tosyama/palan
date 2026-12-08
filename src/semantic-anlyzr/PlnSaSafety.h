@@ -164,6 +164,8 @@ public:
 		vector<string> lentAtExit;
 		// The globals the function sees, followed as a borrow parameter is.
 		set<string> globals;
+		// The pointer globals a call may change, which may be empty after it.
+		set<string> changedByCalls;
 		// Where the caller finds what the function stores: the globals, and
 		// what a writable borrow parameter points to, not the parameter itself.
 		vector<string> keptAtExit;
@@ -367,7 +369,7 @@ private:
 	bool        mayBeEmpty(const json& location, const json* place = nullptr);
 	bool        weakensGuarantee(const json& from, const json& to) const;
 	void        checkSeenFilled(const string& path, const json& locNode);
-	void        noteCallReadsGlobals(const json& locNode);
+	void        noteCallOnGlobals(const json& locNode);
 	void        checkFreedByC(const string& func, const json& locNode, const CallArgOrigins& args);
 	void        noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& pointing);
 	void        notePushedOrigins(const json& args, const json& saArgs, const json& elemType, const vector<json>& places);

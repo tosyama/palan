@@ -902,6 +902,9 @@ body; a lifetime naming the parameter (`-> @P from a`).
   module gives C a Palan function, which misses one given in another module; a program-wide
   summary of the globals each function reads, which only warns less. A signal handler or another
   thread reading it is a data race, guarded by the writer, as in C.
+  A call may also have changed a pointer global without `&`, which may be empty after it as at
+  the function's entry; a C global's pointer only in `#strict`. Not taken: only a global some
+  function may write (`!`), as a file importing an exported global can add a writer.
 - The top-level statements are one such function over the module's globals, imported ones too.
   Only they can give a global away as a whole, as a function sees it as a borrow.
 

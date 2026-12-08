@@ -869,7 +869,8 @@ TEST(sa, borrow_guaranteed)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
-// A global or a C struct's field is checked by its written type where the flow does not show it.
+// A global or a C struct's field is checked by its written type where the flow does not show it,
+// and a pointer global after a call, which may have changed it.
 TEST(sa, borrow_guaranteed_global_c_field)
 {
 	auto required = [](const string& type) {
@@ -881,6 +882,8 @@ TEST(sa, borrow_guaranteed_global_c_field)
 		{"1591_warn_global_borrow_in_func.pa", ":4:19", "@&P"},
 		{"1592_warn_global_borrow_top.pa", ":4:6", "@&P"},
 		{"1594_warn_c_struct_ptr_field.pa", ":3:24", "@&Node"},
+		{"1637_warn_global_borrow_after_call.pa", ":13:7", "@&P"},
+		{"1638_warn_global_borrow_after_call_top.pa", ":9:6", "@&P"},
 	};
 	for (auto& [file, at, type] : cases) {
 		cleanTestEnv();

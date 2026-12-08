@@ -917,7 +917,8 @@ int64 n = a.x;        // error: 'a' was given away
 
 `#strict` as the first thing in a file (before `library`) makes the module strict, a promise by
 its writer that it passes stricter checks, of C as it is ordinarily used: a C global's pointer
-given to `@&T` is `maybe_empty`, as C may change it at any call; compare it with `NULL` first. A
+given to `@&T` is `maybe_empty`, as C may change it at any call; compare it with `NULL` first, after
+the last call. A
 pointer given to C's `free` or `realloc` that may not be one C allocated (a parameter, a global, or
 a Palan function's result) is `maybe_not_c`.
 Written elsewhere or twice, it is a compile error.
@@ -2007,8 +2008,8 @@ N n = {p: @x, v: 1};
 
 - A borrow given where `@&T` is required follows the same rule as an owned value: one known to be
   `NULL` is an error; `@x`, one marked `@&` and one inside `if q != NULL { }` are fine; any other
-  (a `@T` parameter or field, a `@T` global inside a function, a C struct's pointer field, a C
-  function's result) is a warning, `maybe_empty`. `q as @&P` states that it holds one, without a
+  (a `@T` parameter or field, a `@T` global inside a function or after a call, which may have
+  changed it, a C struct's pointer field, a C function's result) is a warning, `maybe_empty`. `q as @&P` states that it holds one, without a
   warning.
 - `resize` of an array of `@&T` elements, or of structs holding one, is an error, as the new
   elements would have nothing to point to; `push` adds them instead.

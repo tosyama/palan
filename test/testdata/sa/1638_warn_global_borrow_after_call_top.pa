@@ -1,0 +1,9 @@
+type P { int64 x; };
+global P y;
+global @P gp;
+func need(@&P p) { }
+func f() { }
+@y -> gp;
+need(gp);
+f();
+need(gp);
