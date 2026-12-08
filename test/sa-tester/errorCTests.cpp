@@ -1027,6 +1027,10 @@ TEST(sa_error, c_frees_palan_storage)
 		                                    "Palan frees it itself."},
 		{"error_1628_c_realloc_addr.pa", ":4:13: error: 'realloc' is given '@!n', which points into the storage of 'n'; "
 		                                 "Palan frees it itself."},
+		{"error_1641_c_free_cast.pa", ":5:2: error: 'free' is given a pointer, which points into the storage of 'q'; "
+		                              "Palan frees it itself."},
+		{"error_1642_c_free_temp.pa", ":4:1: error: 'free' is given a pointer, which points into a temporary; "
+		                              "Palan frees it itself."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
