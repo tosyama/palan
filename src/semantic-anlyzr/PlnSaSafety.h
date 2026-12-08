@@ -399,7 +399,6 @@ private:
 	json        placeOf(const json& location);
 	// A variable's type, or that of a global the checks follow, which a C global is
 	// without being a variable.
-	const json* rootType(const string& name) const;
 	string      writtenPath(const json& location, const json* place = nullptr);
 	// The path as written of the location a place's first `levels` levels name.
 	optional<GivenPath> placePath(const json& place, size_t levels);

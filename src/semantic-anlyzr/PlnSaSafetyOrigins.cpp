@@ -1045,14 +1045,8 @@ json PlnSaSafety::placeOf(const json& location)
 	// A name not declared (a C global) is followed by no check, which takes it
 	// as a global before its type.
 	const string& name = location["name"].get_ref<const string&>();
-	const json* vt = rootType(name);
+	const json* vt = q_.findVar(name);
 	return json::array({{{"type", vt ? *vt : json::object()}, {"name", name}, {"shown", location.value("shown", name)}}});
-}
-
-const json* PlnSaSafety::rootType(const string& name) const
-{
-	if (const json* vt = q_.findVar(name)) return vt;
-	return given_.globals.count(name) ? q_.globalType(name) : nullptr;
 }
 
 // A borrow of a variant's contents points below the union, so changing the
