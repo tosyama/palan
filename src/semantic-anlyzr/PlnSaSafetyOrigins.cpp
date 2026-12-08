@@ -185,7 +185,8 @@ json PlnSaSafety::writtenTypeAt(const json& location, const json* place) const
 				const StructDef* def = q_.findStructDef(above.value("type-name", ""));
 				if (above.value("type-kind", "") != "prim" || !def) return json::object(); // LCOV_EXCL_BR_LINE
 				auto f = find_if(def->fields.begin(), def->fields.end(), [&](auto& f) { return f.name == step.substr(1); });
-				if (f == def->fields.end() || !f->written.is_object()) return json::object();
+				BOOST_ASSERT(f != def->fields.end());
+				if (!f->written.is_object()) return json::object();
 				t = f->written;
 			} else {
 				string tk = above.value("type-kind", "");
@@ -204,9 +205,9 @@ json PlnSaSafety::writtenTypeAt(const json& location, const json* place) const
 		json t = unwrap(writtenTypeAt(location["object"]));
 		const StructDef* def = q_.findStructDef(t.value("type-name", ""));
 		if (t.value("type-kind", "") != "prim" || !def) return json::object(); // LCOV_EXCL_BR_LINE
-		for (auto& f : def->fields)
-			if (f.name == location["field"].get<string>()) return f.written.is_object() ? f.written : json::object();
-		return json::object();
+		auto f = find_if(def->fields.begin(), def->fields.end(), [&](auto& f) { return f.name == location["field"].get<string>(); });
+		BOOST_ASSERT(f != def->fields.end());
+		return f->written.is_object() ? f->written : json::object();
 	}
 	if (et == "arr-index") {
 		json t = unwrap(writtenTypeAt(location["array"]));
