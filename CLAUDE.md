@@ -155,7 +155,7 @@ doc/
 ├── SpecAndDesign.md  Language spec and toolchain design
 ├── ASTSpec.md        JSON AST format specification (palan-gen-ast output)
 ├── SASpec.md         SA JSON format specification (palan-sa output)
-├── PalanReference.md Palan language reference manual
+├── reference/        Palan language reference manual, one file per chapter (README.md is the index)
 ├── PalanStdLibReference.md Palan standard library reference
 ├── Issues.md         Open issues and topics for future consideration
 localtickets/        Local task management (Markdown, not tracked by git)

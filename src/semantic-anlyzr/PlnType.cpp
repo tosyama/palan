@@ -323,7 +323,7 @@ TypeCompat typeCompat(const PlnType* from, const PlnType* to,
         }
 
         // pntr(int8) <-> pntr(uint8) is Identical for string/byte-buffer C
-        // interop (PalanReference.md "Passing to C Functions"); the scalar
+        // interop (the Language Reference's "Passing to C Functions"); the scalar
         // types themselves remain distinct and still need an explicit cast.
         if (pf->base->kind == PlnType::Kind::Prim && pt->base->kind == PlnType::Kind::Prim) {
             auto bf = static_cast<const PrimType*>(pf->base)->name;

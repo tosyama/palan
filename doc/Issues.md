@@ -6,7 +6,7 @@ Open issues and topics for future consideration.
 
 ## 1. A C Function Keeping a Borrow Where No Argument Shows It
 
-**Summary:** palan-sa takes a call given `@!h` to possibly store in `h` a borrow given to the same call, and any call to possibly store one in a global (v0.3.2; PalanReference.md, Borrow Lifetimes). A C function may also keep a pointer in its own storage, a library's internal state or a handle's user data, which no argument and no global of the program shows, and give it back later, to a callback or from another call. Such a borrow is not followed, so a use of it after what it points into is freed is not detected:
+**Summary:** palan-sa takes a call given `@!h` to possibly store in `h` a borrow given to the same call, and any call to possibly store one in a global (v0.3.2; Language Reference, Borrow Lifetimes). A C function may also keep a pointer in its own storage, a library's internal state or a handle's user data, which no argument and no global of the program shows, and give it back later, to a callback or from another call. Such a borrow is not followed, so a use of it after what it points into is freed is not detected:
 
 ```
 cinclude <uv.h>;
@@ -17,7 +17,7 @@ cinclude <uv.h>;
 // a callback reading uv_handle_get_data(handle) reaches freed c; not detected
 ```
 
-Following it needs a C function's declaration to say what it keeps, which a C header does not.
+Following it needs a C function's declaration to say what it keeps, which a C header does not. It is not checked in any mode, `#strict` included (v0.3.3); the Language Reference's Ownership Across C Functions states how to give C what it keeps.
 
 ---
 

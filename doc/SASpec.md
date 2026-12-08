@@ -394,7 +394,7 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
 - cinclude statements are consumed by SA and not emitted; the header's
   `typedefs` list (ASTSpec.md's Typedef definition model) is registered into
   the same type-alias table a native `type X = ...;` uses (see Type Aliases
-  in PalanReference.md), unconditionally for every typedef the header
+  in the Language Reference), unconditionally for every typedef the header
   defines -- independent of whether any C function/global in the header
   actually references that typedef in its signature. A `typedef-name` hint
   carried on a function/global's own var-type node (ASTSpec.md `typedef-name`)
@@ -473,7 +473,7 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
 - type-alias statements are consumed by SA and not emitted; the aliased type is
   resolved where the alias is declared, so its names keep meaning the types they
   named there, and inlined at each reference site (see Type Aliases in
-  PalanReference.md)
+  the Language Reference)
 - global-permit statements are consumed by SA and not emitted. A `var-decl` with `global` is
   emitted into the module's `..init` as a top-level variable's would be, its variable given
   `label` (see Static variables below);
@@ -484,7 +484,7 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   (`E_GlobalPermitDuplicate`).
 - const-decl statements are consumed by SA and not emitted; the value is
   folded to an untyped literal and inlined at each reference site (see
-  Constant Declarations in PalanReference.md)
+  Constant Declarations in the Language Reference)
 - a constant expression (literals, consts, `sizeof` and the `len` of a constant-size array under
   the arithmetic, bitwise and shift operators) is folded to one untyped `lit-int`/`lit-uint`/`lit-flo`
   before it is typed, in every expression position; `E_ConstExprOverflow`/`E_ConstExprDivByZero`
@@ -1313,7 +1313,7 @@ SA-only expression kinds (added to AST nodes):
   the element type. This holds for any index, not just `0` — there is no `i == 0` special case
   anywhere in SA or codegen; `p[i]` for `i != 0` is ordinary pointer arithmetic, scaled by
   `elem-size`, with no bounds check (the same as C). `@T` (read-only) permits this only for a
-  read; a write is E_WriteThroughReadOnlyPtr. See PalanReference.md §10.
+  read; a write is E_WriteThroughReadOnlyPtr. See the Language Reference's Address-Of Operator.
 
   **Pointer dereference (`p[i]`) on a struct element:** when `array`'s `pntr` base-type is itself
   `struct(T)` (i.e. `p` is `@T`/`@!T` where `T` is a struct — not an `[n]$T`/`[n]T`/`[n]@T`/
@@ -1682,7 +1682,7 @@ E_MoveFromReadOnlyView).
   (its run-time sizes kept). Another type is E_TransferShapeMismatch, a `$` variable E_TakeIntoFrameVar, and a variable owning no block
   E_TransferToNonOwnedVar.
 - A local variable that has given its whole value away is NULL until `->>` fills it, and any
-  other use of it is E_UseAfterGiven, at the use (PalanReference.md states which are uses). It
+  other use of it is E_UseAfterGiven, at the use (the Language Reference states which are uses). It
   becomes given when its statement (or `<<=` initializer) ends. Paths merge as given if given on
   any; a use a loop's head reaches before a fill is checked when the loop ends against the end of
   its body and each `continue`.

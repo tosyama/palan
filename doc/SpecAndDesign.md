@@ -53,7 +53,7 @@ Design:
  What `ld` is given beyond the objects is the union of every module's `libs` and `objs` (SASpec.md's
  Root) and every used library's `link` statements (3.7). Palan archives are linked in one
  `--start-group`/`--end-group`, since the union keeps no order.
- A build is in debug or release mode (PalanReference.md's Command-Line Usage), the default following
+ A build is in debug or release mode (the Language Reference's Command-Line Usage), the default following
  `-o` since a program run directly is being tried and one written out is being delivered. The
  checks of the writer's errors are left out of a release build by `palan-sa --release` and by the
  generated allocators; debug information and optimization do not exist yet. A failed allocation
@@ -362,7 +362,7 @@ names). It comes from its source alone, never from the entry or the source's loc
 | `io/file.pa` declaring `library std.io;` | `std.io.file` |
 | `util.pa` declaring nothing | `util` |
 
-PalanReference.md's Module Names states the rules. palan-gen-ast reads the declaration and records the
+The Language Reference's Module Names states the rules. palan-gen-ast reads the declaration and records the
 identity in ast.json; later tools only receive it. The file name is escaped as SASpec.md's Symbol
 names says; a leading digit gets a `_` in front rather than being escaped, which `as` needs and
 which reads better, so `1x.pa` and `_1x.pa` meet.
@@ -383,7 +383,7 @@ declared in a generated allocators module, whose names are already the types' id
 - A library's own type names still take a prefix (`utf8mode`): imported without an alias, a type's
   name is written bare in the importer, where `mode` would collide more often.
 
-**Finding a library.** PalanReference.md's Using a Library states the rules. A library path has no
+**Finding a library.** The Language Reference's Using a Library states the rules. A library path has no
 `.`, since a module is named and not a file. A package found under two `libpath`s is an error rather
 than decided by order, since the union of `libpath`s has none. `std` always comes from the tools'
 own version and target (6.1). A `.pai` holds no `libpath`: the program's must find the libraries it
@@ -414,7 +414,7 @@ source module is reported at its own line, and one in a library at its `.pai`'s.
 A library's `.pai` declares types only of its main source, so how the library's source is divided is
 never published:
 
-- PalanReference.md's Building a Library states what is public and what a public declaration may name.
+- The Language Reference's Building a Library states what is public and what a public declaration may name.
 - The consts and aliases of internal modules the public declarations need are written as the main's,
   renamed (`__m<n>_<Name>`) when two share a name: they identify nothing, since a symbol holds what
   they stand for.
@@ -443,12 +443,12 @@ const naming anything else that cannot be written, such as a variable whose valu
 is left out with it: no declaration could use it either (`E_ConstUsedBeforeKnown`). An exported
 `global` is written without its initializer (`export global int64 count;`).
 
-`cinclude <stdio.h> export FILE, fpos_t;` (PalanReference.md's Exporting C Types) only puts the
+`cinclude <stdio.h> export FILE, fpos_t;` (the Language Reference's Exporting C Types) only puts the
 `cinclude` in the `.pai`, so the clause matters only to `--lib`. palan-gen-ast rejects it on a block's
 `cinclude` rather than leave a type silently unpublished. A local header's types are not exported:
 installing the header beside the `.pai` would need rules for where it and the headers it includes go.
 
-**Opaque types.** PalanReference.md's Opaque Types states the rules. A type such as
+**Opaque types.** The Language Reference's Opaque Types states the rules. A type such as
 `export type Handle = opaque K.Inner;` (`export type Handle = opaque;` in a `.pai`) lets a library
 publish a type defined in an internal module, or hide a type of its main, without the reader learning
 its layout or its module.
@@ -542,7 +542,8 @@ modules may share a file name and every module's allocators do.
 
 ### 3.8 Type-Defined Behavior, Default and Variadic Arguments
 
-PalanReference.md (§2, §7, §8, §9, §11) states the rules and SASpec.md how palan-sa represents them;
+The Language Reference (Lexical Rules, Function Definitions, Arrays, Struct Types, Modules
+and Program Structure) states the rules and SASpec.md how palan-sa represents them;
 this section keeps why they are so.
 
 Two rules run through all of it:
@@ -708,7 +709,7 @@ and are reached by a scan, since that is what a text type means by a position, r
 
 ### 3.10 Dictionaries
 
-PalanReference.md states what a dictionary does, and SASpec.md the functions generated for it. It is a
+The Language Reference states what a dictionary does, and SASpec.md the functions generated for it. It is a
 built-in type rather than a library one, as `[+]T` is, because Palan has no generic types: like
 `[+]T`, it is made of functions generated for each shape of its values (3.6), and follows `[+]T`'s
 rules wherever a type may appear.
@@ -743,7 +744,7 @@ release and copy the values with `[+]T`'s.
 
 ### 3.11 Tagged Unions
 
-PalanReference.md states what a union does; this section keeps why.
+The Language Reference states what a union does; this section keeps why.
 
 - **Why a union.** A struct holding every kind's fields allocates them all for each value. An
   interface suits kinds that are open and operations that are fixed; JSON is the reverse. C's
@@ -768,7 +769,6 @@ PalanReference.md states what a union does; this section keeps why.
   convert. A dictionary literal naming one variant, `{i: 10}`, is `U.i(10)`, as a struct literal names
   a field: the name is the variant's even where it is a string constant too, which `{"k": 10}` writes
   as a key. It is made where a literal is taken for its type, so what follows sees only `U.i(10)`.
-  Naming two variants is an error; a literal naming none converts as before.
 - **Layout.** The tag, then space for the largest contents; an owned value is a pointer, as in a struct,
   unless written `$T`. Allocation, release and copy are functions generated per type (3.6) that branch
   on the tag and treat each variant as they treat a struct's field. Comparisons are not generated.
@@ -794,8 +794,7 @@ PalanStdLibReference.md states what it does; this section keeps why.
 
 ### 3.13 Memory Safety Checks
 
-PalanReference.md states the rules (Using a Variable After It Is Given Away, Guaranteed Values,
-Borrow Lifetimes, Warnings and `#allow`); this section keeps the design and why.
+The Language Reference's Ownership and Memory Safety states the rules; this section keeps the design and why.
 
 **Errors and warnings.** What goes wrong on a path the analysis follows is an error; what it cannot
 decide (whether two indices name one element, which of several storages a borrow points into, what a
@@ -938,9 +937,7 @@ costlier checks moved to strict, which the measure does not call for.
 
 - `#strict`, the first thing in a module's file (before `library`), is an attribute of the module: its writer promises it
   passes, which a command-line `--strict` could not say. It adds the checks of C calls that would warn
-  in ordinary C use, each a warning of its kind silenced by `#allow` as any other: a C global's
-  pointer given to `@&T` may be empty (`maybe_empty`), as C may change it at any time; a pointer given
-  to C's `free` or `realloc` that may not be one C allocated (`maybe_not_c`). What a C call returns
+  in ordinary C use, each a warning silenced by `#allow` as any other. What a C call returns
   pointing into none of its arguments is told from what else is not known as storage C gave, so
   freeing it does not warn. A global is not known to be Palan's, as a borrow global's value and a
   global's own storage are one origin; giving `@g` is left to this warning.
@@ -955,10 +952,9 @@ costlier checks moved to strict, which the measure does not call for.
   borrow no argument shows (doc/Issues.md #1), which would warn at nearly every C call; whether a C
   pointer returned is NULL beyond what `@&T` requires, or is the caller's to free; whether a pointer
   made an owner by `as` can be freed by Palan, which the writer's `as` asserts.
-- `#unsafe`, before a statement, a block or a function as `#allow` is, leaves the safety checks out
-  inside it, errors and warnings alike: every check `PlnSaSafety` makes, a borrow of a temporary
-  kept past its statement and a `v>>` changed by a later argument among them. The rules of types
-  stay: `&` declarations, `NULL` given to `@&T`, resizing an array of `@&T`, read-only pointers.
+- `#unsafe` leaves out every check `PlnSaSafety` makes, a borrow of a temporary kept past its
+  statement and a `v>>` changed by a later argument among them; the rules of types, which the
+  analysis checks, stay.
 - Inside, what it gives, fills and stores is still followed, and only what is found there is left
   unsaid; a check made again at a loop's end is judged by where its use was. So a `&` emptied inside
   and not filled by a deadline outside, or a borrow stored inside and used outside after its
@@ -968,7 +964,7 @@ costlier checks moved to strict, which the measure does not call for.
 ## 4. Expression Value Categories
 
 palan-sa marks an expression whose value has, or needs, an owner with a `category` (SASpec.md's
-Expression model); PalanReference.md and SASpec.md state the ownership rules. Why some are as they
+Expression model); the Language Reference and SASpec.md state the ownership rules. Why some are as they
 are:
 
 - A returned struct is written into storage its receiver provides (a variable it initializes, an
