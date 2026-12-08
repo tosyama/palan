@@ -625,8 +625,8 @@ set<PlnSaSafety::Origin> PlnSaSafety::storageOrigins(const json& location, const
 // itself.
 set<PlnSaSafety::Origin> PlnSaSafety::valueOrigins(const json& location, bool copied)
 {
-	if (!isPartExpr(location)) return valueOrigins(location, copied, json::array());
-	return valueOrigins(location, copied, placeOf(partOwner(location)));
+	BOOST_ASSERT(!isPartExpr(location)); // LCOV_EXCL_BR_LINE
+	return valueOrigins(location, copied, json::array());
 }
 
 set<PlnSaSafety::Origin> PlnSaSafety::valueOrigins(const json& location, bool copied, const json& place)
