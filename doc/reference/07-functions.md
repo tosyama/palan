@@ -217,9 +217,9 @@ divmod(17, 5) -> add3(100);                    // add3(q, r, 100)
   `n` passed is the one before `bump`.
 - `v ->> f()` gives `v` away to `f`, as `f(v>>)` does (see
   [Giving Values Away](11-ownership.md#giving-values-away--and-taking-them-over-)).
-- Not supported in this version: receiving with `(a, b) = ...` the return
-  values of a chain whose value is evaluated first: a call given several chained values, or a
-  method-form call where the value or `x` has a call (`(a, b) = g() -> acc.two()`).
+- A chain's return values are received with `(a, b) = ...` or `-> (a, b)` as a call's are:
+  `(a, b) = g() -> acc.two();`. A temporary the chain makes is released at the end of the
+  statement, so a received borrow may point into it.
 
 ## Receiving Multiple Return Values
 

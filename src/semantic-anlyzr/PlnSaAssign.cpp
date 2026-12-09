@@ -554,10 +554,20 @@ json PlnSemanticAnalyzer::sa_tapple_decl(const json& stmt)
 
 json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector<VarStorage>& storages)
 {
-	json callExpr = tappleCallExpr(stmt);
+	// Temps a chain evaluates first are released after the statement, as for a
+	// chain giving one value; the variables are declared outside their scope.
+	bool chained = stmt["value"].value("expr-type", "") == "chain-call";
+	if (chained) enterScope();
+	json ahead = json::array(), aheadRelease = json::array();
+	json callExpr = tappleCallExpr(stmt, ahead);
 	checkMultiRetCall(stmt, callExpr, stmt["vars"].size());
 	callExpr["multi-ret"] = stmt["vars"].size();
 	json saCall = sa_expr_maybe_void(callExpr);
+	if (chained) {
+		size_t idx = arrayScopeVars_.size() - 1;
+		aheadRelease = collectFreeStmts(idx, idx + 1);
+		leaveScope();
+	}
 	const json rets = saCall["value-types"];
 
 	json vars = json::array();
@@ -576,8 +586,11 @@ json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector
 		// LCOV_EXCL_BR_STOP
 	}; // LCOV_EXCL_BR_LINE
 	// What a returned borrow, or struct holding one, points into.
+	// A chain's call is given the temps released after this statement, as a
+	// temp expression holding it is.
+	json originOf = chained ? json{{"expr-type", "temp"}, {"value", saCall}} : saCall; // LCOV_EXCL_BR_LINE
 	auto noteResult = [&](const string& name, const json& type) {
-		if (safety_.mayHoldBorrow(type)) safety_.setOrigins(name, safety_.resultOrigins(saCall, isOwnedBlock(type)));
+		if (safety_.mayHoldBorrow(type)) safety_.setOrigins(name, safety_.resultOrigins(originOf, isOwnedBlock(type)));
 	};
 	for (size_t i = 0; i < stmt["vars"].size(); i++) {
 		const json& v = stmt["vars"][i];
@@ -623,8 +636,10 @@ json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector
 		vars.push_back({{"var-name", name}, {"var-type", retType}}); // LCOV_EXCL_BR_LINE
 	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 
-	json result = pre;
+	json result = ahead;
+	for (auto& s : pre) result.push_back(move(s));
 	result.push_back({{"stmt-type", "tapple-decl"}, {"vars", vars}, {"value", saCall}}); // LCOV_EXCL_BR_LINE
+	for (auto& s : aheadRelease) result.push_back(move(s));
 	for (size_t i = 0; i < convDecls.size(); i++)
 		for (auto& s : sa_resolved_var_decl(convDecls[i], {convStorage[i]}))
 			result.push_back(s);
@@ -638,10 +653,7 @@ json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector
 json PlnSemanticAnalyzer::sa_tapple_assign(const json& stmt)
 {
 	const json& targets = stmt["targets"];
-	json callExpr = tappleCallExpr(stmt);
-	checkMultiRetCall(stmt, callExpr, targets.size());
-
-	json decl = {{"stmt-type", "tapple-decl"}, {"vars", json::array()}, {"value", callExpr},
+	json decl = {{"stmt-type", "tapple-decl"}, {"vars", json::array()}, {"value", stmt["value"]},
 	             {"loc", stmt["loc"]}}; // LCOV_EXCL_BR_LINE
 	vector<string> temps;
 	for (size_t i = 0; i < targets.size(); i++) {

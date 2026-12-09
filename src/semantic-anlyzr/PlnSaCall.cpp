@@ -2072,17 +2072,14 @@ void PlnSemanticAnalyzer::checkMultiRetCall(const json& stmt, const json& callEx
 	exit(1);
 }
 
-// The call whose return values a multiple-return declaration or assignment
-// receives.
-json PlnSemanticAnalyzer::tappleCallExpr(const json& stmt)
+// The call whose return values a multiple-return declaration receives. A
+// chain whose value is evaluated first has it put into temps declared in ahead.
+json PlnSemanticAnalyzer::tappleCallExpr(const json& stmt, json& ahead)
 {
 	json value = stmt["value"];
 	if (value.value("expr-type", "") == "chain-call") {
 		value = normalizeChainCall(value);
-		if (value["expr-type"] == "chain-call") {
-			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ChainMultiToTapple) << endl;
-			exit(1);
-		}
+		if (value["expr-type"] == "chain-call") value = chainAheadCall(value, ahead);
 	}
 	return normalizeMethodCall(value);
 }

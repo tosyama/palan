@@ -722,11 +722,6 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_AssignInExpr:
 			return "an assignment cannot be used inside an expression; write it as its own statement.";
 
-		case E_ChainMultiToTapple:
-			return "the return values of a '->' chain whose value is evaluated first (a multiple-return call, "
-			       "or a value given to a method-form call where it or the receiver has a call) cannot be received with '(..)' "
-			       "in this version.";
-
 		case E_TransferFromNonOwner:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' needs a source that owns its value: an owning variable, an owned field "

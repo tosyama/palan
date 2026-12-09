@@ -646,7 +646,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json normalizeChainCall(const json& expr);
 	json chainAheadCall(const json& chain, json& body);
 	json sa_expr_chain_call(const json& expr);
-	json tappleCallExpr(const json& stmt);
+	json tappleCallExpr(const json& stmt, json& ahead);
 	// Analyze a call's argument list against the callee's parameter list.
 	json saCallArgs(const json& locNode, const json& args, const json& funcParams,
 	                bool isCFunc, const string& funcName, const json* writtenParams,

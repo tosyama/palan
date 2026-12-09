@@ -1213,6 +1213,8 @@ TEST(sa, maybe_freed_warning)
 		{"392_warn_temp_borrow_nested.pa", {warning(":6:11", "p", "")}},
 		{"393_warn_temp_borrow_prim.pa", {warning(":7:11", "x", "")}},
 		{"394_warn_temp_borrow_tapple.pa", {warning(":7:11", "p", "")}},
+		// A chain evaluated first gives the call temps released after the statement.
+		{"1662_warn_chain_tapple.pa", {warning(":6:11", "r", "")}},
 		{"395_warn_freed_one_branch.pa", {warning(":6:11", "q", "t")}},
 		{"396_warn_freed_struct_result.pa", {warning(":7:11", "x.f", "")}},
 		{"397_warn_freed_return.pa", {warning(":4:45", "b", "loc"), warning(":5:75", "b", "loc"),

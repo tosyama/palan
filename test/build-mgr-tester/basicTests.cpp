@@ -614,3 +614,8 @@ TEST(build_mgr, variadic) {
 TEST(build_mgr, type_inference_mtrace) {
 	expectMtraceRun("496_type_inference_mtrace", "10 1.5 hello 7\n5 6 5 7 6\n3 10.0 3 2\n3 5 1 10 5\n6 10\n", 15);
 }
+
+// A chain evaluated first, received by a tapple declaration or assignment.
+TEST(build_mgr, chain_tapple_mtrace) {
+	expectMtraceRun("497_chain_tapple_mtrace", "1 3\n5 3\n9 4\n1 2\n5 3\n", 3);
+}

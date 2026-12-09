@@ -1653,7 +1653,8 @@ of a multiple-return declaration/assignment) by `normalizeChainCall`, after its 
   struct is owned by the temp. A temp that owns a struct is freed after the call.
 - A chain with such temps becomes a `temp` whose `body` is their declarations, `value` the last
   `call`, and `release` the frees of returned structs. As a multiple-return
-  declaration/assignment's value this is E_ChainMultiToTapple.
+  declaration's value, the declarations come before the `tapple-decl` and the frees after it; a
+  multiple-return assignment receives into temps through such a declaration.
 
 sa.json never carries `chain-call`.
 

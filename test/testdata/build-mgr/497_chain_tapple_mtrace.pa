@@ -1,0 +1,25 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+type V { int32 x; };
+func divmod(int32 a, int32 b) -> int32 q, int32 r { a / b -> q; a % b -> r; }
+func swap(int32 a, int32 b) -> int32 p, int32 q { b -> p; a -> q; }
+func two(@!V v, int32 d) -> int32 a, int32 b { v.x -> a; d -> b; }
+func g() -> int32 { return 3; }
+func mk(int32 n) -> V v { n -> v.x; }
+func pair(@!V acc, V w) -> int32 a, V o { acc.x + w.x -> a; w -> o; }
+{
+	mtrace();
+	(int32 a, int32 b) = divmod(7, 2) -> swap();
+	printf("%d %d\n", a, b);
+	V v;
+	5 -> v.x;
+	(c, d) = g() -> v.two();
+	printf("%d %d\n", c, d);
+	(e, f) = mk(4) -> v.pair();
+	printf("%d %d\n", e, f.x);
+	int32 i, j;
+	divmod(9, 4) -> swap() -> (i, j);
+	printf("%d %d\n", i, j);
+	g() -> v.two() -> (i, j);
+	printf("%d %d\n", i, j);
+}
