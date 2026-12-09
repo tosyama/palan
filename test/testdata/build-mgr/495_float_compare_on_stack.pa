@@ -1,0 +1,6 @@
+cinclude <stdio.h>;
+// Floats live across a call are kept on the stack, so the comparison loads its left operand first.
+flo64 x = 1.5;
+flo64 y = 2.5;
+puts("a");
+if x < y { puts("lt"); }
