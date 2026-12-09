@@ -615,6 +615,13 @@ TEST(build_mgr, type_inference_mtrace) {
 	expectMtraceRun("496_type_inference_mtrace", "10 1.5 hello 7\n5 6 5 7 6\n3 10.0 3 2\n3 5 1 10 5\n6 10\n", 15);
 }
 
+// '(..)' after an element or a call's result calls the function pointer it gives.
+TEST(build_mgr, call_through_term) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/498_call_through_term.pa");
+	ASSERT_EQ(output, "4 6 4 6 4\n4 4 7\nhi 5\n");
+}
+
 // A chain evaluated first, received by a tapple declaration or assignment.
 TEST(build_mgr, chain_tapple_mtrace) {
 	expectMtraceRun("497_chain_tapple_mtrace", "1 3\n5 3\n9 4\n1 2\n5 3\n", 3);

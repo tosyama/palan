@@ -303,8 +303,9 @@ printf("%d\n", o.op(4));           // 8
 - `f(x)` when both a function pointer `f` and a function `f` are visible is an error, and so is
   `s.f(x)` when `s` has a function pointer field `f` and a function `f` could take `s` as a method
   (its first parameter is `@!`).
-- A parenthesized expression is called through: `(tbl[0])(3)`, `(pick(true))(3)`,
-  `(f as @func(@!int8))(p)`. Without the parentheses (`tbl[0](3)`) it is not supported.
+- An element or a call's result is called through: `tbl[0](3)`, `t[i][j](3)`, `s.fs[0](3)`,
+  `pick(true)(3)`. Any other expression is called through in parentheses:
+  `(f as @func(@!int8))(p)`.
 
 ## Overloading
 

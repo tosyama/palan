@@ -1418,6 +1418,26 @@ TEST(gen_ast, give_take) {
 	ASSERT_EQ(stmts[5]["body"]["args"].size(), 0);
 }
 
+// '(..)' after an element or a call's result calls through it; after a name or a
+// field it is a call by name.
+TEST(gen_ast, call_through_term) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/183_call_through_term.pa");
+	json ast = json::parse(output);
+	const auto& stmts = ast["ast"]["statements"];
+	ASSERT_EQ(stmts.size(), 7);
+	for (int i = 0; i < 5; i++) ASSERT_EQ(stmts[i]["body"]["expr-type"], "call-ptr") << i;
+	EXPECT_EQ(stmts[0]["body"]["callee"]["expr-type"], "arr-index");
+	EXPECT_EQ(stmts[1]["body"]["callee"]["array"]["expr-type"], "arr-index");
+	EXPECT_EQ(stmts[2]["body"]["callee"]["array"]["expr-type"], "field-access");
+	const auto& inner = stmts[3]["body"]["callee"];
+	EXPECT_EQ(inner["expr-type"], "call-ptr");
+	EXPECT_EQ(inner["callee"]["expr-type"], "call");
+	EXPECT_EQ(stmts[4]["body"]["callee"]["array"]["object"]["expr-type"], "call");
+	EXPECT_EQ(stmts[5]["body"]["expr-type"], "call");
+	EXPECT_EQ(stmts[6]["body"]["expr-type"], "member-call");
+}
+
 // 'as' after a '->>' target views that location as the owner it receives; after
 // a chained call it still casts the call's result.
 TEST(gen_ast, owner_view_target) {

@@ -801,7 +801,9 @@ Expression model
     - value\* - Expression model whose owned value is given away
     - op - Operator string for diagnostics: "->>" when it comes from `value ->> f(args)`;
       omitted for `>>`
-  34. call-ptr - A call through a parenthesized expression, `(callee)(args)`
+  34. call-ptr - A call through a parenthesized expression, an element or a call's result:
+      `(callee)(args)`, `tbl[0](args)`, `pick(b)(args)`. After a name or a field, `(args)`
+      is a `call` or `member-call`
     - callee\* - Expression model of a function pointer
     - args\* - Argument expression list
   35. append - `a << b`, a call of the operator function `<<` (precedence of the shifts);

@@ -577,7 +577,7 @@ struct BodyList {
 %type <bool>	strict_mark
 %type <vector<string>>	link_clause
 %type <string>	field_name import_as func_name op_func_name library_decl library_name
-%type <json>	expression value term store_loc argument
+%type <json>	expression value term callee_term store_loc argument
 %type <PList<json>>	arguments
 %type <json>	array_desc array_row dict_desc empty_braces
 %type <PList<json>>	array_rows array_items dict_items
@@ -1419,12 +1419,18 @@ term: INT
 	}
 	| ID
 	{ $$ = {{"expr-type", "id"}, {"name", move($1)}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
-	| '(' expression ')'
-	{ $$ = $2; }
-	| '(' expression ')' '(' arguments ')'
-	{ $$ = {{"expr-type", "call-ptr"}, {"callee", move($2)}, {"args", $5.toVector()}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	| callee_term
+	{ $$ = move($1); }
 	| term '.' field_name
 	{ $$ = {{"expr-type", "field-access"}, {"object", move($1)}, {"field", move($3)}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	;
+
+// A term a following '(..)' calls through as a function pointer. A bare name
+// and a field are left out: 'f(x)' and 's.f(x)' are calls by name.
+callee_term: '(' expression ')'
+	{ $$ = $2; }
+	| callee_term '(' arguments ')'
+	{ $$ = {{"expr-type", "call-ptr"}, {"callee", move($1)}, {"args", $3.toVector()}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| term '[' expression ']'
 	{
 		$$ = {{"expr-type", "arr-index"}, {"array", move($1)}, {"index", move($3)}}; // LCOV_EXCL_BR_LINE

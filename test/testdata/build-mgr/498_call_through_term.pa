@@ -1,0 +1,15 @@
+cinclude <stdio.h>;
+func inc(int32 x) -> int32 { return x + 1; }
+func dbl(int32 x) -> int32 { return x * 2; }
+func hi(int32 x) { printf("hi %d\n", x); }
+func pick(bool b) -> @func(int32) -> int32 { if b { return inc; } return dbl; }
+type S { [2]@func(int32) -> int32 fs; @func(int32) -> int32 f; };
+func ops(@S s) -> @S { return s; }
+[2]@func(int32) -> int32 tbl = [inc, dbl];
+[2][2]@func(int32) -> int32 t2 = [[inc, dbl], [dbl, inc]];
+S s = [[dbl, inc], inc];
+int32 i = 1;
+printf("%d %d %d %d %d\n", tbl[0](3), tbl[i](3), t2[1][i](3), s.fs[0](3), pick(true)(3));
+printf("%d %d %d\n", (tbl[0])(3), ops(@s).fs[1](3), tbl[0](tbl[1](3)));
+[1]@func(int32) hs = [hi];
+hs[0](5);
