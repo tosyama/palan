@@ -17,7 +17,7 @@ vector<string> PlnSaSafety::storagePaths(const set<Origin>& storages)
 	using K = Origin::Kind;
 	vector<string> paths;
 	for (auto& o : storages) {
-		if ((o.kind != K::Own && o.kind != K::Param) || o.path.empty()) continue; // LCOV_EXCL_BR_LINE
+		if (o.kind != K::Own && o.kind != K::Param) continue; // LCOV_EXCL_BR_LINE
 		vector<string> steps = givenSteps(o.path);
 		paths.push_back(joinGivenSteps(vector<string>(steps.begin(), find(steps.begin(), steps.end(), ValuesStep))));
 	}
@@ -316,7 +316,7 @@ optional<string> PlnSaSafety::exactStorage(const set<Origin>& origins)
 {
 	if (origins.size() != 1) return nullopt;
 	const Origin& o = *origins.begin();
-	if ((o.kind != Origin::Kind::Own && o.kind != Origin::Kind::Param) || o.maybe || o.within || o.path.empty()) return nullopt; // LCOV_EXCL_BR_LINE
+	if ((o.kind != Origin::Kind::Own && o.kind != Origin::Kind::Param) || o.maybe || o.within) return nullopt; // LCOV_EXCL_BR_LINE
 	vector<string> steps = givenSteps(o.path);
 	if (find(steps.begin(), steps.end(), ValuesStep) != steps.end()) return nullopt; // LCOV_EXCL_BR_LINE
 	return o.path;
@@ -331,7 +331,7 @@ void PlnSaSafety::noteGivenThrough(GivenEvent::Kind kind, const set<Origin>& ori
 		return;
 	}
 	for (auto& o : origins) {
-		if ((o.kind != Origin::Kind::Own && o.kind != Origin::Kind::Param) || o.path.empty()) continue; // LCOV_EXCL_BR_LINE
+		if (o.kind != Origin::Kind::Own && o.kind != Origin::Kind::Param) continue; // LCOV_EXCL_BR_LINE
 		vector<string> steps = givenSteps(o.path);
 		auto values = find(steps.begin(), steps.end(), ValuesStep);
 		GivenEvent ev{GivenEvent::Kind::Lend, joinGivenSteps(vector<string>(steps.begin(), values)), shown}; // LCOV_EXCL_BR_LINE
@@ -363,7 +363,7 @@ bool PlnSaSafety::mayHoldBorrowIn(const json& t, set<string>& seen) const
 	// A dictionary's level is not a pointer but holds its values below.
 	if (!isKind(t, "pntr")) return base != t.end() && mayHoldBorrowIn(*base, seen);
 	if (t.contains("mutable")) return true;
-	if (base == t.end()) return false;
+	BOOST_ASSERT(base != t.end());
 	if (isKind(*base, "struct")) return structMayHoldBorrow((*base)["type-name"].get_ref<const string&>(), seen);
 	return mayHoldBorrowIn(*base, seen);
 }
@@ -374,7 +374,8 @@ bool PlnSaSafety::structMayHoldBorrow(const string& name, set<string>& seen) con
 {
 	if (auto c = structHolds_.find(name); c != structHolds_.end()) return c->second;
 	const StructDef* def = q_.findStructDef(name);
-	if (!seen.insert(name).second || !def) return false;
+	BOOST_ASSERT(def);
+	if (!seen.insert(name).second) return false;
 	bool first = seen.size() == 1, holds = false;
 	for (auto& f : def->fields)
 		if (f.unsupported.empty() && f.typeKind != "prim" && mayHoldBorrowIn(fieldValueType(f), seen)) {
@@ -483,7 +484,8 @@ bool PlnSaSafety::holdsMovable(const json& vt) const
 		if (tk != "struct") return false;
 		const string& name = t["type-name"].get_ref<const string&>();
 		const StructDef* def = q_.findStructDef(name);
-		if (!def || !seen.insert(name).second) return false;
+		BOOST_ASSERT(def);
+		if (!seen.insert(name).second) return false;
 		if (def->isTagged) return true;
 		for (auto& f : def->fields)
 			if (f.unsupported.empty() && f.typeKind != "prim" && f.typeKind != "raw-ptr" && moves(fieldValueType(f)))
@@ -599,7 +601,7 @@ set<PlnSaSafety::Origin> PlnSaSafety::storageOrigins(const json& location, const
 		}
 		set<Origin> below;
 		for (Origin o : origins) {
-			if ((o.kind == K::Own || o.kind == K::Param) && !o.path.empty()) o.path += steps;
+			if (o.kind == K::Own || o.kind == K::Param) o.path += steps;
 			below.insert(move(o));
 		}
 		return below;
@@ -876,7 +878,7 @@ vector<pair<string, bool>> PlnSaSafety::storagePathsIn(const set<Origin>& storag
 	vector<pair<string, bool>> paths;
 	bool exact = exactStorage(storages).has_value();
 	for (auto& o : storages)
-		if ((o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param) && !o.path.empty() && o.path != key) // LCOV_EXCL_BR_LINE
+		if ((o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param) && o.path != key) // LCOV_EXCL_BR_LINE
 			paths.push_back({o.path, !exact || o.maybe}); // LCOV_EXCL_BR_LINE
 	return paths;
 }
@@ -975,7 +977,7 @@ void PlnSaSafety::endChanged(const set<Origin>& changed, bool exact, bool itself
 		if (o.kind != K::Own && o.kind != K::Param) return certain;
 		vector<string> steps = givenSteps(o.path);
 		for (auto& c : changed) {
-			if (c.kind != o.kind || c.path.empty()) continue;
+			if (c.kind != o.kind) continue;
 			vector<string> cs = givenSteps(c.path);
 			size_t common = min(cs.size(), steps.size());
 			if (cs[0] != steps[0] || !equal(cs.begin() + 1, cs.begin() + common, steps.begin() + 1, mayBeSameStep))
@@ -1062,7 +1064,7 @@ set<PlnSaSafety::Origin> PlnSaSafety::originsBelow(const set<Origin>& origins, c
 {
 	set<Origin> below;
 	for (Origin o : origins) {
-		if ((o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param) && !o.path.empty())
+		if (o.kind == Origin::Kind::Own || o.kind == Origin::Kind::Param)
 			o.path += string(1, GivenStepSep) + step;
 		below.insert(move(o));
 	}
@@ -1096,11 +1098,10 @@ void PlnSaSafety::endChangedByStore(const json& stmt, const json& target, const 
 	set<Origin> to = !owned ? set<Origin>{} : named ? storageOrigins(target) : storageOrigins(target, place);
 	if (owned && (transfer || holdsMovable(vt))) endChanged(to, true, transfer);
 	if (!transfer) return;
-	bool kept = to.size() == 1 && !to.begin()->maybe && !to.begin()->path.empty()
-	         && (to.begin()->kind == K::Own || to.begin()->kind == K::Param);
+	bool kept = to.size() == 1 && !to.begin()->maybe && (to.begin()->kind == K::Own || to.begin()->kind == K::Param);
 	for (auto& given : givenSources_)
 		for (auto& from : given) {
-			bool tracked = !from.maybe && !from.path.empty() && (from.kind == K::Own || from.kind == K::Param);
+			bool tracked = !from.maybe && (from.kind == K::Own || from.kind == K::Param);
 			if (kept && tracked) moveOrigins(from, *to.begin());
 			else endChanged({from}, false, true);
 		}
@@ -1185,8 +1186,9 @@ void PlnSaSafety::noteExit(const json& locNode, const json& rets)
 	checkKeptOrigins(locNode);
 	for (auto& r : rets) {
 		const string& name = r["name"].get_ref<const string&>();
-		if (const json* vt = q_.findVar(name))
-			checkReturnedOrigins(locNode, {{"expr-type", "id"}, {"name", name}}, nullptr, *vt); // LCOV_EXCL_BR_LINE
+		const json* vt = q_.findVar(name);
+		BOOST_ASSERT(vt);
+		checkReturnedOrigins(locNode, {{"expr-type", "id"}, {"name", name}}, nullptr, *vt); // LCOV_EXCL_BR_LINE
 	}
 }
 

@@ -97,9 +97,9 @@ void PlnSaSafety::checkNotGiven(const string& path, const json& locNode)
 		if (loop.entry > since) exposeUse(loop.exposed, path, GivenUse{locNode, allowedWarnings()});
 }
 
-// The latest loop entry count at which the path, what is above it, or with
-// `below`, what is below it was declared or filled.
-int PlnSaSafety::givenSince(const string& path, bool below) const
+// The latest loop entry count at which the path, what is above it or what is
+// below it was declared or filled.
+int PlnSaSafety::givenSince(const string& path) const
 {
 	int since = 0;
 	vector<string> steps = givenSteps(path);
@@ -109,9 +109,8 @@ int PlnSaSafety::givenSince(const string& path, bool below) const
 		auto st = given_.flow.paths.find(prefix);
 		if (st != given_.flow.paths.end()) since = max(since, st->second.since);
 	}
-	if (below)
-		for (auto it = given_.flow.paths.upper_bound(path); it != given_.flow.paths.end() && it->first.compare(0, path.size(), path) == 0; ++it)
-			if (isBelowPath(it->first, path)) since = max(since, it->second.since);
+	for (auto it = given_.flow.paths.upper_bound(path); it != given_.flow.paths.end() && it->first.compare(0, path.size(), path) == 0; ++it)
+		if (isBelowPath(it->first, path)) since = max(since, it->second.since);
 	return since;
 }
 
@@ -144,7 +143,7 @@ void PlnSaSafety::checkSeenFilled(const string& path, const json& locNode)
 			warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeEmptyLent, st.shown));
 			break;
 		}
-	int since = givenSince(path, true);
+	int since = givenSince(path);
 	for (auto& loop : given_.loops)
 		if (loop.entry > since) exposeUse(loop.exposedWhole, path, GivenUse{locNode, allowedWarnings()});
 }
@@ -377,11 +376,11 @@ void PlnSaSafety::noteTransferredValue(const json& stmt, const json& target, con
 	checkGuaranteedGiven(writtenTypeAt(target, targetPlace), value, stmt, valuePlace);
 	optional<GivenPath> p = maybe ? givenPath(target, false, targetPlace) : nullopt;
 	if (!p) return;
-	for (auto e = given_.pending.rbegin(); e != given_.pending.rend(); ++e)
-		if (e->kind == GivenEvent::Kind::Fill && e->path == p->key) {
-			e->maybe = true;
-			return;
-		}
+	auto e = find_if(given_.pending.rbegin(), given_.pending.rend(), [&](const GivenEvent& ev) {
+		return ev.kind == GivenEvent::Kind::Fill && ev.path == p->key;
+	});
+	BOOST_ASSERT(e != given_.pending.rend());
+	e->maybe = true;
 }
 
 void PlnSaSafety::forgetGivenPaths(const string& name)
@@ -594,8 +593,10 @@ void PlnSaSafety::noteDeclared(const string& name)
 
 bool PlnSaSafety::declaredMaybeEmpty(const string& name) const
 {
+	// Called just after the declaration, which noted the variable.
 	auto p = given_.flow.paths.find(name);
-	return p != given_.flow.paths.end() && p->second.maybe;
+	BOOST_ASSERT(p != given_.flow.paths.end());
+	return p->second.maybe;
 }
 
 void PlnSaSafety::noteVarInit(const json& written, const json& init, const json& locNode, const json* place)
@@ -644,14 +645,16 @@ void PlnSaSafety::followCGlobal(const string& name, const json& type)
 
 void PlnSaSafety::noteBreak()
 {
-	// A function in a loop's body has no loop of its own here.
-	if (!given_.loops.empty()) mergeGivenFlow(given_.loops.back().exit, given_.flow);
+	// A 'break' outside a loop of its own function is rejected before this.
+	BOOST_ASSERT(!given_.loops.empty());
+	mergeGivenFlow(given_.loops.back().exit, given_.flow);
 	given_.flow.reachable = false;
 }
 
 void PlnSaSafety::noteContinue()
 {
-	if (!given_.loops.empty()) mergeGivenFlow(given_.loops.back().back, given_.flow);
+	BOOST_ASSERT(!given_.loops.empty());
+	mergeGivenFlow(given_.loops.back().back, given_.flow);
 	given_.flow.reachable = false;
 }
 

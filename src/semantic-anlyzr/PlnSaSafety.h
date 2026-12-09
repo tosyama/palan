@@ -94,6 +94,7 @@ public:
 	// `path`), which may have moved or freed it, or one a C call gave, which is not Palan's. `maybe`: only a candidate, as
 	// a call's result may point into what it was given; `within`: it may point
 	// below `path` too.
+	// The path of an Own or Param origin is never empty: a variable's, or a parameter's storage.
 	struct Origin {
 		enum class Kind { Own, Param, Global, Temp, Unknown, Freed, Changed, C } kind; string path; bool maybe = false;
 		bool within = false;
@@ -383,7 +384,7 @@ private:
 	bool        structMayHoldBorrow(const string& name, set<string>& seen) const;
 	void        addOrigins(const string& path, const set<Origin>& origins);
 	const GivenState* givenAtOrBelow(const string& path) const;
-	int         givenSince(const string& path, bool below) const;
+	int         givenSince(const string& path) const;
 	static optional<string> exactStorage(const set<Origin>& origins);
 	void        noteGivenThrough(GivenEvent::Kind kind, const set<Origin>& origins, const string& shown);
 	static set<Origin> keptOrigins(const json& call);
