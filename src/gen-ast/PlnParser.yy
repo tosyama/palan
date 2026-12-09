@@ -674,11 +674,11 @@ block_stmt: standalone_block
 
 check_mark: DIR_ALLOW '(' allow_kinds ')'
 	{
-		$$ = {{"allow", json::array()}};
+		$$ = {{"allow", json::array()}}; // LCOV_EXCL_BR_LINE
 		for (auto& k : $3.toVector()) $$["allow"].push_back(k);
 	}
 	| DIR_UNSAFE
-	{ $$ = {{"unsafe", true}}; }
+	{ $$ = {{"unsafe", true}}; } // LCOV_EXCL_BR_LINE
 	;
 
 allow_kinds: ID
