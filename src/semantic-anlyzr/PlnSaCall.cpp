@@ -1767,6 +1767,7 @@ size_t PlnSemanticAnalyzer::countCallees(const json& call) const
 {
 	string et = call.value("expr-type", "");
 	if (et == "call") return findCallees(call["name"].get<string>()).size();
+	if (et == "call-ptr") return 1;
 	// chainTarget has rewritten a method-form call.
 	BOOST_ASSERT(et == "member-call" && !isMethodForm(call));
 	return findCalleesByAlias(call["object"]["name"].get<string>(), call["method"].get<string>()).size();
@@ -1780,8 +1781,15 @@ const json* PlnSemanticAnalyzer::findCallee(const json& call, bool& isCFunc) con
 	string et = call.value("expr-type", "");
 	if (et == "chain-call")
 		return findCallee(call["call"], isCFunc);
-	if (et == "call")
+	if (et == "call") {
+		if (const json* vt = findFuncPtrVar(call)) return &(*vt)["base-type"];
 		return findCalleeByName(call["name"].get<string>(), isCFunc);
+	}
+	if (et == "call-ptr") {
+		const json& callee = call["callee"];
+		if (callee.value("expr-type", "") != "pinned" || !isFuncPtr(callee["sa"]["value-type"])) return nullptr;
+		return &callee["sa"]["value-type"]["base-type"];
+	}
 	if (et != "member-call")
 		return nullptr;
 	if (isMethodForm(call))
@@ -1892,6 +1900,7 @@ json PlnSemanticAnalyzer::chainTarget(const json& call, size_t& at)
 
 json PlnSemanticAnalyzer::chainInto(json call, size_t at, const vector<json>& values)
 {
+	pinFuncPtrCallee(call);
 	bool isCFunc;
 	const json* callee = findCallee(call, isCFunc);
 	bool overloaded = countCallees(call) > 1;
@@ -1973,16 +1982,45 @@ json PlnSemanticAnalyzer::normalizeChainCall(const json& expr)
 	json value = expr["value"];
 	if (value.value("expr-type", "") == "chain-call")
 		value = normalizeChainCall(value);
-	const json& call = expr["call"];
+	json call = chainedFuncPtrCall(expr["call"]);
 	bool method = call["expr-type"] == "member-call" && isMethodForm(call);
-	if (chainRetCount(value) >= 2 || (method && (hasCall(value) || hasCall(call["object"])))) {
+	bool ptr = call["expr-type"] == "call-ptr";
+	const json* before = method ? &call["object"] : ptr ? &call["callee"] : nullptr;
+	if (chainRetCount(value) >= 2 || (before && (hasCall(value) || hasCall(*before)))) {
 		json out = expr;
 		out["value"] = move(value);
+		out["call"] = move(call);
 		return out;
 	}
 	size_t at;
 	json target = chainTarget(call, at);
 	return chainInto(move(target), at, {move(value)}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+// A function pointer field `s.f(args)` a value is chained to, as the call
+// through the field it is; any other call as is.
+json PlnSemanticAnalyzer::chainedFuncPtrCall(const json& call)
+{
+	if (call["expr-type"] != "member-call") return call;
+	json field = funcPtrField(call);
+	if (field.is_null()) return call;
+	json out = {{"expr-type", "call-ptr"}, {"callee", move(field)}, {"args", call["args"]}, // LCOV_EXCL_BR_LINE
+	            {"func-name", call["method"]}};
+	if (call.contains("loc")) out["loc"] = call["loc"];
+	return out;
+} // LCOV_EXCL_BR_LINE
+
+// A call through a function pointer has its callee analyzed, once, for the
+// parameters the chained values are given to: after values evaluated first.
+void PlnSemanticAnalyzer::pinFuncPtrCallee(json& call)
+{
+	if (call["expr-type"] != "call-ptr" || call["callee"].value("expr-type", "") == "pinned") return;
+	json sa = sa_expression(call["callee"]);
+	if (!isFuncPtr(sa["value-type"])) {
+		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_CallNonFuncPtr, typeDisplayName(sa["value-type"])) << endl;
+		exit(1);
+	}
+	call["callee"] = {{"expr-type", "pinned"}, {"sa", move(sa)}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 // Evaluates a chained call's values into temps, appending their declarations
@@ -1997,7 +2035,9 @@ json PlnSemanticAnalyzer::chainAheadCall(const json& chain, json& body)
 	json call = chainTarget(chain["call"], at);
 	bool isCFunc;
 	if (chainRetCount(value) < 2) {
-		const json* paramVT = countCallees(call) > 1 ? nullptr : fixedParamType(findCallee(call, isCFunc), at);
+		// A function pointer's type is known once its callee is analyzed, after the value.
+		const json* paramVT = countCallees(call) > 1 || call["expr-type"] == "call-ptr"
+			? nullptr : fixedParamType(findCallee(call, isCFunc), at);
 		return chainInto(move(call), at, {chainValueAhead(value, paramVT, body)});
 	}
 	const json& rets = (*findCallee(value, isCFunc))["rets"];

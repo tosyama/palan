@@ -1295,8 +1295,10 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 			exit(1);
 		}
 		const json* named = &expr["callee"];
+		if ((*named)["expr-type"] == "pinned") named = &(*named)["sa"];
 		while ((*named)["expr-type"] == "cast") named = &(*named)["src"];
-		string funcName = (*named)["expr-type"] == "id" ? (*named)["name"].get<string>() : "function pointer";
+		string funcName = expr.contains("func-name") ? expr["func-name"].get<string>()
+			: (*named)["expr-type"] == "id" ? (*named)["name"].get<string>() : "function pointer";
 		return sa_expr_call_ptr(expr, move(callee), funcName);
 
 	} else if (expr_type == "chain-call") {

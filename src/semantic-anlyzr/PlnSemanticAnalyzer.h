@@ -642,6 +642,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	size_t chainRetCount(const json& value) const;
 	json chainTarget(const json& call, size_t& at);
 	json chainInto(json call, size_t at, const vector<json>& values);
+	json chainedFuncPtrCall(const json& call);
+	void pinFuncPtrCallee(json& call);
 	json chainValueAhead(const json& value, const json* paramVT, json& body);
 	json normalizeChainCall(const json& expr);
 	json chainAheadCall(const json& chain, json& body);

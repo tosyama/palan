@@ -215,6 +215,10 @@ divmod(17, 5) -> add3(100);                    // add3(q, r, 100)
   and `divmod(7, 2) -> acc.add3(9)` is `add3(@!acc, q, r, 9)`. `v` is evaluated before `x`, so in
   `next(@!i) -> a[i].f()` `a[i]` uses the `i` `next` changed, and in `n -> a[bump(@!n)].f()` the
   `n` passed is the one before `bump`.
+- A call through a function pointer takes chained values as a call by name does: `3 -> tbl[1]()`,
+  `3 -> pick(true)()`, `3 -> s.f()` for a function pointer field `f`, `3 -> (e)(4)`. `v` is
+  evaluated before the function pointer, so in `next(@!i) -> tbl[i]()` `tbl[i]` uses the `i`
+  `next` changed.
 - `v ->> f()` gives `v` away to `f`, as `f(v>>)` does (see
   [Giving Values Away](11-ownership.md#giving-values-away--and-taking-them-over-)).
 - A chain's return values are received with `(a, b) = ...` or `-> (a, b)` as a call's are:

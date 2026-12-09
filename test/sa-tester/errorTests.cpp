@@ -1541,6 +1541,7 @@ TEST(sa_error, give_and_take)
 		{"error_908_take_from_prim.pa", ":3:1: error: '<<='" + nonOwner},
 		{"error_940_owner_view_from_non_owner.pa", ":3:1: error: '->>'" + nonOwner},
 		{"error_909_call_non_func_ptr.pa", ":2:1: error: 'int32' is not a function pointer and cannot be called."},
+		{"error_1664_chain_non_func_ptr.pa", ":2:16: error: 'int32' is not a function pointer and cannot be called."},
 		{"error_910_keep_param_count.pa",
 		 ":2:13: error: the cast's function type has 2 parameters, but '@func(uint64) -> @!void' has 1."},
 		{"error_911_keep_from_non_func.pa",

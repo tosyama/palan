@@ -1438,6 +1438,22 @@ TEST(gen_ast, call_through_term) {
 	EXPECT_EQ(stmts[6]["body"]["expr-type"], "member-call");
 }
 
+// A value is chained to a call through a function pointer as to a call by name.
+TEST(gen_ast, chain_call_through) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/184_chain_call_through.pa");
+	json ast = json::parse(output);
+	const auto& stmts = ast["ast"]["statements"];
+	ASSERT_EQ(stmts.size(), 5);
+	for (auto& s : stmts) ASSERT_EQ(s["body"]["expr-type"], "chain-call");
+	EXPECT_EQ(stmts[0]["body"]["call"]["callee"]["expr-type"], "arr-index");
+	EXPECT_EQ(stmts[1]["body"]["call"]["callee"]["expr-type"], "call");
+	EXPECT_EQ(stmts[2]["body"]["call"]["callee"]["name"], "e");
+	EXPECT_EQ(stmts[2]["body"]["call"]["args"].size(), 1);
+	EXPECT_EQ(stmts[3]["body"]["call"]["expr-type"], "member-call");
+	EXPECT_EQ(stmts[4]["body"]["call"]["expr-type"], "call");
+}
+
 // 'as' after a '->>' target views that location as the owner it receives; after
 // a chained call it still casts the call's result.
 TEST(gen_ast, owner_view_target) {

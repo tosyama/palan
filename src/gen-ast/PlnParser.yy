@@ -1561,23 +1561,25 @@ store_loc
 	{ $$ = {{"kind", "expr"}, {"expr", move($2)}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	// Not term's call rules: a term-rooted member call would let every `-> x[i]`
 	// also parse as the object of a pending `.f()` and split the GLR parse
-	// exponentially along an assignment chain.
-	| ID '(' arguments ')'
+	// exponentially along an assignment chain. One rule for every call keeps a
+	// name or a field from parsing both as itself and as a callee.
+	| store_loc '(' arguments ')'
 	{
-		if (typeNames.count($1))
-			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @1.begin.line, @1.begin.column,
-				PlnGenAstMessage::getMessage(E_ConversionAsStoreLoc, $1)));
-		$$ = {{"kind", "call"},
-		      {"call", {{"expr-type", "call"}, {"name", move($1)}, {"args", $3.toVector()}}}}; // LCOV_EXCL_BR_LINE
-		LOC($$["call"], @$); // LCOV_EXCL_BR_LINE
-		LOC($$, @$); // LCOV_EXCL_BR_LINE
-	}
-	| store_loc '.' ID '(' arguments ')'
-	{
-		$$ = {{"kind", "call"},
-		      {"call", {{"expr-type", "member-call"}, {"object", storeLocToExpr($1)},
-		                {"method", move($3)}, {"args", $5.toVector()}}}}; // LCOV_EXCL_BR_LINE
-		LOC($$["call"], @$); // LCOV_EXCL_BR_LINE
+		string kind = $1.value("kind", "");
+		json call;
+		if (kind == "var") {
+			if (typeNames.count($1["name"].get<string>()))
+				throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @1.begin.line, @1.begin.column,
+					PlnGenAstMessage::getMessage(E_ConversionAsStoreLoc, $1["name"].get<string>())));
+			call = {{"expr-type", "call"}, {"name", move($1["name"])}, {"args", $3.toVector()}}; // LCOV_EXCL_BR_LINE
+		} else if (kind == "field") {
+			call = {{"expr-type", "member-call"}, {"object", storeLocToExpr($1["base"])},
+			        {"method", move($1["field"])}, {"args", $3.toVector()}}; // LCOV_EXCL_BR_LINE
+		} else {
+			call = {{"expr-type", "call-ptr"}, {"callee", storeLocToExpr($1)}, {"args", $3.toVector()}}; // LCOV_EXCL_BR_LINE
+		}
+		LOC(call, @$); // LCOV_EXCL_BR_LINE
+		$$ = {{"kind", "call"}, {"call", move(call)}}; // LCOV_EXCL_BR_LINE
 		LOC($$, @$); // LCOV_EXCL_BR_LINE
 	}
 	;

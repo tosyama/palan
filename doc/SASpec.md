@@ -1636,7 +1636,10 @@ of a multiple-return declaration/assignment) by `normalizeChainCall`, after its 
 `chain-call` first):
 
 - A module-alias call is kept. A method-form call is rewritten first (see Method-form calls), and
-  the chained values go in after its receiver instead of first.
+  the chained values go in after its receiver instead of first. A `member-call` naming a function
+  pointer field becomes a `call-ptr` through the field. The parameters of a `call-ptr`, or of a
+  `call` naming a function pointer variable, are those of the pointer's type; a `call-ptr`'s
+  callee is analyzed after the chained values.
 - If `value` is not a call returning several values, the result is `call` with `value` inserted as
   its first argument, analyzed as any other call. For a read-only borrow parameter (`@T`, `@[n]T`,
   a C const pointer) a struct, numeric value or (for a Palan function) owned array is wrapped in
@@ -1645,7 +1648,8 @@ of a multiple-return declaration/assignment) by `normalizeChainCall`, after its 
   depends on the one chosen (see Overloaded calls).
 - Otherwise the return values are received into temps `__tap_N` by a `tapple-decl` and placed in
   the arguments the same way; a chain of such calls adds one `tapple-decl` per call.
-- A single value given to a method-form call where the value or the receiver has a call is
+- A single value given to a method-form call where the value or the receiver has a call, or to a
+  `call-ptr` where the value or the callee has a call, is
   evaluated into a temp `__pin_N` by a `var-decl` first, so it comes before the receiver, and the
   temp is placed instead. A constant, an aggregate literal, an overloaded function name and a
   struct or array variable are left in place. `@f()`/`@!f()` is received into an owned temp and

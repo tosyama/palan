@@ -793,7 +793,8 @@ Expression model
       consumed by SA, not emitted to sa.json (see SASpec.md "Chained calls")
     - value\* - Expression model whose value (or return values) come first in the arguments; a
       nested `chain-call` for `x -> f() -> g()`, or an assignment statement node for `x -> v -> f()`
-    - call\* - `call` or `member-call` expression model, its `args` without the chained value
+    - call\* - `call`, `member-call` or `call-ptr` expression model, its `args` without the
+      chained value
     `value ->> f(args)` is a `chain-call` whose `value` is a `transfer` of the value (`op` "->>").
   33. transfer - A value given away (`v>>`), written after it and binding tighter than `as` and
       the binary operators (`v>> as T` is a cast of it, which SA rejects). SA accepts it only as a

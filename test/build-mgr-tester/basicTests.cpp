@@ -622,6 +622,13 @@ TEST(build_mgr, call_through_term) {
 	ASSERT_EQ(output, "4 6 4 6 4\n4 4 7\nhi 5\n");
 }
 
+// A value chained to a call through a function pointer is evaluated before the pointer.
+TEST(build_mgr, chain_func_ptr) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/499_chain_func_ptr.pa");
+	ASSERT_EQ(output, "6 4 7 4 6 4 7\n20 1\n2 2\n10\n");
+}
+
 // A chain evaluated first, received by a tapple declaration or assignment.
 TEST(build_mgr, chain_tapple_mtrace) {
 	expectMtraceRun("497_chain_tapple_mtrace", "1 3\n5 3\n9 4\n1 2\n5 3\n", 3);
