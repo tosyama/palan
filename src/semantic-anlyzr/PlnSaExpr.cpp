@@ -2293,19 +2293,8 @@ json PlnSemanticAnalyzer::indexElem(const json& expr, bool forWrite, json sa_arr
 			return sa_expr;
 		}
 
-		if (elem_type.value("type-kind", "") == "prim") {
-			// [n]$T embedded array field, primitive leaf: data[i] -> scalar value
-			int64_t stride = array_type.value("stride", (int64_t)0);
-			json elem_size_node = {
-				{"expr-type","lit-uint"},{"value",to_string(stride)},{"value-type",uint64_type}
-			};
-			sa_expr["array"]      = sa_array;
-			sa_expr["index"]      = sa_index;
-			sa_expr["elem-size"]  = elem_size_node;
-			sa_expr["value-type"] = elem_type;
-			sa_expr["addr-only"]  = false;
-			return sa_expr;
-		}
+		// '$' marks a level only when its elements are structs or rows.
+		BOOST_ASSERT(elem_type.value("type-kind", "") != "prim");
 
 		// [n]$[m]T row access: mat[i] -> the row, laid out in place. A row
 		// whose length is known only at run time is a variable's.
@@ -2347,10 +2336,8 @@ json PlnSemanticAnalyzer::indexElem(const json& expr, bool forWrite, json sa_arr
 	}
 	int sz = (elem_type.value("type-kind","") == "pntr") ? 8
 		: elemSizeBytes(elem_type.value("type-name","")); // LCOV_EXCL_BR_LINE
-	if (sz < 0) {
-		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_UnknownType, elem_type.value("type-name","")) << endl;
-		exit(1);
-	}
+	// A declared type name has a size.
+	BOOST_ASSERT(sz >= 0);
 	json elem_size_node = {
 		{"expr-type", "lit-uint"}, {"value", to_string(sz)}, {"value-type", uint64_type}
 	}; // LCOV_EXCL_BR_LINE

@@ -221,14 +221,12 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 			fl.unsupported = f.value("unsupported", unsupportedPointee(pointeeLeaf(vtype)));
 			if (fl.unsupported.empty()) fl.type = ptrFieldType(locNode, vtype);
 			def.fields.push_back(move(fl));
-		} else if (tk == "arr" || tk == "dict") {
+		} else {
+			BOOST_ASSERT(tk == "arr" || tk == "dict");
 			int at = place(8, 8);
 			def.fields.push_back({.name=fieldName, .typeKind="owned",
 			                      .offset=at, .size=8, .type=ownedFieldType(locNode, vtype)});
 			def.ownsFields = true;
-		} else {
-			cerr << errPrefix << PlnSaMessage::getMessage(E_UnsupportedStructFieldType) << endl;
-			exit(1);
 		}
 	}
 	def.totalSize  = alignUp(offset, maxAlign);
@@ -865,10 +863,8 @@ PlnSemanticAnalyzer::ArrLitShape PlnSemanticAnalyzer::arrLitShape(const json& lo
 		shape.structDef = &requireCompleteStruct(leaf["base-type"]["type-name"].get<string>(), locNode);
 	else if (leafKind == "struct")
 		shape.structDef = &requireCompleteStruct(leaf["type-name"].get<string>(), locNode);
-	else if (leafKind != "prim" && !isPtrBorrow(leaf)) { // LCOV_EXCL_BR_LINE
-		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_ArrLitElemType, name) << endl;
-		exit(1);
-	}
+	else
+		BOOST_ASSERT(leafKind == "prim" || isPtrBorrow(leaf));
 	return shape;
 } // LCOV_EXCL_BR_LINE
 

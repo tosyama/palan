@@ -967,10 +967,8 @@ void PlnSemanticAnalyzer::rejectNotImplSig(const json& f)
 			     << PlnSaMessage::getMessage(E_RetNotImplemented) << endl;
 			exit(1);
 		}
-	if (f.contains("ret-type") && f["ret-type"].contains("not-impl")) {
-		cerr << locPrefix(f["ret-type"]) << PlnSaMessage::getMessage(E_RetNotImplemented) << endl;
-		exit(1);
-	}
+	// gen-ast marks only declarations and expressions it does not implement, never a type.
+	BOOST_ASSERT(!f.contains("ret-type") || !f["ret-type"].contains("not-impl"));
 }
 
 json PlnSemanticAnalyzer::normalizeFuncSig(const json& f, const string& scope)
