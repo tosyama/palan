@@ -648,8 +648,10 @@ json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector
 
 // All return values are received into temps first, then assigned left to
 // right through the single-target assignment paths, so `f() -> (i, arr[i])`
-// indexes with the new i. The block limits the temps to this statement and
-// releases a returned struct once it has been copied into its target.
+// indexes with the new i. The scope limits the temps to this statement and
+// releases a returned struct once it has been copied into its target. A temp is
+// given to its assignment as analyzed already: reading it to pass its value on
+// is no use of the borrows it holds, as with a call's value assigned directly.
 json PlnSemanticAnalyzer::sa_tapple_assign(const json& stmt)
 {
 	const json& targets = stmt["targets"];
@@ -660,21 +662,33 @@ json PlnSemanticAnalyzer::sa_tapple_assign(const json& stmt)
 		temps.push_back("__tap_" + to_string(tempVarCounter_++));
 		decl["vars"].push_back({{"var-name", temps.back()}}); // LCOV_EXCL_BR_LINE
 	}
-	json body = json::array({decl}); // LCOV_EXCL_BR_LINE
+	enterScope();
+	json body = sa_statements(json::array({decl})); // LCOV_EXCL_BR_LINE
 
+	json assigns = json::array();
 	for (size_t i = 0; i < targets.size(); i++) {
 		const json& t = targets[i];
-		json value = {{"expr-type", "id"}, {"name", temps[i]}, {"loc", t["loc"]}}; // LCOV_EXCL_BR_LINE
+		json id = {{"expr-type", "id"}, {"name", temps[i]}, {"loc", t["loc"]}}; // LCOV_EXCL_BR_LINE
+		const json* varType = lookupVar(temps[i], id);
+		BOOST_ASSERT(varType);
+		id["var-type"] = *varType;
+		id["value-type"] = *varType;
+		if (isOwnedVar(temps[i])) id["category"] = "owned";
+		json value = {{"expr-type", "pinned"}, {"sa", move(id)}}; // LCOV_EXCL_BR_LINE
 		string et = t["expr-type"];
 		if (et == "id")
-			body.push_back({{"stmt-type", "assign"}, {"name", t["name"]}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
+			assigns.push_back({{"stmt-type", "assign"}, {"name", t["name"]}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
 		else if (et == "arr-index")
-			body.push_back({{"stmt-type", "arr-assign"}, {"target", t}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
+			assigns.push_back({{"stmt-type", "arr-assign"}, {"target", t}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
 		else
-			body.push_back({{"stmt-type", "field-assign"}, {"object", t["object"]}, // LCOV_EXCL_BR_LINE
-			                {"field", t["field"]}, {"value", value}, {"loc", t["loc"]}});
+			assigns.push_back({{"stmt-type", "field-assign"}, {"object", t["object"]}, // LCOV_EXCL_BR_LINE
+			                   {"field", t["field"]}, {"value", value}, {"loc", t["loc"]}});
 	}
-	return sa_block({{"stmt-type", "block"}, {"body", body}}); // LCOV_EXCL_BR_LINE
+	for (auto& s : sa_statements(assigns)) body.push_back(move(s));
+	size_t idx = arrayScopeVars_.size() - 1;
+	for (auto& s : collectFreeStmts(idx, idx + 1)) body.push_back(move(s));
+	leaveScope();
+	return {{"stmt-type", "block"}, {"body", move(body)}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 // A store to a variant makes the union that variant. The value is evaluated

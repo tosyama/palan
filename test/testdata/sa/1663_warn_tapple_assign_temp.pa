@@ -1,0 +1,8 @@
+type V { int32 x; };
+func mk(int32 n) -> V v { n -> v.x; }
+func pick2(@!V acc, @V w) -> int32 a, @V o { acc.x -> a; w -> o; }
+V v;
+int32 e;
+@V r;
+pick2(@!v, @mk(4)) -> (e, r);
+int32 y = r.x;

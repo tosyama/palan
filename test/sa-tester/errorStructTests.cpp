@@ -1215,6 +1215,8 @@ TEST(sa, maybe_freed_warning)
 		{"394_warn_temp_borrow_tapple.pa", {warning(":7:11", "p", "")}},
 		// A chain evaluated first gives the call temps released after the statement.
 		{"1662_warn_chain_tapple.pa", {warning(":6:11", "r", "")}},
+		// Passing a received value on to its target is no use of it.
+		{"1663_warn_tapple_assign_temp.pa", {warning(":8:11", "r", "")}},
 		{"395_warn_freed_one_branch.pa", {warning(":6:11", "q", "t")}},
 		{"396_warn_freed_struct_result.pa", {warning(":7:11", "x.f", "")}},
 		{"397_warn_freed_return.pa", {warning(":4:45", "b", "loc"), warning(":5:75", "b", "loc"),
