@@ -1,0 +1,7 @@
+type P { int64 x; };
+func f() {
+	@P q;
+	{ P t; @t -> q; }
+	return;
+	int64 n = q.x;
+}

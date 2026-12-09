@@ -1179,6 +1179,14 @@ TEST(sa_error, use_after_freed)
 	}
 }
 
+// What cannot run reads nothing.
+TEST(sa, freed_read_unreachable)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1651_freed_read_unreachable.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 // A field's initializer may be an array literal of borrows.
 TEST(sa, field_init_borrow_arr)
 {

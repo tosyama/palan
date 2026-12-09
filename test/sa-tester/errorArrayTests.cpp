@@ -724,6 +724,12 @@ TEST(sa, maybe_empty_warning)
 		{"374_warn_init.pa", warning(":4:22", required)},
 		{"375_warn_return.pa", warning(":4:28", required)},
 		{"378_warn_lent_stored.pa", warning(":8:4", lent)},
+		// Lent in one branch only: what the paths may hold is merged from either side.
+		{"1647_warn_lent_in_then.pa", warning(":8:4", lent)},
+		{"1648_warn_lent_in_else.pa", warning(":8:4", lent)},
+		// Filling a[i].p may leave a[1].p empty; a[0].p and a[i].r are other places.
+		{"1649_warn_elem_field_fill.pa", warning(":10:6", elem("a[1].p"))},
+		{"1650_warn_lent_elem_field.pa", warning(":7:4", "'x[1].slots' was lent as '@!' without its elements' '&', so they may be NULL here.")},
 		// '<<=' from an element whose index calls a function: the element is pinned first.
 		{"1608_pinned_take_over_given.pa", warning(":6:11", elem("hh.a[...]"))},
 	};
