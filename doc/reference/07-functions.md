@@ -236,6 +236,9 @@ printf("%ld %ld\n", ab, bc);
 (int64 ab, bc) = sumsOf(1, 2, 3);   // bc is also int64
 ```
 
+Variables before the first typed one take their return value's type
+([Type inference](04-variables.md)): `(ab, bc) = sumsOf(1, 2, 3);`.
+
 Each variable is initialized from its return value with the same type rules as a single declaration `int64 ab = ...;` (widening is implicit, narrowing is an error). A returned struct is owned by the variable that receives it; a `$T` variable receives it into the stack frame as `$T p = f();` does (see [Stack Structs](09-structs.md#stack-structs-t)).
 
 To store the values into existing variables, array elements or fields instead, assign the call to a parenthesized target list:

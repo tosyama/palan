@@ -4,6 +4,8 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #include <fstream>
+#include <functional>
+#include <map>
 #include <gtest/gtest.h>
 #include "../test-base/testBase.h"
 #include "saTestUtil.h"
@@ -1329,4 +1331,55 @@ TEST(sa, subscript_func)
 	const json& ret = jout["functions"][2]["body"][0]["values"][0];
 	EXPECT_EQ(ret["ptr-expr"]["expr-type"], "arr-index");
 	EXPECT_EQ(ret["ptr-expr"]["array"]["name"], "p");
+}
+
+TEST(sa, infer_types) {
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1652_infer_types.pa");
+	ASSERT_TRUE(jout.is_object());
+	map<string, json> types;
+	std::function<void(const json&)> walk = [&](const json& n) {
+		if (n.is_object()) {
+			if (n.value("stmt-type", "") == "var-decl")
+				for (auto& v : n["vars"]) types[v["name"].get<string>()] = v["var-type"];
+			for (auto& [k, v] : n.items()) walk(v);
+		} else if (n.is_array()) {
+			for (auto& v : n) walk(v);
+		}
+	};
+	walk(jout["statements"]);
+	auto prim = [](const string& name) { return json{{"type-kind", "prim"}, {"type-name", name}}; };
+	const string P = "__pln_L17_1652_infer_types_P";
+	json owned = {{"type-kind", "pntr"}, {"base-type", {{"type-kind", "struct"}, {"type-name", P}}}};
+	json borrow = owned, writable = owned, guaranteed = owned;
+	borrow["mutable"] = false;
+	writable["mutable"] = true;
+	guaranteed["mutable"] = false;
+
+	EXPECT_EQ(types["i"], prim("int64"));
+	EXPECT_EQ(types["f"], prim("flo64"));
+	EXPECT_EQ(types["u"], prim("uint64"));
+	EXPECT_EQ(types["k"], prim("int64"));
+	EXPECT_EQ(types["s"], json({{"type-kind", "pntr"}, {"mutable", false}, {"base-type", prim("uint8")}}));
+	EXPECT_EQ(types["c"], prim("int8"));
+	EXPECT_EQ(types["p"], owned);
+	EXPECT_EQ(types["q"], owned);
+	EXPECT_EQ(types["r"], borrow);
+	EXPECT_EQ(types["w"], writable);
+	EXPECT_EQ(types["g"], guaranteed);  // sa.json carries no '&'
+	EXPECT_EQ(types["arr"], json({{"type-kind", "pntr"}, {"arr-size", 3}, {"base-type", prim("int64")}}));
+	EXPECT_EQ(types["fa"]["base-type"], prim("flo64"));
+	EXPECT_EQ(types["mm"]["base-type"]["arr-size"], 2);
+	EXPECT_EQ(types["d"]["base-type"]["base-type"], prim("int64"));
+	EXPECT_EQ(types["col"]["enum"], "__pln_L17_1652_infer_types_Color");
+	EXPECT_TRUE(types["fp"]["base-type"]["type-kind"] == "func");
+	EXPECT_EQ(types["x"], prim("int64"));
+	EXPECT_EQ(types["y"], prim("int32"));
+	EXPECT_EQ(types["z"], prim("int32"));
+	EXPECT_EQ(types["h"], owned);
+	json glType;
+	for (auto& g : jout["globals"])
+		if (g["label"].get<string>().ends_with(".gl")) glType = g["var-type"];
+	EXPECT_EQ(glType, prim("flo64"));
+	EXPECT_EQ(jout.dump().find("_sa-init"), string::npos);
 }

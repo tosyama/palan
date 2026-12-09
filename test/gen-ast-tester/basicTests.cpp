@@ -1592,7 +1592,9 @@ TEST(gen_ast, global_decl) {
 	ASSERT_EQ(stmts[4]["stmt-type"], "global-permit");
 	ASSERT_EQ(stmts[4]["name"], "optind");
 	ASSERT_TRUE(stmts[4]["funcs"].empty());
-	ASSERT_EQ(stmts[5]["stmt-type"], "not-impl");
+	ASSERT_EQ(stmts[5]["global"], true);
+	ASSERT_EQ(stmts[5]["vars"][0]["name"], "n");
+	ASSERT_FALSE(stmts[5]["vars"][0].contains("var-type"));
 }
 
 // An exported global is marked as an exported type is; a permit names an
@@ -1603,7 +1605,7 @@ TEST(gen_ast, export_global) {
 	ASSERT_TRUE(checkerr(output));
 	json jout = json::parse(output);
 	const auto& stmts = jout["ast"]["statements"];
-	ASSERT_EQ(stmts.size(), 6);
+	ASSERT_EQ(stmts.size(), 5);
 	ASSERT_EQ(stmts[0]["global"], true);
 	ASSERT_EQ(stmts[0]["export"], true);
 	ASSERT_EQ(stmts[1]["stmt-type"], "global-permit");
@@ -1615,8 +1617,7 @@ TEST(gen_ast, export_global) {
 	ASSERT_EQ(stmts[3]["funcs"][1]["writable"], true);
 	ASSERT_EQ(stmts[4]["name"], "M.count");
 	ASSERT_TRUE(stmts[4]["funcs"].empty());
-	ASSERT_EQ(stmts[5]["stmt-type"], "not-impl");
-	ASSERT_FALSE(stmts[5].contains("export"));
+
 }
 
 TEST(gen_ast, str_lit_bytes) {

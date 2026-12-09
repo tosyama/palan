@@ -393,8 +393,20 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_VarTypeInferenceNotImpl:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "variable '" + arg1 + "' is declared without a type; type inference is not "
-			       "supported yet, so write the type explicitly.";
+			return "parameter '" + arg1 + "' is declared without a type; a parameter's type is not "
+			       "inferred, so write the type explicitly.";
+
+		case E_UntypedVarNoInit:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "Variable '" + arg1 + "' is declared without a type and without an initializer to take one from.";
+
+		case E_VarTypeNotInferred:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "The type of variable '" + arg1 + "' cannot be taken from its initializer; write the type.";
+
+		case E_UntypedVarRedeclared:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "Variable '" + arg1 + "' is already declared; 'name = expr' declares a new variable, and an assignment is written 'expr -> " + arg1 + "'.";
 
 		case E_StmtNotImplemented:
 			return "this statement is not supported in this version.";

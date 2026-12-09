@@ -461,30 +461,36 @@ TEST(sa_error, assign_narrowing)
 	ASSERT_NE(sa.find("Implicit conversion from 'int64' to 'int32'"), string::npos);
 }
 
-TEST(sa_error, untyped_var_decl)
-{
-	// `v = 7;` is a declaration with the type omitted (reserved for future type
-	// inference), not an assignment; gen-ast keeps parsing it, so SA must reject it.
-	// Covers: sa_statements "not-impl" branch with untyped-var, E_VarTypeInferenceNotImpl
-	cleanTestEnv();
-	string ast_out = "out/test.ast.json";
-	ASSERT_EQ(execTestCommand(
-		"palan-gen-ast ../test/testdata/sa/error_190_untyped_var_decl.pa -o " + ast_out), "");
-	string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
-	ASSERT_NE(sa, "");
-	ASSERT_NE(sa.find(":1:1: error: variable 'v' is declared without a type"), string::npos);
-}
-
 TEST(sa_error, stmt_not_implemented)
 {
-	// Covers: sa_statements "not-impl" branch without untyped-var, E_StmtNotImplemented
 	cleanTestEnv();
 	string ast_out = "out/test.ast.json";
 	ASSERT_EQ(execTestCommand(
 		"palan-gen-ast ../test/testdata/sa/error_191_stmt_not_implemented.pa -o " + ast_out), "");
 	string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
-	ASSERT_NE(sa, "");
-	ASSERT_NE(sa.find(":1:1: error: this statement is not supported"), string::npos);
+	ASSERT_NE(sa.find(":1:1: error: this statement is not supported"), string::npos) << sa;
+}
+
+TEST(sa_error, infer_type)
+{
+	const string notInferred = "cannot be taken from its initializer; write the type.";
+	const pair<string, string> cases[] = {
+		{"error_1653_infer_redeclared.pa", ":2:1: error: Variable 'x' is already declared; 'name = expr' declares a new variable, and an assignment is written 'expr -> x'."},
+		{"error_1654_infer_no_init.pa", ":1:1: error: Variable 'b' is declared without a type and without an initializer to take one from."},
+		{"error_1655_infer_null.pa", ":2:1: error: The type of variable 'n' " + notInferred},
+		{"error_1656_infer_struct_lit.pa", ":2:1: error: The type of variable 'p' " + notInferred},
+		{"error_1657_infer_bool_arr.pa", ":1:1: error: The type of variable 'b' " + notInferred},
+		{"error_1658_infer_empty_arr.pa", ":1:1: error: The type of variable 'a' " + notInferred},
+		{"error_1659_infer_tapple_redeclared.pa", ":3:1: error: Variable 'a' is already declared;"},
+		{"error_1660_infer_shadow.pa", ":3:2: error: Variable 'x' is already declared;"},
+		{"error_1661_infer_keeps_guaranteed.pa", ":6:1: error: NULL is given where '@&P' requires a value."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "") << file;
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(file + expected), string::npos) << sa;
+	}
 }
 
 TEST(sa_error, int_literal_out_of_range)
@@ -887,11 +893,11 @@ TEST(sa_error, expr_not_implemented)
 // None of these functions is called: the signature alone must be rejected.
 TEST(sa_error, sig_not_implemented)
 {
-	const string untyped = "is declared without a type; type inference is not supported yet";
+	const string untyped = "is declared without a type; a parameter's type is not inferred";
 	const pair<string, string> cases[] = {
-		{"error_544_param_untyped_default.pa", ":1:8: error: variable 'x' " + untyped},
+		{"error_544_param_untyped_default.pa", ":1:8: error: parameter 'x' " + untyped},
 		{"error_547_param_undeclarable.pa", ":1:8: error: this parameter is not supported in this version."},
-		{"error_549_syscall_param_default.pa", ":1:11: error: variable 'x' " + untyped},
+		{"error_549_syscall_param_default.pa", ":1:11: error: parameter 'x' " + untyped},
 		{"error_550_inner_func_param.pa", ":2:13: error: this parameter is not supported in this version."},
 		{"error_552_ret_untyped.pa", ":1:13: error: this return value is not supported in this version."},
 		{"error_941_take_undeclarable.pa", ":2:1: error: this statement is not supported in this version."},

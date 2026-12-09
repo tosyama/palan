@@ -1,7 +1,7 @@
 Palan Semantic Analyzer JSON Specification
 ==========================================
 
-ver. 0.3.3
+ver. 0.3.4
 
 Output of palan-sa. Extends the AST JSON format (see ASTSpec.md) with resolved
 type information and pre-collected literal tables.
@@ -496,13 +496,17 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   a level with neither (`[]T` parameter) it is E_ArrLenNotConst; without `@`, E_ArrLenNeedsAddrOf
   unless a user function named `len` exists. A value that is neither an array nor a `[+]T` is
   E_LenNotArray unless a user function named `len` exists
-- not-impl statements (ASTSpec.md) are rejected, never emitted: `E_VarTypeInferenceNotImpl` when
-  the statement carries `untyped-var`, `E_StmtNotImplemented` otherwise; a not-impl expression in
-  value position is rejected as `E_ExprNotImplemented`
+- not-impl statements (ASTSpec.md) are rejected, never emitted, as `E_StmtNotImplemented`; a
+  not-impl expression in value position is rejected as `E_ExprNotImplemented`
+- a variable declared without a type is given its initializer's type (SpecAndDesign 3.4), so
+  every emitted `var-decl` and `tapple-decl` variable has its `var-type`: `E_UntypedVarRedeclared`
+  when the name is already declared, `E_UntypedVarNoInit` without an initializer,
+  `E_VarTypeNotInferred` when the initializer gives no type
 - a function signature holding a not-impl parameter or return (ASTSpec.md's Palan Parameter) is
   rejected where the function is registered, whether called or not, local or imported:
-  `E_ParamDefaultNotImpl` for a parameter with a default value, `E_ParamNotImplemented` for any
-  other parameter, `E_RetNotImplemented` for a return
+  `E_ParamDefaultNotImpl` for a parameter with a default value, `E_VarTypeInferenceNotImpl` for
+  one written without a type (`name = expr`), `E_ParamNotImplemented` for any other parameter,
+  `E_RetNotImplemented` for a return
 - var-type resolved on id expressions (see Expression model below)
 - assign and return statements are emitted as-is with SA-annotated expressions
 

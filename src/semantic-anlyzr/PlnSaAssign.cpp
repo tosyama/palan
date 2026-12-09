@@ -537,8 +537,12 @@ json PlnSemanticAnalyzer::sa_tapple_decl(const json& stmt)
 	json stmt2 = stmt;
 	vector<VarStorage> storage;
 	for (auto& v : stmt2["vars"]) {
-		// A variable without a type is a temp taking the return value's.
+		// A variable without a type takes the return value's.
 		if (!v.contains("var-type")) {
+			if (findVar(v["var-name"].get<string>())) {
+				cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_UntypedVarRedeclared, v["var-name"].get<string>()) << endl;
+				exit(1);
+			}
 			storage.push_back(VarStorage::Heap);
 			continue;
 		}

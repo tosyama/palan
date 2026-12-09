@@ -397,9 +397,108 @@ json PlnSemanticAnalyzer::discardedValueStmt(const json& stmt, json body)
 	}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
+// The common type of a literal's numbers, as operands of a binary operator
+// take one; null when an item is not a number. Rows are walked down to their
+// numbers; a dictionary literal gives its values.
+json PlnSemanticAnalyzer::numberLitType(const json& items, const json& stmt, const string& name)
+{
+	const PlnType* common = nullptr;
+	for (auto& item : items) {
+		const json& value = item.contains("key") ? item["value"] : item;
+		const PlnType* t = nullptr;
+		if (value.value("expr-type", "") == "arr-lit") {
+			json rowType = numberLitType(value["items"], stmt, name);
+			if (rowType.is_null()) return nullptr;
+			t = registry_.fromJson(rowType);
+		} else if (value.contains("expr-type")) {
+			json vt = takesExpectedType(value) ? literalDefaultType(value) : knownValueType(value);
+			if (vt.is_object()) t = registry_.fromJson(vt);
+		}
+		bool number = t && (isFloatPrim(t) || isIntegerPrim(t))
+			&& static_cast<const PrimType*>(t)->name != PrimType::Name::Bool;
+		if (!number) return nullptr;
+		common = common ? usualArithConv(common, t) : t;
+	}
+	return common ? registry_.toJson(common) : json();
+}
+
+// Gives a variable declared without a type the type of its initializer
+// (SpecAndDesign 3.4). A literal is typed here, as its analysis depends on the
+// type; any other initializer is analyzed now, once, and kept for the
+// declaration to use.
+void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
+{
+	const string name = var["name"].get<string>();
+	const json& at = var.contains("loc") ? var : stmt;
+	auto fail = [&](PlnSaMessageCode code) {
+		cerr << locPrefix(at) << PlnSaMessage::getMessage(code, name) << endl;
+		exit(1);
+	};
+	if (findVar(name)) fail(E_UntypedVarRedeclared);
+	if (!var.contains("init")) fail(E_UntypedVarNoInit);
+	const json& init = var["init"];
+	const json folded = foldConstExpr(init);
+	string et = folded.value("expr-type", "");
+	json type;
+	if (et == "lit-str") {
+		type = {{"type-kind","pntr"},{"mutable",false},{"base-type",
+			{{"type-kind","arr"},{"specifier","raw"},{"size-expr",nullptr},
+			 {"base-type",{{"type-kind","prim"},{"type-name","uint8"}}}}}};
+	} else if (isAggregateLit(folded)) {
+		const json& items = folded["items"];
+		json elem = items.empty() ? json() : numberLitType(items, stmt, name);
+		bool keyed = !items.empty() && items[0].contains("key");
+		if (elem.is_null() || keyed != (et == "dict-lit")) fail(E_VarTypeNotInferred);
+		type = astTypeOf(elem);
+		if (keyed) {
+			type = {{"type-kind","dict"},{"base-type",move(type)}};
+		} else {
+			// Each level's size is the literal's.
+			for (const json* row = &items; ; row = &(*row)[0]["items"]) {
+				type = {{"type-kind","arr"},{"specifier","raw"},{"size-expr",nullptr},{"base-type",move(type)}};
+				if ((*row)[0].value("expr-type", "") != "arr-lit") break;
+			}
+		}
+	} else if (var.value("ownership-transfer", false)) {
+		json vt = knownValueType(init);
+		if (vt.is_object()) type = astTypeOf(vt);
+	} else if (takesExpectedType(init) && literalDefaultType(init).is_object()) {
+		type = astTypeOf(literalDefaultType(init));
+	} else if (!isNullPtrLit(folded)) {
+		json sa = sa_expression(init);
+		if (sa.contains("value-type") && !isNullPtrLit(sa)) {
+			const json& vt = sa["value-type"];
+			type = isFuncPtr(vt) ? vt : astTypeOf(vt);
+			// A value type carries no '&'; it is the callee's or the location's, as written.
+			bool guaranteed = et == "call" ? returnsGuaranteed(folded["name"].get<string>())
+				: safety_.writtenTypeAt(init, placeOrNull(partPlace(init, sa))).value("guaranteed", false);
+			if (type.is_object() && guaranteed) type["guaranteed"] = true;
+			var["_sa-init"] = move(sa);
+		}
+	}
+	if (!type.is_object()) fail(E_VarTypeNotInferred);
+	type.erase("embedded");
+	var["var-type"] = move(type);
+	var.erase("loc");
+}
+
 json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 {
+	const json& declVars = stmt["vars"];
+	bool untyped = any_of(declVars.begin(), declVars.end(), [](const json& v) { return !v.contains("var-type"); });
+	// A variable without a type is declared once those before it are, since its
+	// initializer, analyzed to type it, may read them.
+	if (untyped && declVars.size() > 1) {
+		json result = json::array();
+		for (auto& v : declVars) {
+			json one = stmt;
+			one["vars"] = json::array({v});
+			for (auto& s : sa_var_decl(one)) result.push_back(move(s));
+		}
+		return result;
+	}
 	json stmt2 = stmt;
+	if (untyped) inferVarType(stmt2, stmt2["vars"][0]);
 	vector<VarStorage> storage;
 	bool takes = false;
 	for (auto& var : stmt2["vars"]) {
@@ -556,7 +655,7 @@ json PlnSemanticAnalyzer::sa_arr_copy_var_decl(const json& stmt, VarStorage stor
 	string name = var["name"];
 	// Evaluated before the declaration so the variable is not in scope in its
 	// own initializer.
-	json src = sa_expression(var["init"]);
+	json src = var.contains("_sa-init") ? var["_sa-init"] : sa_expression(var["init"]);
 	if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], src)), stmt);
 	// A heap `[+]T` or `[n]T` takes over a returned block instead of copying from it.
 	if (storage == VarStorage::Heap && isExpiringOwned(src)) {
@@ -602,6 +701,7 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 	for (auto& var : stmt2["vars"]) {
 		string name = var["name"];
 		json sa_var = var;
+		sa_var.erase("_sa-init");
 		json varType = deepNormalizePrimToStruct(stmt2, reshaped ? borrowType : var["var-type"]);
 		sa_var["var-type"] = varType;
 		set<Origin> origins;
@@ -610,7 +710,8 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			// itself is not in scope during its own initializer (e.g. `int32 z = z+1`
 			// should be an error, not silently read uninitialized z).
 			const PlnType* toType = registry_.fromJson(varType);
-			json init = typedNull(sa_expression_for(literalConversion(var["init"], varType), varType), varType);
+			json init = var.contains("_sa-init") ? var["_sa-init"]
+				: typedNull(sa_expression_for(literalConversion(var["init"], varType), varType), varType);
 			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], init)), stmt2);
 			if (isArrBorrow)
 				checkArrBorrowBinding(stmt2, var["init"], init, varType);
@@ -1996,7 +2097,7 @@ json PlnSemanticAnalyzer::sa_opaque_var_decl(const json& stmt, VarStorage storag
 		string name = var["name"].get<string>();
 		json init, copySrc;
 		if (var.contains("init")) {
-			json given = sa_expression(var["init"]);
+			json given = var.contains("_sa-init") ? var["_sa-init"] : sa_expression(var["init"]);
 			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], given)), stmt);
 			if (given.value("category", "") == "opaque-convert") {
 				cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_OpaqueConvertMove) << endl;
@@ -2054,7 +2155,8 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 		if (var.contains("init")) {
 			// Evaluate before declareVar: the initializer must not see the
 			// variable it is initializing (same rule as sa_var_decl).
-			json userInit = sa_expression_for(literalConversion(var["init"], pntr_type), pntr_type);
+			json userInit = var.contains("_sa-init") ? var["_sa-init"]
+				: sa_expression_for(literalConversion(var["init"], pntr_type), pntr_type);
 			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], userInit)), stmt);
 			if (safety_.mayHoldBorrow(pntr_type)) origins = safety_.originsOf(var["init"], &userInit, true);
 			bool sameStruct = userInit.contains("value-type")
@@ -2185,7 +2287,8 @@ void PlnSemanticAnalyzer::sa_global_decl(const json& stmt)
 	globalInitName_ = name;
 	// `..init` runs before the top-level statements, apart from what they give away.
 	GivenFlow topFlow = safety_.takeFlow();
-	json written = globalWrittenType(stmt);
+	if (!plain["vars"][0].contains("var-type")) inferVarType(plain, plain["vars"][0]);
+	json written = globalWrittenType(plain);
 	bool labeled = false;
 	for (auto& s : sa_var_decl(plain)) {
 		if (!labeled && s.value("stmt-type", "") == "var-decl")

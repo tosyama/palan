@@ -739,6 +739,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_expression_stmt(const json& stmt);
 	json discardedValueStmt(const json& stmt, json body);
 	json sa_var_decl(const json& stmt);           // returns array of statements
+	void inferVarType(const json& stmt, json& var);
+	json numberLitType(const json& items, const json& stmt, const string& name);
 	// sa_var_decl for var-types already resolved (absent storage = heap).
 	json sa_resolved_var_decl(const json& stmt, vector<VarStorage> storage = {});
 	// all vars share one var-type; returns array of statements

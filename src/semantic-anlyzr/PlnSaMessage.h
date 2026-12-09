@@ -86,6 +86,9 @@ enum PlnSaMessageCode {
 	E_SyscallTooManyParams,		// arg1: syscall name, arg2: parameter count
 	E_SyscallUnsupportedParamType,	// arg1: syscall name, arg2: unsupported type display name
 	E_VarTypeInferenceNotImpl,	// arg1: variable name
+	E_UntypedVarNoInit,	// arg1: variable name
+	E_VarTypeNotInferred,	// arg1: variable name
+	E_UntypedVarRedeclared,	// arg1: variable name
 	E_StmtNotImplemented,
 	E_ExprNotImplemented,
 	E_ParamNotImplemented,

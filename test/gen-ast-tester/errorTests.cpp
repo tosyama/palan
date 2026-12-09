@@ -636,3 +636,9 @@ TEST(gen_ast_error, missing_semicolon) {
 		EXPECT_NE(out.find("m.pa" + expected), string::npos) << src << out;
 	}
 }
+
+TEST(gen_ast_error, untyped_export_global) {
+	cleanTestEnv();
+	string out = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/error_058_untyped_export_global.pa");
+	EXPECT_NE(out.find(":2:1: error: The exported global 'n' needs its type written: other modules read its type from its declaration."), string::npos) << out;
+}

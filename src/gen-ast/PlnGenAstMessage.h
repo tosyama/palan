@@ -51,6 +51,7 @@ enum PlnMessageCode {
 	E_ExpectedIsBinding,	// the variant, the word before it
 	E_MisplacedGuaranteed,
 	E_MisplacedStrict,
+	E_UntypedExportGlobal,	// the variable name
 };
 
 class PlnGenAstMessage

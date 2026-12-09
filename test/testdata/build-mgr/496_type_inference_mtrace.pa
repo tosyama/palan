@@ -1,0 +1,41 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+type P { int32 x; int32 y; };
+type Color enum { RED, GREEN };
+func mk(int32 a) -> P { return [a, a + 1]; }
+func two() -> int32 a, P p { 3 -> a; [4, 5] -> p; return; }
+func pick(@&P p) -> @&P { return p; }
+global total = 0 for add!;
+func add(int64 n) { total + n -> total; }
+func inner() -> int64 { t = 5; t2 = t * 2; return t2; }
+
+{
+	mtrace();
+	x = 10;
+	y = 1.5;
+	s = "hello";
+	int8 a8 = 3, b8 = 4;
+	c = a8 + b8;
+	printf("%ld %.1f %s %d\n", x, y, s, c);
+	p = mk(5);
+	q = p;
+	5 -> q.x;
+	w = @!q;
+	7 -> w.y;
+	g = pick(@p);
+	printf("%d %d %d %d %d\n", p.x, p.y, q.x, q.y, g.y);
+	arr = [1, 2, 3];
+	fa = [1.5, x];
+	mm = [[1, 2], [3, 4]];
+	d = {"a": 1, "b": 2};
+	printf("%ld %.1f %ld %ld\n", arr[2], fa[1], mm[1][0], d["b"]);
+	(n, P r) = two();
+	col = Color.GREEN;
+	f = mk;
+	h = f(9);
+	k <<= p;
+	printf("%d %d %d %d %d\n", n, r.y, col, h.y, k.x);
+	i = 0;
+	while i < 3 { e = i * 2; add(e); i + 1 -> i; }
+	printf("%ld %ld\n", total, inner());
+}

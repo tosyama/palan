@@ -434,6 +434,8 @@ report();              // 11
   export, is a compile error; import one of them with an alias.
 - The sizes of an exported array must be constants or come from its array literal
   (`export global []int32 primes = [2, 3, 5];`); a size known only at run time is a compile error.
+- An exported variable's type is written (`export global n = 1;` is a compile error): the files
+  importing it take its type from the declaration.
 - To keep a variable from being written by other files, do not export it; export functions that
   read or change it.
 

@@ -168,6 +168,10 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 		case E_MisplacedStrict:
 			return "'#strict' is written once, as the first thing in the file.";
 
+		case E_UntypedExportGlobal:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "The exported global '" + arg1 + "' needs its type written: other modules read its type from its declaration.";
+
 		case E_ExpectedIsBinding:
 			BOOST_ASSERT(arg1 != "\x01");
 			BOOST_ASSERT(arg2 != "\x01");

@@ -1,0 +1,2 @@
+global int64 a = 1;
+export global n = 1;

@@ -610,3 +610,7 @@ TEST(build_mgr, variadic) {
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/406_variadic.pa");
 	ASSERT_EQ(output, "n=3 11\nn=0 10\n0:a 1:bc 2:def \n\nn=2 102\nn=1 15\n1 2\n");
 }
+
+TEST(build_mgr, type_inference_mtrace) {
+	expectMtraceRun("496_type_inference_mtrace", "10 1.5 hello 7\n5 6 5 7 6\n3 10.0 3 2\n3 5 1 10 5\n6 10\n", 15);
+}

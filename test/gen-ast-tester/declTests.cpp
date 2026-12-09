@@ -1026,7 +1026,7 @@ TEST(gen_ast, decl_variants) {
 	ASSERT_EQ(stmts[1]["body"]["args"][1]["loc"], json::array({5, 6, 5, 9}));
 	ASSERT_EQ(stmts[2]["vars"].size(), 1);
 	ASSERT_EQ(stmts[2]["vars"][0]["var-name"], "c");
-	ASSERT_EQ(stmts[3]["vars"].size(), 0);
+	ASSERT_EQ(stmts[3]["vars"], json::array({{{"var-name", "d"}}}));
 	ASSERT_EQ(stmts[4]["stmt-type"], "expr");
 	ASSERT_EQ(stmts[4]["body"]["expr-type"], "not-impl");
 	ASSERT_EQ(stmts[4]["body"]["loc"], json::array({8, 1, 8, 12}));
@@ -1516,4 +1516,31 @@ TEST(gen_ast, empty_dict_lit) {
 	EXPECT_EQ(noLoc(ast["functions"][0]["block"]["body"][0]["values"][0]), empty);
 	// At the start of a statement '{}' stays an empty block.
 	EXPECT_EQ(stmts[4]["body"][0]["stmt-type"], "block");
+}
+
+// A name without a type is a declaration of a variable whose type is
+// inferred; after a typed one it takes that type.
+TEST(gen_ast, untyped_decl) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/182_untyped_decl.pa");
+	ASSERT_TRUE(checkerr(output));
+	json jout = json::parse(output);
+	const auto& stmts = jout["ast"]["statements"];
+	ASSERT_EQ(stmts.size(), 5);
+	ASSERT_EQ(stmts[0]["stmt-type"], "var-decl");
+	ASSERT_EQ(stmts[0]["vars"][0]["name"], "x");
+	ASSERT_FALSE(stmts[0]["vars"][0].contains("var-type"));
+	ASSERT_EQ(stmts[0]["vars"][0]["loc"], json::array({1, 1, 1, 6}));
+	const auto& vars = stmts[1]["vars"];
+	ASSERT_EQ(vars.size(), 3);
+	ASSERT_FALSE(vars[0].contains("var-type"));
+	ASSERT_EQ(vars[1]["var-type"]["type-name"], "int32");
+	ASSERT_EQ(vars[2]["var-type"]["type-name"], "int32");
+	ASSERT_EQ(stmts[2]["stmt-type"], "tapple-decl");
+	ASSERT_EQ(stmts[2]["vars"][0], json({{"var-name", "p"}}));
+	ASSERT_EQ(stmts[2]["vars"][2]["var-type"]["type-name"], "int64");
+	ASSERT_EQ(stmts[3]["vars"][0]["ownership-transfer"], true);
+	ASSERT_FALSE(stmts[3]["vars"][0].contains("var-type"));
+	ASSERT_EQ(stmts[4]["global"], true);
+	ASSERT_FALSE(stmts[4]["vars"][0].contains("var-type"));
 }

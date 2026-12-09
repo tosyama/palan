@@ -1,0 +1,5 @@
+x = 1;
+a = 1, int32 b = 2, c;
+(p, int64 q, r) = f();
+t <<= s;
+global g = 1.5;

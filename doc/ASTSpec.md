@@ -1,7 +1,7 @@
 Palan Abstract Syntax Tree Json Specification
 ============================================
 
-ver. 0.3.3
+ver. 0.3.4
 
 \* - Required
 
@@ -508,12 +508,14 @@ Statement model
     - body\* - Expression model
   4. var-decl - variable declaration statement
     - global - Boolean, true for a `global` declaration (omitted when false); `vars` then holds
-      exactly one typed variable; any other `global` declaration (a type-omitted or tuple one) is
-      a `not-impl` statement instead.
+      exactly one variable; any other `global` declaration (a tuple one) is a `not-impl`
+      statement instead. An `export global` without a type is a syntax error.
     - export - Boolean, true for an `export global` declaration (omitted when false)
     - vars\* - Variable declaration list
       - name\* - Variable name string
-      - var-type\* - Variable type
+      - var-type - Variable type; omitted when it is inferred from `init` (`name = expr`, or a
+        name before the first typed one in the list), the variable then carrying its `loc`. A name
+        after a typed one carries that type.
       - init - Initializer expression model (omitted if no initializer)
       - ownership-transfer - Boolean, true if the initializer is given with `<<=` (`T b <<= v`),
         taking over what `v` owns; omitted when false
@@ -556,7 +558,8 @@ Statement model
   11. return - return statement
     - values - Return expression list (omitted for bare `return;`)
   12. tapple-decl - tuple-style multiple return value declaration (`(type name, ...) = call(...)`)
-    - vars\* - Variable declaration list (var-name, var-type per entry)
+    - vars\* - Variable declaration list (var-name, var-type per entry; var-type omitted for a name
+      before the first typed one, whose type is the return value's)
     - value\* - Call expression model (must be a call to a multi-return Palan function), or a
       `chain-call` whose last call is one
   13. tapple-assign - multiple return values assigned to existing targets (`call(...) -> (target, ...)`)
@@ -595,10 +598,7 @@ Statement model
   18. break - exit the innermost while or for loop (no additional fields)
   19. continue - skip to next iteration of innermost while or for loop (no additional fields)
   20. not-impl - a statement the grammar parses but the compiler does not implement (a
-      type-omitted declaration, reserved for type inference, or a declaration of a type with no
-      declarable form). Rejected by SA.
-    - untyped-var - Name of the first type-omitted variable; present only for a `name = expr;`
-      declaration (reserved for type inference; an assignment is `expr -> name`)
+      declaration of a type with no declarable form). Rejected by SA.
   21. enum-def - enum type definition (`type Name enum { X, Y = expr, ... }`; consumed by SA, not
       emitted to sa.json)
     - name\* - Enum name string

@@ -180,7 +180,9 @@ Design:
  `int64`, `uint64` with a `u`, `flo64`; a string is the `@[]uint8` an argument takes; an array
  literal of numbers, of one or two dimensions, is an array of their common type, its rows owned
  (`[m][n]T`). An initializer without a type to give (`NULL`, a struct literal, an array literal
- of anything but numbers, a call returning none or several values) is an error. Not taken:
+ of anything but numbers, a call returning none or several values) is an error, as is an
+ exported global without a type: an importer and the interface (`.pai`) take its type from the
+ exporter's AST, which palan-gen-ast writes without types. Not taken:
  inferring from later uses, which makes a declaration's meaning depend on code after it; dropping
  the inheritance in a comma list, which changes the meaning of code written today.
  A C bit-field is a field of its declared type at the unit of that type holding it, with its

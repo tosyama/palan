@@ -116,10 +116,7 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 		}
 		else if (t == "if-is")    result.push_back(sa_if_is_stmt(stmt));
 		else if (t == "not-impl") {
-			if (stmt.contains("untyped-var"))
-				cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_VarTypeInferenceNotImpl, stmt["untyped-var"]) << endl;
-			else
-				cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_StmtNotImplemented) << endl;
+			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_StmtNotImplemented) << endl;
 			exit(1);
 		}
 		else if (t == "func-def") {
