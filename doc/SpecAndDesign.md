@@ -6,23 +6,21 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-05)
-version: 0.3.3 — strict mode and unsafe
+### 2.1 Iteration Goal (2026-12-09)
+version: 0.3.4 — type inference and faster code
 
-- palan-sa's memory safety checks are a component of their own (3.4), so what they check can be
-  chosen in one place.
-- `#strict` makes a module take the checks of C calls that warn in ordinary C use, and `#unsafe`
-  marks code left unchecked; the default keeps every other check (3.13, Modes).
-- What a borrow `@&T` requires is checked for a global used in a function and a C struct's pointer
-  field (doc/Issues.md #4); a read at an index known only at run time, and a `for`, see the elements'
-  borrows (#5); a C function keeping a borrow where no argument shows it (#1) stays unchecked in
-  every mode.
-- Register allocation tracks what each instruction clobbers explicitly, reuses callee-saved
-  registers across live ranges that do not overlap, and puts values no call clobbers in
-  caller-saved registers (3.5).
-- A union is made by a struct literal naming its variant, `U u = {i: 10};` (3.11, Making one).
+- A variable declared without a type, `name = expr`, takes the type of its initializer.
+- A tapple declaration receives a chain whose value is evaluated first
+  (`(int32 a, int32 b) = g() -> acc.two();`), and an element of an array of function pointers is
+  called without parentheses, `tbl[0](3)`.
+- palan-codegen's output runs at least as fast as gcc -O1's for the same program (the ray tracer in
+  samples/raytracer). A function's virtual instructions form a control-flow graph of basic blocks,
+  and liveness is computed on it by data-flow analysis (3.5).
+- What is specific to x86-64 (registers, calling convention, how a struct passed by value is
+  classified) is gathered in a description of the target, so another target can be added; no
+  other target is added.
 
-Out of scope: doc/Issues.md #2, #3.
+Out of scope: doc/Issues.md #1, #2, #3.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
