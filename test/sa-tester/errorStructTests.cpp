@@ -1514,6 +1514,10 @@ TEST(sa_error, opaque_type)
 		{"error_1062_opaque_sizeof.pa", ":2:11: " + layout("'sizeof'")},
 		{"error_1063_opaque_convert.pa", ":3:14: error: an owned 'Handle' is converted only to or from its contents' "
 		 "type, in a module able to write that type."},
+		{"error_1645_opaque_convert_from.pa", ":5:16: error: an owned 'H' is converted only to or from its contents' "
+		 "type, in a module able to write that type."},
+		{"error_1646_opaque_convert_prim.pa", ":5:11: error: an owned 'H' is converted only to or from its contents' "
+		 "type, in a module able to write that type."},
 		{"error_1064_opaque_convert_copy.pa", ":4:1: error: an owned value converted between an opaque type and "
 		 "its contents is given by a move: '<<=', '->>', '>>' or 'return'."},
 		{"error_1152_opaque_convert_assign.pa", ":6:1: error: an owned value converted between an opaque type and "

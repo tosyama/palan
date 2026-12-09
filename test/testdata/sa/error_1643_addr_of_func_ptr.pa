@@ -1,0 +1,5 @@
+cinclude <stdio.h>;
+func f() {
+	@func(@int8) -> int32 p = puts;
+	@void q = @p;
+}

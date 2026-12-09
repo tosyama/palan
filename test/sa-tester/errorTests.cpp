@@ -920,6 +920,7 @@ TEST(sa_error, method_call)
 		{"error_421_method_c_const_first_param.pa", ":3:11: error: 'strlen' " + notMethod},
 		{"error_422_method_recv_not_addressable.pa", ":4:1: error: cannot take the address of this expression"},
 		{"error_423_method_recv_ro_borrow.pa", ":4:2: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
+		{"error_1643_addr_of_func_ptr.pa", ":4:12: error: cannot take the address of 'p': '@'/'@!' only supports"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1235,6 +1236,7 @@ TEST(sa_error, const_expr)
 		{"error_680_const_expr_flo_overflow.pa", ":1:11: " + overflow},
 		{"error_681_const_expr_mul_overflow.pa", ":1:11: " + overflow},
 		{"error_682_const_expr_sub_overflow.pa", ":1:11: " + overflow},
+		{"error_1644_const_expr_neg_overflow.pa", ":1:11: " + overflow},
 		// A literal past 64 bits is caught while folding, before its context types it.
 		{"error_695_const_expr_lit_overflow.pa", ":1:11: " + overflow},
 		{"error_689_const_expr_uint_mod_zero.pa", ":1:11: " + divZero},
