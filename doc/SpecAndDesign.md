@@ -88,7 +88,7 @@ Design:
  which keeps the syntax free of rules made for the parser. The cost is a nesting depth limit
  (`YYMAXDEPTH`), since Bison's `glr2.cc` frees a value twice when it grows its stack.
  The grammar holds the language and the forms reserved for a planned feature, which it parses
- for palan-sa to reject as not implemented (`name = expr`, for type inference). A form without a
+ for palan-sa to reject as not implemented. A form without a
  plan is not parsed: a feature is designed with the language of its time, and a parsed form nothing
  uses has let code be silently ignored.
  A file named `.pai` is read as an interface (3.7): it may declare a function without a body and
@@ -171,6 +171,18 @@ Design:
  stored element by element in `..init`, so a table such as std's grapheme properties costs
  its data alone; with any element not constant, every element is stored as before, since storing
  the constant ones first would change what a function called by the initializer sees.
+ A variable declared without a type (`name = expr`, or a name before the first typed one in a
+ comma list or a tapple declaration; one after a typed one still takes that type) has the type of
+ its initializer, and palan-sa writes that type into the declaration, so the safety checks and
+ codegen only see typed declarations. The type is the initializer's as it is, a borrow's
+ permission and `&` included; a struct or array value is owned on the heap, as a declaration
+ without `$`. What has no type of its own takes the one a constant expression is computed in:
+ `int64`, `uint64` with a `u`, `flo64`; a string is the `@[]uint8` an argument takes; an array
+ literal of numbers, of one or two dimensions, is an array of their common type, its rows owned
+ (`[m][n]T`). An initializer without a type to give (`NULL`, a struct literal, an array literal
+ of anything but numbers, a call returning none or several values) is an error. Not taken:
+ inferring from later uses, which makes a declaration's meaning depend on code after it; dropping
+ the inheritance in a comma list, which changes the meaning of code written today.
  A C bit-field is a field of its declared type at the unit of that type holding it, with its
  shift and width (SASpec.md), and codegen reads and writes the unit by shifts and masks. Turning
  it into shift and mask expressions in palan-sa was not taken: a write reads, changes and writes
