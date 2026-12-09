@@ -1,0 +1,4 @@
+type P { int64 x; };
+[2]@P b;
+{ P x; @x -> b[0]; }
+for copy r in @b { int64 n = r.x; }

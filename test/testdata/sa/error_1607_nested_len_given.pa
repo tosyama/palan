@@ -1,0 +1,5 @@
+type S { [3]int32 a; };
+type T { S s; };
+T t;
+[3]int32 b <<= t.s.a;
+int64 n = len(@t.s.a);

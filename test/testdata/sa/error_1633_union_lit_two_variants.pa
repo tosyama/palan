@@ -1,0 +1,2 @@
+type U union { Null; int32 i; };
+U v = {i: 1, Null: 2};

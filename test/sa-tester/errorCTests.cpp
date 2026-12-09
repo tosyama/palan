@@ -976,3 +976,88 @@ TEST(sa_error, c_struct_typedef_name)
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
 }
+
+// A borrow stored in a C global is followed as one stored in a Palan global.
+TEST(sa_error, c_global_kept)
+{
+	const pair<string, string> cases[] = {
+		{"error_1622_c_global_kept_after_scope.pa", ":4:11: error: 'gp' points into 'n', freed at the end of its scope."},
+		{"error_1623_c_global_kept_past_return.pa", ":3:1: error: 'gp' still points into the storage of 'n' "
+		                                            "when the function returns; it ends with the function."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+// Only '#strict' takes a C global's pointer as possibly NULL, at the start and after a call.
+TEST(sa, c_global_followed)
+{
+	const pair<string, string> cases[] = {
+		{"1624_c_global_followed.pa", ":8:11: warning: 'gp' may point into 'n', freed at the end of its scope. [maybe_freed]"},
+		{"1625_c_global_strict.pa", ":5:3: warning: a value that may be NULL is given where '@&int64' requires one; "
+		                            "compare it with NULL or fill it first. [maybe_empty]"},
+		{"1639_c_global_after_call_strict.pa", ":6:31: warning: a value that may be NULL is given where '@&int64' "
+		                                       "requires one; compare it with NULL or fill it first. [maybe_empty]"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		size_t at = sa.find(expected);
+		EXPECT_NE(at, string::npos) << file << ": " << sa;
+		EXPECT_EQ(sa.find("warning", at + expected.size()), string::npos) << file << ": " << sa;
+		EXPECT_EQ(sa.find("warning"), sa.find(expected) + expected.find("warning")) << file << ": " << sa;
+	}
+
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1640_c_global_after_call.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// C's free and realloc are not to be given storage Palan frees itself.
+TEST(sa_error, c_frees_palan_storage)
+{
+	const pair<string, string> cases[] = {
+		{"error_1626_c_free_owner.pa", ":4:1: error: 'free' is given 'q', which Palan frees itself."},
+		{"error_1627_c_free_own_borrow.pa", ":6:2: error: 'free' is given 'p', which points into the storage of 'q'; "
+		                                    "Palan frees it itself."},
+		{"error_1628_c_realloc_addr.pa", ":4:13: error: 'realloc' is given '@!n', which points into the storage of 'n'; "
+		                                 "Palan frees it itself."},
+		{"error_1641_c_free_cast.pa", ":5:2: error: 'free' is given a pointer, which points into the storage of 'q'; "
+		                              "Palan frees it itself."},
+		{"error_1642_c_free_temp.pa", ":4:1: error: 'free' is given a pointer, which points into a temporary; "
+		                              "Palan frees it itself."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+// What C may not have allocated is warned of only in '#strict', and never what C gave.
+TEST(sa, c_frees_maybe_not_c)
+{
+	const pair<string, string> cases[] = {
+		{"1629_c_free_default.pa", ""},
+		{"1630_c_free_strict.pa", ":3:22: warning: 'free' is given 'p', which may point into storage C did not allocate. [maybe_not_c]"},
+		{"1631_c_free_unsafe.pa", ""},
+		{"1632_c_free_strict_palan_result.pa", ":4:1: warning: 'free' is given a pointer, which may point into storage C did not allocate. [maybe_not_c]"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		if (expected.empty()) {
+			EXPECT_EQ(sa, "") << file;
+			continue;
+		}
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+		EXPECT_EQ(sa.find("warning", sa.find("warning") + 1), string::npos) << file << ": " << sa;
+	}
+}

@@ -1,0 +1,7 @@
+#strict
+cinclude <stdlib.h>;
+func rel(@!void p) { free(p); }
+#allow(maybe_not_c) func allowed(@!void p) { free(p); }
+@!void m = malloc(16);
+@!void r = realloc(m, 32);
+free(r);

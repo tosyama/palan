@@ -1,0 +1,19 @@
+cinclude <stdio.h>;
+// More results live across calls than there are callee-saved registers,
+// so the later ones are kept on the stack.
+int64 k = 3;
+int64 m1 = k + 1;
+int64 m2 = k + 2;
+int64 m3 = k + 3;
+int64 m4 = k + 4;
+int64 m5 = k + 5;
+int8 b = 7;
+int8 c = 9;
+int8 p = b * c;
+int32 n = -int32(k);
+int64 q = ~k;
+flo80 f = 2.75;
+int64 t = int64(f);
+puts("1"); puts("2");
+printf("%d %d %ld %ld\n", p, n, q, t);
+printf("%ld\n", m1 + m2 + m3 + m4 + m5);

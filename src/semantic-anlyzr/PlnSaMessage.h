@@ -171,6 +171,7 @@ enum PlnSaMessageCode {
 	E_FrameArrSizeNotConst,	// arg1: variable name
 	E_ReturnFrameArr,	// arg1: variable name
 	E_ReturnOwnBorrow,	// arg1: variable name
+	E_KeptOwnBorrow,	// arg1: where it is kept, arg2: variable name
 	E_NoMatchingFunc,	// arg1: function name, arg2: argument types, arg3: candidates
 	E_FuncNameNeedsType,	// arg1: function name, arg2: candidates
 	E_VarrBorrowNeedsAddrOf,
@@ -296,6 +297,10 @@ enum PlnSaMessageCode {
 	E_NullToGuaranteedBorrow,	// arg1: '@&' type display name
 	E_GuaranteedBorrowNoInit,	// arg1: variable name, arg2: the '@&' type it holds
 	E_ResizeGuaranteedBorrow,	// arg1: the array's name, arg2: the '@&' type its elements hold
+	E_CFreesOwner,	// arg1: C function name, arg2: the owner given, quoted
+	E_CFreesPalanStorage,	// arg1: C function name, arg2: the argument, quoted or described, arg3: the variable, or "" for a temporary
+	W_MaybeNotC,	// arg1: C function name, arg2: the argument, quoted or described
+	E_UnionLitOneVariant,	// arg1: union name
 };
 
 class PlnSaMessage

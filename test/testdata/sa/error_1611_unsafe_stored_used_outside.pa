@@ -1,0 +1,5 @@
+type P { int64 x; };
+@P p;
+#unsafe { P s; @s -> p; }
+#unsafe int64 n = p.x;
+int64 m = p.x;

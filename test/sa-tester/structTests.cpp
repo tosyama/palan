@@ -231,7 +231,7 @@ TEST(sa, struct_param)
 	json jout = written(run_sa("../test/testdata/sa/080_struct_param.pa"));
 	ASSERT_TRUE(jout.is_object());
 
-	// func __pln_free_Point(Point p) { free(p); }
+	// func __pln_free_Point(Point p) { p.x -> p.y; }
 	// parameters[0]: Point p → pntr(struct(Point))
 	const auto& f = jout["functions"][0];
 	ASSERT_EQ(funcName(f["name"]), "__pln_free_Point");

@@ -84,7 +84,7 @@ s << ", " << "w\u{F6}rld";
 for copy c in s { printf("U+%04X ", c) }
 if s -> startsWith("h\u{E9}", "H\u{E9}") { printf("\n%s\n", s -> cstr()) }
 ```
-See the [Palan Language Reference](doc/PalanReference.md) for the whole language, and the
+See the [Palan Language Reference](doc/reference/README.md) for the whole language, and the
 [Palan Standard Library Reference](doc/PalanStdLibReference.md) for `std` (`std/utf8`, `std/json`).
 
 ## Quick Start
@@ -191,7 +191,7 @@ Palan compiles through a pipeline of independent tools that pass JSON between th
 
 ## Documentation
 
-- [doc/PalanReference.md](doc/PalanReference.md) — language reference
+- [doc/reference/](doc/reference/README.md) — language reference, one file per chapter
 - [doc/PalanStdLibReference.md](doc/PalanStdLibReference.md) — standard library reference
 - [doc/SpecAndDesign.md](doc/SpecAndDesign.md) — toolchain design
 - [doc/ASTSpec.md](doc/ASTSpec.md), [doc/SASpec.md](doc/SASpec.md) — JSON formats between the tools

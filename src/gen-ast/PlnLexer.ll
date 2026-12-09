@@ -60,6 +60,8 @@ enum {
 	KW_CONTINUE = PlnParser::token::KW_CONTINUE,
 	KW_SYSCALL = PlnParser::token::KW_SYSCALL,
 	DIR_ALLOW = PlnParser::token::DIR_ALLOW,
+	DIR_UNSAFE = PlnParser::token::DIR_UNSAFE,
+	DIR_STRICT = PlnParser::token::DIR_STRICT,
 	KW_SIZEOF = PlnParser::token::KW_SIZEOF,
 	KW_TRUE = PlnParser::token::KW_TRUE,
 	KW_FALSE = PlnParser::token::KW_FALSE,
@@ -192,6 +194,14 @@ COMMENT1	\/\/[^\n]*\n
 <*>"continue" { return KW_CONTINUE; }
 <*>"syscall" { return KW_SYSCALL; }
 <*>"#allow" { return DIR_ALLOW; }
+<*>"#unsafe" { return DIR_UNSAFE; }
+<*>"#strict" {
+		if (tokenCount != 1)
+			throw runtime_error(PlnGenAstMessage::locatedError(inputFile,
+				loc.begin.line, loc.begin.column,
+				PlnGenAstMessage::getMessage(E_MisplacedStrict)));
+		return DIR_STRICT;
+	}
 <*>"sizeof" { return KW_SIZEOF; }
 <*>"true" { return KW_TRUE; }
 <*>"false" { return KW_FALSE; }

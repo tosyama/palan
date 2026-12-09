@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include "PlnType.h"
-// FieldLayout/StructDef live in PlnSemanticAnalyzer.h, not here; every SA .cpp
+// FieldLayout/StructDef live in PlnSaDefs.h, which PlnSemanticAnalyzer.h includes; every SA .cpp
 // already includes it before this header, but classifySysVStructRet below
 // needs it too, and a standalone consumer (sa-unit-tester) would otherwise
 // have to know that ordering by convention rather than by include graph.
@@ -168,6 +168,12 @@ enum class PtrPermission { Ok, Upgrade, InnerNarrowing, FuncSigMismatch };
 // an owner or an array's shape.
 inline bool funcSigPermissionOk(const json& from, const json& to);
 inline bool isOwnedBlock(const json& vt);
+// Whether a type's kind is `kind`, without making a string of it.
+inline bool isKind(const json& t, const char* kind)
+{
+	auto k = t.find("type-kind");
+	return k != t.end() && k->is_string() && k->get_ref<const string&>() == kind;
+}
 inline bool sigShapeOk(const json& from, const json& to);
 
 inline PtrPermission ptrPermission(const json& from, const json& to)
@@ -242,8 +248,9 @@ inline bool funcSigOwnershipOk(const json& from, const json& to)
 // struct array ([n]$T) shares the shape but is an array, not one struct.
 inline bool isStructPntr(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("base-type")
-	    && vt["base-type"].value("type-kind","") == "struct" && !vt.value("embedded", false);
+	if (!isKind(vt, "pntr")) return false;
+	auto base = vt.find("base-type");
+	return base != vt.end() && isKind(*base, "struct") && !vt.value("embedded", false);
 }
 // A '@T'/'@!T' pointer to any T, including one to contiguous rows or structs of
 // unknown count (a '[n]@![]$T' slot). A borrowed array level also has
@@ -251,13 +258,12 @@ inline bool isStructPntr(const json& vt)
 // "unsized"; an owned array level has no "mutable".
 inline bool isPtrBorrow(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("mutable")
-	    && !vt.contains("arr-size") && !vt.contains("unsized");
+	return isKind(vt, "pntr") && vt.contains("mutable") && !vt.contains("arr-size") && !vt.contains("unsized");
 }
 // A borrow of any kind: a pointer or an array level that does not own.
 inline bool isBorrowValue(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("mutable"); // LCOV_EXCL_BR_LINE
+	return isKind(vt, "pntr") && vt.contains("mutable"); // LCOV_EXCL_BR_LINE
 }
 // NULL, as gen-ast folds the C macro.
 inline bool isNullPtrLit(const json& expr)
@@ -312,8 +318,9 @@ inline const json* palanVariadicParam(const json& params)
 // A `[+]T` value: one word pointing at its {len, cap, data} header.
 inline bool isVarrPntr(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("base-type")
-	    && vt["base-type"].value("type-kind","") == "varr";
+	if (!isKind(vt, "pntr")) return false;
+	auto base = vt.find("base-type");
+	return base != vt.end() && isKind(*base, "varr");
 }
 inline bool isVarrStorage(const json& vt) { return isVarrPntr(vt) && !vt.contains("mutable"); }
 inline bool isDictFamily(AllocFamily f) { return f == AllocFamily::Dict || f == AllocFamily::EDict; }
@@ -327,8 +334,9 @@ constexpr int DictValuesOffset = 48;
 // written.
 inline bool isDictPntr(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("base-type")
-	    && vt["base-type"].value("type-kind","") == "strdict";
+	if (!isKind(vt, "pntr")) return false;
+	auto base = vt.find("base-type");
+	return base != vt.end() && isKind(*base, "strdict");
 }
 inline bool isDictStorage(const json& vt) { return isDictPntr(vt) && !vt.contains("mutable"); }
 // elem and `embedded` are as a `[+]T`'s (varrPntrType), its values being one.
@@ -475,6 +483,52 @@ inline bool isValuesData(const json& sa)
 	const json& from = sa["ptr-expr"].value("value-type", json::object());
 	return isVarrPntr(from) || isDictPntr(from);
 }
+// A field or an element of what is above it.
+inline bool isPartExpr(const json& e)
+{
+	string et = e.value("expr-type", "");
+	return et == "arr-index" || et == "field-access";
+}
+inline const json& partOwner(const json& part)
+{
+	return part[part.value("expr-type", "") == "arr-index" ? "array" : "object"];
+}
+// How many fields and elements a location is below what it starts from.
+inline size_t partDepth(const json& location)
+{
+	size_t depth = 0;
+	for (const json* at = &location; isPartExpr(*at); at = &partOwner(*at)) depth++;
+	return depth;
+}
+
+// What a value reads, below its casts and a transfer.
+inline const json& readSource(const json& ast)
+{
+	const json* at = &ast;
+	for (string et = at->value("expr-type", ""); et == "cast" || et == "transfer"; et = at->value("expr-type", ""))
+		at = &(*at)[et == "cast" ? "src" : "value"];
+	return *at;
+}
+// The key of the place an analyzed value carries: that of what '@' borrows,
+// or of the location it reads (readSource).
+inline const char* placeKey(const json& ast)
+{
+	return readSource(ast).value("expr-type", "") == "addr-of" ? "_object-place" : "_place";
+}
+
+// The place a part carries once analyzed, kept before what it is analyzed into
+// wraps it; none for a variable, whose place is its declaration.
+inline json partPlace(const json& ast, const json& sa)
+{
+	const json& read = readSource(ast);
+	const char* key = placeKey(ast);
+	const json& located = read.value("expr-type", "") == "addr-of" ? read["object"] : read;
+	if (!isPartExpr(located)) return json();
+	auto p = sa.find(key);
+	return p == sa.end() ? json() : *p;
+}
+
+inline const json* placeOrNull(const json& place) { return place.is_null() ? nullptr : &place; }
 inline bool isLocationExpr(const json& e)
 {
 	string et = e.value("expr-type", "");
@@ -710,7 +764,10 @@ inline void setArrSize(json& pntrType, const json& saSize) {
 // The array levels stop at an element that is a struct's own storage or a
 // '@T'/'@!T' pointer.
 inline bool isArrLevel(const json& t) {
-	return t.value("type-kind","") == "pntr" && !isStructStorage(t) && !isPtrBorrow(t) && !isVarrPntr(t) && !isDictPntr(t);
+	if (!isKind(t, "pntr")) return false;
+	auto base = t.find("base-type");
+	if (base != t.end() && (isKind(*base, "varr") || isKind(*base, "strdict"))) return false;
+	return !isStructStorage(t) && !isPtrBorrow(t);
 }
 // An array whose elements are blocks of their own (structs, `[+]U`s, rows of
 // any length), built and freed through the generated helpers, rather than
@@ -1176,4 +1233,27 @@ inline void normalizeCGlobal(json& g) {
 	g["var-type"] = normalizeCType(g["var-type"]);
 	string bad = unrepresentableTypeName(g["var-type"]);
 	if (!bad.empty()) g["_unsupported-global"] = bad;
+}
+
+// The variable an expression's storage is reached from, as written.
+inline string astRoot(const json& ast)
+{
+	string et = ast.value("expr-type", "");
+	if (et == "id") return ast["name"];
+	if (et == "field-access") return astRoot(ast["object"]);
+	if (et == "arr-index") return astRoot(ast["array"]);
+	return "";
+}
+
+inline bool astMentions(const json& ast, const string& name)
+{
+	if (ast.is_object()) {
+		if (ast.value("expr-type", "") == "id" && ast["name"] == name) return true;
+		for (auto& [k, v] : ast.items())
+			if (astMentions(v, name)) return true;
+	} else if (ast.is_array()) {
+		for (auto& v : ast)
+			if (astMentions(v, name)) return true;
+	}
+	return false;
 }

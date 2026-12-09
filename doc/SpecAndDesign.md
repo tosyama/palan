@@ -6,18 +6,23 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-03)
-version: 0.3.2 — what calls do, borrows never NULL, position-independent executables
+### 2.1 Iteration Goal (2026-12-05)
+version: 0.3.3 — strict mode and unsafe
 
-- A call may store a borrow it is given in a writable borrow's storage or in a global, and may
-  leave what is below a borrow it is given empty; palan-sa follows both from declarations (3.13).
-- What a stored writable borrow or a dictionary's borrow value reaches, and what is below a global,
-  is followed (3.13).
-- A borrow marked `&` (`@&T`) is never NULL (3.13); an array literal can hold borrows (3.13).
-- Executables are position-independent (3.1, 3.5).
+- palan-sa's memory safety checks are a component of their own (3.4), so what they check can be
+  chosen in one place.
+- `#strict` makes a module take the checks of C calls that warn in ordinary C use, and `#unsafe`
+  marks code left unchecked; the default keeps every other check (3.13, Modes).
+- What a borrow `@&T` requires is checked for a global used in a function and a C struct's pointer
+  field (doc/Issues.md #4); a read at an index known only at run time, and a `for`, see the elements'
+  borrows (#5); a C function keeping a borrow where no argument shows it (#1) stays unchecked in
+  every mode.
+- Register allocation tracks what each instruction clobbers explicitly, reuses callee-saved
+  registers across live ranges that do not overlap, and puts values no call clobbers in
+  caller-saved registers (3.5).
+- A union is made by a struct literal naming its variant, `U u = {i: 10};` (3.11, Making one).
 
-Out of scope: a C function keeping a borrow where no argument shows it; checks at run time;
-doc/Issues.md #2, #3.
+Out of scope: doc/Issues.md #2, #3.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -48,7 +53,7 @@ Design:
  What `ld` is given beyond the objects is the union of every module's `libs` and `objs` (SASpec.md's
  Root) and every used library's `link` statements (3.7). Palan archives are linked in one
  `--start-group`/`--end-group`, since the union keeps no order.
- A build is in debug or release mode (PalanReference.md's Command-Line Usage), the default following
+ A build is in debug or release mode (the Language Reference's Command-Line Usage), the default following
  `-o` since a program run directly is being tried and one written out is being delivered. The
  checks of the writer's errors are left out of a release build by `palan-sa --release` and by the
  generated allocators; debug information and optimization do not exist yet. A failed allocation
@@ -132,8 +137,27 @@ Responsibility:
 
 Design:
  The semantic analyzer reads the ast.json file and builds a new sa.json independently, carrying
- over its target. An imported module's AST is read from the same work tree as its own: the root is
- the AST file's path without its `original` and `.ast.json`, since work files mirror their sources'
+ over its target. The memory safety checks (3.13) are a component of their own, `PlnSaSafety`: it
+ keeps the flow they follow (gives, fills, origins, loops), the `#allow` stack and the warnings
+ given, and makes every decision of 3.13. The analysis tells it what each statement does (a
+ declaration, a give, a fill, a store, a lend, a call, a branch, a loop's entry and end, a scope's
+ end); it asks the analysis back only through a narrow query interface (a name's variable and
+ kind, a struct's layout), which analyzes nothing. What is checked can then change in one place, which a strict
+ mode and `unsafe` need. Not taken: splitting the files alone, which leaves the checks members of
+ the analyzer called from everywhere, so a mode would be a condition at each call.
+ The checks see a location (a variable, or a field or element below one) as a place: its variable,
+ then a step per field or index, each with the value type there and whether it is reached through
+ a borrow, and how it is shown. The analysis makes it once, as it analyzes the location, and keeps
+ it on the expression (`_place`, stripped from sa.json as `_origins` is); the checks read a
+ location's path, the storage it names and its written type from the place. A location below a
+ part always comes with its place: a value carries that of the location it reads, below a cast or
+ a transfer, and a literal's items are told as the literal is analyzed. Not taken: asking the
+ analysis for each step's type, which analyzed the step again, the more the deeper the location
+ (17% of palan-sa on std/json); remembering those answers, which keeps the AST, the path and the
+ types as three forms of one location to reconcile; deriving the types in the checks from the
+ variable's, which keeps the type rules in two places.
+ An imported module's AST is read from the same work tree as its own: the root is the AST file's
+ path without its `original` and `.ast.json`, since work files mirror their sources'
  absolute paths (5.1). An AST outside that layout can import no Palan module. An `import <...>` is
  looked up in the `--library` table instead, for the importing module and for the `.pai`s it reaches;
  one that is not there is an error, since finding it is the build manager's.
@@ -223,9 +247,23 @@ Design:
 
  Register allocation (PlnRegAlloc, per function, on live ranges in instruction order; a value
  defined before a loop and used in it lives until the loop's backward jump):
- - An integer or pointer value used only as a call's argument, with no call in between, takes
-   that argument register; one living across a call takes a callee-saved register (rbx, r12-r15)
-   while they last. The rest, and locals initialized by a literal, take stack slots.
+ - Each virtual instruction declares the physical registers it clobbers, from the target's table:
+   a call every caller-saved register, a system call rax, rcx, r11 and the argument registers it
+   fills, a division rax and rdx, and an instruction the emitter needs scratch registers for,
+   those. A value may take a register only if no instruction inside its live range clobbers it,
+   the one check every placement uses. Not taken: a list of positions per kind (calls, divisions)
+   each placement checks on its own, which took a system call as a call and kept rax for a
+   returned value only when no code lay between.
+ - An integer or pointer value used only as a call's argument, with nothing clobbering it in
+   between, takes that argument register. Any other takes, where nothing in its live range
+   clobbers it, a caller-saved register (rsi, rdi, r8, r9, rcx), else a callee-saved register
+   (rbx, r12-r15). Not rax, the emitters' scratch, nor rdx, a C call's second return register.
+   A parameter moved off its argument register at entry goes to a callee-saved one, as the
+   moves at entry are not ordered against each other. A register is free again once the live
+   range holding it ends, so values that do not overlap share it, and only the callee-saved ones
+   used are saved and restored. When callee-saved registers run short, the values accessed most
+   (weighted as for floats below) keep them. The rest, and locals initialized by a literal, take
+   stack slots.
  - A float value takes one of xmm10-xmm15 (xmm0-xmm7 carry arguments and return values, xmm8 and
    xmm9 are the emitter's scratch). Every XMM register is caller-saved, so a value living across
    a call also gets a home stack slot: it is stored there after each write and reloaded after
@@ -324,7 +362,7 @@ names). It comes from its source alone, never from the entry or the source's loc
 | `io/file.pa` declaring `library std.io;` | `std.io.file` |
 | `util.pa` declaring nothing | `util` |
 
-PalanReference.md's Module Names states the rules. palan-gen-ast reads the declaration and records the
+The Language Reference's Module Names states the rules. palan-gen-ast reads the declaration and records the
 identity in ast.json; later tools only receive it. The file name is escaped as SASpec.md's Symbol
 names says; a leading digit gets a `_` in front rather than being escaped, which `as` needs and
 which reads better, so `1x.pa` and `_1x.pa` meet.
@@ -345,7 +383,7 @@ declared in a generated allocators module, whose names are already the types' id
 - A library's own type names still take a prefix (`utf8mode`): imported without an alias, a type's
   name is written bare in the importer, where `mode` would collide more often.
 
-**Finding a library.** PalanReference.md's Using a Library states the rules. A library path has no
+**Finding a library.** The Language Reference's Using a Library states the rules. A library path has no
 `.`, since a module is named and not a file. A package found under two `libpath`s is an error rather
 than decided by order, since the union of `libpath`s has none. `std` always comes from the tools'
 own version and target (6.1). A `.pai` holds no `libpath`: the program's must find the libraries it
@@ -376,7 +414,7 @@ source module is reported at its own line, and one in a library at its `.pai`'s.
 A library's `.pai` declares types only of its main source, so how the library's source is divided is
 never published:
 
-- PalanReference.md's Building a Library states what is public and what a public declaration may name.
+- The Language Reference's Building a Library states what is public and what a public declaration may name.
 - The consts and aliases of internal modules the public declarations need are written as the main's,
   renamed (`__m<n>_<Name>`) when two share a name: they identify nothing, since a symbol holds what
   they stand for.
@@ -405,12 +443,12 @@ const naming anything else that cannot be written, such as a variable whose valu
 is left out with it: no declaration could use it either (`E_ConstUsedBeforeKnown`). An exported
 `global` is written without its initializer (`export global int64 count;`).
 
-`cinclude <stdio.h> export FILE, fpos_t;` (PalanReference.md's Exporting C Types) only puts the
+`cinclude <stdio.h> export FILE, fpos_t;` (the Language Reference's Exporting C Types) only puts the
 `cinclude` in the `.pai`, so the clause matters only to `--lib`. palan-gen-ast rejects it on a block's
 `cinclude` rather than leave a type silently unpublished. A local header's types are not exported:
 installing the header beside the `.pai` would need rules for where it and the headers it includes go.
 
-**Opaque types.** PalanReference.md's Opaque Types states the rules. A type such as
+**Opaque types.** The Language Reference's Opaque Types states the rules. A type such as
 `export type Handle = opaque K.Inner;` (`export type Handle = opaque;` in a `.pai`) lets a library
 publish a type defined in an internal module, or hide a type of its main, without the reader learning
 its layout or its module.
@@ -504,7 +542,8 @@ modules may share a file name and every module's allocators do.
 
 ### 3.8 Type-Defined Behavior, Default and Variadic Arguments
 
-PalanReference.md (§2, §7, §8, §9, §11) states the rules and SASpec.md how palan-sa represents them;
+The Language Reference (Lexical Rules, Function Definitions, Arrays, Struct Types, Modules
+and Program Structure) states the rules and SASpec.md how palan-sa represents them;
 this section keeps why they are so.
 
 Two rules run through all of it:
@@ -670,7 +709,7 @@ and are reached by a scan, since that is what a text type means by a position, r
 
 ### 3.10 Dictionaries
 
-PalanReference.md states what a dictionary does, and SASpec.md the functions generated for it. It is a
+The Language Reference states what a dictionary does, and SASpec.md the functions generated for it. It is a
 built-in type rather than a library one, as `[+]T` is, because Palan has no generic types: like
 `[+]T`, it is made of functions generated for each shape of its values (3.6), and follows `[+]T`'s
 rules wherever a type may appear.
@@ -705,7 +744,7 @@ release and copy the values with `[+]T`'s.
 
 ### 3.11 Tagged Unions
 
-PalanReference.md states what a union does; this section keeps why.
+The Language Reference states what a union does; this section keeps why.
 
 - **Why a union.** A struct holding every kind's fields allocates them all for each value. An
   interface suits kinds that are open and operations that are fixed; JSON is the reverse. C's
@@ -727,7 +766,9 @@ PalanReference.md states what a union does; this section keeps why.
 - **Making one.** Literals convert by functions named as the type (3.8), extended to bool, and to array
   and dictionary literals where a union is expected, since a struct already gives those literals a
   meaning. The author of the type, not the compiler, decides which variant `1` is. Variables do not
-  convert.
+  convert. A dictionary literal naming one variant, `{i: 10}`, is `U.i(10)`, as a struct literal names
+  a field: the name is the variant's even where it is a string constant too, which `{"k": 10}` writes
+  as a key. It is made where a literal is taken for its type, so what follows sees only `U.i(10)`.
 - **Layout.** The tag, then space for the largest contents; an owned value is a pointer, as in a struct,
   unless written `$T`. Allocation, release and copy are functions generated per type (3.6) that branch
   on the tag and treat each variant as they treat a struct's field. Comparisons are not generated.
@@ -753,8 +794,7 @@ PalanStdLibReference.md states what it does; this section keeps why.
 
 ### 3.13 Memory Safety Checks
 
-PalanReference.md states the rules (Using a Variable After It Is Given Away, Guaranteed Values,
-Borrow Lifetimes, Warnings and `#allow`); this section keeps the design and why.
+The Language Reference's Ownership and Memory Safety states the rules; this section keeps the design and why.
 
 **Errors and warnings.** What goes wrong on a path the analysis follows is an error; what it cannot
 decide (whether two indices name one element, which of several storages a borrow points into, what a
@@ -797,7 +837,8 @@ away is not warned and needs no `#allow`.
 recorded by its holder's path in the flow that follows gives, so branches and loops join the sets as
 they join gives and a loop is still analyzed once. A record below another was stored after it and
 replaces it there; a store at an index known only at run time, or one a call may make, adds to those
-below it too. What a borrow points into has a path apart from the borrow's, as a local borrow and
+below it too, and a read at such an index takes the records of each element it may name as
+candidates. What a borrow points into has a path apart from the borrow's, as a local borrow and
 its storage have, the caller's storage a borrow parameter points into too; otherwise what is stored
 there would be taken for where the parameter itself points.
 
@@ -844,12 +885,25 @@ body; a lifetime naming the parameter (`-> @P from a`).
   it, so it is not an error, and the warning comes once, at the function that empties it. Not
   taken: an error, which forbids taking a value out through a borrow and leaving `NULL`; warning
   at the caller's uses after `@!v` is given, which warns at nearly every use.
+- What the caller sees when the function returns, the globals and what is below a writable
+  borrow parameter, holds no borrow into what ends with the function, as a returned borrow does
+  not: the origins there are judged as a returned value's are, at each `return` and the end of the
+  body. A borrow parameter itself is not, as rebinding it is not seen by the caller, nor what is
+  below a read-only one, where nothing is stored though a result taken as possibly pointing into it
+  may say so.
+  Storage that may have changed only is taken as still there: given away to a call also lent `@!h`,
+  it is what C does with a handle it keeps (libuv's `uv_accept`, `uv_read_start`), and warning there
+  would warn in ordinary C use. Not taken: judging it in `#strict` only, which would need origins to
+  tell a C call's candidates from others, and a use in the body already warns in every mode.
 - A global is, seen from a function, what a borrow parameter is, and must be filled at a call too,
   which may read it. Every call counts, a C function's too, as it may call back a Palan function it
   was given earlier (`qsort`, `atexit`, a libuv handle). Not taken: counting a C call only where the
   module gives C a Palan function, which misses one given in another module; a program-wide
   summary of the globals each function reads, which only warns less. A signal handler or another
   thread reading it is a data race, guarded by the writer, as in C.
+  A call may also have changed a pointer global without `&`, which may be empty after it as at
+  the function's entry; a C global's pointer only in `#strict`. Not taken: only a global some
+  function may write (`!`), as a file importing an exported global can add a writer.
 - The top-level statements are one such function over the module's globals, imported ones too.
   Only they can give a global away as a whole, as a function sees it as a borrow.
 
@@ -871,11 +925,46 @@ A borrow has no value to start from as an owned value does, so allowing it empty
 leave every declaration without one to be checked until it is seen. Not taken: starting it empty
 and filling it by the deadline `&` has; allowing it only on variables, parameters and return values.
 An array literal holds borrows so that an array of `@&T` has a declaration that gives it.
+A global's written type is taken from its declaration and carried wherever the global is bound
+(a function the `global` statement names, an importer), and a C struct's field has its C type as
+the written one, a pointer being `@T`. A `@T` global may be NULL in a function and in an importer,
+as code they do not see may have changed it.
+
+**Modes.** The default is what a program from the command line (`palan app.pa`) is checked by, so it
+holds the checks that are cheap and seldom warn: every check above, which takes 3–9% of palan-sa
+(0.04 s a file at most) and warns nowhere in std or the samples. Not taken: a lighter default with the
+costlier checks moved to strict, which the measure does not call for.
+
+- `#strict`, the first thing in a module's file (before `library`), is an attribute of the module: its writer promises it
+  passes, which a command-line `--strict` could not say. It adds the checks of C calls that would warn
+  in ordinary C use, each a warning silenced by `#allow` as any other. What a C call returns
+  pointing into none of its arguments is told from what else is not known as storage C gave, so
+  freeing it does not warn. A global is not known to be Palan's, as a borrow global's value and a
+  global's own storage are one origin; giving `@g` is left to this warning.
+- In every mode, as nothing makes them right: a borrow of a local stored in a C global is followed as
+  one stored in a Palan global; a borrow of storage Palan owns given to `free` or `realloc` is an
+  error, the storage being freed again at its owner's end or being a frame's.
+- A C global is followed from where the top level or a function first names it, or is permitted to
+  write it: only those can store in it, as a C function storing where no argument shows it is not
+  followed. It may be empty only in `#strict`, so the default warns as before and a `NULL`
+  comparison narrows it in either.
+- Not checked in any mode, as a C declaration gives nothing to check them by: a C function keeping a
+  borrow no argument shows (doc/Issues.md #1), which would warn at nearly every C call; whether a C
+  pointer returned is NULL beyond what `@&T` requires, or is the caller's to free; whether a pointer
+  made an owner by `as` can be freed by Palan, which the writer's `as` asserts.
+- `#unsafe` leaves out every check `PlnSaSafety` makes, a borrow of a temporary kept past its
+  statement and a `v>>` changed by a later argument among them; the rules of types, which the
+  analysis checks, stay.
+- Inside, what it gives, fills and stores is still followed, and only what is found there is left
+  unsaid; a check made again at a loop's end is judged by where its use was. So a `&` emptied inside
+  and not filled by a deadline outside, or a borrow stored inside and used outside after its
+  storage ends, is an error outside. Not taken: trusting what `#unsafe` code leaves, which would make
+  every value it touches unchecked from there on, so a short `#unsafe` would hide errors far from it.
 
 ## 4. Expression Value Categories
 
 palan-sa marks an expression whose value has, or needs, an owner with a `category` (SASpec.md's
-Expression model); PalanReference.md and SASpec.md state the ownership rules. Why some are as they
+Expression model); the Language Reference and SASpec.md state the ownership rules. Why some are as they
 are:
 
 - A returned struct is written into storage its receiver provides (a variable it initializes, an

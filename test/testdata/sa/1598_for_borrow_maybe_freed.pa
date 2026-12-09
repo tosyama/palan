@@ -1,0 +1,5 @@
+type P { int64 x; };
+[2]@P b; P y;
+@y -> b[1];
+{ P x; @x -> b[0]; }
+for @r in b { int64 n = r.x; }

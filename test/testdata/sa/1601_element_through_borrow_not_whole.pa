@@ -1,0 +1,6 @@
+type P { int64 x; };
+type H { [2]@P a; };
+H h;
+{ P x; @x -> h.a[1]; }
+@!H q = @!h;
+int64 n = q.a[0].x;

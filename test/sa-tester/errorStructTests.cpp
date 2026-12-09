@@ -1165,6 +1165,10 @@ TEST(sa_error, use_after_freed)
 		{"error_1585_lend_holder_arr_freed.pa", freed(":5:3", "e", "x")},
 		// A borrow parameter's copy points where it does.
 		{"error_1588_param_copy_freed.pa", freed(":5:12", "c[0]", "x")},
+		// Below a part of a part: a literal's item, and a value stored in a dictionary.
+		{"error_1604_nested_lit_item_freed.pa", freed(":6:11", "a[0]", "r")},
+		{"error_1605_nested_struct_lit_freed.pa", freed(":7:11", "h.p", "r")},
+		{"error_1606_nested_dict_store_freed.pa", freed(":6:11", "d[\"k\"]", "x")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1173,6 +1177,14 @@ TEST(sa_error, use_after_freed)
 		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
 		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+}
+
+// What cannot run reads nothing.
+TEST(sa, freed_read_unreachable)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1651_freed_read_unreachable.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 // A field's initializer may be an array literal of borrows.
@@ -1214,14 +1226,21 @@ TEST(sa, maybe_freed_warning)
 		{"1567_returned_arr_borrow_maybe_freed.pa", {warning(":4:11", "r", "j")}},
 		{"1573_through_borrow_maybe_freed.pa", {warning(":6:11", "r[0]", "x")}},
 		// What push adds is an element at an index known only at run time.
-		{"1583_record_below_maybe_freed.pa", {warning(":7:11", "h.p", "x"), warning(":14:11", "e[0]", "x"),
-		                                      warning(":14:20", "k.p", "x")}},
+		// The caller finds what is stored where '@!h' points when the function returns too.
+		{"1583_record_below_maybe_freed.pa", {warning(":7:11", "h.p", "x"), warning(":5:1", "h.p", "x"),
+		                                      warning(":14:11", "e[0]", "x"), warning(":14:20", "k.p", "x")}},
 		{"1586_lend_holder_maybe_freed.pa", {warning(":11:7", "h", "x"), warning(":12:3", "t", "x")}},
-		{"1587_param_index_store_maybe_freed.pa", {warning(":6:12", "a[1]", "x"), warning(":10:12", "a[0]", "x")}},
+		{"1587_param_index_store_maybe_freed.pa", {warning(":6:12", "a[1]", "x"), warning(":3:1", "a", "x"),
+		                                           warning(":10:12", "a[0]", "x"), warning(":8:1", "a", "x")}},
 		{"1589_index_store_own_holder_maybe_freed.pa", {warning(":14:11", "e[0]", "x")}},
 		{"1580_thru_writable_maybe_freed.pa", {warning(":8:11", "h.p", "x"), warning(":8:19", "g.p", "x")}},
 		{"1574_push_borrow_maybe_freed.pa", {warning(":5:11", "v[0]", "x"), warning(":5:20", "w[0]", "x"),
 		                                     warning(":5:29", "s.vs[0]", "x"), warning(":5:41", "a[0][0]", "x")}},
+		// A read at an index known only at run time may be any element.
+		{"1596_index_read_maybe_freed.pa", {warning(":4:8", "b[i]", "x")}},
+		{"1597_for_copy_maybe_freed.pa", {warning(":4:5", "r", "x")}},
+		{"1598_for_borrow_maybe_freed.pa", {warning(":5:11", "b", "x"), warning(":5:25", "r", "x")}},
+		{"1599_index_read_in_loop_maybe_freed.pa", {warning(":5:12", "b[i]", "x")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1232,9 +1251,14 @@ TEST(sa, maybe_freed_warning)
 		for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << file << ": " << sa;
 		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), (long)expected.size()) << file << ": " << sa;
 	}
-	cleanTestEnv();
-	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/398_freed_not_used.pa -o out/test.ast.json"), "");
-	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+	// Reaching an element of a borrow's field, or comparing the field with NULL, uses no
+	// borrow the field holds, through a borrow as directly.
+	for (const char* file : {"398_freed_not_used.pa", "1600_index_read_not_freed.pa",
+	                         "1601_element_through_borrow_not_whole.pa", "1602_null_test_through_borrow.pa"}) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(string("palan-gen-ast ../test/testdata/sa/") + file + " -o out/test.ast.json"), "");
+		EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "") << file;
+	}
 }
 
 TEST(sa_error, use_after_changed)
@@ -1497,6 +1521,10 @@ TEST(sa_error, opaque_type)
 		{"error_1061_opaque_frame.pa", ":2:1: " + layout("'$'")},
 		{"error_1062_opaque_sizeof.pa", ":2:11: " + layout("'sizeof'")},
 		{"error_1063_opaque_convert.pa", ":3:14: error: an owned 'Handle' is converted only to or from its contents' "
+		 "type, in a module able to write that type."},
+		{"error_1645_opaque_convert_from.pa", ":5:16: error: an owned 'H' is converted only to or from its contents' "
+		 "type, in a module able to write that type."},
+		{"error_1646_opaque_convert_prim.pa", ":5:11: error: an owned 'H' is converted only to or from its contents' "
 		 "type, in a module able to write that type."},
 		{"error_1064_opaque_convert_copy.pa", ":4:1: error: an owned value converted between an opaque type and "
 		 "its contents is given by a move: '<<=', '->>', '>>' or 'return'."},

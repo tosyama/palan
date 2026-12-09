@@ -1,0 +1,5 @@
+#strict
+#unsafe x -> y;
+#allow(maybe_empty) #unsafe
+if c { #unsafe #allow(maybe_freed) f(); }
+#unsafe func f() { }

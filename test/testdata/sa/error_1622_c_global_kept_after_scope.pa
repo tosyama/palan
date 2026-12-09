@@ -1,0 +1,4 @@
+cinclude "1622_c_global.h";
+global gp;
+{ int64 n = 1; @!n -> gp; }
+int64 m = gp[0];

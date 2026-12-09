@@ -1,0 +1,15 @@
+type P { int64 x; };
+type Q { @P p; };
+type R { Q q; };
+type H { @&P p; };
+func need(@&P p) { }
+func ret(@R r) -> @&P { return r.q.p; }
+global R gr;
+global @&P gp = gr.q.p;
+R r;
+need(r.q.p);
+need(r.q.p as @P);
+[1]@&P a = [r.q.p];
+[""]@&P d = {"a": r.q.p};
+r.q.p -> d["b"];
+H h = {p: r.q.p};

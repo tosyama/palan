@@ -1,0 +1,3 @@
+cinclude <stdio.h>;
+type P { int64 x; };
+#unsafe @&P r = NULL;

@@ -1,0 +1,4 @@
+cinclude <stdlib.h>;
+type Q { int32 y; };
+func mk() -> Q { Q q; return q; }
+free(@!mk());

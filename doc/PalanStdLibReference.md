@@ -3,8 +3,8 @@
 **Version:** v0.3.1
 
 The standard library is the library `std`, found with the compiler: `import <std/utf8>;` needs no
-`libpath` (see [Using a Library](PalanReference.md#using-a-library) in the
-[Palan Language Reference](PalanReference.md)). Its modules are ordinary Palan; nothing in it is
+`libpath` (see [Using a Library](reference/12-modules.md#using-a-library) in the
+[Palan Language Reference](reference/README.md)). Its modules are ordinary Palan; nothing in it is
 known to the compiler.
 
 ---
@@ -151,8 +151,8 @@ if r is value { r.value ->> p; }
 printf("%s\n", toUtf8(@p) -> cstr());                    // {"n":[1,2]}
 ```
 
-`json` is a [union](PalanReference.md#tagged-unions) of a JSON value's kinds. A declared `json` is `Null`.
-std/json [re-exports](PalanReference.md#re-exporting) [std/utf8](#stdutf8), so its text is used without
+`json` is a [union](reference/09-structs.md#tagged-unions) of a JSON value's kinds. A declared `json` is `Null`.
+std/json [re-exports](reference/12-modules.md#re-exporting) [std/utf8](#stdutf8), so its text is used without
 importing that too.
 
 ```palan

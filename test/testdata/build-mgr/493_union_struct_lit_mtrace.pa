@@ -1,0 +1,23 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+import <std/utf8>;
+type U union { Null; int32 i; utf8 s; };
+type H { U u; int32 n; };
+func show(@U u) { if u is { i { printf("i "); } s { printf("s "); } else { printf("null "); } } }
+func make() -> U { return {s: "r"}; }
+mtrace();
+{
+	U u = { i: 10 };
+	"Hello, World!" -> u.s;
+	42 -> u.i;
+	{s: "x"} -> u;
+	show(@u);
+	show(@{i: 1});
+	show({s: "b"});
+	H h = {u: {s: "f"}, n: 2};
+	show(@h.u);
+	[2]U a = [{i: 3}, {s: "e"}];
+	show(@a[1]);
+	show(@make());
+}
+printf("\n");

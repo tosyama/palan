@@ -1,0 +1,6 @@
+cinclude "1622_c_global.h";
+func g(@&int64 p) { }
+func f() { }
+g(gp);
+f();
+g(gp);

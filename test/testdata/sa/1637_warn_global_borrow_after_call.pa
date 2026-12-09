@@ -1,0 +1,19 @@
+type P { int64 x; };
+global P y;
+global @P gp for use!, quiet!;
+global @&P gq = @y;
+global gq for use;
+func need(@&P p) { }
+func f() { }
+func use(@&P x) {
+	x -> gp;
+	need(gp);
+	f();
+	need(gq);
+	need(gp);
+}
+func quiet(@&P x) {
+	x -> gp;
+	f();
+	#allow(maybe_empty) need(gp);
+}

@@ -590,6 +590,18 @@ TEST(build_mgr, float_neg_on_stack) {
 		"1\n2\n3\n4\n5\n6\n-2.500000\n");
 }
 
+TEST(build_mgr, int_results_on_stack) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/494_int_results_on_stack.pa"),
+		"1\n2\n63 -3 -4 2\n30\n");
+}
+
+TEST(build_mgr, float_compare_on_stack) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/495_float_compare_on_stack.pa"),
+		"a\nlt\n");
+}
+
 // Any number of arguments, string literals for borrowed arrays, through a
 // function pointer and after `->`; a function taking no variadic argument is
 // chosen when the other one does not fit.

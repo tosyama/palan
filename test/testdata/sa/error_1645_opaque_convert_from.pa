@@ -1,0 +1,5 @@
+type Inner { int32 x; };
+type H = opaque Inner;
+Inner i;
+H h <<= i as H;
+[4]int32 j <<= h as [4]int32;

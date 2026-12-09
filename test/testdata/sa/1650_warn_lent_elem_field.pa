@@ -1,0 +1,7 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type A { [4]&P slots; };
+func h(@[2]A a) { }
+[2]A x;
+@![4]P b = @!x[1].slots;
+h(@x);

@@ -1,0 +1,6 @@
+type S { int32 n; };
+type H { [2]S a; };
+func k() -> int64 { return 0; }
+H hh = {a: [[3], [4]]};
+S c <<= hh.a[k()];
+int32 n = hh.a[0].n;

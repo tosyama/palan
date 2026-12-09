@@ -446,6 +446,8 @@ TEST(gen_ast_error, misplaced_allow) {
 	const pair<string, string> cases[] = {
 		{"error_046_allow_no_stmt.pa", ":3:1: error: syntax error, unexpected end of file"},
 		{"error_047_allow_no_paren.pa", ":1:8: error: syntax error, unexpected identifier, expecting '('"},
+		{"error_056_strict_not_first.pa", ":2:1: error: '#strict' is written once, as the first thing in the file."},
+		{"error_057_strict_twice.pa", ":2:1: error: '#strict' is written once, as the first thing in the file."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

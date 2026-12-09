@@ -1,0 +1,7 @@
+cinclude <stddef.h>;
+type P { int64 x; };
+type H { @P p; };
+H h;
+{ P x; @x -> h.p; }
+@!H q = @!h;
+if q.p != NULL { int64 n = 1; }

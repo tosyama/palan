@@ -1,7 +1,7 @@
 Palan Abstract Syntax Tree Json Specification
 ============================================
 
-ver. 0.3.2
+ver. 0.3.3
 
 \* - Required
 
@@ -17,6 +17,8 @@ Root
   and name (`std.utf8`, `util`)
 - target\* - Target name string (`<arch>-<os>-<abi>`), which the C declarations depend on; a `.pai`'s
   `target` statement must name the same
+- strict - true when the file begins with `#strict` (omitted when not); palan-sa takes it as the
+  module's mode (SpecAndDesign.md 3.13) and does not emit it
 - ast\* - AST model
 - libpaths - Absolute directory string list from `libpath` statements; never from a `.pai`
 - libs - Link library name string list from `link` statements; only from a `.pai`
@@ -67,6 +69,8 @@ Function definition model
        (SpecAndDesign.md 3.7; omitted when false)
      - allow - Warning kind string list from a `#allow` before the function (omitted when none),
        as on a statement
+     - unsafe - true when `#unsafe` is written before the function (omitted when not), as on a
+       statement
      - block\* - Block object (function body; see Block object below). Absent for a function a
        `.pai` declares (SpecAndDesign.md 3.7): an exported one, or a type's `->`, which a `.pai`
        writes unexported
@@ -445,7 +449,7 @@ Note: A var-type node originating from a C typedef that resolves to a known type
 or "pntr" for a pointer-bottomed typedef chain, e.g. `typedef void *timer_t;`) may carry an additional
 `typedef-name` field — the original C typedef identifier (e.g. `"size_t"`). This is a
 c2ast/cinclude-only annotation. For type-kind "prim", SA registers it as a native type alias (see
-PalanReference.md §4 Type Aliases) and strips the field before emitting to sa.json (see SASpec.md).
+the Language Reference's Type Aliases) and strips the field before emitting to sa.json (see SASpec.md).
 For type-kind "pntr", the field is left in place and never reaches sa.json (C function signatures
 themselves aren't serialized there); the name itself is registered through `ast.typedefs`.
 This annotation is specific to the var-type node at the reference site that looked the typedef
@@ -467,6 +471,9 @@ Statement model
 - allow - Warning kind string list from `#allow(<kind>, ...)` written before the statement
   (omitted when none); palan-sa checks the kinds and does not emit it. A `#allow` before a
   function puts the list on its Function definition model as `allow`
+- unsafe - true when `#unsafe` is written before the statement (omitted when not); palan-sa
+  leaves its memory safety checks out inside it and does not emit it. Written with `#allow`s,
+  in any order, the statement has both
   1. import - import module statement
     - path-type\* - Path type string: "src" "inc"
     - path\* - Path string, as in the import file list

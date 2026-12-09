@@ -1,0 +1,5 @@
+cinclude <stdlib.h>;
+func f() {
+	int64 n = 1;
+	@!void r = realloc(@!n, 16);
+}

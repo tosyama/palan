@@ -920,6 +920,7 @@ TEST(sa_error, method_call)
 		{"error_421_method_c_const_first_param.pa", ":3:11: error: 'strlen' " + notMethod},
 		{"error_422_method_recv_not_addressable.pa", ":4:1: error: cannot take the address of this expression"},
 		{"error_423_method_recv_ro_borrow.pa", ":4:2: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
+		{"error_1643_addr_of_func_ptr.pa", ":4:12: error: cannot take the address of 'p': '@'/'@!' only supports"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1235,6 +1236,7 @@ TEST(sa_error, const_expr)
 		{"error_680_const_expr_flo_overflow.pa", ":1:11: " + overflow},
 		{"error_681_const_expr_mul_overflow.pa", ":1:11: " + overflow},
 		{"error_682_const_expr_sub_overflow.pa", ":1:11: " + overflow},
+		{"error_1644_const_expr_neg_overflow.pa", ":1:11: " + overflow},
 		// A literal past 64 bits is caught while folding, before its context types it.
 		{"error_695_const_expr_lit_overflow.pa", ":1:11: " + overflow},
 		{"error_689_const_expr_uint_mod_zero.pa", ":1:11: " + divZero},
@@ -1692,6 +1694,8 @@ TEST(sa_error, union) {
 		{"error_1404_if_is_change_variant.pa", ":5:7: error: cannot change the variant of a union whose contents 'is' binds ('j')."},
 		{"error_1405_if_is_bind_other_arm.pa", ":5:9: error: Undefined variable or module alias 'a'."},
 		{"error_1406_union_lit_no_conversion.pa", ":2:7: error: a '{..}' literal does not convert to union 'U': no function 'U' takes it alone."},
+		{"error_1633_union_lit_two_variants.pa", ":2:7: error: a '{..}' literal of union 'U' names one variant."},
+		{"error_1634_union_lit_no_contents.pa", ":2:7: error: 'U.Null' has no contents: it is written 'U.Null', without '()'."},
 		{"error_1440_union_arr_lit_no_conversion.pa", ":2:7: error: a '[..]' literal does not convert to union 'U': no function 'U' takes it alone."},
 		{"error_1442_is_on_struct.pa", ":3:4: error: 'is' tests a union's variant, not a value of type 'Q'."},
 		// A name of a struct or an array type is not a union's to make a variant of.
@@ -1811,4 +1815,25 @@ TEST(sa_error, subscript_func) {
 		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+}
+
+// A name in '{..}' is the variant's even where it is a string constant too; a
+// string key is the dictionary's.
+TEST(sa, union_lit_variant_name)
+{
+	cleanTestEnv();
+	json sa = run_sa("../test/testdata/sa/1635_union_lit_variant_name.pa");
+	ASSERT_TRUE(sa.is_object());
+	// Only `a` makes variant 1 (i) here; `b` is made by U([""]U), whose body is a function's.
+	string stmts = sa["statements"].dump();
+	size_t at = stmts.find("__pln_mk1_");
+	EXPECT_NE(at, string::npos) << stmts;
+	EXPECT_EQ(stmts.find("__pln_mk1_", at + 1), string::npos) << stmts;
+}
+
+// '@[..]' given to a '@U' makes the union by its conversion, as '[..]' does.
+TEST(sa, union_lit_borrowed_arg)
+{
+	cleanTestEnv();
+	EXPECT_TRUE(run_sa("../test/testdata/sa/1636_union_lit_borrowed_arg.pa").is_object());
 }

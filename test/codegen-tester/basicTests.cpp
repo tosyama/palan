@@ -9,6 +9,7 @@
 #include "../test-base/testBase.h"
 #include "../../src/codegen/PlnVProg.h"
 #include "../../src/codegen/PlnRegAlloc.h"
+#include "../../src/codegen/PlnX86Internal.h"
 
 using namespace std;
 
@@ -205,6 +206,7 @@ TEST(codegen, callpln_retpln_regalloc) {
         {"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"},  // intArgs
         {},                                                // floatArgs
         {"%rbx", "%r12", "%r13", "%r14", "%r15"},         // calleeSaved
+        {}, {}, {}, x86Clobbers
     };
 
     // Simulate: caller calls add(v0=1, v1=2) -> v2, then returns v2
@@ -282,8 +284,7 @@ TEST(codegen, named_ret_narrowing) {
     ASSERT_NE(asm_text.find("ret"),            string::npos);
 }
 
-// Regression: when callee-saved registers are exhausted by temporaries, an Add result is
-// spilled to a stack slot; X86CodeGen must emit a memory-destination Add instruction.
+// A named return value assigned twice keeps both writes in its slot, which the return reads.
 TEST(codegen, named_ret_double_assign) {
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/015_named_ret_double_assign.sa.json";
@@ -295,14 +296,10 @@ TEST(codegen, named_ret_double_assign) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("test:"),        string::npos);
     ASSERT_NE(asm_text.find("call test"),    string::npos);
-    // All 5 callee-saved registers must be saved/restored
-    ASSERT_NE(asm_text.find("movq %rbx, -8(%rbp)"),   string::npos);
-    ASSERT_NE(asm_text.find("movq -8(%rbp), %rbx"),   string::npos);
-    ASSERT_NE(asm_text.find("movq %r15, -40(%rbp)"),  string::npos);
-    ASSERT_NE(asm_text.find("movq -40(%rbp), %r15"),  string::npos);
-    // Add with spilled dst: routed through scratch %rax to avoid mem-mem.
-    ASSERT_NE(asm_text.find("addq %r15, %rax"),       string::npos);
-    ASSERT_NE(asm_text.find("movq %rax, -48(%rbp)"),  string::npos);
+    size_t first = asm_text.find("movl %esi, -4(%rbp)");
+    ASSERT_NE(first, string::npos);
+    ASSERT_NE(asm_text.find("movl %esi, -4(%rbp)", first + 1), string::npos);
+    ASSERT_NE(asm_text.find("movl -4(%rbp), %eax"), string::npos);
     ASSERT_NE(asm_text.find("ret"),          string::npos);
 }
 
@@ -1068,7 +1065,7 @@ TEST(codegen, struct_multi_pad) {
     ASSERT_NE(asm_text.find("8(%r"),  string::npos);
 }
 
-// Six struct pointers exhaust the callee-saved registers, forcing p6 to spill to the stack.
+// Six struct pointers used alike exhaust the callee-saved registers; p6, the last, spills.
 TEST(codegen, deref_stack_spill) {
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/054_deref_stack_spill.sa.json";
@@ -1083,8 +1080,9 @@ TEST(codegen, deref_stack_spill) {
     ASSERT_NE(asm_text.find("(%r10),"),      string::npos);  // DerefLoad via reload
 }
 
-// Six spilled Widget struct pointers force w.tris[0].x through the
-// address-only CalcAddr path (not DerefLoad/DerefStore) while spilled.
+// Six Widget struct pointers living across a call exhaust the callee-saved
+// registers; the spilled one takes w.tris[0].x through the address-only
+// CalcAddr path (not DerefLoad/DerefStore).
 TEST(codegen, calcaddr_stack_spill) {
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/059_calcaddr_stack_spill.sa.json";
@@ -1537,9 +1535,9 @@ TEST(codegen, frame_alloc)
 
     // Each `$` variable is the address of its own block in the frame.
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("leaq -88(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("leaq -96(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("leaq -32(%rbp)"), string::npos);  // below the top level's two callee-saved slots
+    ASSERT_NE(asm_text.find("leaq -40(%rbp)"), string::npos);
+    ASSERT_NE(asm_text.find("leaq -48(%rbp)"), string::npos);
+    ASSERT_NE(asm_text.find("leaq -24(%rbp)"), string::npos);  // below the top level's callee-saved slot
     ASSERT_NE(asm_text.find("call memset"), string::npos);
 
     ASSERT_EQ(execTestCommand("as " + asmf + " -o out/077_frame_alloc.o"), "");

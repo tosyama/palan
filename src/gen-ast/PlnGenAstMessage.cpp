@@ -165,6 +165,9 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 		case E_MisplacedGuaranteed:
 			return "'&' marks an owned struct, array or union, or a borrow written '@&T', and cannot be written with '$', before '@' or '@!', or twice.";
 
+		case E_MisplacedStrict:
+			return "'#strict' is written once, as the first thing in the file.";
+
 		case E_ExpectedIsBinding:
 			BOOST_ASSERT(arg1 != "\x01");
 			BOOST_ASSERT(arg2 != "\x01");

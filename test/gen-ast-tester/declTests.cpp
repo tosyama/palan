@@ -1400,6 +1400,29 @@ TEST(gen_ast, allow) {
 	EXPECT_EQ(ast["functions"][0]["allow"], json::parse(R"(["maybe_empty"])"));
 }
 
+// '#strict' marks the module; '#unsafe' marks what it is written before, as '#allow' does.
+TEST(gen_ast, strict_unsafe) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/181_strict_unsafe.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json root = json::parse(output);
+	EXPECT_EQ(root["strict"], true);
+	const json& stmts = root["ast"]["statements"];
+	ASSERT_EQ(stmts.size(), 2);
+	EXPECT_EQ(stmts[0]["unsafe"], true);
+	EXPECT_FALSE(stmts[0].contains("allow"));
+	EXPECT_EQ(stmts[1]["unsafe"], true);
+	EXPECT_EQ(stmts[1]["allow"], json::parse(R"(["maybe_empty"])"));
+	EXPECT_EQ(stmts[1]["then"]["body"][0]["unsafe"], true);
+	EXPECT_EQ(stmts[1]["then"]["body"][0]["allow"], json::parse(R"(["maybe_freed"])"));
+	EXPECT_EQ(root["ast"]["functions"][0]["unsafe"], true);
+
+	cleanTestEnv();
+	output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/177_allow.pa");
+	ASSERT_TRUE(checkerr(output));
+	EXPECT_FALSE(json::parse(output).contains("strict"));
+}
+
 // '&' marks the node of the type it is written before.
 TEST(gen_ast, guaranteed_type) {
 	cleanTestEnv();

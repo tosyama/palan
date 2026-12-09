@@ -78,11 +78,7 @@ void PlnSemanticAnalyzer::enterScope()
 
 void PlnSemanticAnalyzer::leaveScope()
 {
-	endScopeOrigins(varScopes.back());
-	for (auto& [name, type] : varScopes.back()) {
-		forgetGivenPaths(name);
-		given_.written.erase(name);
-	}
+	safety_.noteScopeEnd(varScopes.back());
 	varScopes.pop_back();
 	cFuncScopes.pop_back();
 	cGlobalScopes.pop_back();
@@ -98,40 +94,6 @@ string PlnSemanticAnalyzer::locPrefix(const json& node, const char* severity) co
 		return inputFilePath + ":" + to_string(node["loc"][0].get<int>())
 		       + ":" + to_string(node["loc"][1].get<int>()) + ": " + severity + ": ";
 	return "";
-}
-
-// A warning names its kind, which `#allow(<kind>)` before the statement
-// silences. The same statement may be analyzed twice (pending-alias), so a
-// warning is given once.
-void PlnSemanticAnalyzer::warn(const string& kind, const json& locNode, const string& message,
-                               const set<string>* allowed)
-{
-	set<string> now = allowed ? *allowed : allowedWarnings();
-	if (now.count(kind)) return;
-	string text = locPrefix(locNode, "warning") + message + " [" + kind + "]";
-	if (warned_.insert(text).second) cerr << text << endl;
-}
-
-set<string> PlnSemanticAnalyzer::allowedWarnings() const
-{
-	set<string> all;
-	for (auto& s : allowStack_) all.insert(s.begin(), s.end());
-	return all;
-}
-
-void PlnSemanticAnalyzer::pushAllow(const json& stmt)
-{
-	static const set<string> kinds = {"maybe_empty", "maybe_freed", "aliased_arg", "left_empty"}; // LCOV_EXCL_BR_LINE
-	set<string> allowed;
-	for (auto& k : stmt.value("allow", json::array())) {
-		string kind = k.get<string>();
-		if (!kinds.count(kind)) {
-			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_UnknownWarningKind, kind) << endl;
-			exit(1);
-		}
-		allowed.insert(kind);
-	}
-	allowStack_.push_back(move(allowed));
 }
 
 void PlnSemanticAnalyzer::declareVar(const string& name, const json& type, const json* loc_node)
@@ -150,15 +112,7 @@ void PlnSemanticAnalyzer::declareVar(const string& name, const json& type, const
 		             || (*v->second.stmt)["loc"] != loc_node->value("loc", json()) || v->second.type == type);
 	}
 	varScopes.back()[name] = type;
-	forgetGivenPaths(name);
-	GivenState& st = given_.flow.paths[name] = {false, given_.seq};
-	auto declared = given_.declaredMaybe.find(name);
-	if (declared != given_.declaredMaybe.end()) {
-		st.maybe = declared->second.first;
-		st.maybeBelow = declared->second.second;
-		given_.declaredMaybe.erase(declared);
-	}
-	st.filled = !st.maybe;
+	safety_.noteDeclared(name);
 }
 
 const json* PlnSemanticAnalyzer::findVar(const string& name) const
@@ -192,6 +146,30 @@ bool PlnSemanticAnalyzer::isFrameVar(const string& name) const
 		for (auto& v : scope)
 			if (v.name == name) return !v.owned;
 	return false;
+}
+
+const json* PlnSemanticAnalyzer::globalType(const string& name) const
+{
+	auto g = globals_.find(name);
+	if (g != globals_.end()) return &g->second.type;
+	if (const json* vt = findVar(name)) return vt;
+	const json* c = findCGlobal(name);
+	return c ? &(*c)["var-type"] : nullptr;
+}
+
+const StructDef* PlnSemanticAnalyzer::findStructDef(const string& name) const
+{
+	auto def = structDefs_.find(name);
+	return def != structDefs_.end() ? &def->second : nullptr;
+}
+
+bool PlnSemanticAnalyzer::returnsGuaranteed(const string& name) const
+{
+	auto callees = findCallees(name);
+	if (callees.empty()) return false;
+	for (auto& c : callees)
+		if (!c.def->value("_written-ret-type", json::object()).value("guaranteed", false)) return false;
+	return true;
 }
 
 void PlnSemanticAnalyzer::removeFromArrayScope(const string& name)
@@ -542,7 +520,7 @@ void PlnSemanticAnalyzer::registerCopyFunc(json& funcEntry, const string& scope)
 	if (scope != moduleId_ || origin == typeOrigins_.end() || origin->second != moduleId_) fail(E_CopyFuncPlace);
 	funcEntry["symbol"] = copyFuncSymbol(name);
 	funcEntry["export"] = true;
-	BOOST_ASSERT(structDefs_.at(name).copyFunc == funcEntry["symbol"].get<string>()); // LCOV_EXCL_BR_LINE
+	BOOST_ASSERT(structDefs_.at(name).copyFunc == funcEntry["symbol"].get<string>());
 }
 
 // The release function is reached only through the opaque type's own release
@@ -989,10 +967,8 @@ void PlnSemanticAnalyzer::rejectNotImplSig(const json& f)
 			     << PlnSaMessage::getMessage(E_RetNotImplemented) << endl;
 			exit(1);
 		}
-	if (f.contains("ret-type") && f["ret-type"].contains("not-impl")) {
-		cerr << locPrefix(f["ret-type"]) << PlnSaMessage::getMessage(E_RetNotImplemented) << endl;
-		exit(1);
-	}
+	// gen-ast marks only declarations and expressions it does not implement, never a type.
+	BOOST_ASSERT(!f.contains("ret-type") || !f["ret-type"].contains("not-impl"));
 }
 
 json PlnSemanticAnalyzer::normalizeFuncSig(const json& f, const string& scope)
@@ -1098,6 +1074,7 @@ void PlnSemanticAnalyzer::beginModule(const json& ast)
 	inputFilePath = ast["original"];
 	moduleId_     = ast["module"];
 	symbolScope_  = moduleId_;
+	safety_.setStrict(ast.value("strict", false));
 	sa["original"]      = ast["original"];
 	sa["target"]        = ast["target"];
 	// LCOV_EXCL_BR_START
@@ -1431,6 +1408,13 @@ json PlnSemanticAnalyzer::exportedGlobalType(const json& stmt)
 	return vt;
 } // LCOV_EXCL_BR_LINE
 
+json PlnSemanticAnalyzer::globalWrittenType(const json& stmt)
+{
+	json vt = stmt["vars"][0]["var-type"];
+	takeVarStorage(vt);
+	return resolveKnownType(stmt, vt);
+}
+
 // A const left to its statement is unknown until then.
 void PlnSemanticAnalyzer::rejectDeferredConstRefs(const json& locNode, const json& node) const
 {
@@ -1515,9 +1499,8 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	// The end belongs to the last statement, whose '#allow' covers it.
 	if (!ast["ast"]["statements"].empty()) {
 		const json& last = ast["ast"]["statements"].back();
-		pushAllow(last);
-		checkFilledAtExit(last, W_LeftEmptyAtEnd);
-		allowStack_.pop_back();
+		auto allow = safety_.allowing(last);
+		safety_.checkFilledAtExit(last, W_LeftEmptyAtEnd);
 	}
 	if (argsUsed_) {
 		json stmts = implicitArgsDecl();
@@ -1542,9 +1525,14 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	for (auto& lib : linkLibs_) sa["libs"].push_back(lib);
 	for (auto& obj : linkObjs_) sa["objs"].push_back(obj);
 	leaveScope();
-	// What a call keeps for the analysis (keepResultOrigins) is not for codegen.
+	// What a call keeps for the analysis (keepResultOrigins), and the places of
+	// locations and of what '@' borrows, are not for codegen.
 	function<void(json&)> strip = [&](json& j) {
-		if (j.is_object()) j.erase("_origins");
+		if (j.is_object()) {
+			j.erase("_origins");
+			j.erase("_place");
+			j.erase("_object-place");
+		}
 		if (j.is_structured())
 			for (auto& v : j) strip(v);
 	};
@@ -1922,6 +1910,9 @@ void PlnSemanticAnalyzer::importGlobals(const json& stmt, PlnSemanticAnalyzer& s
 			continue;
 
 		json type = owner.exportedGlobalType(d);
+		json writtenType = owner.globalWrittenType(d);
+		// What the owner's top level and its functions did to it is not seen here.
+		bool maybe = writtenType.value("type-kind", "") == "pntr";
 		adoptVarTypeDeps(owner, type, stmt);
 		optional<ScopeVar> scopeVar;
 		if (isOwnedBlock(type)) {
@@ -1930,17 +1921,17 @@ void PlnSemanticAnalyzer::importGlobals(const json& stmt, PlnSemanticAnalyzer& s
 			// Only `->>` into the global releases what it held.
 			scopeVar = ScopeVar{written, heap ? makeOwnedFreeStmt(written, type) : json(), heap, true};
 		}
-		bindGlobal(written, label, type, scopeVar, &stmt);
+		bindGlobal(written, label, type, writtenType, maybe, scopeVar, &stmt);
 		if (topLevel) {
 			// The module's own globals initialized after the import may read it.
 			swap(varScopes, initVarScopes_);
 			swap(arrayScopeVars_, initScopeVars_);
 			swap(staticBindings_, initBindings_);
-			bindGlobal(written, label, type, scopeVar, &stmt);
+			bindGlobal(written, label, type, writtenType, maybe, scopeVar, &stmt);
 			swap(varScopes, initVarScopes_);
 			swap(arrayScopeVars_, initScopeVars_);
 			swap(staticBindings_, initBindings_);
-			registerGlobal(written, label, type, &d);
+			registerGlobal(written, label, type, writtenType, &d);
 		}
 		if (!alias.empty()) {
 			importScopes.back()[alias];

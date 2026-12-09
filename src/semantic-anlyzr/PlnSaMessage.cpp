@@ -940,6 +940,10 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_ReturnOwnBorrow:
 			return "a borrow of the storage of '" + arg1 + "' cannot be returned; it ends with the function.";
 
+		case E_KeptOwnBorrow:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' still points into the storage of '" + arg2 + "' when the function returns; it ends with the function.";
+
 		case E_NoMatchingFunc:
 			BOOST_ASSERT(arg1 != "\x01");
 			BOOST_ASSERT(arg2 != "\x01");
@@ -1223,7 +1227,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_UnknownWarningKind:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "unknown warning kind '" + arg1 + "' in '#allow': the kinds are maybe_empty, maybe_freed, "
-			       "aliased_arg and left_empty.";
+			       "aliased_arg, left_empty and maybe_not_c.";
 
 		case E_RetParamVariadic:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1315,6 +1319,23 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg2 != "\x01");
 			return "cannot resize '" + arg1 + "': its new elements would hold a '" + arg2 + "' with nothing to "
 			       "point to; add them with 'push'.";
+
+		case E_CFreesOwner:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' is given " + arg2 + ", which Palan frees itself.";
+
+		case E_CFreesPalanStorage:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01" && arg3 != "\x01");
+			return "'" + arg1 + "' is given " + arg2 + ", which points into "
+			       + (arg3.empty() ? string("a temporary") : "the storage of '" + arg3 + "'") + "; Palan frees it itself."; // LCOV_EXCL_BR_LINE
+
+		case E_UnionLitOneVariant:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "a '{..}' literal of union '" + arg1 + "' names one variant.";
+
+		case W_MaybeNotC:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' is given " + arg2 + ", which may point into storage C did not allocate.";
 
 		case E_GuaranteedMaybeGiven:
 			BOOST_ASSERT(arg1 != "\x01");

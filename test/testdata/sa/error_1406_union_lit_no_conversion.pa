@@ -1,2 +1,2 @@
 type U union { int32 i; Null; };
-U u = {i: 3};
+U u = {k: 3};

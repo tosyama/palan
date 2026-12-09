@@ -1,0 +1,35 @@
+# Command-Line Usage
+
+```
+palan source.pa                  # compile, link and run
+palan source.pa a -b             # run with the arguments "a" and "-b"
+palan -o myapp source.pa         # compile & link -> ./myapp
+palan --lib -o dir main.pa        # build the library main.pa is the main source of
+palan --debug -o myapp source.pa # keep the run-time checks in myapp
+palan --clean                    # clean intermediate files
+```
+
+The build manager (`palan`) orchestrates the full pipeline: parse → semantic analysis → code generation → assemble → link.
+The executable is position-independent (PIE).
+Options go before the source file; everything after it is passed to the program (see
+[Program Structure](12-modules.md#program-structure) for `args`). Without `-o`, the executable is built among
+the intermediate files under `~/.palan/work/`, not in the current directory.
+
+A build is a debug build when the program is run directly and a release build with `-o` (`--lib`
+too). A run-time check that fails prints `runtime error: <what>` and aborts the program. A
+release build leaves out the checks of the writer's errors (a negative array size, `pop` and
+`resize` of a variable-length array), so what they would stop is undefined; a failed allocation
+(`out of memory`) is checked in either. `--debug` and `--release` choose the mode either way. A
+library keeps the checks of the mode it was built in.
+
+What the compiler cannot decide about memory safety is a warning,
+`<file>:<line>:<col>: warning: <message> [<kind>]`, and the build goes on (see
+[Warnings and `#allow`](11-ownership.md#warnings-and-allow)). A module whose earlier result is reused is not
+analyzed again, so its warnings are not shown again.
+
+The environment variable `PALAN_WORK` names another directory for the intermediate files, in place
+of `~/.palan/work/`. `--clean` removes only what `palan` put there.
+
+---
+
+[Contents](README.md) · [Lexical Rules →](02-lexical-rules.md)

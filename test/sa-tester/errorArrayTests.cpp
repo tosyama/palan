@@ -644,6 +644,7 @@ TEST(sa_error, use_after_given_path)
 		// The top-level statements see a global as a function does; only they can give it all away.
 		{"error_1528_toplevel_global_given.pa", ":6:11:" + given("g.p")},
 		{"error_1529_toplevel_global_whole_given.pa", ":5:11:" + given("g")},
+		{"error_1607_nested_len_given.pa", ":5:16:" + given("t.s.a")},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -723,6 +724,14 @@ TEST(sa, maybe_empty_warning)
 		{"374_warn_init.pa", warning(":4:22", required)},
 		{"375_warn_return.pa", warning(":4:28", required)},
 		{"378_warn_lent_stored.pa", warning(":8:4", lent)},
+		// Lent in one branch only: what the paths may hold is merged from either side.
+		{"1647_warn_lent_in_then.pa", warning(":8:4", lent)},
+		{"1648_warn_lent_in_else.pa", warning(":8:4", lent)},
+		// Filling a[i].p may leave a[1].p empty; a[0].p and a[i].r are other places.
+		{"1649_warn_elem_field_fill.pa", warning(":10:6", elem("a[1].p"))},
+		{"1650_warn_lent_elem_field.pa", warning(":7:4", "'x[1].slots' was lent as '@!' without its elements' '&', so they may be NULL here.")},
+		// '<<=' from an element whose index calls a function: the element is pinned first.
+		{"1608_pinned_take_over_given.pa", warning(":6:11", elem("hh.a[...]"))},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -734,6 +743,19 @@ TEST(sa, maybe_empty_warning)
 		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
 	}
+}
+
+// A value below a part of a part, in each place one is given where '&' is required.
+TEST(sa, maybe_empty_nested_part)
+{
+	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; "
+	                        "compare it with NULL or fill it first. [maybe_empty]";
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1603_nested_part_maybe_empty.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	for (const char* at : {":6:32", ":8:17", ":10:6", ":11:6", ":12:13", ":13:19", ":14:1", ":15:11"})
+		EXPECT_NE(sa.find(at + required), string::npos) << at << ": " << sa;
+	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 8) << sa;
 }
 
 // What is below a borrow parameter is left as the caller lent it: filled.
@@ -853,12 +875,102 @@ TEST(sa, borrow_guaranteed)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// A global or a C struct's field is checked by its written type where the flow does not show it,
+// and a pointer global after a call, which may have changed it.
+TEST(sa, borrow_guaranteed_global_c_field)
+{
+	auto required = [](const string& type) {
+		return ": warning: a value that may be NULL is given where '" + type + "' requires one; compare it "
+		       "with NULL or fill it first. [maybe_empty]";
+	};
+	const tuple<string, string, string> cases[] = {
+		{"1590_warn_global_field_in_func.pa", ":5:19", "@&P"},
+		{"1591_warn_global_borrow_in_func.pa", ":4:19", "@&P"},
+		{"1592_warn_global_borrow_top.pa", ":4:6", "@&P"},
+		{"1594_warn_c_struct_ptr_field.pa", ":3:24", "@&Node"},
+		{"1637_warn_global_borrow_after_call.pa", ":13:7", "@&P"},
+		{"1638_warn_global_borrow_after_call_top.pa", ":9:6", "@&P"},
+	};
+	for (auto& [file, at, type] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(at + required(type)), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 1) << file << ": " << sa;
+	}
+
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1595_global_borrow_filled.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 TEST(sa, maybe_empty_silenced)
 {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand(
 		"palan-gen-ast ../test/testdata/sa/379_maybe_empty_silenced.pa -o out/test.ast.json"), "");
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// '#unsafe' leaves out every error and warning of the checks inside it.
+TEST(sa, unsafe_silenced)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1609_unsafe_silenced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
+// What '#unsafe' code gives, fills and stores is still followed outside it, and the rules of types stay.
+TEST(sa_error, unsafe_outside)
+{
+	const pair<string, string> cases[] = {
+		{"error_1610_unsafe_given_used_outside.pa", ":5:11: error: 'a' was given away and is NULL here; fill it with '->>' before using it."},
+		{"error_1611_unsafe_stored_used_outside.pa", ":5:11: error: 'p' points into 's', freed at the end of its scope."},
+		{"error_1612_unsafe_null_guaranteed.pa", ":3:17: error: NULL is given where '@&P' requires a value."},
+		// The loop's first use is in '#unsafe'; the one after it is checked again.
+		{"error_1613_unsafe_loop_use_outside.pa", ":7:12: error: 'a' was given away and is NULL here; fill it with '->>' before using it."},
+		{"error_1614_unsafe_guaranteed_outside.pa", ":3:1: error: 'b.p' is marked '&' but was given away and is NULL here; "
+		                                            "fill it with '->>' before what holds it can be seen from outside."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa_error, kept_past_return)
+{
+	auto kept = [](const string& at, const string& where, const string& var) {
+		return at + ": error: '" + where + "' still points into the storage of '" + var
+		     + "' when the function returns; it ends with the function.";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1615_kept_in_global.pa", kept(":3:1", "gp", "x")},
+		{"error_1616_kept_in_global_field.pa", kept(":4:1", "gh.p", "x")},
+		{"error_1617_kept_below_param.pa", kept(":3:1", "h.p", "x")},
+		{"error_1618_kept_at_return.pa", kept(":7:15", "gp", "x")},
+		{"error_1619_kept_owned_param.pa", kept(":3:1", "gp", "p")},
+		{"error_1621_kept_changed.pa", ":3:1: error: 'h.p' points into 'v', which has changed since, moving or freeing what it held."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa, kept_maybe_freed)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1620_kept_maybe_freed.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	string warning = ":5:1: warning: 'gp' may point into 'x', freed at the end of its scope. [maybe_freed]";
+	EXPECT_NE(sa.find(warning), string::npos) << sa;
+	EXPECT_EQ(sa.find("warning", sa.find(warning) + warning.size()), string::npos) << sa;
+	EXPECT_EQ(sa.find("error"), string::npos) << sa;
 }
 
 TEST(sa_error, allow_unknown_kind)
@@ -868,7 +980,7 @@ TEST(sa_error, allow_unknown_kind)
 		"palan-gen-ast ../test/testdata/sa/error_1480_allow_unknown_kind.pa -o out/test.ast.json"), "");
 	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
 	EXPECT_NE(sa.find(":2:20: error: unknown warning kind 'maybe_null' in '#allow': the kinds are maybe_empty, "
-	                  "maybe_freed, aliased_arg and left_empty."), string::npos) << sa;
+	                  "maybe_freed, aliased_arg, left_empty and maybe_not_c."), string::npos) << sa;
 }
 
 TEST(sa_error, dict)

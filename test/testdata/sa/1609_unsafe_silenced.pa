@@ -1,0 +1,28 @@
+type P { int64 x; };
+type S { int32 n; };
+type Q { int32 a; };
+type H { &P p; int64 n; };
+func two(S a, S b) { }
+func mk() -> Q r { }
+func view(@Q p) -> @Q r { p -> r; }
+#unsafe func own() -> @P { P s; return @s; }
+#unsafe func take(@!H h) { P q; h.p ->> q; }
+#unsafe func frame() -> []int32 { $[3]int32 a; return a; }
+P a;
+P b;
+a ->> b;
+#unsafe int64 n = a.x;
+@P p;
+#unsafe { P s; @s -> p; int64 m = p.x; }
+S s;
+#unsafe two(s>>, s>>);
+#unsafe int32 x = view(@mk()).a;
+[2]P arr;
+int64 i = 0;
+arr[i] ->> b;
+#unsafe arr[1].x -> n;
+while i < 2 {
+	#unsafe int64 k = b.x;
+	#unsafe b ->> a;
+	i + 1 -> i;
+}

@@ -1,0 +1,3 @@
+cinclude "1622_c_global.h";
+global gp for f!;
+func f() { int64 n = 1; @!n -> gp; }
