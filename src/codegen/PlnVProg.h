@@ -134,6 +134,68 @@ using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, De
                              DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr,
                              SaveHome, LoadHome, ParamIn>;
 
+// The VRegs an instruction reads, and those it writes with their types. Mov
+// writes its variable, which it does not define; LeaLocal reads the local whose
+// address it takes. The moves the register allocator inserts are not listed:
+// no pass before it sees them.
+struct VOperands {
+    std::vector<VReg> reads;
+    std::vector<std::pair<VReg, VRegType>> writes;
+};
+
+inline VOperands operandsOf(const VInstr& instr)
+{
+    using O = VOperands;
+    auto bin = [](VReg dst, VReg lhs, VReg rhs, VRegType t) { return O{{lhs, rhs}, {{dst, t}}}; };
+    auto un = [](VReg dst, VReg src, VRegType t) { return O{{src}, {{dst, t}}}; };
+    auto def = [](VReg dst, VRegType t) { return O{{}, {{dst, t}}}; };
+    auto call = [](std::optional<VReg> callee, const std::vector<VReg>& args,
+                   const std::vector<VReg>& dsts, const std::vector<VRegType>& types) {
+        O o;
+        if (callee) o.reads.push_back(*callee);
+        o.reads.insert(o.reads.end(), args.begin(), args.end());
+        for (size_t k = 0; k < dsts.size(); k++) o.writes.push_back({dsts[k], types[k]});
+        return o;
+    };
+    if (auto* i = std::get_if<LeaLabel>(&instr))    return def(i->dst, i->type);
+    if (auto* i = std::get_if<LoadGotAddr>(&instr)) return def(i->dst, VRegType::Ptr64);
+    if (auto* i = std::get_if<MovImm>(&instr))      return def(i->dst, i->type);
+    if (auto* i = std::get_if<InitVar>(&instr))     return def(i->dst, i->type);
+    if (auto* i = std::get_if<InitVarF>(&instr))    return def(i->dst, i->type);
+    if (auto* i = std::get_if<DeclVar>(&instr))     return def(i->dst, i->type);
+    if (auto* i = std::get_if<Add>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Sub>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Mul>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Div>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Mod>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Neg>(&instr))         return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<BitAnd>(&instr))      return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<BitOr>(&instr))       return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<BitXor>(&instr))      return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<BitNot>(&instr))      return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<Shift>(&instr))       return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<ShiftImm>(&instr))    return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<PackF32x2>(&instr))   return bin(i->dst, i->lo, i->hi, VRegType::Float64);
+    if (auto* i = std::get_if<Cmp>(&instr))         return bin(i->dst, i->lhs, i->rhs, VRegType::Uint8);
+    if (auto* i = std::get_if<Convert>(&instr))     return un(i->dst, i->src, i->to);
+    if (auto* i = std::get_if<CallC>(&instr))       return call(i->callee, i->args, i->dsts, i->retTypes);
+    if (auto* i = std::get_if<CallPln>(&instr))     return call(std::nullopt, i->args, i->dsts, i->retTypes);
+    if (auto* i = std::get_if<CallSys>(&instr))     return call(std::nullopt, i->args, i->dsts, i->retTypes);
+    if (auto* i = std::get_if<RetPln>(&instr))      return O{i->rets, {}};
+    if (auto* i = std::get_if<CondJmp>(&instr))     return O{{i->cond}, {}};
+    if (auto* i = std::get_if<Mov>(&instr))         return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<Copy>(&instr))        return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<DerefLoadIdx>(&instr))  return bin(i->dst, i->base, i->idx, i->type);
+    if (auto* i = std::get_if<DerefStoreIdx>(&instr)) return O{{i->base, i->idx, i->src}, {}};
+    if (auto* i = std::get_if<CalcAddrIdx>(&instr))   return bin(i->dst, i->base, i->idx, VRegType::Ptr64);
+    if (auto* i = std::get_if<DerefLoad>(&instr))   return un(i->dst, i->ptr, i->type);
+    if (auto* i = std::get_if<DerefStore>(&instr))  return O{{i->ptr, i->src}, {}};
+    if (auto* i = std::get_if<CalcAddr>(&instr))    return un(i->dst, i->ptr, VRegType::Ptr64);
+    if (auto* i = std::get_if<LeaLocal>(&instr))    return un(i->dst, i->local, VRegType::Ptr64);
+    if (auto* i = std::get_if<FrameAddr>(&instr))   return def(i->dst, VRegType::Ptr64);
+    return {};
+} // LCOV_EXCL_BR_LINE
+
 // SysV argument placement, shared by the register allocator's argument hints
 // and the x86 emitter: each arg's index in its class's register sequence, or
 // -1 for the stack. A struct goes to the stack whole when its eightbytes don't

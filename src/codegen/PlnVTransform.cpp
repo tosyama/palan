@@ -1,0 +1,138 @@
+/// Transforms of VProg.
+///
+/// @file PlnVTransform.cpp
+/// @copyright 2026 YAMAGUCHI Toshinobu
+
+#include "PlnVTransform.h"
+#include <algorithm>
+#include <map>
+#include <set>
+
+using namespace std;
+
+void transformFunc(VFunc& func)
+{
+    forwardFrameStores(func);
+}
+
+static int sizeOf(VRegType t)
+{
+    if (t == VRegType::Float32) return 4;
+    if (t == VRegType::Float64) return 8;
+    if (t == VRegType::Float80) return 16;
+    return intWidth(t);
+}
+
+void forwardFrameStores(VFunc& func)
+{
+    if (func.frameBlocks.empty()) return;
+
+    map<VReg, int> defs;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            for (auto& [v, t] : operandsOf(instr).writes) defs[v]++;
+
+    // The VRegs holding an address in a frame block, defined once: the block
+    // and the offset into it.
+    struct Place { int block; int offset; };
+    map<VReg, Place> addr;
+    for (bool changed = true; changed; ) {
+        changed = false;
+        auto put = [&](VReg dst, Place p) {
+            if (defs[dst] != 1 || addr.count(dst)) return;
+            addr[dst] = p;
+            changed = true;
+        };
+        for (auto& b : func.blocks)
+            for (auto& instr : b.instrs) {
+                if (auto* fa = get_if<FrameAddr>(&instr)) put(fa->dst, {fa->block, 0});
+                else if (auto* c = get_if<Copy>(&instr); c && addr.count(c->src)) put(c->dst, addr[c->src]);
+                else if (auto* ca = get_if<CalcAddr>(&instr); ca && addr.count(ca->ptr))
+                    put(ca->dst, {addr[ca->ptr].block, addr[ca->ptr].offset + ca->offset});
+            }
+    }
+
+    // An address read anywhere but as the pointer of a load or a store at a
+    // fixed offset, or to make another such address, escapes.
+    vector<char> escaped(func.frameBlocks.size(), 0);
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            if (auto* fa = get_if<FrameAddr>(&instr); fa && !addr.count(fa->dst)) escaped[fa->block] = 1;
+            multiset<VReg> reads;
+            for (VReg v : operandsOf(instr).reads) if (addr.count(v)) reads.insert(v);
+            auto allow = [&](VReg v) { if (auto it = reads.find(v); it != reads.end()) reads.erase(it); };
+            if (auto* l = get_if<DerefLoad>(&instr)) {
+                allow(l->ptr);
+            } else if (auto* s = get_if<DerefStore>(&instr)) {
+                allow(s->ptr);
+            } else if (auto* c = get_if<Copy>(&instr); c && addr.count(c->dst)) {
+                allow(c->src);
+            } else if (auto* ca = get_if<CalcAddr>(&instr); ca && addr.count(ca->dst)) {
+                allow(ca->ptr);
+            }
+            for (VReg v : reads) escaped[addr[v].block] = 1;
+        }
+
+    auto placeOf = [&](VReg ptr, int offset, Place& p) {
+        auto it = addr.find(ptr);
+        if (it == addr.end() || escaped[it->second.block]) return false;
+        p = {it->second.block, it->second.offset + offset};
+        return true;
+    };
+
+    // Within a basic block: the value stored at each place, while neither an
+    // overlapping store nor a write to that value's VReg intervenes.
+    struct Stored { VReg src; VRegType type; };
+    for (auto& b : func.blocks) {
+        map<pair<int, int>, Stored> known;  // (block, offset)
+        for (auto& instr : b.instrs) {
+            Place p;
+            if (auto* s = get_if<DerefStore>(&instr); s && placeOf(s->ptr, s->offset, p)) {
+                int end = p.offset + sizeOf(s->type);
+                for (auto it = known.begin(); it != known.end(); ) {
+                    bool overlaps = it->first.first == p.block && it->first.second < end
+                                 && p.offset < it->first.second + sizeOf(it->second.type);
+                    it = overlaps ? known.erase(it) : next(it);
+                }
+                known[{p.block, p.offset}] = {s->src, s->type};
+                continue;
+            }
+            if (auto* l = get_if<DerefLoad>(&instr); l && placeOf(l->ptr, l->offset, p)) {
+                auto it = known.find({p.block, p.offset});
+                if (it != known.end() && it->second.type == l->type)
+                    instr = Copy{l->dst, it->second.src, l->type};
+            }
+            for (auto& [v, t] : operandsOf(instr).writes)
+                for (auto it = known.begin(); it != known.end(); )
+                    it = it->second.src == v ? known.erase(it) : next(it);
+        }
+    }
+
+    // A block nothing loads from any more is not built: its stores and
+    // addresses go, and so does its room in the frame.
+    vector<char> dead(func.frameBlocks.size(), 0);
+    for (size_t k = 0; k < dead.size(); k++) dead[k] = !escaped[k];
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* l = get_if<DerefLoad>(&instr); l && addr.count(l->ptr)) dead[addr[l->ptr].block] = 0;
+    auto deadAddr = [&](VReg v) { auto it = addr.find(v); return it != addr.end() && dead[it->second.block]; };
+    for (auto& b : func.blocks)
+        b.instrs.erase(remove_if(b.instrs.begin(), b.instrs.end(), [&](const VInstr& instr) {
+            if (auto* s = get_if<DerefStore>(&instr)) return deadAddr(s->ptr);
+            if (auto* fa = get_if<FrameAddr>(&instr)) return deadAddr(fa->dst);
+            if (auto* c = get_if<Copy>(&instr)) return deadAddr(c->dst);
+            if (auto* ca = get_if<CalcAddr>(&instr)) return deadAddr(ca->dst);
+            return false;
+        }), b.instrs.end());
+    vector<int> renumber(func.frameBlocks.size(), -1);
+    vector<FrameBlock> kept;
+    for (size_t k = 0; k < func.frameBlocks.size(); k++)
+        if (!dead[k]) {
+            renumber[k] = kept.size();
+            kept.push_back(func.frameBlocks[k]);
+        }
+    func.frameBlocks = move(kept);
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* fa = get_if<FrameAddr>(&instr)) fa->block = renumber[fa->block];
+}

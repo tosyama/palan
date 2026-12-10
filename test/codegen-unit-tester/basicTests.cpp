@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include "PlnRegAlloc.h"
+#include "PlnVTransform.h"
 #include "PlnX86Internal.h"
 
 static RegAllocResult allocate(VFunc& f, const PlnTarget& target)
@@ -872,6 +873,95 @@ TEST(regalloc, float_constant_at_label) {
 
         EXPECT_EQ(r.regMap.at(1).memLabel, written ? "" : ".LF0") << written;
     }
+}
+
+// -------- Stores forwarded within a frame block --------
+
+static const VRegType F32 = VRegType::Float32;
+
+// A returned struct: three fields stored, two read back and one more.
+static VFunc structReturn()
+{
+    VFunc func;
+    func.params = {{0, F32}, {1, F32}, {2, F32}};
+    func.frameBlocks.push_back({12, 4});
+    func.emit(FrameAddr{3, 0});
+    func.emit(DerefStore{3, 0, 0, F32});
+    func.emit(DerefStore{3, 4, 1, F32});
+    func.emit(DerefStore{3, 8, 2, F32});
+    func.emit(DerefLoad{4, 3, 0, F32});
+    func.emit(DerefLoad{5, 3, 4, F32});
+    func.emit(PackF32x2{6, 4, 5});
+    func.emit(DerefLoad{7, 3, 8, F32});
+    func.emit(RetPln{{6, 7}, {F64, F32}, true});
+    func.linkBlocks();
+    return func;
+}
+
+TEST(transform, returned_struct_not_built) {
+    VFunc func = structReturn();
+    forwardFrameStores(func);
+
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(c.size(), 5u);
+    auto* x = std::get_if<Copy>(&c[0]);
+    ASSERT_NE(x, nullptr);
+    EXPECT_EQ(x->dst, 4);
+    EXPECT_EQ(x->src, 0);
+    EXPECT_TRUE(func.frameBlocks.empty());
+}
+
+TEST(transform, store_kept) {
+    // The address escapes into a call.
+    {
+        VFunc func = structReturn();
+        func.blocks[0].instrs.insert(func.blocks[0].instrs.begin() + 4, CallC{"f", {3}, {}, {}});
+        forwardFrameStores(func);
+        EXPECT_EQ(func.frameBlocks.size(), 1u);
+        EXPECT_TRUE(std::holds_alternative<DerefLoad>(code(func)[5]));
+    }
+    // The value stored is changed before the load.
+    {
+        VFunc func = structReturn();
+        func.blocks[0].instrs.insert(func.blocks[0].instrs.begin() + 4, Mov{0, 1, F32});
+        forwardFrameStores(func);
+        EXPECT_TRUE(std::holds_alternative<DerefLoad>(code(func)[5]));
+    }
+    // A store over part of the place.
+    {
+        VFunc func = structReturn();
+        func.blocks[0].instrs.insert(func.blocks[0].instrs.begin() + 4, DerefStore{3, 2, 9, VRegType::Int16});
+        forwardFrameStores(func);
+        EXPECT_TRUE(std::holds_alternative<DerefLoad>(code(func)[5]));
+    }
+}
+
+// A load of another width stays, and keeps its block; a block emptied of
+// loads goes, and the blocks after it move down.
+TEST(transform, frame_blocks_renumbered) {
+    VFunc func;
+    func.params = {{0, VRegType::Int32}};
+    func.frameBlocks = {{4, 4}, {8, 8}};
+    func.emit(FrameAddr{1, 0});
+    func.emit(DerefStore{1, 0, 0, VRegType::Int32});
+    func.emit(DerefLoad{2, 1, 0, VRegType::Int32});
+    func.emit(FrameAddr{3, 1});
+    func.emit(DerefStore{3, 0, 0, VRegType::Int32});
+    func.emit(DerefLoad{4, 3, 0, VRegType::Int64});
+    func.emit(RetPln{{2}, {VRegType::Int32}});
+    func.linkBlocks();
+
+    forwardFrameStores(func);
+
+    ASSERT_EQ(func.frameBlocks.size(), 1u);
+    EXPECT_EQ(func.frameBlocks[0].size, 8);
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(c.size(), 5u);
+    EXPECT_TRUE(std::holds_alternative<Copy>(c[0]));
+    auto* fa = std::get_if<FrameAddr>(&c[1]);
+    ASSERT_NE(fa, nullptr);
+    EXPECT_EQ(fa->block, 0);
+    EXPECT_TRUE(std::holds_alternative<DerefLoad>(c[3]));
 }
 
 // Only signed integers take the less/greater codes; unsigned, pointers, and

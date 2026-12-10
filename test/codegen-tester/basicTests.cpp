@@ -1310,8 +1310,8 @@ TEST(codegen, struct_ret_mixed) {
 }
 
 TEST(codegen, struct_ret_flo64) {
-    // {flo64 a; flo32 b; flo32 c;} returned from a ret-slot: the eightbyte
-    // marked flo64 is read whole, the two flo32 halves are read and packed.
+    // {flo64 a; flo32 b; flo32 c;}: the flo64 eightbyte goes back as it is
+    // and the two flo32 halves are packed, the struct never built in memory.
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/079_struct_ret_flo64.sa.json";
     string asmf = "out/079_struct_ret_flo64.s";
@@ -1320,7 +1320,7 @@ TEST(codegen, struct_ret_flo64) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("\tmovsd ("), string::npos);
+    ASSERT_EQ(asm_text.find("\tmovsd ("), string::npos);
     ASSERT_EQ(asm_text.find("\tmovss ("), string::npos);
     ASSERT_EQ(asm_text.find("\tmovss 4("), string::npos);
     size_t pack = asm_text.find("unpcklps");

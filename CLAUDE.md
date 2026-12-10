@@ -85,6 +85,7 @@ source.pa
 **codegen IR layer** (`src/codegen/`): The code generator uses a virtual register + virtual instruction set (VProg) as an intermediate representation between the AST and x86-64 assembly. This allows future register allocation strategies to be plugged in via `PlnRegAlloc`.
 
 - `PlnVCodeGen`: AST (Module) → VProg
+- `PlnVTransform`: VProg → VProg (rewrites before allocation)
 - `PlnRegAlloc`: VProg → RegMap (VReg → physical register)
 - `PlnX86CodeGen`: VProg + RegMap → AT&T assembly
 
@@ -137,6 +138,7 @@ src/
 │   ├── PlnVCodeGen.*    AST → VProg (functions, statements, control flow)
 │   ├── PlnVCodeGenExpr.cpp  Expressions, array elements, bit-fields
 │   ├── PlnVCodeGenCall.cpp  Calls, arguments, struct values by value, returns
+│   ├── PlnVTransform.*  Transforms of VProg before register allocation
 │   ├── PlnTarget.h      Target description (registers as numbers, argument/return registers, clobbers)
 │   ├── PlnRegAlloc.*    VProg → RegMap (register allocator plug-in point)
 │   ├── PlnX86Target.*   The x86-64 target description and register names

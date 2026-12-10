@@ -61,11 +61,6 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             meta[vreg].accesses.push_back(i);
             reads[i].push_back(vreg);
         };
-        auto setBinOp = [&](VReg dst, VReg lhs, VReg rhs, VRegType type) {
-            setDef(dst, type);
-            addUse(lhs);
-            addUse(rhs);
-        };
         // argRegs is the integer/pointer arg register table for this call kind
         // (CallC/CallPln use target.intArgs, CallSys uses target.syscallArgs -- on x86
         // they differ at slot 4: %rcx vs %r10). A slot that lands on an emitter
@@ -92,85 +87,39 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             }
         };
 
-        std::visit(overloaded{
-            [&](const LeaLabel& l)  { setDef(l.dst, l.type); },
-            [&](const LoadGotAddr& l) { setDef(l.dst, VRegType::Ptr64); },
-            [&](const MovImm& m)    { setDef(m.dst, m.type); },
-            [&](const InitVar& v)   { setDef(v.dst, v.type); meta[v.dst].isVar = true; },
-            [&](const InitVarF& v)  { setDef(v.dst, v.type); meta[v.dst].isVar = true; },
-            [&](const DeclVar& v)   { setDef(v.dst, v.type); meta[v.dst].isVar = true; },
-            [&](const Add& a)      { setBinOp(a.dst, a.lhs, a.rhs, a.type); },
-            [&](const Sub& s)      { setBinOp(s.dst, s.lhs, s.rhs, s.type); },
-            [&](const Mul& m)      { setBinOp(m.dst, m.lhs, m.rhs, m.type); },
-            [&](const Div& d)      { setBinOp(d.dst, d.lhs, d.rhs, d.type); },
-            [&](const Mod& m)      { setBinOp(m.dst, m.lhs, m.rhs, m.type); },
-            [&](const Neg& n)      { setDef(n.dst, n.type); addUse(n.src); },
-            [&](const BitAnd& a)   { setBinOp(a.dst, a.lhs, a.rhs, a.type); },
-            [&](const BitOr& o)    { setBinOp(o.dst, o.lhs, o.rhs, o.type); },
-            [&](const BitXor& x)   { setBinOp(x.dst, x.lhs, x.rhs, x.type); },
-            [&](const BitNot& n)   { setDef(n.dst, n.type); addUse(n.src); },
-            [&](const Shift& s)    { setBinOp(s.dst, s.lhs, s.rhs, s.type); },
-            [&](const ShiftImm& s) { setDef(s.dst, s.type); addUse(s.src); },
-            [&](const PackF32x2& p) { setDef(p.dst, VRegType::Float64); addUse(p.lo); addUse(p.hi); },
-            [&](const Cmp& c)      { setDef(c.dst, VRegType::Uint8); addUse(c.lhs); addUse(c.rhs); },
-            [&](const Convert& c)  { setDef(c.dst, c.to); addUse(c.src); },
-            [&](const CallC& c) {
-                if (c.callee) addUse(*c.callee);
-                addCallArgs(c.args, target.intArgs, c.structArgs);
-                for (int k = 0; k < (int)c.dsts.size(); k++)
-                    setDef(c.dsts[k], c.retTypes[k]);
-            },
-            [&](const CallPln& c) {
-                addCallArgs(c.args, target.intArgs, {});
-                for (int k = 0; k < (int)c.dsts.size(); k++)
-                    setDef(c.dsts[k], c.retTypes[k]);
-            },
-            [&](const CallSys& c) {
-                addCallArgs(c.args, target.syscallArgs, {});
-                for (int k = 0; k < (int)c.dsts.size(); k++)
-                    setDef(c.dsts[k], c.retTypes[k]);
-            },
-            [&](const RetPln& r) {
-                for (VReg vr : r.rets) {
-                    addUse(vr);
-                    meta[vr].isRetValue = true;
-                }
-            },
-            [&](const CondJmp& cj) { addUse(cj.cond); },
+        VOperands ops = operandsOf(instr);
+        if (auto* mv = get_if<Mov>(&instr)) {
             // Mov copies src into dst (the variable's canonical VReg), ending
             // dst's previous value. dst's live range still covers the Mov, so
             // no other value holds its register there.
-            [&](const Mov& mv)        {
-                addUse(mv.src);
-                auto& m = meta[mv.dst];
-                m.last_any_use = max(m.last_any_use, i);
-                m.accesses.push_back(i);
-                m.writes.push_back(i);
-                writes[i].push_back(mv.dst);
-            },
-            [&](const Copy& c)        { setDef(c.dst, c.type); addUse(c.src); },
-            [&](const DerefLoadIdx& dl)  { setDef(dl.dst, dl.type); addUse(dl.base); addUse(dl.idx); },
-            [&](const DerefStoreIdx& ds) { addUse(ds.base); addUse(ds.idx); addUse(ds.src); },
-            [&](const CalcAddrIdx& ca)   { setDef(ca.dst, VRegType::Ptr64); addUse(ca.base); addUse(ca.idx); },
-            [&](const DerefLoad&  dl)    { setDef(dl.dst, dl.type); addUse(dl.ptr); },
-            [&](const DerefStore& ds)    { addUse(ds.ptr); addUse(ds.src); },
-            [&](const CalcAddr&   ca)    { setDef(ca.dst, VRegType::Ptr64); addUse(ca.ptr); },
-            // Taking a local's address forces it to a stable stack slot for the
-            // rest of its lifetime, exactly like an InitVar-declared variable —
-            // reuse the isVar mechanism rather than a second forced-stack path.
-            [&](const LeaLocal&   ll)    {
-                setDef(ll.dst, VRegType::Ptr64);
-                meta[ll.local].isVar = meta[ll.local].addrTaken = true;
-                addUse(ll.local);
-            },
-            [&](const FrameAddr&  fa)    { setDef(fa.dst, VRegType::Ptr64); },
-            [&](const BlockEnter&) {},
-            [&](const BlockLeave&) {},
-            [&](const Jmp&)        {},
-            [&](const SaveHome&)   {},
-            [&](const LoadHome&)   {},
-            [&](const ParamIn&)    {},
-        }, instr);
+            addUse(mv->src);
+            auto& m = meta[mv->dst];
+            m.last_any_use = max(m.last_any_use, i);
+            m.accesses.push_back(i);
+            m.writes.push_back(i);
+            writes[i].push_back(mv->dst);
+            continue;
+        }
+        for (auto& [dst, type] : ops.writes) setDef(dst, type);
+        if (auto* c = get_if<CallC>(&instr)) {
+            if (c->callee) addUse(*c->callee);
+            addCallArgs(c->args, target.intArgs, c->structArgs);
+        } else if (auto* c = get_if<CallPln>(&instr)) {
+            addCallArgs(c->args, target.intArgs, {});
+        } else if (auto* c = get_if<CallSys>(&instr)) {
+            addCallArgs(c->args, target.syscallArgs, {});
+        } else {
+            for (VReg v : ops.reads) addUse(v);
+        }
+        if (auto* r = get_if<RetPln>(&instr))
+            for (VReg vr : r->rets) meta[vr].isRetValue = true;
+        if (holds_alternative<InitVar>(instr) || holds_alternative<InitVarF>(instr) || holds_alternative<DeclVar>(instr))
+            meta[ops.writes[0].first].isVar = true;
+        // Taking a local's address forces it to a stable stack slot for the
+        // rest of its lifetime, exactly like an InitVar-declared variable —
+        // reuse the isVar mechanism rather than a second forced-stack path.
+        if (auto* ll = get_if<LeaLocal>(&instr))
+            meta[ll->local].isVar = meta[ll->local].addrTaken = true;
     }
 
     // A value loaded and read only by the next instruction, in an operand that

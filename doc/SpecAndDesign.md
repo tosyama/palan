@@ -306,8 +306,9 @@ Design:
  Optimizations, by stage:
  - Transforms of VProg: a comparison only a conditional jump reads becomes one compare-and-jump
    instruction; a frame block whose address does not escape keeps a value stored to it and
-   gives it to a later load of the same place in the block, without the load (a struct returned
-   or received in registers is not built in memory); a copy of a small struct becomes loads and
+   gives it to a later load of the same place and type in the basic block, without the load,
+   and a block nothing loads from any more is not built (a struct returned in registers is not
+   built in memory); a copy of a small struct becomes loads and
    stores; a call to the C library's `fabsf`/`fabs` becomes an absolute value, and one to
    `sqrtf`/`sqrt` a square root followed, when the result is NaN, by the call itself, so errno
    is set as C sets it. `fmaxf`/`fminf` stay calls, as the target's maximum and minimum treat NaN
