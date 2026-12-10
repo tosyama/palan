@@ -22,7 +22,15 @@ struct PhysLoc {
     // A float value kept in a (caller-saved) XMM register across a call is
     // also stored here after each write, and reloaded from here after each call.
     int      homeOffset = 0;   // 0: no home slot
+    // A loaded value read only by the next instruction stays where it was
+    // loaded from, offset(base, index, scale), and that instruction reads it there.
+    PhysReg  memBase  = NoReg;
+    PhysReg  memIndex = NoReg;
+    int      memScale = 1;
+    int      memOffset = 0;
+    // In memory: a stack slot, or where it was loaded from.
     bool isStack() const { return reg == NoReg; }
+    bool isLoadedFrom() const { return memBase != NoReg; }
 };
 
 using RegMap = map<VReg, PhysLoc>;

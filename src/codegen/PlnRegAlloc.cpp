@@ -173,6 +173,63 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         }, instr);
     }
 
+    // A value loaded and read only by the next instruction, in an operand that
+    // instruction may read from memory, is left where it was loaded from: its
+    // address registers are read there instead, and live up to it.
+    struct Fold { VReg base, index = -1; int scale = 1, offset = 0; };
+    map<VReg, Fold> folds;
+    {
+        vector<char> blockEnd(code.size(), 0);
+        int n = 0;
+        for (auto& b : func.blocks) { n += b.instrs.size(); if (n > 0) blockEnd[n - 1] = 1; }
+        // Whether the instruction may read v, of the type it was loaded as, from memory.
+        auto readsFromMemory = [&](int i, VReg v, VRegType t) {
+            if (isX87(t)) return false;
+            auto bin = [&](VReg lhs, VReg rhs, VRegType type) { return type == t && (lhs == v || rhs == v); };
+            return std::visit(overloaded{
+                [&](const Add& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Sub& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Mul& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Div& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Mod& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const BitAnd& a)  { return bin(a.lhs, a.rhs, a.type); },
+                [&](const BitOr& a)   { return bin(a.lhs, a.rhs, a.type); },
+                [&](const BitXor& a)  { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Cmp& c)     { return bin(c.lhs, c.rhs, c.type); },
+                [&](const Convert& c) { return c.src == v && c.from == t && !isX87(c.to); },
+                [](const auto&)       { return false; },
+            }, *code[i]);
+        };
+        for (int i = 0; i + 1 < (int)code.size(); i++) {
+            if (blockEnd[i]) continue;
+            VReg v;
+            VRegType t;
+            Fold f;
+            if (auto* l = get_if<DerefLoad>(code[i])) {
+                v = l->dst; t = l->type; f = {l->ptr, -1, 1, l->offset};
+            } else if (auto* l = get_if<DerefLoadIdx>(code[i])) {
+                // The index is an address register as it is: 64 bits wide.
+                bool wide = l->idx_type == VRegType::Int64 || l->idx_type == VRegType::Uint64
+                         || l->idx_type == VRegType::Ptr64;
+                if (!wide || (l->scale != 1 && l->scale != 2 && l->scale != 4 && l->scale != 8)) continue;
+                v = l->dst; t = l->type; f = {l->base, l->idx, l->scale, 0};
+            } else continue;
+            const VRegMeta& m = meta[v];
+            // A variable's address register is on the stack anyway.
+            if (meta[f.base].isVar || (f.index >= 0 && meta[f.index].isVar)) continue;
+            if (m.isVar || m.addrTaken || m.isRetValue || !m.call_uses.empty()
+                    || m.accesses != vector<int>{i, i + 1} || !readsFromMemory(i + 1, v, t))
+                continue;
+            folds[v] = f;
+            for (VReg r : {f.base, f.index}) {
+                if (r < 0) continue;
+                meta[r].last_any_use = max(meta[r].last_any_use, i + 1);
+                meta[r].accesses.push_back(i + 1);
+                reads[i + 1].push_back(r);
+            }
+        }
+    }
+
     // Whether an instruction strictly between `from` and `to` overwrites the register:
     // the one at `to` reads its operands before it writes.
     auto clobbered = [&](PhysReg reg, int from, int to) {
@@ -315,6 +372,14 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
                           || holds_alternative<CallSys>(*code[i]) || holds_alternative<RetPln>(*code[i]));
     };
     auto isCall = [&](int i) { return readsFirst(i) && !holds_alternative<RetPln>(*code[i]); };
+    // Whether d, defined where o dies, may take o's register: as a two-address
+    // operand, or as a call's result, which the call writes after reading its operands.
+    auto mayReuse = [&](VReg d, VReg o) {
+        int i = meta[d].first_def;
+        if (mayShare(d, o)) return true;
+        return i >= 0 && meta[o].live_end == i && isCall(i)
+            && find(writes[i].begin(), writes[i].end(), d) != writes[i].end();
+    };
     // The register a call's value comes back in.
     auto resultReg = [&](VReg v) -> PhysReg {
         int i = meta[v].first_def;
@@ -493,7 +558,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             pendingParamCopies.push_back({floatParamRegs[vr], vr, meta[vr].type});
         };
         for (auto& [vreg, m] : meta) {
-            if (!isFloat(m.type) || result.count(vreg)) continue;
+            if (!isFloat(m.type) || result.count(vreg) || folds.count(vreg)) continue;
             bool is_param = floatParamRegs.count(vreg);
             int start = is_param ? -1 : m.first_def;
             if (m.addrTaken || m.live_end <= start) {
@@ -528,7 +593,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             if (owner[r] < 0) return true;
             const Cand& o = cands[owner[r]];
             // Strictly before: an operand dying at this instruction is still read by it.
-            return o.reg == r && (o.end < c.start || (o.end == c.start && mayShare(c.vr, o.vr)));
+            return o.reg == r && (o.end < c.start || (o.end == c.start && mayReuse(c.vr, o.vr)));
         };
         // A parameter arrives with the others at entry, so keeps only its own.
         auto fits = [&](int r, const Cand& c) {
@@ -590,6 +655,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
 
     for (auto& [vreg, m] : meta) {
         if (result.count(vreg)) continue;  // already bound (e.g., param pre-binding)
+        if (folds.count(vreg)) continue;
         if (m.isVar) continue;  // Pass B always allocates isVar to stack
 
         if (m.call_uses.empty()) {
@@ -681,7 +747,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             const VRegMeta& ma = meta[a];
             const VRegMeta& mb = meta[b];
             return ma.live_end < mb.first_def || mb.live_end < ma.first_def
-                || mayShare(a, b) || mayShare(b, a);
+                || mayReuse(a, b) || mayReuse(b, a);
         };
         // An instruction both reading the value and clobbering the register may
         // clobber it before the read, unless it moves what it reads as a set.
@@ -700,7 +766,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             if (owners[r] < 0) return true;
             const Cand& o = cands[owners[r]];
             // Strictly before: an operand dying at this instruction is still read by it.
-            return o.end < c.start || (o.end == c.start && mayShare(c.vr, o.vr));
+            return o.end < c.start || (o.end == c.start && mayReuse(c.vr, o.vr));
         };
         auto callerFree = [&](int r, const Cand& c) {
             return freeFor(callerOwner, r, c) && callerFits(target.intAlloc[r], c);
@@ -754,6 +820,21 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             if (used[r]) usedCallee.push_back(target.calleeSaved[r]);
     }
 
+    // A folded value whose address registers went to the stack goes there too.
+    for (auto& [v, f] : folds) {
+        const PhysLoc& base = result.at(f.base);
+        if (!base.isStack() && (f.index < 0 || !result.at(f.index).isStack())) {
+            PhysLoc loc{NoReg, meta[v].type};
+            loc.memBase = base.reg;
+            loc.memIndex = f.index < 0 ? NoReg : result.at(f.index).reg;
+            loc.memScale = f.scale;
+            loc.memOffset = f.offset;
+            result[v] = loc;
+        } else {
+            allocTempStackSlot(v, meta[v].type, meta[v].def_idx);
+        }
+    }
+
     // Pass B: assign stack slots to isVar VRegs in instruction-definition order,
     // reusing freed slots via freePool. isVar is set either by InitVar/InitVarF
     // (literal-initialized locals) or by LeaLocal (address-taken locals,
@@ -804,7 +885,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     if (k > 0) {
         int save_area = k * 8;
         for (auto& [vreg, loc] : result) {
-            if (loc.isStack() && loc.stackOffset < 0)
+            if (loc.isStack() && !loc.isLoadedFrom() && loc.stackOffset < 0)
                 loc.stackOffset -= save_area;
             if (loc.homeOffset < 0)
                 loc.homeOffset -= save_area;

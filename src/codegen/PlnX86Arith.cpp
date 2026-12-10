@@ -266,7 +266,7 @@ void PlnX86CodeGen::emitConvert(const string& dstBase, const PhysLoc& src, VRegT
 {
     // Stack is a memory ref; register is sized by the requested type.
     auto srcAt = [&](VRegType t) -> string {
-        if (src.isStack()) return std::to_string(src.stackOffset) + "(%rbp)";
+        if (src.isStack()) return srcOperand(src);
         return sizedRegName(src.reg, t);
     };
     // Destination is always a register; XMM register names ignore width.

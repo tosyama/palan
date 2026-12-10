@@ -55,6 +55,7 @@ static string loadIdxR11(ostream& out, VRegType idx_type, const PhysLoc& loc)
 void PlnX86CodeGen::emitInstrDerefLoadIdx(const DerefLoadIdx& dl, const RegMap& rm)
 {
     if (!rm.count(dl.dst) || !rm.count(dl.base) || !rm.count(dl.idx)) return;
+    if (rm.at(dl.dst).isLoadedFrom()) return;  // its reader loads it
     const PhysLoc& base_loc = rm.at(dl.base);
     const PhysLoc& idx_loc  = rm.at(dl.idx);
     const PhysLoc& dst_loc  = rm.at(dl.dst);
@@ -142,6 +143,7 @@ void PlnX86CodeGen::emitInstrCalcAddrIdx(const CalcAddrIdx& ca, const RegMap& rm
 void PlnX86CodeGen::emitInstrDerefLoad(const DerefLoad& dl, const RegMap& rm)
 {
     if (!rm.count(dl.dst) || !rm.count(dl.ptr)) return;
+    if (rm.at(dl.dst).isLoadedFrom()) return;  // its reader loads it
     const PhysLoc& ptr_loc = rm.at(dl.ptr);
     const PhysLoc& dst_loc = rm.at(dl.dst);
     const char* mov = movInstrForType(dl.type);

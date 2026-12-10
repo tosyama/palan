@@ -185,6 +185,12 @@ inline string sizedRegName(PhysReg reg, VRegType type) { return sizedRegName(x86
 //   reg    → "%rsi"      (sized register name)
 inline string srcOperand(const PhysLoc& loc)
 {
+    if (loc.isLoadedFrom()) {
+        string addr = (loc.memOffset ? std::to_string(loc.memOffset) : "") + "(" + x86RegName(loc.memBase);
+        if (loc.memIndex != NoReg)
+            addr += ", " + x86RegName(loc.memIndex) + ", " + std::to_string(loc.memScale);
+        return addr + ")";
+    }
     if (loc.isStack())
         return std::to_string(loc.stackOffset) + "(%rbp)";
     return sizedRegName(x86RegName(loc.reg), loc.type);

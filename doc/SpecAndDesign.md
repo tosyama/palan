@@ -317,9 +317,13 @@ Design:
    dying there (the right one only for an operation whose operands commute), a call's result
    its return register, and a call's argument or a returned value the register it is passed
    in. A preference is taken only where the register is free and nothing in the live range
-   clobbers it; otherwise the value is placed as below.
- - Emitter: a value loaded and read only by the next instruction is read by it from memory as an
-   operand; a stack slot is an operand in place.
+   clobbers it; otherwise the value is placed as below. A call's result may also take the
+   register of an argument dying there, as the call reads its arguments first.
+ - Register allocation: a value loaded and read only by the next instruction, as an arithmetic,
+   comparison or conversion operand of the type it was loaded as, takes no register: its place
+   is where it was loaded from, and the instruction reads it there. Its pointer (and a 64-bit
+   index scaled by 1, 2, 4 or 8) lives up to that instruction; one going to the stack takes the
+   value there with it. A stack slot is an operand in place as well.
  - palan-sa: a struct literal used only for the call or expression it is in is built in the frame,
    not on the heap.
 

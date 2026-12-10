@@ -722,6 +722,96 @@ TEST(regalloc, float_result_and_argument_in_their_registers) {
     EXPECT_TRUE(r.usedCalleeSaved.empty());
 }
 
+// A call's result may take the register of an argument the call reads last.
+TEST(regalloc, call_result_reuses_dying_argument_register) {
+    VFunc func;
+    func.emit(CallC{"f", {}, {0}, {F64}});
+    func.emit(CallC{"g", {0}, {1}, {F64}});
+    func.emit(RetPln{{1}, {F64}});
+
+    auto r = allocate(func, fltCallerPhys);
+
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::XMM0);
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM0);
+}
+
+// -------- Values read where they were loaded from --------
+
+// The pointer lives up to the reader, so the reader's result cannot take its register.
+TEST(regalloc, load_read_once_stays_in_memory) {
+    VFunc func;
+    func.params = {{0, VRegType::Ptr64}, {1, VRegType::Int64}};
+    func.emit(DerefLoad{2, 0, 8, VRegType::Int64});
+    func.emit(Add{3, 1, 2, VRegType::Int64});
+    func.emit(CallPln{"g", {3}, {}, {}});
+
+    auto r = allocate(func, testPhys);
+
+    const PhysLoc& v = r.regMap.at(2);
+    ASSERT_TRUE(v.isLoadedFrom());
+    EXPECT_EQ(v.memBase, X86Reg::RDI);
+    EXPECT_EQ(v.memOffset, 8);
+    EXPECT_NE(r.regMap.at(3).reg, X86Reg::RDI);
+}
+
+TEST(regalloc, load_not_folded) {
+    // Read twice.
+    {
+        VFunc func;
+        func.params = {{0, VRegType::Ptr64}};
+        func.emit(DerefLoad{1, 0, 0, VRegType::Int64});
+        func.emit(Add{2, 1, 1, VRegType::Int64});
+        func.emit(Add{3, 2, 1, VRegType::Int64});
+        func.emit(RetPln{{3}, {VRegType::Int64}});
+        EXPECT_FALSE(allocate(func, testPhys).regMap.at(1).isLoadedFrom());
+    }
+    // An index narrower than an address register.
+    {
+        VFunc func;
+        func.params = {{0, VRegType::Ptr64}, {1, VRegType::Int32}};
+        func.emit(DerefLoadIdx{2, 0, 1, 4, VRegType::Int32, VRegType::Int32});
+        func.emit(Add{3, 2, 2, VRegType::Int32});
+        func.emit(RetPln{{3}, {VRegType::Int32}});
+        EXPECT_FALSE(allocate(func, testPhys).regMap.at(2).isLoadedFrom());
+    }
+    // Read by an instruction that needs it in a register.
+    {
+        VFunc func;
+        func.params = {{0, VRegType::Ptr64}};
+        func.emit(DerefLoad{1, 0, 0, VRegType::Int64});
+        func.emit(RetPln{{1}, {VRegType::Int64}});
+        EXPECT_FALSE(allocate(func, testPhys).regMap.at(1).isLoadedFrom());
+    }
+}
+
+// An indexed load keeps its index register too.
+TEST(regalloc, indexed_load_stays_in_memory) {
+    VFunc func;
+    func.params = {{0, VRegType::Ptr64}, {1, VRegType::Int64}, };
+    func.emit(MovImm{2, VRegType::Int32, 1});
+    func.emit(DerefLoadIdx{3, 0, 1, 4, VRegType::Int32, VRegType::Int64});
+    func.emit(Add{4, 2, 3, VRegType::Int32});
+    func.emit(RetPln{{4}, {VRegType::Int32}});
+
+    auto r = allocate(func, callerPhys);
+
+    const PhysLoc& v = r.regMap.at(3);
+    ASSERT_TRUE(v.isLoadedFrom());
+    EXPECT_EQ(v.memBase, X86Reg::RDI);
+    EXPECT_EQ(v.memIndex, X86Reg::RSI);
+    EXPECT_EQ(v.memScale, 4);
+}
+
+TEST(x86, operand_where_loaded_from) {
+    PhysLoc loc{NoReg, VRegType::Float32};
+    loc.memBase = X86Reg::RSI;
+    EXPECT_EQ(srcOperand(loc), "(%rsi)");
+    loc.memOffset = -8;
+    loc.memIndex = X86Reg::RCX;
+    loc.memScale = 4;
+    EXPECT_EQ(srcOperand(loc), "-8(%rsi, %rcx, 4)");
+}
+
 // Only signed integers take the less/greater codes; unsigned, pointers, and
 // floats (ucomis* sets CF/ZF) take below/above.
 TEST(x86, setcc_for_op_by_type) {
