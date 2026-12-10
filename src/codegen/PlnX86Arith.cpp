@@ -23,15 +23,25 @@ void PlnX86CodeGen::emitBinArith(const string& op, VReg dst, VReg lhs, VReg rhs,
         return;
     }
     const char* mov = movInstrForType(type);
+    const PhysLoc& rhs_loc = rm.at(rhs);
     if (!dst_loc.isStack()) {
+        // dst may share a dying operand's register: lhs's as is; rhs's only
+        // for a commutative op, whose operands then swap.
         string dst_reg = sizedRegName(dst_loc.reg, type);
-        out << "\t" << mov << " " << srcOperand(lhs_loc) << ", " << dst_reg << "\n";
-        out << "\t" << op  << " " << srcOperand(rm.at(rhs)) << ", " << dst_reg << "\n";
+        const PhysLoc* first = &lhs_loc;
+        const PhysLoc* second = &rhs_loc;
+        if (!rhs_loc.isStack() && rhs_loc.reg == dst_loc.reg && (lhs_loc.isStack() || lhs_loc.reg != dst_loc.reg)) {
+            BOOST_ASSERT(isCommutative(op));
+            swap(first, second);
+        }
+        if (first->isStack() || first->reg != dst_loc.reg)
+            out << "\t" << mov << " " << srcOperand(*first) << ", " << dst_reg << "\n";
+        out << "\t" << op  << " " << srcOperand(*second) << ", " << dst_reg << "\n";
     } else {
         // Spilled dst: route through scratch to avoid mem-mem.
         string scratch = isFloat(type) ? "%xmm8" : sizedRegName("%rax", type);
         out << "\t" << mov << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
-        out << "\t" << op  << " " << srcOperand(rm.at(rhs)) << ", " << scratch << "\n";
+        out << "\t" << op  << " " << srcOperand(rhs_loc) << ", " << scratch << "\n";
         out << "\t" << mov << " " << scratch << ", " << srcOperand(dst_loc) << "\n";
     }
 }
@@ -117,7 +127,8 @@ void PlnX86CodeGen::emitUnArith(const string& op, VReg dst, VReg src, VRegType t
     string mov = movInstrForType(type);
     if (!dst_loc.isStack()) {
         string dst_reg = sizedRegName(dst_loc.reg, type);
-        out << "\t" << mov << " " << srcOperand(src_loc) << ", " << dst_reg << "\n";
+        if (src_loc.isStack() || src_loc.reg != dst_loc.reg)
+            out << "\t" << mov << " " << srcOperand(src_loc) << ", " << dst_reg << "\n";
         out << "\t" << op  << " " << dst_reg << "\n";
     } else {
         // Spilled dst: route through scratch to avoid mem-mem.
@@ -145,7 +156,8 @@ void PlnX86CodeGen::emitInstrNeg(const Neg& n, const RegMap& rm)
         const char* xorI = (n.type == VRegType::Float32) ? "xorps" : "xorpd";
         const char* mask = (n.type == VRegType::Float32) ? ".neg_mask_f32" : ".neg_mask_f64";
         string reg = dst_loc.isStack() ? "%xmm8" : x86RegName(dst_loc.reg);
-        out << "\t" << mov  << " " << srcOperand(src_loc) << ", " << reg << "\n";
+        if (srcOperand(src_loc) != reg)
+            out << "\t" << mov  << " " << srcOperand(src_loc) << ", " << reg << "\n";
         out << "\t" << xorI << " " << mask << "(%rip), " << reg << "\n";
         if (dst_loc.isStack())
             out << "\t" << mov  << " %xmm8, " << srcOperand(dst_loc) << "\n";

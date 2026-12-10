@@ -205,9 +205,8 @@ TEST(codegen, callpln_retpln_regalloc) {
     static const PlnTarget testPhysRegs = {
         {X86Reg::RDI, X86Reg::RSI, X86Reg::RDX, X86Reg::RCX, X86Reg::R8, X86Reg::R9},  // intArgs
         {},                                                                            // floatArgs
-        X86Reg::RAX,                                                                   // intRet
         {X86Reg::RBX, X86Reg::R12, X86Reg::R13, X86Reg::R14, X86Reg::R15},             // calleeSaved
-        {}, {}, {}, x86Clobbers
+        {}, {}, {}, x86RetRegs, x86Clobbers
     };
 
     // Simulate: caller calls add(v0=1, v1=2) -> v2, then returns v2
@@ -298,9 +297,7 @@ TEST(codegen, named_ret_double_assign) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("test:"),        string::npos);
     ASSERT_NE(asm_text.find("call test"),    string::npos);
-    size_t first = asm_text.find("movl %esi, -4(%rbp)");
-    ASSERT_NE(first, string::npos);
-    ASSERT_NE(asm_text.find("movl %esi, -4(%rbp)", first + 1), string::npos);
+    ASSERT_EQ(countOccurrences(asm_text, "movl %edi, -4(%rbp)"), 2u);
     ASSERT_NE(asm_text.find("movl -4(%rbp), %eax"), string::npos);
     ASSERT_NE(asm_text.find("ret"),          string::npos);
 }

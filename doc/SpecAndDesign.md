@@ -312,9 +312,12 @@ Design:
    `sqrtf`/`sqrt` a square root followed, when the result is NaN, by the call itself, so errno
    is set as C sets it. `fmaxf`/`fminf` stay calls, as the target's maximum and minimum treat NaN
    and -0 differently. The same choices as gcc -O1.
- - Register allocation: a copy whose source's live range ends where its destination's begins
-   gives both the same register where nothing in either range clobbers it, and the copy goes
-   away.
+ - Register allocation: a value prefers the register a move to or from it would use, and the
+   move goes away: a copy's or a two-operand instruction's result the register of an operand
+   dying there (the right one only for an operation whose operands commute), a call's result
+   its return register, and a call's argument or a returned value the register it is passed
+   in. A preference is taken only where the register is free and nothing in the live range
+   clobbers it; otherwise the value is placed as below.
  - Emitter: a value loaded and read only by the next instruction is read by it from memory as an
    operand; a stack slot is an operand in place.
  - palan-sa: a struct literal used only for the call or expression it is in is built in the frame,
@@ -338,9 +341,10 @@ Design:
    used are saved and restored. When callee-saved registers run short, the values accessed most
    (weighted as for floats below) keep them. The rest, and locals initialized by a literal, take
    stack slots.
- - A float value takes one of xmm10-xmm15 (xmm0-xmm7 carry arguments and return values, xmm8 and
-   xmm9 are the emitter's scratch). Every XMM register is caller-saved, so a value living across
-   a call also gets a home stack slot: it is stored there after each write and reloaded after
+ - A float value takes, where nothing in its live range clobbers it, one of xmm0-xmm7, else one
+   of xmm10-xmm15 (xmm8 and xmm9 are the emitter's scratch). A parameter keeps only its own
+   argument register of the first ones. Every XMM register is caller-saved, so a value in
+   xmm10-xmm15 living across a call also gets a home stack slot: it is stored there after each write and reloaded after
    each call it lives across. A value goes to a register only when that is estimated to be
    cheaper: on the stack it costs its reads and writes; in a register, those stores and reloads
    (nothing if it crosses no call). Each count is weighted by 10 for every loop around it. When

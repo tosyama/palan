@@ -17,5 +17,6 @@ enum X86Reg : PhysReg {
 const std::string& x86RegName(PhysReg reg);
 
 vector<PhysReg> x86Clobbers(const VInstr& instr);
+vector<PhysReg> x86RetRegs(const vector<VRegType>& types, bool sysv);
 
 extern const PlnTarget x86Target;

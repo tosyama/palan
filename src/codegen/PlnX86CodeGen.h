@@ -30,6 +30,8 @@ class PlnX86CodeGen : public PlnCodeGen {
     // Per-function prologue
     void emitFuncPrologue(const VFunc& func, const RegAllocResult& ra, const RegMap& rm);
     void emitHomeMove(VReg v, const RegMap& rm, bool store);
+    void emitRetMoves(const vector<VReg>& dsts, const vector<VRegType>& types,
+                      const vector<PhysReg>& regs, const RegMap& rm);
     void emitInstrParamIn(const ParamIn& i, const RegMap& rm);
 
     // Shared helper: emit a binary reg-reg arithmetic instruction (Add/Sub/Mul/BitAnd/BitOr/BitXor)

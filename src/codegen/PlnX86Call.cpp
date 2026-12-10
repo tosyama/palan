@@ -63,8 +63,8 @@ static void emitIntStackArg(ostream& out, const PhysLoc& src_loc, int offset)
 // respectively: moving b into %rdi (position 0) would destroy a's value before it is
 // read for position 1. Moves whose destination nothing else needs are emitted
 // immediately; any remaining moves form a cycle, broken by stashing one destination's
-// live value in `scratch` before it is overwritten.
-static void emitSafeRegMoves(ostream& out, vector<RegMove> moves, const string& scratch)
+// live value in a scratch register of its class before it is overwritten.
+static void emitSafeRegMoves(ostream& out, vector<RegMove> moves)
 {
     vector<bool> done(moves.size(), false);
     size_t remaining = moves.size();
@@ -88,6 +88,7 @@ static void emitSafeRegMoves(ostream& out, vector<RegMove> moves, const string& 
         if (!progress) {
             size_t i = 0;
             while (done[i]) i++;
+            string scratch = moves[i].dstBase.rfind("%xmm", 0) == 0 ? "%xmm8" : "%r11";
             out << "\tmovq " << moves[i].dstBase << ", " << scratch << "\n";
             for (size_t j = 0; j < moves.size(); j++) {
                 if (done[j] || moves[j].srcBase != moves[i].dstBase) continue;
@@ -121,7 +122,7 @@ int PlnX86CodeGen::emitCallArgs(const vector<VReg>& args, const RegMap& rm, int&
     // emitted immediately: since no register move has been emitted yet at that
     // point, a stack arg whose source happens to be a register is read safely
     // regardless of which position that register is also a destination for.
-    vector<RegMove> intMoves;
+    vector<RegMove> intMoves, fltMoves;
     int n_flt_regs_used = 0;
     for (size_t k = 0; k < args.size(); k++) {
         const PhysLoc& src_loc = rm.at(args[k]);
@@ -129,9 +130,8 @@ int PlnX86CodeGen::emitCallArgs(const vector<VReg>& args, const RegMap& rm, int&
         if (is_flt && slots[k] >= 0) {
             string xmm = x86RegName(x86Target.floatArgs[slots[k]]);
             n_flt_regs_used++;
-            string s = srcOperand(src_loc);
-            if (s != xmm)
-                out << "\t" << movInstrForType(src_loc.type) << " " << s << ", " << xmm << "\n";
+            fltMoves.push_back(RegMove{movInstrForType(src_loc.type), src_loc.type, srcOperand(src_loc), // LCOV_EXCL_BR_LINE
+                                       src_loc.isStack() ? "" : x86RegName(src_loc.reg), xmm, xmm});
         } else if (!is_flt && slots[k] >= 0) {
             intMoves.push_back(makeIntArgMove(src_loc, x86RegName(x86Target.intArgs[slots[k]])));
         } else {
@@ -153,13 +153,11 @@ int PlnX86CodeGen::emitCallArgs(const vector<VReg>& args, const RegMap& rm, int&
         }
     }
     if (callee) intMoves.push_back(makeIntArgMove(*callee, "%rax"));
-    emitSafeRegMoves(out, intMoves, "%r11");
+    emitSafeRegMoves(out, fltMoves);
+    emitSafeRegMoves(out, intMoves);
     nFloatArgs = n_flt_regs_used;
     return stack_space;
 }
-
-static const array<const char*, 2> kIntRetRegs = {"%rax", "%rdx"};
-static const array<const char*, 2> kSseRetRegs = {"%xmm0", "%xmm1"};
 
 void PlnX86CodeGen::emitInstrCallC(const CallC& i, const RegMap& rm)
 {
@@ -168,54 +166,33 @@ void PlnX86CodeGen::emitInstrCallC(const CallC& i, const RegMap& rm)
     emitCallC(i.name, flt_idx, i.callee.has_value());
     if (stack_space > 0)
         out << "\taddq $" << stack_space << ", %rsp\n";
-    // Move return value(s) to destination(s). An ordinary scalar/pointer
-    // return is one INTEGER (%rax) or SSE (%xmm0) dst; a struct-by-value
-    // return classified into eightbytes can add a
-    // second dst of either class, consuming %rdx or %xmm1 next in that
-    // class's own sequence -- SysV's <=16-byte register-return limit means
-    // there is never a third of either. Each dst here is a freshly allocated
-    // temp used only by the stores (and shifts) that write it into the
-    // destination struct right after the call (see
-    // PlnVCodeGen::storeEightbyte), so PlnRegAlloc always places it in a
-    // callee-saved register or on the stack, never in %rax/%rdx/%xmm0/%xmm1
-    // themselves -- copies below need no clobber-avoiding ordering.
-    int intRetIdx = 0, sseRetIdx = 0;
-    for (size_t k = 0; k < i.dsts.size(); k++) {
-        if (isX87(i.retTypes[k])) {
-            emitX87RetStore(i.dsts[k], rm);
-            continue;
-        }
-        bool ret_is_float = isFloat(i.retTypes[k]);
-        string ret_reg = ret_is_float ? kSseRetRegs[sseRetIdx++] : sizedRegName(kIntRetRegs[intRetIdx++], i.retTypes[k]);
-        if (!rm.count(i.dsts[k])) continue;  // dead: result never used
-        const PhysLoc& dst_loc = rm.at(i.dsts[k]);
-        string dst_reg = ret_is_float ? (dst_loc.isStack() ? srcOperand(dst_loc) : x86RegName(dst_loc.reg))
-                                      : srcOperand(dst_loc);
-        if (dst_reg != ret_reg)
-            out << "\t" << movInstrForType(i.retTypes[k]) << " " << ret_reg << ", " << dst_reg << "\n";
-    }
+    emitRetMoves(i.dsts, i.retTypes, x86RetRegs(i.retTypes, true), rm);
 }
 
-// Palan's own return convention: a single value uses the SysV return register
-// of its class (%rax/%xmm0/%st); multiple values take each class's argument
-// register sequence in order (intArgs / floatArgs), a flo80 whole in an XMM
-// register, so a call whose values are dropped leaves nothing on the x87 stack.
-// A struct's eightbytes (sysv) take SysV's return registers of their classes,
-// as C's do.
-static vector<string> plnRetRegs(const vector<VRegType>& types, bool sysv)
+// Moves a call's values from the registers they came back in to their
+// destinations: stack ones first (they only read), then the register ones as
+// a hazard-safe shuffle, since a destination may be another value's return
+// register.
+void PlnX86CodeGen::emitRetMoves(const vector<VReg>& dsts, const vector<VRegType>& types,
+                                 const vector<PhysReg>& regs, const RegMap& rm)
 {
-    if (types.size() == 1)
-        return { isX87(types[0]) ? "%st" : isFloat(types[0]) ? "%xmm0" : "%rax" };
-    vector<string> regs;
-    int int_idx = 0, flt_idx = 0;
-    for (VRegType t : types) {
-        if (sysv)
-            regs.push_back(isFloat(t) ? kSseRetRegs[flt_idx++] : kIntRetRegs[int_idx++]);
+    vector<RegMove> moves;
+    for (size_t j = 0; j < dsts.size(); j++) {
+        if (regs[j] == NoReg) {
+            emitX87RetStore(dsts[j], rm);
+            continue;
+        }
+        if (!rm.count(dsts[j])) continue;  // dead: result never used
+        const PhysLoc& dst = rm.at(dsts[j]);
+        VRegType t = types[j];
+        string src_reg = sizedRegName(regs[j], t);
+        if (dst.isStack())
+            out << "\t" << movInstrForType(t) << " " << src_reg << ", " << srcOperand(dst) << "\n";
         else
-            regs.push_back(x86RegName(movedViaXmm(t) ? x86Target.floatArgs[flt_idx++] : x86Target.intArgs[int_idx++]));
+            moves.push_back(RegMove{movInstrForType(t), t, src_reg, x86RegName(regs[j]), x86RegName(dst.reg), sizedRegName(dst.reg, t)}); // LCOV_EXCL_BR_LINE
     }
-    return regs;
-} // LCOV_EXCL_BR_LINE
+    emitSafeRegMoves(out, moves);
+}
 
 // A flo80 returned in %st is popped off the x87 stack even when nothing uses it.
 void PlnX86CodeGen::emitX87RetStore(VReg dst, const RegMap& rm)
@@ -233,26 +210,7 @@ void PlnX86CodeGen::emitInstrCallPln(const CallPln& c, const RegMap& rm)
     out << "\tcall " << c.name << "\n";
     if (stack_space > 0)
         out << "\taddq $" << stack_space << ", %rsp\n";
-    // Stack dsts first (they only read return registers), then register dsts
-    // as a hazard-safe shuffle: a dst may be bound to the next call's argument
-    // register that still holds another, not-yet-copied result.
-    vector<string> regs = plnRetRegs(c.retTypes, c.sysvRet);
-    vector<RegMove> retMoves;
-    for (int j = 0; j < (int)c.dsts.size(); j++) {
-        if (regs[j] == "%st") {
-            emitX87RetStore(c.dsts[j], rm);
-            continue;
-        }
-        if (!rm.count(c.dsts[j])) continue;
-        const PhysLoc& dst = rm.at(c.dsts[j]);
-        VRegType t = c.retTypes[j];
-        string src_reg = sizedRegName(regs[j], t);
-        if (dst.isStack())
-            out << "\t" << movInstrForType(t) << " " << src_reg << ", " << srcOperand(dst) << "\n";
-        else
-            retMoves.push_back(RegMove{movInstrForType(t), t, src_reg, regs[j], x86RegName(dst.reg), sizedRegName(dst.reg, t)}); // LCOV_EXCL_BR_LINE
-    }
-    emitSafeRegMoves(out, retMoves, "%r11");
+    emitRetMoves(c.dsts, c.retTypes, x86RetRegs(c.retTypes, c.sysvRet), rm);
 }
 
 // A raw Linux syscall: number in %rax, arguments in the syscall ABI's own
@@ -273,7 +231,7 @@ void PlnX86CodeGen::emitInstrCallSys(const CallSys& c, const RegMap& rm)
     vector<RegMove> intMoves;
     for (int j = 0; j < (int)c.args.size(); j++)
         intMoves.push_back(makeIntArgMove(rm.at(c.args[j]), x86RegName(x86Target.syscallArgs[j])));
-    emitSafeRegMoves(out, intMoves, "%r11");
+    emitSafeRegMoves(out, intMoves);
 
     // Loaded after the shuffle: %rax is allocatable (PlnRegAlloc binds a single
     // return value there), so it must not be written while an argument may
@@ -294,17 +252,19 @@ void PlnX86CodeGen::emitInstrCallSys(const CallSys& c, const RegMap& rm)
 
 void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const vector<PhysReg>& usedCalleeSaved)
 {
-    vector<string> regs = plnRetRegs(r.types, r.sysvRet);
+    vector<PhysReg> regs = x86RetRegs(r.types, r.sysvRet);
+    vector<RegMove> moves;
     for (int j = 0; j < (int)r.rets.size(); j++) {
-        string s = srcOperand(rm.at(r.rets[j]));
-        if (regs[j] == "%st") {
-            out << "\tfldt " << s << "\n";
+        const PhysLoc& src = rm.at(r.rets[j]);
+        if (regs[j] == NoReg) {
+            out << "\tfldt " << srcOperand(src) << "\n";
             continue;
         }
-        string dst_reg = sizedRegName(regs[j], r.types[j]);
-        if (s != dst_reg)
-            out << "\t" << movInstrForType(r.types[j]) << " " << s << ", " << dst_reg << "\n";
+        string dst = x86RegName(regs[j]);
+        moves.push_back(RegMove{movInstrForType(r.types[j]), r.types[j], srcOperand(src), // LCOV_EXCL_BR_LINE
+                                src.isStack() ? "" : x86RegName(src.reg), dst, sizedRegName(dst, r.types[j])});
     }
+    emitSafeRegMoves(out, moves);
     // Restore callee-saved registers in reverse order before returning
     for (int i = (int)usedCalleeSaved.size() - 1; i >= 0; i--)
         out << "\tmovq " << -(i + 1) * 8 << "(%rbp), " << x86RegName(usedCalleeSaved[i]) << "\n";

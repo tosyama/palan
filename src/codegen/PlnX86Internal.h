@@ -56,6 +56,14 @@ inline string intMnemonic(const char* base, VRegType type) {
 
 // The x87 forms pop %st (the right operand) into %st(1) (the left); AT&T's
 // fsubrp/fdivrp are what Intel calls fsubp/fdivp, so they compute left op right.
+// Whether a two-operand instruction's operands can swap.
+inline bool isCommutative(const string& op)
+{
+    for (const char* c : {"add", "imul", "mul", "and", "or", "xor"})
+        if (op.rfind(c, 0) == 0) return true;
+    return false;
+}
+
 inline string addInstrForType(VRegType type) {
     if (type == VRegType::Float80) return "faddp";
     if (type == VRegType::Float32) return "addss";

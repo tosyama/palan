@@ -198,9 +198,8 @@ void PlnX86CodeGen::emitInstrInitVarF(const InitVarF& i, const RegMap& rm)
     const PhysLoc& loc = rm.at(i.dst);
     const char* mov = movInstrForType(i.type);
     if (loc.isStack()) {
-        // Load float constant into %xmm0 scratch, then store to stack slot.
-        out << "\t" << mov << " " << i.label << "(%rip), %xmm0\n";
-        out << "\t" << mov << " %xmm0, " << loc.stackOffset << "(%rbp)\n";
+        out << "\t" << mov << " " << i.label << "(%rip), %xmm8\n";
+        out << "\t" << mov << " %xmm8, " << loc.stackOffset << "(%rbp)\n";
     } else {
         out << "\t" << mov << " " << i.label << "(%rip), " << x86RegName(loc.reg) << "\n";
     }

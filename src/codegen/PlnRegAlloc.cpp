@@ -279,6 +279,103 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             if (body[b])
                 for (int i = blockStart[b]; i < blockStart[b + 1]; i++) weight[i] *= 10;
 
+    // The operands a two-address instruction's result may share a register
+    // with where they die there: the left one, and the right one if they commute.
+    auto sharedOperands = [&](int i) -> pair<VReg, vector<VReg>> {
+        if (i < 0) return {-1, {}};
+        return std::visit(overloaded{
+            [](const Add& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const Sub& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs}}; },
+            [](const Mul& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const Div& a)      -> pair<VReg, vector<VReg>> {
+                if (isFloat(a.type)) return {a.dst, {a.lhs}};
+                return {-1, {}};
+            },
+            [](const BitAnd& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const BitOr& a)    -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const BitXor& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const Neg& n)      -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+            [](const BitNot& n)   -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+            [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+            [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
+            [](const auto&)       -> pair<VReg, vector<VReg>> { return {-1, {}}; },
+        }, *code[i]);
+    };
+    // Whether d, defined where o dies, may take o's register.
+    auto mayShare = [&](VReg d, VReg o) {
+        int i = meta[d].first_def;
+        if (i < 0 || meta[o].live_end != i || d == o) return false;
+        auto [dst, ops] = sharedOperands(i);
+        return dst == d && find(ops.begin(), ops.end(), o) != ops.end();
+    };
+    // Whether the instruction reads the values it takes before it overwrites
+    // any register, moving them as a set.
+    auto readsFirst = [&](int i) {
+        return i >= 0 && (holds_alternative<CallC>(*code[i]) || holds_alternative<CallPln>(*code[i])
+                          || holds_alternative<CallSys>(*code[i]) || holds_alternative<RetPln>(*code[i]));
+    };
+    auto isCall = [&](int i) { return readsFirst(i) && !holds_alternative<RetPln>(*code[i]); };
+    // The register a call's value comes back in.
+    auto resultReg = [&](VReg v) -> PhysReg {
+        int i = meta[v].first_def;
+        if (i < 0) return NoReg;
+        auto pick = [&](const vector<VReg>& dsts, const vector<PhysReg>& regs) {
+            for (size_t k = 0; k < dsts.size(); k++) if (dsts[k] == v) return regs[k];
+            return NoReg;
+        };
+        if (auto* c = get_if<CallC>(code[i])) return pick(c->dsts, target.retRegs(c->retTypes, true));
+        if (auto* c = get_if<CallPln>(code[i])) return pick(c->dsts, target.retRegs(c->retTypes, c->sysvRet));
+        return NoReg;
+    };
+    // The register the instruction where v dies, a call or a return, takes it in.
+    auto useReg = [&](VReg v) -> PhysReg {
+        int e = meta[v].live_end;
+        if (e < 0) return NoReg;
+        if (auto* r = get_if<RetPln>(code[e])) {
+            vector<PhysReg> regs = target.retRegs(r->types, r->sysvRet);
+            for (size_t j = 0; j < r->rets.size(); j++) if (r->rets[j] == v) return regs[j];
+            return NoReg;
+        }
+        const vector<VReg>* args = nullptr;
+        vector<StructArgSpan> spans;
+        if (auto* c = get_if<CallC>(code[e])) { args = &c->args; spans = c->structArgs; }
+        else if (auto* c = get_if<CallPln>(code[e])) args = &c->args;
+        if (!args) return NoReg;
+        vector<VRegType> types;
+        for (VReg a : *args) types.push_back(meta[a].type);
+        vector<int> slots = placeCallArgs(types, spans, (int)target.intArgs.size(), (int)target.floatArgs.size());
+        for (size_t k = 0; k < args->size(); k++)
+            if ((*args)[k] == v && slots[k] >= 0)
+                return isFloat(types[k]) ? target.floatArgs[slots[k]] : target.intArgs[slots[k]];
+        return NoReg;
+    };
+    auto indexOf = [](const vector<PhysReg>& regs, PhysReg r) {
+        auto it = find(regs.begin(), regs.end(), r);
+        return it == regs.end() ? -1 : int(it - regs.begin());
+    };
+    // Registers a value would rather take, so that a move to or from it goes
+    // away: a call's value comes back in one, a dying operand's may be shared,
+    // and a call or return takes its value in one.
+    auto hints = [&](VReg v, const map<VReg, PhysReg>& assigned) {
+        vector<PhysReg> regs;
+        if (PhysReg r = resultReg(v); r != NoReg) regs.push_back(r);
+        auto [dst, ops] = sharedOperands(meta[v].first_def);
+        if (dst == v)
+            for (VReg o : ops) {
+                auto it = assigned.find(o);
+                if (it != assigned.end() && mayShare(v, o)) regs.push_back(it->second);
+            }
+        if (PhysReg r = useReg(v); r != NoReg) regs.push_back(r);
+        // A register more of them name removes more moves.
+        vector<PhysReg> order;
+        for (PhysReg r : regs)
+            if (find(order.begin(), order.end(), r) == order.end()) order.push_back(r);
+        stable_sort(order.begin(), order.end(), [&](PhysReg a, PhysReg b) {
+            return count(regs.begin(), regs.end(), a) > count(regs.begin(), regs.end(), b);
+        });
+        return order;
+    };
+
     // Step 2: Assign physical registers or stack slots.
     RegMap result;
 
@@ -420,22 +517,47 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         }
         stable_sort(cands.begin(), cands.end(),
                     [](const Cand& a, const Cand& b) { return a.start < b.start; });
-        vector<int> owner(target.floatAlloc.size(), -1);  // cands index holding each reg
+        // floatAlloc, then floatCallerAlloc: a value in one of the latter
+        // never moves out of its way, and is never evicted.
+        vector<PhysReg> regs = target.floatAlloc;
+        int nHomed = regs.size();
+        regs.insert(regs.end(), target.floatCallerAlloc.begin(), target.floatCallerAlloc.end());
+        vector<int> owner(regs.size(), -1);  // cands index holding each reg
+        map<VReg, PhysReg> assigned;
+        auto freeFor = [&](int r, const Cand& c) {
+            if (owner[r] < 0) return true;
+            const Cand& o = cands[owner[r]];
+            // Strictly before: an operand dying at this instruction is still read by it.
+            return o.reg == r && (o.end < c.start || (o.end == c.start && mayShare(c.vr, o.vr)));
+        };
+        // A parameter arrives with the others at entry, so keeps only its own.
+        auto fits = [&](int r, const Cand& c) {
+            if (r < nHomed) return true;
+            if (c.start < 0 && floatParamRegs.at(c.vr) != regs[r]) return false;
+            int to = readsFirst(c.end) ? c.end : c.end + 1;
+            return c.crossed.empty() && !clobbered(regs[r], c.start, to);
+        };
         for (int k = 0; k < (int)cands.size(); k++) {
+            Cand& c = cands[k];
             int pick = -1;
-            for (int r = 0; r < (int)owner.size(); r++) {
-                // Strictly before: an operand dying at this instruction is still read by it.
-                if (owner[r] >= 0 && cands[owner[r]].end < cands[k].start) owner[r] = -1;
-                if (owner[r] < 0 && pick < 0) pick = r;
+            for (PhysReg h : hints(c.vr, assigned)) {
+                int r = indexOf(regs, h);
+                if (r >= 0 && freeFor(r, c) && fits(r, c)) { pick = r; break; }
             }
+            for (int r = nHomed; pick < 0 && r < (int)regs.size(); r++)
+                if (freeFor(r, c) && fits(r, c)) pick = r;
+            for (int r = 0; pick < 0 && r < nHomed; r++)
+                if (freeFor(r, c)) pick = r;
             if (pick < 0) {
-                for (int r = 0; r < (int)owner.size(); r++)
+                for (int r = 0; r < nHomed; r++)
                     if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
-                if (pick < 0 || cands[owner[pick]].gain >= cands[k].gain) continue;
+                if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
+                assigned.erase(cands[owner[pick]].vr);
                 cands[owner[pick]].reg = -1;
             }
             owner[pick] = k;
-            cands[k].reg = pick;
+            c.reg = pick;
+            assigned[c.vr] = regs[pick];
         }
         for (auto& c : cands) {
             const VRegMeta& m = meta[c.vr];
@@ -444,8 +566,8 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
                 if (pit != floatParamRegs.end()) paramToStack(c.vr);
                 continue;  // a variable goes to Pass B, a temp to the stack below
             }
-            PhysLoc loc{target.floatAlloc[c.reg], m.type};
-            if (!c.crossed.empty()) {
+            PhysLoc loc{regs[c.reg], m.type};
+            if (!c.crossed.empty() && c.reg < nHomed) {
                 int size = sizeOfType(m.type);
                 stack_bytes = alignUp(stack_bytes, size) + size;
                 loc.homeOffset = -stack_bytes;
@@ -473,8 +595,9 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         if (m.call_uses.empty()) {
             bool is_flt = isFloat(m.type) || isX87(m.type);
             if (m.isRetValue && numRetValues == 1 && !is_flt) {
-                if (!clobbered(target.intRet, m.def_idx, m.live_end)) {
-                    result[vreg] = PhysLoc{target.intRet, m.type}; // LCOV_EXCL_BR_LINE
+                PhysReg ret = target.retRegs({m.type}, false)[0];
+                if (!clobbered(ret, m.def_idx, m.live_end)) {
+                    result[vreg] = PhysLoc{ret, m.type}; // LCOV_EXCL_BR_LINE
                 } else {
                     allocIntRegOrStack(vreg, m.type);
                 }
@@ -514,10 +637,12 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
                 int u_def = (um.def_idx < 0) ? 0 : um.def_idx;
                 if (u_def > m.def_idx) continue;
                 int u_last = um.live_end;
-                // Strict ">": if u_last == m.def_idx the existing VReg's last use is the
-                // same instruction as m's definition (e.g. call args die when the call
-                // produces its result), so no real conflict.
-                if (u_last > m.def_idx) { conflict = true; break; }
+                // A value dying where m is defined conflicts unless that is a call,
+                // which reads its arguments before it produces its result, or m may share it.
+                if (u_last > m.def_idx || (u_last == m.def_idx && !isCall(m.def_idx) && !mayShare(vreg, vr))) {
+                    conflict = true;
+                    break;
+                }
             }
             if (conflict) {
                 allocIntRegOrStack(vreg, m.type);
@@ -535,10 +660,14 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     vector<PhysReg> usedCallee;
     {
         struct Cand { VReg vr; int start, end; double gain; int reg = -1; bool callee = false; };
-        // Values already bound to an intAlloc register, as the live ranges holding it.
-        map<PhysReg, vector<pair<int,int>>> bound;
+        // Values already bound to a register, as the live ranges holding it.
+        map<PhysReg, vector<VReg>> bound;
+        map<VReg, PhysReg> assigned;
         for (auto& [vr, loc] : result)
-            if (!loc.isStack()) bound[loc.reg].push_back({meta[vr].first_def, meta[vr].live_end});
+            if (!loc.isStack()) {
+                bound[loc.reg].push_back(vr);
+                assigned[vr] = loc.reg;
+            }
         vector<Cand> cands;
         for (VReg vr : intCands) {
             const VRegMeta& m = meta[vr];
@@ -548,43 +677,67 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         }
         stable_sort(cands.begin(), cands.end(),
                     [](const Cand& a, const Cand& b) { return a.start < b.start; });
-        // An instruction both reading the value and clobbering the register
-        // (a call taking it as an argument) may clobber it before the read.
+        auto apart = [&](VReg a, VReg b) {
+            const VRegMeta& ma = meta[a];
+            const VRegMeta& mb = meta[b];
+            return ma.live_end < mb.first_def || mb.live_end < ma.first_def
+                || mayShare(a, b) || mayShare(b, a);
+        };
+        // An instruction both reading the value and clobbering the register may
+        // clobber it before the read, unless it moves what it reads as a set.
         // A parameter is moved at entry together with others, so stays out.
         auto callerFits = [&](PhysReg reg, const Cand& c) {
-            if (c.start < 0 || clobbered(reg, c.start, c.end + 1)) return false;
-            for (auto& [s, e] : bound[reg])
-                if (!(e < c.start || c.end < s)) return false;
+            int to = readsFirst(c.end) ? c.end : c.end + 1;
+            if (c.start < 0 || clobbered(reg, c.start, to)) return false;
+            for (VReg b : bound[reg])
+                if (!apart(b, c.vr)) return false;
             return true;
         };
         vector<int> callerOwner(target.intAlloc.size(), -1);
         vector<int> owner(target.calleeSaved.size(), -1);  // cands index holding each reg
         vector<bool> used(target.calleeSaved.size(), false);
+        auto freeFor = [&](const vector<int>& owners, int r, const Cand& c) {
+            if (owners[r] < 0) return true;
+            const Cand& o = cands[owners[r]];
+            // Strictly before: an operand dying at this instruction is still read by it.
+            return o.end < c.start || (o.end == c.start && mayShare(c.vr, o.vr));
+        };
+        auto callerFree = [&](int r, const Cand& c) {
+            return freeFor(callerOwner, r, c) && callerFits(target.intAlloc[r], c);
+        };
+        auto calleeFree = [&](int r, const Cand& c) {
+            if (!freeFor(owner, r, c)) return false;
+            for (VReg b : bound[target.calleeSaved[r]])
+                if (!apart(b, c.vr)) return false;
+            return true;
+        };
         for (int k = 0; k < (int)cands.size(); k++) {
+            Cand& c = cands[k];
             int pick = -1;
-            for (int r = 0; r < (int)callerOwner.size(); r++) {
-                if (callerOwner[r] >= 0 && cands[callerOwner[r]].end < cands[k].start) callerOwner[r] = -1;
-                if (callerOwner[r] < 0 && pick < 0 && callerFits(target.intAlloc[r], cands[k])) pick = r;
+            bool callee = false;
+            for (PhysReg h : hints(c.vr, assigned)) {
+                int r = indexOf(target.intAlloc, h);
+                if (r >= 0 && callerFree(r, c)) { pick = r; break; }
+                r = indexOf(target.calleeSaved, h);
+                if (r >= 0 && calleeFree(r, c)) { pick = r; callee = true; break; }
             }
-            if (pick >= 0) {
-                callerOwner[pick] = k;
-                cands[k].reg = pick;
-                continue;
-            }
-            for (int r = 0; r < (int)owner.size(); r++) {
-                // Strictly before: an operand dying at this instruction is still read by it.
-                if (owner[r] >= 0 && cands[owner[r]].end < cands[k].start) owner[r] = -1;
-                if (owner[r] < 0 && pick < 0) pick = r;
-            }
+            for (int r = 0; pick < 0 && r < (int)callerOwner.size(); r++)
+                if (callerFree(r, c)) pick = r;
+            for (int r = 0; pick < 0 && r < (int)owner.size(); r++)
+                if (calleeFree(r, c)) { pick = r; callee = true; }
             if (pick < 0) {
                 for (int r = 0; r < (int)owner.size(); r++)
-                    if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
-                if (pick < 0 || cands[owner[pick]].gain >= cands[k].gain) continue;
+                    if (bound[target.calleeSaved[r]].empty()
+                            && (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain)) pick = r;
+                if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
+                assigned.erase(cands[owner[pick]].vr);
                 cands[owner[pick]].reg = -1;
+                callee = true;
             }
-            owner[pick] = k;
-            cands[k].reg = pick;
-            cands[k].callee = true;
+            (callee ? owner : callerOwner)[pick] = k;
+            c.reg = pick;
+            c.callee = callee;
+            assigned[c.vr] = callee ? target.calleeSaved[pick] : target.intAlloc[pick];
         }
         for (auto& c : cands) {
             VRegType type = meta[c.vr].type;

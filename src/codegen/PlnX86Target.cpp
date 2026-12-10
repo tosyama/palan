@@ -50,16 +50,39 @@ vector<PhysReg> x86Clobbers(const VInstr& instr)
     return { RAX };
 }
 
+static const vector<PhysReg> intArgs = { RDI, RSI, RDX, RCX, R8, R9 };
+static const vector<PhysReg> floatArgs = { XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7 };
+
+// A single value comes back in its class's System V return register (a flo80
+// in st(0)), as do a struct's eightbytes; two or more Palan values take each
+// class's argument registers in order, a flo80 whole in an XMM register.
+vector<PhysReg> x86RetRegs(const vector<VRegType>& types, bool sysv)
+{
+    if (types.size() == 1)
+        return { isX87(types[0]) ? NoReg : isFloat(types[0]) ? XMM0 : RAX };
+    vector<PhysReg> regs;
+    int int_idx = 0, flt_idx = 0;
+    for (VRegType t : types) {
+        bool xmm = isFloat(t) || isX87(t);
+        if (sysv)
+            regs.push_back(xmm ? (flt_idx++ ? XMM1 : XMM0) : (int_idx++ ? RDX : RAX));
+        else
+            regs.push_back(xmm ? floatArgs[flt_idx++] : intArgs[int_idx++]);
+    }
+    return regs;
+} // LCOV_EXCL_BR_LINE
+
 const PlnTarget x86Target = {
-    { RDI, RSI, RDX, RCX, R8, R9 },
-    { XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7 },
-    RAX,
+    intArgs,
+    floatArgs,
     { RBX, R12, R13, R14, R15 },
     syscallArgs,
     { R10, R11 },
     { XMM10, XMM11, XMM12, XMM13, XMM14, XMM15 },
+    x86RetRegs,
     x86Clobbers,
     // Not %rax (most emitters' scratch) nor %rdx (a C call's second return
     // register, copied out after the first).
-    { RSI, RDI, R8, R9, RCX }
+    { RSI, RDI, R8, R9, RCX },
+    floatArgs,
 };

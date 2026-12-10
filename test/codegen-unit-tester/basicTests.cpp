@@ -25,9 +25,8 @@ static vector<VInstr> code(const VFunc& f)
 static const PlnTarget testPhys = {
     { X86Reg::RDI, X86Reg::RSI },  // intArgs
     {},                            // floatArgs
-    X86Reg::RAX,                   // intRet
     { X86Reg::RBX },               // calleeSaved
-    {}, {}, {}, x86Clobbers
+    {}, {}, {}, x86RetRegs, x86Clobbers
 };
 
 // -------- Stack slot sizing --------
@@ -150,7 +149,7 @@ TEST(regalloc, callee_saved_spill_to_stack) {
 // -------- Caller-saved registers for values nothing clobbers --------
 
 static const PlnTarget callerPhys = {
-    { X86Reg::RDI, X86Reg::RSI }, {}, X86Reg::RAX, { X86Reg::RBX }, {}, {}, {}, x86Clobbers, { X86Reg::RDI, X86Reg::RSI }
+    { X86Reg::RDI, X86Reg::RSI }, {}, { X86Reg::RBX }, {}, {}, {}, x86RetRegs, x86Clobbers, { X86Reg::RDI, X86Reg::RSI }
 };
 
 // A temporary in a function without calls takes a caller-saved register,
@@ -164,7 +163,7 @@ TEST(regalloc, temp_without_call_caller_saved) {
     auto r = allocate(func, callerPhys);
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
-    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RDI);  // v0 dies at the add
     EXPECT_TRUE(r.usedCalleeSaved.empty());
 }
 
@@ -454,12 +453,11 @@ TEST(regalloc, stack_float32) {
 static const PlnTarget x86Phys = {
     { X86Reg::RDI, X86Reg::RSI, X86Reg::RDX, X86Reg::RCX, X86Reg::R8, X86Reg::R9 },
     {},
-    X86Reg::RAX,
     { X86Reg::RBX, X86Reg::R12, X86Reg::R13, X86Reg::R14, X86Reg::R15 },
     { X86Reg::RDI, X86Reg::RSI, X86Reg::RDX, X86Reg::R10, X86Reg::R8, X86Reg::R9 },
     { X86Reg::R10, X86Reg::R11 },
     {},
-    x86Clobbers
+    x86RetRegs, x86Clobbers
 };
 
 // CallSys's 6 args use the Linux syscall ABI order: slot 3 (0-based) is %r10,
@@ -544,9 +542,9 @@ TEST(regalloc, param_in_rdx_across_divmod) {
 // -------- Float values in XMM registers --------
 
 static const PlnTarget fltPhys = {
-    { X86Reg::RDI, X86Reg::RSI }, { X86Reg::XMM0 }, X86Reg::RAX, { X86Reg::RBX }, {}, {},
+    { X86Reg::RDI, X86Reg::RSI }, { X86Reg::XMM0 }, { X86Reg::RBX }, {}, {},
     { X86Reg::XMM10, X86Reg::XMM11, X86Reg::XMM12 },
-    x86Clobbers
+    x86RetRegs, x86Clobbers
 };
 static const VRegType F64 = VRegType::Float64;
 
@@ -559,7 +557,7 @@ TEST(regalloc, float_without_call_in_register) {
     auto r = allocate(func, fltPhys);
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::XMM10);
-    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM11);
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM10);  // v0 dies at the add
     EXPECT_EQ(r.regMap.at(1).homeOffset, 0);
     EXPECT_EQ(r.frameSize, 0);
 }
@@ -624,7 +622,7 @@ TEST(regalloc, float_loop_weighting) {
 }
 
 TEST(regalloc, float_pressure_keeps_highest_gain) {
-    static const PlnTarget onePhys = { {}, {}, X86Reg::RAX, {}, {}, {}, { X86Reg::XMM10 }, x86Clobbers };
+    static const PlnTarget onePhys = { {}, {}, {}, {}, {}, { X86Reg::XMM10 }, x86RetRegs, x86Clobbers };
     VFunc func;
     func.emit(InitVarF{0, F64, ".LF0"});
     func.emit(InitVarF{1, F64, ".LF1"});
@@ -680,6 +678,48 @@ TEST(regalloc, float_param_homed) {
     auto* load = std::get_if<LoadHome>(&c[3]);
     ASSERT_NE(load, nullptr);
     EXPECT_EQ(load->v, 0);
+}
+
+// -------- Preferred registers --------
+
+// A subtraction's result may not share its right operand's register, which it
+// would overwrite before reading; an addition's may, as its operands swap.
+TEST(regalloc, result_shares_dying_operand_only_where_safe) {
+    for (bool commutes : {false, true}) {
+        VFunc func;
+        func.params = {{0, VRegType::Int64}, {1, VRegType::Int64}};
+        if (commutes) func.emit(Add{2, 1, 0, VRegType::Int64});
+        else          func.emit(Sub{2, 1, 0, VRegType::Int64});
+        func.emit(CallPln{"g", {2}, {}, {}});
+
+        auto r = allocate(func, testPhys);
+
+        EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
+        EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
+        EXPECT_EQ(r.regMap.at(2).reg, commutes ? X86Reg::RDI : X86Reg::RBX);
+    }
+}
+
+static const PlnTarget fltCallerPhys = {
+    { X86Reg::RDI }, { X86Reg::XMM0, X86Reg::XMM1 }, { X86Reg::RBX }, {}, {},
+    { X86Reg::XMM10 }, x86RetRegs, x86Clobbers, {}, { X86Reg::XMM0, X86Reg::XMM1 }
+};
+
+// With no call in between, a call's float result stays in its return
+// register, and a value computed from it there is passed on in place.
+TEST(regalloc, float_result_and_argument_in_their_registers) {
+    VFunc func;
+    func.emit(CallC{"f", {}, {0}, {F64}});
+    func.emit(InitVarF{1, F64, ".LF0"});
+    func.emit(Add{2, 1, 0, F64});
+    func.emit(CallC{"g", {2}, {}, {}});
+
+    auto r = allocate(func, fltCallerPhys);
+
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::XMM0);
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM1);
+    EXPECT_EQ(r.regMap.at(2).reg, X86Reg::XMM0);
+    EXPECT_TRUE(r.usedCalleeSaved.empty());
 }
 
 // Only signed integers take the less/greater codes; unsigned, pointers, and
