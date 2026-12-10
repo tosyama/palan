@@ -213,11 +213,12 @@ TEST(codegen, callpln_retpln_regalloc) {
     // Simulate: caller calls add(v0=1, v1=2) -> v2, then returns v2
     VFunc f;
     f.name    = "caller";
-    f.instrs.push_back(MovImm{0, VRegType::Int32, 1});
-    f.instrs.push_back(MovImm{1, VRegType::Int32, 2});
-    f.instrs.push_back(CallPln{"add", {0, 1}, {2}, {VRegType::Int32}});
-    f.instrs.push_back(RetPln{{2}, {VRegType::Int32}});
+    f.emit(MovImm{0, VRegType::Int32, 1});
+    f.emit(MovImm{1, VRegType::Int32, 2});
+    f.emit(CallPln{"add", {0, 1}, {2}, {VRegType::Int32}});
+    f.emit(RetPln{{2}, {VRegType::Int32}});
 
+    f.linkBlocks();
     RegAllocResult ra = allocateRegisters(f, testPhysRegs);
     const RegMap& rm  = ra.regMap;
 

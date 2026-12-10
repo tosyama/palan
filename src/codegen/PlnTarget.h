@@ -9,10 +9,6 @@
 
 using std::vector;
 
-// A physical register, numbered by its target; only the emitter knows its name.
-using PhysReg = int;
-constexpr PhysReg NoReg = -1;
-
 struct PlnTarget {
     vector<PhysReg> intArgs;      // integer/pointer argument registers, in order
     vector<PhysReg> floatArgs;    // float argument registers, in order

@@ -28,21 +28,10 @@ struct PhysLoc {
 using RegMap = map<VReg, PhysLoc>;
 
 struct RegAllocResult {
-    // Parameter remapped from its argument register to a callee-saved register or stack slot.
-    // X86CodeGen emits a move from srcArgReg to dst at function entry.
-    struct ParamCopy {
-        PhysReg  srcArgReg;
-        PhysLoc  dst;
-        VRegType type;
-    };
-
     RegMap regMap;
     int    frameSize;          // bytes to reserve on stack (0 if no spills/callee-saves needed)
     vector<PhysReg>   usedCalleeSaved;  // callee-saved regs used, in allocation order
-    vector<ParamCopy> paramCopies;      // params moved from arg regs due to call-crossing
     vector<int>       frameBlockOffsets;  // %rbp offset of each VFunc::frameBlocks entry
-    map<int, vector<VReg>> storesAfter;   // instr index -> homed VRegs it writes
-    map<int, vector<VReg>> reloadsAfter;  // call index -> homed VRegs living across it
 };
 
 // Live-range-based register allocator.
@@ -59,4 +48,6 @@ struct RegAllocResult {
 //   - InitVar VRegs with no uses → stack slot (preserves the store side-effect).
 //
 // Returns RegAllocResult containing the RegMap and the required frame size.
-RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target);
+// The moves its placements need (a parameter's off its argument register,
+// a homed float's store and reload) are inserted into func's blocks.
+RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target);

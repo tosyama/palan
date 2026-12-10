@@ -6,6 +6,7 @@
 #include "PlnRegAlloc.h"
 #include <algorithm>
 #include <cassert>
+#include <cstdint>
 
 using namespace std;
 
@@ -14,8 +15,13 @@ using namespace std;
 template<class... Ts> struct overloaded : Ts... { using Ts::operator()...; };
 template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
 
-RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
+RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
 {
+    // The instructions numbered in block order; a live range is an interval of these numbers.
+    vector<const VInstr*> code;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) code.push_back(&instr);
+
     // Step 1: Collect VReg metadata.
     struct VRegMeta {
         VRegType type         = VRegType::Int64;
@@ -35,10 +41,10 @@ RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
         meta[vreg].type = type;
 
     map<PhysReg, vector<int>> clobberedAt;  // register → instructions overwriting it, in order
-    map<string, int> label_idx;  // label name → instruction index (for loop detection)
-
-    for (int i = 0; i < (int)func.instrs.size(); i++) {
-        auto& instr = func.instrs[i];
+    // What each instruction reads and writes, for the data-flow liveness.
+    vector<vector<VReg>> reads(code.size()), writes(code.size());
+    for (int i = 0; i < (int)code.size(); i++) {
+        auto& instr = *code[i];
         for (auto& reg : target.clobbers(instr)) clobberedAt[reg].push_back(i);
 
         auto setDef = [&](VReg dst, VRegType type) {
@@ -48,10 +54,12 @@ RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
             m.type    = type;
             m.writes.push_back(i);
             m.accesses.push_back(i);
+            writes[i].push_back(dst);
         };
         auto addUse = [&](VReg vreg) {
             meta[vreg].last_any_use = max(meta[vreg].last_any_use, i);
             meta[vreg].accesses.push_back(i);
+            reads[i].push_back(vreg);
         };
         auto setBinOp = [&](VReg dst, VReg lhs, VReg rhs, VRegType type) {
             setDef(dst, type);
@@ -76,9 +84,10 @@ RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
                 bool in_table = !isFloat(types[k]) && slots[k] >= 0;
                 bool is_scratch = in_table && find(target.scratch.begin(), target.scratch.end(),
                                                      argRegs[slots[k]]) != target.scratch.end();
-                if (in_table && !is_scratch)
+                if (in_table && !is_scratch) {
                     meta[vr].call_uses.push_back({i, argRegs[slots[k]]});
-                else
+                    reads[i].push_back(vr);
+                } else
                     addUse(vr);
             }
         };
@@ -128,14 +137,16 @@ RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
                 }
             },
             [&](const CondJmp& cj) { addUse(cj.cond); },
-            [&](const Label& lbl)  { label_idx[lbl.name] = i; },
-            // Mov copies src into dst (the variable's canonical VReg). The write
-            // keeps dst live too: a register freed before a later Mov into dst
-            // could be handed to another value the Mov would clobber.
+            // Mov copies src into dst (the variable's canonical VReg), ending
+            // dst's previous value. dst's live range still covers the Mov, so
+            // no other value holds its register there.
             [&](const Mov& mv)        {
                 addUse(mv.src);
-                addUse(mv.dst);
-                meta[mv.dst].writes.push_back(i);
+                auto& m = meta[mv.dst];
+                m.last_any_use = max(m.last_any_use, i);
+                m.accesses.push_back(i);
+                m.writes.push_back(i);
+                writes[i].push_back(mv.dst);
             },
             [&](const Copy& c)        { setDef(c.dst, c.type); addUse(c.src); },
             [&](const DerefLoadIdx& dl)  { setDef(dl.dst, dl.type); addUse(dl.base); addUse(dl.idx); },
@@ -156,6 +167,9 @@ RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
             [&](const BlockEnter&) {},
             [&](const BlockLeave&) {},
             [&](const Jmp&)        {},
+            [&](const SaveHome&)   {},
+            [&](const LoadHome&)   {},
+            [&](const ParamIn&)    {},
         }, instr);
     }
 
@@ -168,38 +182,102 @@ RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
         return next != it->second.end() && *next < to;
     };
 
-    // Collect loop regions: backward jumps define [loop_start_label_idx, jmp_idx].
-    vector<pair<int,int>> loop_regions;
-    for (int i = 0; i < (int)func.instrs.size(); i++) {
-        if (auto* j = get_if<Jmp>(&func.instrs[i])) {
-            auto it = label_idx.find(j->label);
-            if (it != label_idx.end() && it->second < i)
-                loop_regions.push_back({it->second, i});
+    // Liveness by backward data-flow over the blocks. A value's live range is
+    // one interval of instruction numbers: its definition to the last point it
+    // is live, whether read there or live across the end of a block.
+    int nb = func.blocks.size();
+    vector<int> blockStart(nb + 1);
+    for (int b = 0; b < nb; b++) blockStart[b + 1] = blockStart[b] + func.blocks[b].instrs.size();
+    VReg maxVReg = -1;
+    for (auto& [vreg, m] : meta) maxVReg = max(maxVReg, vreg);
+    int words = (maxVReg + 64) / 64;
+    using Bits = vector<uint64_t>;
+    auto has = [](const Bits& s, VReg v) { return (s[v / 64] >> (v % 64)) & 1; };
+    auto add = [](Bits& s, VReg v) { s[v / 64] |= uint64_t(1) << (v % 64); };
+    vector<Bits> use(nb, Bits(words)), def(nb, Bits(words)), liveIn(nb, Bits(words)), liveOut(nb, Bits(words));
+    for (int b = 0; b < nb; b++) {
+        for (int i = blockStart[b]; i < blockStart[b + 1]; i++) {
+            for (VReg v : reads[i]) if (!has(def[b], v)) add(use[b], v);
+            for (VReg v : writes[i]) add(def[b], v);
         }
     }
-
-    // A value defined before a loop and used inside it is re-read on the next
-    // iteration (even if the loop defines it again), so it must survive until the backward jump, not just its last
-    // textual use. Repeat until stable so nested loops extend to the outermost.
+    for (bool changed = true; changed; ) {
+        changed = false;
+        for (int b = nb - 1; b >= 0; b--) {
+            Bits out(words);
+            for (int sb : func.blocks[b].succs)
+                for (int w = 0; w < words; w++) out[w] |= liveIn[sb][w];
+            for (int w = 0; w < words; w++) {
+                uint64_t in = use[b][w] | (out[w] & ~def[b][w]);
+                if (in != liveIn[b][w] || out[w] != liveOut[b][w]) changed = true;
+                liveIn[b][w] = in;
+                liveOut[b][w] = out[w];
+            }
+        }
+    }
     for (auto& [vreg, m] : meta) {
         m.live_end = m.last_any_use;
         for (auto& [ci, pos] : m.call_uses) m.live_end = max(m.live_end, ci);
-        bool changed = true;
-        while (changed) {
-            changed = false;
-            for (auto& [ls, le] : loop_regions) {
-                if (m.first_def < ls && ls <= m.live_end && m.live_end < le) {
-                    m.live_end = le;
-                    changed = true;
-                }
+        for (int b = 0; b < nb; b++) {
+            if (has(liveOut[b], vreg) && blockStart[b + 1] > blockStart[b])
+                m.live_end = max(m.live_end, blockStart[b + 1] - 1);
+            if (has(liveIn[b], vreg) && blockStart[b] < (int)code.size()) {
+                m.live_end = max(m.live_end, blockStart[b]);
+                if (m.first_def > blockStart[b]) m.first_def = blockStart[b];
             }
         }
     }
 
-    // Static estimate of how often an instruction runs: x10 per enclosing loop.
-    vector<double> weight(func.instrs.size(), 1.0);
-    for (auto& [ls, le] : loop_regions)
-        for (int i = ls; i <= le; i++) weight[i] *= 10;
+    // Loops: a back edge goes to a block dominating its source; the loop is
+    // the blocks reaching the source without passing that header. Static
+    // estimate of how often an instruction runs: x10 per loop around it.
+    vector<vector<int>> preds(nb);
+    for (int b = 0; b < nb; b++)
+        for (int sb : func.blocks[b].succs) preds[sb].push_back(b);
+    vector<vector<char>> dom(nb, vector<char>(nb, 1));
+    vector<char> reached(nb, 0);
+    if (nb) {
+        vector<int> work = {0};
+        reached[0] = 1;
+        while (!work.empty()) {
+            int b = work.back(); work.pop_back();
+            for (int sb : func.blocks[b].succs) if (!reached[sb]) { reached[sb] = 1; work.push_back(sb); }
+        }
+        dom[0].assign(nb, 0);
+        dom[0][0] = 1;
+    }
+    for (bool changed = true; changed; ) {
+        changed = false;
+        for (int b = 1; b < nb; b++) {
+            if (!reached[b]) continue;
+            vector<char> d(nb, 1);
+            for (int p : preds[b])
+                if (reached[p])
+                    for (int k = 0; k < nb; k++) d[k] &= dom[p][k];
+            d[b] = 1;
+            if (d != dom[b]) { dom[b] = move(d); changed = true; }
+        }
+    }
+    map<int, vector<char>> loops;  // header → the blocks of its loop
+    for (int b = 0; b < nb; b++) {
+        if (!reached[b]) continue;
+        for (int h : func.blocks[b].succs) {
+            if (!dom[b][h]) continue;
+            auto& body = loops.try_emplace(h, vector<char>(nb, 0)).first->second;
+            body[h] = 1;
+            vector<int> work;
+            if (!body[b]) { body[b] = 1; work.push_back(b); }
+            while (!work.empty()) {
+                int x = work.back(); work.pop_back();
+                for (int p : preds[x]) if (reached[p] && !body[p]) { body[p] = 1; work.push_back(p); }
+            }
+        }
+    }
+    vector<double> weight(code.size(), 1.0);
+    for (auto& [h, body] : loops)
+        for (int b = 0; b < nb; b++)
+            if (body[b])
+                for (int i = blockStart[b]; i < blockStart[b + 1]; i++) weight[i] *= 10;
 
     // Step 2: Assign physical registers or stack slots.
     RegMap result;
@@ -552,12 +630,12 @@ RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
             }
         };
 
-        for (int i = 0; i < (int)func.instrs.size(); i++) {
+        for (int i = 0; i < (int)code.size(); i++) {
             auto it = varsByDefIdx.find(i);
             if (it != varsByDefIdx.end())
                 for (VReg vr : it->second)
                     allocInitVar(vr, meta[vr].type);
-            if (auto* bl = std::get_if<BlockLeave>(&func.instrs[i])) {
+            if (auto* bl = std::get_if<BlockLeave>(code[i])) {
                 for (VReg vr : bl->expiredVars) {
                     if (result.count(vr) && result[vr].isStack())
                         freePool[sizeOfType(result[vr].type)].push_back(result[vr].stackOffset);
@@ -597,11 +675,27 @@ RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
     // be a multiple of 16.
     int frameSize = alignUp(stack_bytes, 16);
 
-    vector<RegAllocResult::ParamCopy> paramCopies;
+    // The moves the placements need go into the code: parameters off their
+    // argument registers at entry, a homed value's store after each write and
+    // its reload after each call it lives across.
+    vector<VInstr> entry;
     for (auto& [argReg, vreg, ptype] : pendingParamCopies)
-        paramCopies.push_back({argReg, result[vreg], ptype});
+        entry.push_back(ParamIn{argReg, vreg, ptype});
     for (auto& [argReg, vreg, ptype] : homeParamCopies)
-        paramCopies.push_back({argReg, PhysLoc{NoReg, ptype, result[vreg].homeOffset}, ptype});
+        entry.push_back(ParamIn{argReg, vreg, ptype, true});
+    int n = 0;
+    for (size_t b = 0; b < func.blocks.size(); b++) {
+        vector<VInstr> instrs = b == 0 ? move(entry) : vector<VInstr>{};
+        for (auto& instr : func.blocks[b].instrs) {
+            instrs.push_back(move(instr));
+            if (auto it = storesAfter.find(n); it != storesAfter.end())
+                for (VReg v : it->second) instrs.push_back(SaveHome{v});
+            if (auto it = reloadsAfter.find(n); it != reloadsAfter.end())
+                for (VReg v : it->second) instrs.push_back(LoadHome{v});
+            n++;
+        }
+        func.blocks[b].instrs = move(instrs);
+    }
 
-    return {result, frameSize, usedCallee, paramCopies, frameBlockOffsets, storesAfter, reloadsAfter};
+    return {result, frameSize, usedCallee, frameBlockOffsets};
 } // LCOV_EXCL_BR_LINE

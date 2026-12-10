@@ -9,11 +9,15 @@
 #include <variant>
 #include <utility>
 #include <optional>
+#include <map>
 
 using std::string;
 using std::vector;
 
 using VReg = int;
+// A physical register, numbered by its target; only the emitter knows its name.
+using PhysReg = int;
+constexpr PhysReg NoReg = -1;
 
 // Data size / type of a virtual register value
 enum class VRegType {
@@ -103,11 +107,16 @@ struct CallSys  { long long num; vector<VReg> args; vector<VReg> dsts; vector<VR
 struct RetPln   { vector<VReg> rets; vector<VRegType> types; bool sysvRet = false; };
 struct BlockEnter {};
 struct BlockLeave { vector<VReg> expiredVars; };
-struct Label      { string name; };                              // name:
 struct Jmp        { string label; };                             // jmp label
 struct CondJmp    { string label; VReg cond; bool jumpIfZero; }; // testl+je/jne
 struct Mov        { VReg dst; VReg src; VRegType type; };        // dst = src (variable update)
 struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (defines dst)
+// Moves register allocation adds: a float value kept in a register across a
+// call between its register and its home slot, and a parameter off its
+// argument register at entry (to its home slot with toHome).
+struct SaveHome   { VReg v; };
+struct LoadHome   { VReg v; };
+struct ParamIn    { PhysReg src; VReg dst; VRegType type; bool toHome = false; };
 struct DerefLoadIdx  { VReg dst; VReg base; VReg idx; int scale; VRegType type; VRegType idx_type; };  // dst = base[idx*scale]
 struct DerefStoreIdx { VReg base; VReg idx; int scale; VReg src; VRegType type; VRegType idx_type; };  // base[idx*scale] = src
 struct CalcAddrIdx   { VReg dst; VReg base; VReg idx; int scale; VRegType idx_type; };                 // dst = base + idx*scale (no dereference)
@@ -121,8 +130,9 @@ using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, De
                              BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
-                             Label, Jmp, CondJmp, Mov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
-                             DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr>;
+                             Jmp, CondJmp, Mov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
+                             DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr,
+                             SaveHome, LoadHome, ParamIn>;
 
 // SysV argument placement, shared by the register allocator's argument hints
 // and the x86 emitter: each arg's index in its class's register sequence, or
@@ -205,12 +215,59 @@ struct StaticBlock {
     vector<string> data;  // initial element values, emitted in .data; empty for .bss
 };
 
+// A basic block: entered only at its start, left only at its end.
+struct VBlock {
+    string         label;   // empty: reached only by falling into it
+    vector<VInstr> instrs;
+    vector<int>    succs;   // indices into VFunc::blocks
+};
+
+inline bool endsBlock(const VInstr& i)
+{
+    return std::holds_alternative<Jmp>(i) || std::holds_alternative<CondJmp>(i) || std::holds_alternative<RetPln>(i);
+}
+
 struct VFunc {
     string         name;
-    vector<VInstr> instrs;
+    vector<VBlock> blocks;  // blocks[0] is the entry, which no jump targets
     vector<FrameBlock> frameBlocks;   // stack-frame storage of `$` variables, indexed by FrameAddr::block
     bool           isExport = false;  // true for export func
     vector<std::pair<VReg, VRegType>> params;  // (vreg, type) in arg order
+
+    // Appends an instruction, in a new block after a jump or a return.
+    void emit(VInstr instr)
+    {
+        if (blocks.empty() || (!blocks.back().instrs.empty() && endsBlock(blocks.back().instrs.back())))
+            blocks.push_back({});
+        blocks.back().instrs.push_back(std::move(instr));
+    }
+
+    // Starts the block a jump to `name` reaches.
+    void label(const string& name)
+    {
+        if (blocks.empty()) blocks.push_back({});
+        blocks.push_back({name});
+    }
+
+    // Sets each block's successors from its last instruction.
+    void linkBlocks()
+    {
+        std::map<string, int> at;
+        for (int b = 0; b < (int)blocks.size(); b++)
+            if (!blocks[b].label.empty()) at[blocks[b].label] = b;
+        for (int b = 0; b < (int)blocks.size(); b++) {
+            VBlock& blk = blocks[b];
+            blk.succs.clear();
+            const VInstr* last = blk.instrs.empty() ? nullptr : &blk.instrs.back();
+            if (auto* j = last ? std::get_if<Jmp>(last) : nullptr) {
+                blk.succs.push_back(at.at(j->label));
+                continue;
+            }
+            if (last && std::holds_alternative<RetPln>(*last)) continue;
+            if (auto* cj = last ? std::get_if<CondJmp>(last) : nullptr) blk.succs.push_back(at.at(cj->label));
+            if (b + 1 < (int)blocks.size()) blk.succs.push_back(b + 1);
+        }
+    }
 };
 
 struct VProg {

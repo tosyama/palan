@@ -7,6 +7,20 @@
 #include "PlnRegAlloc.h"
 #include "PlnX86Internal.h"
 
+static RegAllocResult allocate(VFunc& f, const PlnTarget& target)
+{
+    f.linkBlocks();
+    return allocateRegisters(f, target);
+}
+
+// The function's instructions in block order, the allocator's moves included.
+static vector<VInstr> code(const VFunc& f)
+{
+    vector<VInstr> all;
+    for (auto& b : f.blocks) all.insert(all.end(), b.instrs.begin(), b.instrs.end());
+    return all;
+}
+
 // Minimal target used across tests: 2 int-arg regs, 1 callee-saved reg.
 static const PlnTarget testPhys = {
     { X86Reg::RDI, X86Reg::RSI },  // intArgs
@@ -21,9 +35,9 @@ static const PlnTarget testPhys = {
 // int64 variable → 8-byte slot at -8(%rbp), frameSize 16
 TEST(regalloc, stack_int64) {
     VFunc func;
-    func.instrs.push_back(InitVar{0, VRegType::Int64, 0});
+    func.emit(InitVar{0, VRegType::Int64, 0});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).stackOffset, -8);
@@ -34,9 +48,9 @@ TEST(regalloc, stack_int64) {
 // int32 variable → 4-byte slot at -4(%rbp), frameSize 16
 TEST(regalloc, stack_int32) {
     VFunc func;
-    func.instrs.push_back(InitVar{0, VRegType::Int32, 0});
+    func.emit(InitVar{0, VRegType::Int32, 0});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).stackOffset, -4);
@@ -47,10 +61,10 @@ TEST(regalloc, stack_int32) {
 // int32 then int64 → int64 aligned to 8-byte boundary; padding between them
 TEST(regalloc, stack_mixed_alignment) {
     VFunc func;
-    func.instrs.push_back(InitVar{0, VRegType::Int32, 0});  // offset -4
-    func.instrs.push_back(InitVar{1, VRegType::Int64, 0});  // alignUp(4,8)=8, offset -16
+    func.emit(InitVar{0, VRegType::Int32, 0});  // offset -4
+    func.emit(InitVar{1, VRegType::Int64, 0});  // alignUp(4,8)=8, offset -16
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     EXPECT_EQ(r.regMap.at(0).stackOffset, -4);
     EXPECT_EQ(r.regMap.at(1).stackOffset, -16);
@@ -60,10 +74,10 @@ TEST(regalloc, stack_mixed_alignment) {
 // Two int64 variables → frameSize stays a multiple of 16
 TEST(regalloc, stack_frame_alignment) {
     VFunc func;
-    func.instrs.push_back(InitVar{0, VRegType::Int64, 0});  // offset -8
-    func.instrs.push_back(InitVar{1, VRegType::Int64, 0});  // offset -16
+    func.emit(InitVar{0, VRegType::Int64, 0});  // offset -8
+    func.emit(InitVar{1, VRegType::Int64, 0});  // offset -16
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     EXPECT_EQ(r.regMap.at(0).stackOffset, -8);
     EXPECT_EQ(r.regMap.at(1).stackOffset, -16);
@@ -75,10 +89,10 @@ TEST(regalloc, stack_frame_alignment) {
 // Value used only as arg to a single call → assigned to that arg register
 TEST(regalloc, arg_register) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Int64, 42});
-    func.instrs.push_back(CallC{"foo", {0}, {}, {}});
+    func.emit(MovImm{0, VRegType::Int64, 42});
+    func.emit(CallC{"foo", {0}, {}, {}});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
@@ -88,11 +102,11 @@ TEST(regalloc, arg_register) {
 // Value used as arg by two calls → needs callee-saved register
 TEST(regalloc, callee_saved_two_call_uses) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Ptr64, 0});  // r0 = label
-    func.instrs.push_back(CallC{"puts", {0}, {}, {}});            // first use
-    func.instrs.push_back(CallC{"puts", {0}, {}, {}});            // second use → callee-saved
+    func.emit(MovImm{0, VRegType::Ptr64, 0});  // r0 = label
+    func.emit(CallC{"puts", {0}, {}, {}});            // first use
+    func.emit(CallC{"puts", {0}, {}, {}});            // second use → callee-saved
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
@@ -103,9 +117,9 @@ TEST(regalloc, callee_saved_two_call_uses) {
 // Dead vreg (defined but never used) → not allocated; absent from RegMap
 TEST(regalloc, dead_vreg_not_allocated) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Int64, 42});  // never used
+    func.emit(MovImm{0, VRegType::Int64, 42});  // never used
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     EXPECT_EQ(r.regMap.count(0), 0u);
     EXPECT_EQ(r.frameSize, 0);
@@ -115,13 +129,13 @@ TEST(regalloc, dead_vreg_not_allocated) {
 TEST(regalloc, callee_saved_spill_to_stack) {
     // testPhys has only 1 callee-saved (%rbx); second vreg needing callee-saved spills.
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Ptr64, 0});   // r0 def at 0
-    func.instrs.push_back(MovImm{1, VRegType::Int32, 42});  // r1 def at 1
-    func.instrs.push_back(CallC{"foo", {}, {}, {}});                 // idx 2: intervening call
-    func.instrs.push_back(CallC{"bar", {0}, {}, {}});                // r0 used at 3 → callee-saved → %rbx
-    func.instrs.push_back(CallC{"baz", {1}, {}, {}});                // r1 used at 4 → spills (Int32 stack)
+    func.emit(MovImm{0, VRegType::Ptr64, 0});   // r0 def at 0
+    func.emit(MovImm{1, VRegType::Int32, 42});  // r1 def at 1
+    func.emit(CallC{"foo", {}, {}, {}});                 // idx 2: intervening call
+    func.emit(CallC{"bar", {0}, {}, {}});                // r0 used at 3 → callee-saved → %rbx
+    func.emit(CallC{"baz", {1}, {}, {}});                // r1 used at 4 → spills (Int32 stack)
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     // r0 (live first, same access count) keeps the only callee-saved register
     ASSERT_FALSE(r.regMap.at(0).isStack());
@@ -143,11 +157,11 @@ static const PlnTarget callerPhys = {
 // leaving nothing to save and restore.
 TEST(regalloc, temp_without_call_caller_saved) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Int64, 1});
-    func.instrs.push_back(Add{1, 0, 0, VRegType::Int64});
-    func.instrs.push_back(DerefStore{1, 0, 1, VRegType::Int64});
+    func.emit(MovImm{0, VRegType::Int64, 1});
+    func.emit(Add{1, 0, 0, VRegType::Int64});
+    func.emit(DerefStore{1, 0, 1, VRegType::Int64});
 
-    auto r = allocateRegisters(func, callerPhys);
+    auto r = allocate(func, callerPhys);
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
@@ -158,12 +172,12 @@ TEST(regalloc, temp_without_call_caller_saved) {
 TEST(regalloc, call_clobbered_value_callee_saved) {
     for (bool across : {false, true}) {
         VFunc func;
-        func.instrs.push_back(MovImm{0, VRegType::Ptr64, 0});
-        func.instrs.push_back(CallC{"f", {0}, {}, {}});
-        func.instrs.push_back(CallC{"g", {0}, {}, {}});
-        if (across) func.instrs.push_back(DerefLoad{1, 0, 0, VRegType::Int64});
+        func.emit(MovImm{0, VRegType::Ptr64, 0});
+        func.emit(CallC{"f", {0}, {}, {}});
+        func.emit(CallC{"g", {0}, {}, {}});
+        if (across) func.emit(DerefLoad{1, 0, 0, VRegType::Int64});
 
-        auto r = allocateRegisters(func, callerPhys);
+        auto r = allocate(func, callerPhys);
 
         EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX) << across;
     }
@@ -173,11 +187,11 @@ TEST(regalloc, call_clobbered_value_callee_saved) {
 TEST(regalloc, caller_saved_not_over_param) {
     VFunc func;
     func.params = {{0, VRegType::Int64}};
-    func.instrs.push_back(MovImm{1, VRegType::Int64, 1});
-    func.instrs.push_back(Add{2, 1, 1, VRegType::Int64});
-    func.instrs.push_back(DerefStore{0, 0, 2, VRegType::Int64});
+    func.emit(MovImm{1, VRegType::Int64, 1});
+    func.emit(Add{2, 1, 1, VRegType::Int64});
+    func.emit(DerefStore{0, 0, 2, VRegType::Int64});
 
-    auto r = allocateRegisters(func, callerPhys);
+    auto r = allocate(func, callerPhys);
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
@@ -187,14 +201,14 @@ TEST(regalloc, caller_saved_not_over_param) {
 // A callee-saved register frees when its value's live range ends.
 TEST(regalloc, callee_saved_shared_after_range_ends) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Ptr64, 0});
-    func.instrs.push_back(CallC{"foo", {}, {}, {}});
-    func.instrs.push_back(DerefLoad{1, 0, 0, VRegType::Int64});
-    func.instrs.push_back(MovImm{2, VRegType::Ptr64, 0});
-    func.instrs.push_back(CallC{"bar", {}, {}, {}});
-    func.instrs.push_back(DerefLoad{3, 2, 0, VRegType::Int64});
+    func.emit(MovImm{0, VRegType::Ptr64, 0});
+    func.emit(CallC{"foo", {}, {}, {}});
+    func.emit(DerefLoad{1, 0, 0, VRegType::Int64});
+    func.emit(MovImm{2, VRegType::Ptr64, 0});
+    func.emit(CallC{"bar", {}, {}, {}});
+    func.emit(DerefLoad{3, 2, 0, VRegType::Int64});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
     EXPECT_EQ(r.regMap.at(2).reg, X86Reg::RBX);
@@ -204,15 +218,15 @@ TEST(regalloc, callee_saved_shared_after_range_ends) {
 // When callee-saved registers run short, the value accessed more keeps one.
 TEST(regalloc, callee_saved_pressure_keeps_most_used) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Ptr64, 0});
-    func.instrs.push_back(MovImm{1, VRegType::Ptr64, 0});
-    func.instrs.push_back(CallC{"foo", {}, {}, {}});
-    func.instrs.push_back(DerefLoad{2, 1, 0, VRegType::Int64});
-    func.instrs.push_back(DerefLoad{3, 1, 8, VRegType::Int64});
-    func.instrs.push_back(DerefLoad{4, 0, 0, VRegType::Int64});
-    func.instrs.push_back(DerefStore{1, 0, 2, VRegType::Int64});
+    func.emit(MovImm{0, VRegType::Ptr64, 0});
+    func.emit(MovImm{1, VRegType::Ptr64, 0});
+    func.emit(CallC{"foo", {}, {}, {}});
+    func.emit(DerefLoad{2, 1, 0, VRegType::Int64});
+    func.emit(DerefLoad{3, 1, 8, VRegType::Int64});
+    func.emit(DerefLoad{4, 0, 0, VRegType::Int64});
+    func.emit(DerefStore{1, 0, 2, VRegType::Int64});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     EXPECT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RBX);
@@ -223,11 +237,11 @@ TEST(regalloc, convert_src_uses_callee_saved) {
     // r0 is used only as Convert source, not directly by a call.
     // It must be in a register (callee-saved) because it's needed by the Convert instruction.
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Int32,  10});              // r0 def at 0
-    func.instrs.push_back(Convert{1, 0, VRegType::Int32, VRegType::Int64}); // r1 = (int64)r0; r0.last_any_use=1
-    func.instrs.push_back(CallC{"foo", {1}, {}, {}});                             // r1 used by call
+    func.emit(MovImm{0, VRegType::Int32,  10});              // r0 def at 0
+    func.emit(Convert{1, 0, VRegType::Int32, VRegType::Int64}); // r1 = (int64)r0; r0.last_any_use=1
+    func.emit(CallC{"foo", {1}, {}, {}});                             // r1 used by call
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     // r0: no call_uses, last_any_use>=0, !isVar → allocCalleeSavedOrStack → %rbx
     ASSERT_FALSE(r.regMap.at(0).isStack());
@@ -245,10 +259,10 @@ TEST(regalloc, convert_src_uses_callee_saved) {
 // InitVar (isVar) always goes to stack regardless of call uses — callers load from stack
 TEST(regalloc, initvar_direct_call_use_always_stack) {
     VFunc func;
-    func.instrs.push_back(InitVar{0, VRegType::Int64, 10});
-    func.instrs.push_back(CallC{"foo", {0}, {}, {}});
+    func.emit(InitVar{0, VRegType::Int64, 10});
+    func.emit(CallC{"foo", {0}, {}, {}});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_TRUE(r.regMap.at(0).isStack());
     // Stack layout: 8-byte slot for r0 → frameSize = alignUp(8,16) = 16
@@ -258,11 +272,11 @@ TEST(regalloc, initvar_direct_call_use_always_stack) {
 // InitVar with intervening call → still on stack (isVar always stack-allocated)
 TEST(regalloc, initvar_with_intervening_call_always_stack) {
     VFunc func;
-    func.instrs.push_back(InitVar{0, VRegType::Int64, 10});  // r0 def at 0
-    func.instrs.push_back(CallC{"foo", {}, {}, {}});                  // idx 1: intervening
-    func.instrs.push_back(CallC{"bar", {0}, {}, {}});                 // r0 used at 2
+    func.emit(InitVar{0, VRegType::Int64, 10});  // r0 def at 0
+    func.emit(CallC{"foo", {}, {}, {}});                  // idx 1: intervening
+    func.emit(CallC{"bar", {0}, {}, {}});                 // r0 used at 2
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.frameSize, 16);
@@ -271,12 +285,12 @@ TEST(regalloc, initvar_with_intervening_call_always_stack) {
 // Add result used directly by call → gets arg register; Add operands go to stack
 TEST(regalloc, add_result_as_arg_register) {
     VFunc func;
-    func.instrs.push_back(InitVar{0, VRegType::Int64, 10});  // r0: stack (isVar, no call_use)
-    func.instrs.push_back(InitVar{1, VRegType::Int64, 20});  // r1: stack
-    func.instrs.push_back(Add{2, 0, 1, VRegType::Int64});    // r2 = r0+r1
-    func.instrs.push_back(CallC{"foo", {2}, {}, {}});                 // r2 → %rdi
+    func.emit(InitVar{0, VRegType::Int64, 10});  // r0: stack (isVar, no call_use)
+    func.emit(InitVar{1, VRegType::Int64, 20});  // r1: stack
+    func.emit(Add{2, 0, 1, VRegType::Int64});    // r2 = r0+r1
+    func.emit(CallC{"foo", {2}, {}, {}});                 // r2 → %rdi
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_TRUE(r.regMap.at(0).isStack());
     ASSERT_TRUE(r.regMap.at(1).isStack());
@@ -287,11 +301,11 @@ TEST(regalloc, add_result_as_arg_register) {
 // Convert result used directly by call → arg register; int32 source var → 4-byte stack slot
 TEST(regalloc, convert_result_as_arg_register) {
     VFunc func;
-    func.instrs.push_back(InitVar{0, VRegType::Int32, 10});              // r0: int32 stack var
-    func.instrs.push_back(Convert{1, 0, VRegType::Int32, VRegType::Int64}); // r1 = (int64)r0
-    func.instrs.push_back(CallC{"foo", {1}, {}, {}});                             // r1 → %rdi
+    func.emit(InitVar{0, VRegType::Int32, 10});              // r0: int32 stack var
+    func.emit(Convert{1, 0, VRegType::Int32, VRegType::Int64}); // r1 = (int64)r0
+    func.emit(CallC{"foo", {1}, {}, {}});                             // r1 → %rdi
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     // r0: isVar, no call_uses → stack; int32 → 4-byte slot
     ASSERT_TRUE(r.regMap.at(0).isStack());
@@ -308,15 +322,15 @@ TEST(regalloc, convert_result_as_arg_register) {
 TEST(regalloc, block_reuse_same_size) {
     VFunc func;
     // block 1: v0 (Int64) allocated, then freed
-    func.instrs.push_back(BlockEnter{});
-    func.instrs.push_back(InitVar{0, VRegType::Int64, 0});
-    func.instrs.push_back(BlockLeave{{0}});
+    func.emit(BlockEnter{});
+    func.emit(InitVar{0, VRegType::Int64, 0});
+    func.emit(BlockLeave{{0}});
     // block 2: v1 (Int64) should reuse v0's slot
-    func.instrs.push_back(BlockEnter{});
-    func.instrs.push_back(InitVar{1, VRegType::Int64, 0});
-    func.instrs.push_back(BlockLeave{{1}});
+    func.emit(BlockEnter{});
+    func.emit(InitVar{1, VRegType::Int64, 0});
+    func.emit(BlockLeave{{1}});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_TRUE(r.regMap.at(0).isStack());
     ASSERT_TRUE(r.regMap.at(1).isStack());
@@ -329,15 +343,15 @@ TEST(regalloc, block_reuse_same_size) {
 TEST(regalloc, block_reuse_size_mismatch) {
     VFunc func;
     // block 1: v0 (Int32)
-    func.instrs.push_back(BlockEnter{});
-    func.instrs.push_back(InitVar{0, VRegType::Int32, 0});
-    func.instrs.push_back(BlockLeave{{0}});
+    func.emit(BlockEnter{});
+    func.emit(InitVar{0, VRegType::Int32, 0});
+    func.emit(BlockLeave{{0}});
     // block 2: v1 (Int64) — different size, must not reuse v0's slot
-    func.instrs.push_back(BlockEnter{});
-    func.instrs.push_back(InitVar{1, VRegType::Int64, 0});
-    func.instrs.push_back(BlockLeave{{1}});
+    func.emit(BlockEnter{});
+    func.emit(InitVar{1, VRegType::Int64, 0});
+    func.emit(BlockLeave{{1}});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_TRUE(r.regMap.at(0).isStack());
     ASSERT_TRUE(r.regMap.at(1).isStack());
@@ -347,12 +361,12 @@ TEST(regalloc, block_reuse_size_mismatch) {
 // Value defined before a call and used after it → needs callee-saved register
 TEST(regalloc, callee_saved_across_call) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Ptr64,  0});  // r0: def at idx 0
-    func.instrs.push_back(CallC{"puts", {}, {}, {}});                // call at idx 1 (between def and use)
-    func.instrs.push_back(MovImm{1, VRegType::Int64, 42});  // r1: 42
-    func.instrs.push_back(CallC{"printf", {0, 1}, {}, {}});         // r0 used at idx 3
+    func.emit(MovImm{0, VRegType::Ptr64,  0});  // r0: def at idx 0
+    func.emit(CallC{"puts", {}, {}, {}});                // call at idx 1 (between def and use)
+    func.emit(MovImm{1, VRegType::Int64, 42});  // r1: 42
+    func.emit(CallC{"printf", {0, 1}, {}, {}});         // r0 used at idx 3
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
@@ -367,11 +381,11 @@ TEST(regalloc, callee_saved_across_call) {
 // register rather than living directly in the arg register it was passed in.
 TEST(regalloc, callee_saved_call_arg_reused_after_call) {
     VFunc func;
-    func.instrs.push_back(CallC{"calloc", {}, {0}, {VRegType::Ptr64}});  // r0: def at idx 0
-    func.instrs.push_back(CallC{"clock_gettime", {1, 0}, {}, {}});           // r0 used as arg at idx 1
-    func.instrs.push_back(DerefLoad{2, 0, 0, VRegType::Int64});      // r0 dereferenced at idx 2
+    func.emit(CallC{"calloc", {}, {0}, {VRegType::Ptr64}});  // r0: def at idx 0
+    func.emit(CallC{"clock_gettime", {1, 0}, {}, {}});           // r0 used as arg at idx 1
+    func.emit(DerefLoad{2, 0, 0, VRegType::Int64});      // r0 dereferenced at idx 2
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
@@ -381,13 +395,13 @@ TEST(regalloc, callee_saved_call_arg_reused_after_call) {
 // its def and the return could clobber %rax.
 TEST(regalloc, ret_value_in_rax_when_adjacent) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Int32, 1});
-    func.instrs.push_back(MovImm{1, VRegType::Int32, 2});
-    func.instrs.push_back(Add{2, 0, 1, VRegType::Int32});
-    func.instrs.push_back(BlockLeave{});
-    func.instrs.push_back(RetPln{{2}, {VRegType::Int32}});
+    func.emit(MovImm{0, VRegType::Int32, 1});
+    func.emit(MovImm{1, VRegType::Int32, 2});
+    func.emit(Add{2, 0, 1, VRegType::Int32});
+    func.emit(BlockLeave{});
+    func.emit(RetPln{{2}, {VRegType::Int32}});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(2).isStack());
     EXPECT_EQ(r.regMap.at(2).reg, X86Reg::RAX);
@@ -395,13 +409,13 @@ TEST(regalloc, ret_value_in_rax_when_adjacent) {
 
 TEST(regalloc, ret_value_across_call_not_in_rax) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Int32, 1});
-    func.instrs.push_back(MovImm{1, VRegType::Int32, 2});
-    func.instrs.push_back(Add{2, 0, 1, VRegType::Int32});
-    func.instrs.push_back(CallC{"puts", {}, {}, {}});
-    func.instrs.push_back(RetPln{{2}, {VRegType::Int32}});
+    func.emit(MovImm{0, VRegType::Int32, 1});
+    func.emit(MovImm{1, VRegType::Int32, 2});
+    func.emit(Add{2, 0, 1, VRegType::Int32});
+    func.emit(CallC{"puts", {}, {}, {}});
+    func.emit(RetPln{{2}, {VRegType::Int32}});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     EXPECT_TRUE(r.regMap.at(2).isStack() || r.regMap.at(2).reg != X86Reg::RAX);
 }
@@ -409,9 +423,9 @@ TEST(regalloc, ret_value_across_call_not_in_rax) {
 // flo64 variable → 8-byte slot at -8(%rbp)
 TEST(regalloc, stack_float64) {
     VFunc func;
-    func.instrs.push_back(InitVarF{0, VRegType::Float64, ".LF0"});
+    func.emit(InitVarF{0, VRegType::Float64, ".LF0"});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).stackOffset, -8);
@@ -422,9 +436,9 @@ TEST(regalloc, stack_float64) {
 // flo32 variable → 4-byte slot at -4(%rbp)
 TEST(regalloc, stack_float32) {
     VFunc func;
-    func.instrs.push_back(InitVarF{0, VRegType::Float32, ".LF0"});
+    func.emit(InitVarF{0, VRegType::Float32, ".LF0"});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).stackOffset, -4);
@@ -453,9 +467,9 @@ static const PlnTarget x86Phys = {
 // that arg must NOT be bound directly to it -- it falls back to callee-saved.
 TEST(regalloc, callsys_arg_register_table) {
     VFunc func;
-    func.instrs.push_back(CallSys{1, {0, 1, 2, 3, 4, 5}, {}, {}});
+    func.emit(CallSys{1, {0, 1, 2, 3, 4, 5}, {}, {}});
 
-    auto r = allocateRegisters(func, x86Phys);
+    auto r = allocate(func, x86Phys);
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
@@ -470,9 +484,9 @@ TEST(regalloc, callsys_arg_register_table) {
 // the argument register table is chosen per call-instruction kind, not fixed.
 TEST(regalloc, callc_arg_register_table_uses_rcx) {
     VFunc func;
-    func.instrs.push_back(CallC{"f", {0, 1, 2, 3, 4, 5}, {}, {}});
+    func.emit(CallC{"f", {0, 1, 2, 3, 4, 5}, {}, {}});
 
-    auto r = allocateRegisters(func, x86Phys);
+    auto r = allocate(func, x86Phys);
 
     EXPECT_EQ(r.regMap.at(3).reg, X86Reg::RCX);
 }
@@ -482,13 +496,13 @@ TEST(regalloc, callc_arg_register_table_uses_rcx) {
 TEST(regalloc, value_across_intervening_callsys) {
     for (bool sysArg : {false, true}) {
         VFunc func;
-        func.instrs.push_back(MovImm{0, VRegType::Int32, 5});
-        func.instrs.push_back(MovImm{1, VRegType::Int32, 6});
-        if (sysArg) func.instrs.push_back(CallSys{1, {1}, {}, {}});
-        else        func.instrs.push_back(CallSys{1, {}, {}, {}});
-        func.instrs.push_back(CallC{"f", {0}, {}, {}});
+        func.emit(MovImm{0, VRegType::Int32, 5});
+        func.emit(MovImm{1, VRegType::Int32, 6});
+        if (sysArg) func.emit(CallSys{1, {1}, {}, {}});
+        else        func.emit(CallSys{1, {}, {}, {}});
+        func.emit(CallC{"f", {0}, {}, {}});
 
-        auto r = allocateRegisters(func, x86Phys);
+        auto r = allocate(func, x86Phys);
 
         ASSERT_FALSE(r.regMap.at(0).isStack());
         EXPECT_EQ(r.regMap.at(0).reg == X86Reg::RDI, !sysArg) << sysArg;
@@ -501,26 +515,30 @@ TEST(regalloc, param_in_rdx_across_divmod) {
     static const VRegType I64 = VRegType::Int64;
     VFunc after;
     after.params = {{0, I64}, {1, I64}, {2, I64}};
-    after.instrs.push_back(Div{3, 0, 1, I64});
-    after.instrs.push_back(Add{4, 3, 2, I64});
-    after.instrs.push_back(RetPln{{4}, {I64}});
+    after.emit(Div{3, 0, 1, I64});
+    after.emit(Add{4, 3, 2, I64});
+    after.emit(RetPln{{4}, {I64}});
 
-    auto r = allocateRegisters(after, x86Phys);
+    auto r = allocate(after, x86Phys);
 
     EXPECT_NE(r.regMap.at(2).reg, X86Reg::RDX);
-    ASSERT_EQ(r.paramCopies.size(), 1u);
-    EXPECT_EQ(r.paramCopies[0].srcArgReg, X86Reg::RDX);
+    vector<VInstr> c = code(after);
+    auto* in = std::get_if<ParamIn>(&c[0]);
+    ASSERT_NE(in, nullptr);
+    EXPECT_EQ(in->src, X86Reg::RDX);
+    EXPECT_EQ(in->dst, 2);
+    EXPECT_TRUE(std::holds_alternative<Div>(c[1]));
 
     VFunc divisor;
     divisor.params = {{0, I64}, {1, I64}, {2, I64}};
-    divisor.instrs.push_back(Div{3, 0, 2, I64});
-    divisor.instrs.push_back(Add{4, 3, 1, I64});
-    divisor.instrs.push_back(RetPln{{4}, {I64}});
+    divisor.emit(Div{3, 0, 2, I64});
+    divisor.emit(Add{4, 3, 1, I64});
+    divisor.emit(RetPln{{4}, {I64}});
 
-    r = allocateRegisters(divisor, x86Phys);
+    r = allocate(divisor, x86Phys);
 
     EXPECT_EQ(r.regMap.at(2).reg, X86Reg::RDX);
-    EXPECT_TRUE(r.paramCopies.empty());
+    EXPECT_TRUE(std::holds_alternative<Div>(code(divisor)[0]));
 }
 
 // -------- Float values in XMM registers --------
@@ -534,11 +552,11 @@ static const VRegType F64 = VRegType::Float64;
 
 TEST(regalloc, float_without_call_in_register) {
     VFunc func;
-    func.instrs.push_back(InitVarF{0, F64, ".LF0"});
-    func.instrs.push_back(Add{1, 0, 0, F64});
-    func.instrs.push_back(RetPln{{1}, {F64}});
+    func.emit(InitVarF{0, F64, ".LF0"});
+    func.emit(Add{1, 0, 0, F64});
+    func.emit(RetPln{{1}, {F64}});
 
-    auto r = allocateRegisters(func, fltPhys);
+    auto r = allocate(func, fltPhys);
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::XMM10);
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM11);
@@ -550,32 +568,39 @@ TEST(regalloc, float_without_call_in_register) {
 // its two stack accesses.
 TEST(regalloc, float_read_once_after_call_on_stack) {
     VFunc func;
-    func.instrs.push_back(InitVarF{0, F64, ".LF0"});
-    func.instrs.push_back(Add{1, 0, 0, F64});
-    func.instrs.push_back(CallC{"f", {}, {}, {}});
-    func.instrs.push_back(RetPln{{1}, {F64}});
+    func.emit(InitVarF{0, F64, ".LF0"});
+    func.emit(Add{1, 0, 0, F64});
+    func.emit(CallC{"f", {}, {}, {}});
+    func.emit(RetPln{{1}, {F64}});
 
-    auto r = allocateRegisters(func, fltPhys);
+    auto r = allocate(func, fltPhys);
 
     EXPECT_TRUE(r.regMap.at(1).isStack());
 }
 
 TEST(regalloc, float_read_often_after_call_homed) {
     VFunc func;
-    func.instrs.push_back(InitVarF{0, F64, ".LF0"});
-    func.instrs.push_back(Add{1, 0, 0, F64});      // idx 1
-    func.instrs.push_back(CallC{"f", {}, {}, {}}); // idx 2
-    func.instrs.push_back(Add{2, 1, 1, F64});
-    func.instrs.push_back(Add{3, 2, 1, F64});
-    func.instrs.push_back(RetPln{{3}, {F64}});
+    func.emit(InitVarF{0, F64, ".LF0"});
+    func.emit(Add{1, 0, 0, F64});      // idx 1
+    func.emit(CallC{"f", {}, {}, {}}); // idx 2
+    func.emit(Add{2, 1, 1, F64});
+    func.emit(Add{3, 2, 1, F64});
+    func.emit(RetPln{{3}, {F64}});
 
-    auto r = allocateRegisters(func, fltPhys);
+    auto r = allocate(func, fltPhys);
 
     const PhysLoc& v1 = r.regMap.at(1);
     ASSERT_FALSE(v1.isStack());
     EXPECT_LT(v1.homeOffset, 0);
-    EXPECT_EQ(r.storesAfter.at(1), vector<VReg>{1});
-    EXPECT_EQ(r.reloadsAfter.at(2), vector<VReg>{1});
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(c.size(), 8u);
+    auto* save = std::get_if<SaveHome>(&c[2]);
+    ASSERT_NE(save, nullptr);
+    EXPECT_EQ(save->v, 1);
+    EXPECT_TRUE(std::holds_alternative<CallC>(c[3]));
+    auto* load = std::get_if<LoadHome>(&c[4]);
+    ASSERT_NE(load, nullptr);
+    EXPECT_EQ(load->v, 1);
 }
 
 // One read inside a loop with a call costs as much as reloading after the
@@ -583,16 +608,16 @@ TEST(regalloc, float_read_often_after_call_homed) {
 TEST(regalloc, float_loop_weighting) {
     for (bool twice : {false, true}) {
         VFunc func;
-        func.instrs.push_back(InitVarF{0, F64, ".LF0"});
-        func.instrs.push_back(Add{1, 0, 0, F64});
-        func.instrs.push_back(Label{"top"});
-        func.instrs.push_back(CallC{"f", {}, {}, {}});
-        if (twice) func.instrs.push_back(Add{2, 1, 1, F64});
-        else       func.instrs.push_back(Neg{2, 1, F64});
-        func.instrs.push_back(DerefStore{9, 0, 2, F64});
-        func.instrs.push_back(Jmp{"top"});
+        func.emit(InitVarF{0, F64, ".LF0"});
+        func.emit(Add{1, 0, 0, F64});
+        func.label("top");
+        func.emit(CallC{"f", {}, {}, {}});
+        if (twice) func.emit(Add{2, 1, 1, F64});
+        else       func.emit(Neg{2, 1, F64});
+        func.emit(DerefStore{9, 0, 2, F64});
+        func.emit(Jmp{"top"});
 
-        auto r = allocateRegisters(func, fltPhys);
+        auto r = allocate(func, fltPhys);
 
         EXPECT_EQ(r.regMap.at(1).isStack(), !twice) << twice;
     }
@@ -601,14 +626,14 @@ TEST(regalloc, float_loop_weighting) {
 TEST(regalloc, float_pressure_keeps_highest_gain) {
     static const PlnTarget onePhys = { {}, {}, X86Reg::RAX, {}, {}, {}, { X86Reg::XMM10 }, x86Clobbers };
     VFunc func;
-    func.instrs.push_back(InitVarF{0, F64, ".LF0"});
-    func.instrs.push_back(InitVarF{1, F64, ".LF1"});
-    func.instrs.push_back(Add{2, 1, 1, F64});
-    func.instrs.push_back(Add{3, 2, 1, F64});
-    func.instrs.push_back(Add{4, 3, 0, F64});
-    func.instrs.push_back(RetPln{{4}, {F64}});
+    func.emit(InitVarF{0, F64, ".LF0"});
+    func.emit(InitVarF{1, F64, ".LF1"});
+    func.emit(Add{2, 1, 1, F64});
+    func.emit(Add{3, 2, 1, F64});
+    func.emit(Add{4, 3, 0, F64});
+    func.emit(RetPln{{4}, {F64}});
 
-    auto r = allocateRegisters(func, onePhys);
+    auto r = allocate(func, onePhys);
 
     EXPECT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM10);
@@ -616,12 +641,12 @@ TEST(regalloc, float_pressure_keeps_highest_gain) {
 
 TEST(regalloc, float_address_taken_on_stack) {
     VFunc func;
-    func.instrs.push_back(InitVarF{0, F64, ".LF0"});
-    func.instrs.push_back(LeaLocal{1, 0});
-    func.instrs.push_back(Add{2, 0, 0, F64});
-    func.instrs.push_back(CallC{"f", {1, 2}, {}, {}});
+    func.emit(InitVarF{0, F64, ".LF0"});
+    func.emit(LeaLocal{1, 0});
+    func.emit(Add{2, 0, 0, F64});
+    func.emit(CallC{"f", {1, 2}, {}, {}});
 
-    auto r = allocateRegisters(func, fltPhys);
+    auto r = allocate(func, fltPhys);
 
     EXPECT_TRUE(r.regMap.at(0).isStack());
 }
@@ -631,20 +656,30 @@ TEST(regalloc, float_address_taken_on_stack) {
 TEST(regalloc, float_param_homed) {
     VFunc func;
     func.params = {{0, F64}};
-    func.instrs.push_back(CallC{"f", {}, {}, {}});
-    func.instrs.push_back(Add{1, 0, 0, F64});
-    func.instrs.push_back(Add{2, 1, 0, F64});
-    func.instrs.push_back(RetPln{{2}, {F64}});
+    func.emit(CallC{"f", {}, {}, {}});
+    func.emit(Add{1, 0, 0, F64});
+    func.emit(Add{2, 1, 0, F64});
+    func.emit(RetPln{{2}, {F64}});
 
-    auto r = allocateRegisters(func, fltPhys);
+    auto r = allocate(func, fltPhys);
 
     const PhysLoc& p = r.regMap.at(0);
     ASSERT_FALSE(p.isStack());
-    ASSERT_EQ(r.paramCopies.size(), 2u);
-    EXPECT_EQ(r.paramCopies[0].dst.reg, p.reg);
-    EXPECT_TRUE(r.paramCopies[1].dst.isStack());
-    EXPECT_EQ(r.paramCopies[1].dst.stackOffset, p.homeOffset);
-    EXPECT_EQ(r.reloadsAfter.at(0), vector<VReg>{0});
+    EXPECT_LT(p.homeOffset, 0);
+    vector<VInstr> c = code(func);
+    ASSERT_GE(c.size(), 4u);
+    auto* toReg = std::get_if<ParamIn>(&c[0]);
+    auto* toHome = std::get_if<ParamIn>(&c[1]);
+    ASSERT_NE(toReg, nullptr);
+    ASSERT_NE(toHome, nullptr);
+    EXPECT_EQ(toReg->dst, 0);
+    EXPECT_FALSE(toReg->toHome);
+    EXPECT_EQ(toHome->dst, 0);
+    EXPECT_TRUE(toHome->toHome);
+    EXPECT_TRUE(std::holds_alternative<CallC>(c[2]));
+    auto* load = std::get_if<LoadHome>(&c[3]);
+    ASSERT_NE(load, nullptr);
+    EXPECT_EQ(load->v, 0);
 }
 
 // Only signed integers take the less/greater codes; unsigned, pointers, and
@@ -665,15 +700,15 @@ TEST(x86, setcc_for_op_by_type) {
 // Blocks go below the callee-saved save area, so its shift can't misalign them.
 TEST(regalloc, frame_block_below_callee_saved) {
     VFunc func;
-    func.instrs.push_back(MovImm{0, VRegType::Ptr64, 0});
-    func.instrs.push_back(CallC{"puts", {0}, {}, {}});
-    func.instrs.push_back(CallC{"puts", {0}, {}, {}});
+    func.emit(MovImm{0, VRegType::Ptr64, 0});
+    func.emit(CallC{"puts", {0}, {}, {}});
+    func.emit(CallC{"puts", {0}, {}, {}});
     func.frameBlocks.push_back({4, 16});
     func.frameBlocks.push_back({3, 1});
-    func.instrs.push_back(FrameAddr{1, 0});
-    func.instrs.push_back(FrameAddr{2, 1});
+    func.emit(FrameAddr{1, 0});
+    func.emit(FrameAddr{2, 1});
 
-    auto r = allocateRegisters(func, testPhys);
+    auto r = allocate(func, testPhys);
 
     ASSERT_EQ(r.usedCalleeSaved.size(), 1u);
     EXPECT_EQ(r.frameBlockOffsets.at(0), -16);
@@ -681,3 +716,54 @@ TEST(regalloc, frame_block_below_callee_saved) {
     EXPECT_EQ(r.frameSize, 32);
 }
 
+
+// -------- Control-flow graph --------
+
+// A label starts a block, a jump or return ends one; a conditional jump also
+// falls through. The entry block is never a jump's target.
+TEST(cfg, blocks_and_successors) {
+    static const VRegType I64 = VRegType::Int64;
+    VFunc func;
+    func.label("top");
+    func.emit(MovImm{0, I64, 1});
+    func.emit(CondJmp{"else", 0, true});
+    func.emit(MovImm{1, I64, 2});
+    func.emit(Jmp{"end"});
+    func.label("else");
+    func.emit(MovImm{2, I64, 3});
+    func.label("end");
+    func.emit(CondJmp{"top", 0, false});
+    func.emit(RetPln{{}, {}});
+    func.linkBlocks();
+
+    ASSERT_EQ(func.blocks.size(), 6u);
+    EXPECT_TRUE(func.blocks[0].instrs.empty());
+    EXPECT_EQ(func.blocks[0].succs, vector<int>{1});
+    EXPECT_EQ(func.blocks[1].label, "top");
+    EXPECT_EQ(func.blocks[1].succs, (vector<int>{3, 2}));
+    EXPECT_EQ(func.blocks[2].succs, vector<int>{4});
+    EXPECT_EQ(func.blocks[3].label, "else");
+    EXPECT_EQ(func.blocks[3].succs, vector<int>{4});
+    EXPECT_EQ(func.blocks[4].label, "end");
+    EXPECT_EQ(func.blocks[4].succs, (vector<int>{1, 5}));
+    EXPECT_TRUE(func.blocks[5].succs.empty());
+}
+
+// A value read at the top of a loop lives around the back edge, so across the
+// call at the bottom: no caller-saved register holds it.
+TEST(regalloc, live_around_back_edge) {
+    static const VRegType I64 = VRegType::Int64;
+    VFunc func;
+    func.emit(MovImm{0, I64, 1});
+    func.label("top");
+    func.emit(Add{1, 0, 0, I64});
+    func.emit(CallC{"g", {1}, {}, {}});
+    func.emit(CallC{"h", {}, {}, {}});
+    func.emit(MovImm{2, I64, 0});
+    func.emit(CondJmp{"top", 2, false});
+    func.emit(RetPln{{}, {}});
+
+    auto r = allocate(func, callerPhys);
+
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
+}

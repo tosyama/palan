@@ -37,9 +37,9 @@ VReg PlnVCodeGen::findVar(const string& name, VFunc& func)
     const VarBinding& b = findBinding(name);
     if (b.label.empty()) return b.reg;
     VReg addr = allocVReg();
-    func.instrs.push_back(LeaLabel{addr, VRegType::Ptr64, b.label});
+    func.emit(LeaLabel{addr, VRegType::Ptr64, b.label});
     VReg dst = allocVReg();
-    func.instrs.push_back(DerefLoad{dst, addr, 0, b.type});
+    func.emit(DerefLoad{dst, addr, 0, b.type});
     return dst;
 }
 
@@ -94,8 +94,8 @@ void PlnVCodeGen::lowerAssignStmt(const AssignStmt& stmt, VFunc& func)
     const VarBinding& b = findBinding(stmt.name);
     if (!b.label.empty()) {
         VReg addr = allocVReg();
-        func.instrs.push_back(LeaLabel{addr, VRegType::Ptr64, b.label});
-        func.instrs.push_back(DerefStore{addr, 0, src, stmt.type});
+        func.emit(LeaLabel{addr, VRegType::Ptr64, b.label});
+        func.emit(DerefStore{addr, 0, src, stmt.type});
         return;
     }
     // Update the variable's canonical VReg in place with a Mov. This keeps the
@@ -103,7 +103,7 @@ void PlnVCodeGen::lowerAssignStmt(const AssignStmt& stmt, VFunc& func)
     // while-loop condition VInstrs that captured the VReg before the loop body
     // ran — always see the current value after each iteration.
     if (b.reg != src)
-        func.instrs.push_back(Mov{b.reg, src, stmt.type});
+        func.emit(Mov{b.reg, src, stmt.type});
 }
 
 void PlnVCodeGen::lowerVarDeclStmt(const VarDeclStmt& stmt, VFunc& func)
@@ -113,8 +113,8 @@ void PlnVCodeGen::lowerVarDeclStmt(const VarDeclStmt& stmt, VFunc& func)
             if (ve.init) {
                 VReg v = lowerExpr(*ve.init, func);
                 VReg addr = allocVReg();
-                func.instrs.push_back(LeaLabel{addr, VRegType::Ptr64, ve.label});
-                func.instrs.push_back(DerefStore{addr, 0, v, ve.type});
+                func.emit(LeaLabel{addr, VRegType::Ptr64, ve.label});
+                func.emit(DerefStore{addr, 0, v, ve.type});
             }
             bindStatic(ve.varName, ve.label, ve.type);
             continue;
@@ -125,32 +125,32 @@ void PlnVCodeGen::lowerVarDeclStmt(const VarDeclStmt& stmt, VFunc& func)
                 auto& e = static_cast<const FloLitExpr&>(*ve.init);
                 string label = addFloatLiteral(e.value, e.type);
                 r = allocVReg();
-                func.instrs.push_back(InitVarF{r, e.type, label});
+                func.emit(InitVarF{r, e.type, label});
                 if (!blockVarStack_.empty())
                     blockVarStack_.back().push_back(r);
             } else if (ve.init->kind == ExprKind::IntLit) {
                 auto& e = static_cast<const IntLitExpr&>(*ve.init);
                 r = allocVReg();
-                func.instrs.push_back(InitVar{r, e.type, intLitImm(e.value, e.type)});
+                func.emit(InitVar{r, e.type, intLitImm(e.value, e.type)});
                 if (!blockVarStack_.empty())
                     blockVarStack_.back().push_back(r);
             } else if (ve.init->kind == ExprKind::UintLit) {
                 auto& e = static_cast<const UintLitExpr&>(*ve.init);
                 r = allocVReg();
-                func.instrs.push_back(InitVar{r, e.type, intLitImm(e.value, e.type)});
+                func.emit(InitVar{r, e.type, intLitImm(e.value, e.type)});
                 if (!blockVarStack_.empty())
                     blockVarStack_.back().push_back(r);
             } else if (ve.init->kind == ExprKind::Id) {
                 // The source's VReg is its canonical storage, updated in place by
                 // later assignments; sharing it would alias the two variables.
                 r = allocVReg();
-                func.instrs.push_back(Copy{r, lowerExpr(*ve.init, func), ve.type});
+                func.emit(Copy{r, lowerExpr(*ve.init, func), ve.type});
             } else {
                 r = lowerExpr(*ve.init, func);
             }
         } else {
             r = allocVReg();
-            func.instrs.push_back(DeclVar{r, ve.type});
+            func.emit(DeclVar{r, ve.type});
             if (!blockVarStack_.empty())
                 blockVarStack_.back().push_back(r);
         }
@@ -160,7 +160,7 @@ void PlnVCodeGen::lowerVarDeclStmt(const VarDeclStmt& stmt, VFunc& func)
 
 void PlnVCodeGen::lowerBlockStmt(const BlockStmt& stmt, VFunc& func)
 {
-    func.instrs.push_back(BlockEnter{});
+    func.emit(BlockEnter{});
     enterVarScope();
     blockVarStack_.push_back({});
 
@@ -170,7 +170,7 @@ void PlnVCodeGen::lowerBlockStmt(const BlockStmt& stmt, VFunc& func)
     vector<VReg> expired = move(blockVarStack_.back());
     blockVarStack_.pop_back();
     leaveVarScope();
-    func.instrs.push_back(BlockLeave{move(expired)});
+    func.emit(BlockLeave{move(expired)});
 }
 
 void PlnVCodeGen::lowerBranchCond(const Expr& expr, VFunc& func, const string& falseLabel)
@@ -179,7 +179,7 @@ void PlnVCodeGen::lowerBranchCond(const Expr& expr, VFunc& func, const string& f
         auto& e = static_cast<const LogicalNotExpr&>(expr);
         VReg cond = lowerExpr(*e.operand, func);
         flushReleases(func);
-        func.instrs.push_back(CondJmp{falseLabel, cond, false});  // jne // LCOV_EXCL_BR_LINE
+        func.emit(CondJmp{falseLabel, cond, false});  // jne // LCOV_EXCL_BR_LINE
         return;
     }
     if (expr.kind == ExprKind::LogicalAnd) {
@@ -194,12 +194,12 @@ void PlnVCodeGen::lowerBranchCond(const Expr& expr, VFunc& func, const string& f
         string skipLabel = ".Llor" + to_string(idx) + "_skip";
         lowerBranchCondTrue(*e.left, func, skipLabel);   // left true → skip right check
         lowerBranchCond(*e.right, func, falseLabel);     // right false → jump to falseLabel
-        func.instrs.push_back(Label{skipLabel});
+        func.label(skipLabel);
         return;
     }
     VReg cond = lowerExpr(expr, func);
     flushReleases(func);
-    func.instrs.push_back(CondJmp{falseLabel, cond, true});  // je // LCOV_EXCL_BR_LINE
+    func.emit(CondJmp{falseLabel, cond, true});  // je // LCOV_EXCL_BR_LINE
 }
 
 void PlnVCodeGen::lowerBranchCondTrue(const Expr& expr, VFunc& func, const string& trueLabel)
@@ -208,7 +208,7 @@ void PlnVCodeGen::lowerBranchCondTrue(const Expr& expr, VFunc& func, const strin
         auto& e = static_cast<const LogicalNotExpr&>(expr);
         VReg cond = lowerExpr(*e.operand, func);
         flushReleases(func);
-        func.instrs.push_back(CondJmp{trueLabel, cond, true});   // je: !x true when x==0 // LCOV_EXCL_BR_LINE
+        func.emit(CondJmp{trueLabel, cond, true});   // je: !x true when x==0 // LCOV_EXCL_BR_LINE
         return;
     }
     if (expr.kind == ExprKind::LogicalOr) {
@@ -223,12 +223,12 @@ void PlnVCodeGen::lowerBranchCondTrue(const Expr& expr, VFunc& func, const strin
         string skipLabel = ".Land" + to_string(idx) + "_skip";
         lowerBranchCond(*e.left, func, skipLabel);       // left false → skip right check
         lowerBranchCondTrue(*e.right, func, trueLabel);  // right true → jump to trueLabel
-        func.instrs.push_back(Label{skipLabel});
+        func.label(skipLabel);
         return;
     }
     VReg cond = lowerExpr(expr, func);
     flushReleases(func);
-    func.instrs.push_back(CondJmp{trueLabel, cond, false});  // jne: jump when non-zero // LCOV_EXCL_BR_LINE
+    func.emit(CondJmp{trueLabel, cond, false});  // jne: jump when non-zero // LCOV_EXCL_BR_LINE
 }
 
 void PlnVCodeGen::lowerIfStmt(const IfStmt& stmt, VFunc& func)
@@ -240,15 +240,15 @@ void PlnVCodeGen::lowerIfStmt(const IfStmt& stmt, VFunc& func)
         string elseLabel = ".Lif" + to_string(idx) + "_else";
         lowerBranchCond(*stmt.cond, func, elseLabel);
         lowerStmt(*stmt.thenStmt, func);
-        func.instrs.push_back(Jmp{endLabel});
-        func.instrs.push_back(Label{elseLabel});
+        func.emit(Jmp{endLabel});
+        func.label(elseLabel);
         lowerStmt(*stmt.elseStmt, func);
     } else {
         lowerBranchCond(*stmt.cond, func, endLabel);
         lowerStmt(*stmt.thenStmt, func);
     }
 
-    func.instrs.push_back(Label{endLabel});
+    func.label(endLabel);
 }
 
 void PlnVCodeGen::lowerWhileStmt(const WhileStmt& stmt, VFunc& func)
@@ -258,24 +258,24 @@ void PlnVCodeGen::lowerWhileStmt(const WhileStmt& stmt, VFunc& func)
     string endLabel   = ".Lwhile" + to_string(idx) + "_end";
 
     loopStack_.push_back({startLabel, endLabel});
-    func.instrs.push_back(Label{startLabel});
+    func.label(startLabel);
     lowerBranchCond(*stmt.cond, func, endLabel);
     lowerStmt(*stmt.body, func);
-    func.instrs.push_back(Jmp{startLabel});
-    func.instrs.push_back(Label{endLabel});
+    func.emit(Jmp{startLabel});
+    func.label(endLabel);
     loopStack_.pop_back();
 } // LCOV_EXCL_BR_LINE
 
 void PlnVCodeGen::lowerBreakStmt(VFunc& func)
 {
     BOOST_ASSERT(!loopStack_.empty());
-    func.instrs.push_back(Jmp{loopStack_.back().end});
+    func.emit(Jmp{loopStack_.back().end});
 }
 
 void PlnVCodeGen::lowerContinueStmt(VFunc& func)
 {
     BOOST_ASSERT(!loopStack_.empty());
-    func.instrs.push_back(Jmp{loopStack_.back().start});
+    func.emit(Jmp{loopStack_.back().start});
 }
 
 void PlnVCodeGen::lowerStmt(const Stmt& stmt, VFunc& func)
@@ -325,7 +325,7 @@ void PlnVCodeGen::lowerStmtKeepingTemps(const Stmt& stmt, VFunc& func)
             VReg  src = lowerExpr(*s.value, func);
             VReg  ptr = s.ptrExpr ? lowerExpr(*s.ptrExpr, func) : findVar(s.varName, func);
             if (s.bitWidth) storeBitField(ptr, s, src, func);
-            else func.instrs.push_back(DerefStore{ptr, s.offset, src, s.type});
+            else func.emit(DerefStore{ptr, s.offset, src, s.type});
             break;
         }
         default:
@@ -361,9 +361,9 @@ VProg PlnVCodeGen::generate(const Module& module)
         // Pre-declare single named return variable
         auto zeroInit = [&](VReg r, VRegType t) {
             if (isFloat(t) || isX87(t))
-                vf.instrs.push_back(InitVarF{r, t, addFloatLiteral("0.0", t)});
+                vf.emit(InitVarF{r, t, addFloatLiteral("0.0", t)});
             else
-                vf.instrs.push_back(InitVar{r, t, 0});
+                vf.emit(InitVar{r, t, 0});
         };
         // A MEMORY-class struct's slot is the hidden parameter, already declared.
         bool retIsParam = std::any_of(pf.params.begin(), pf.params.end(),
@@ -382,8 +382,10 @@ VProg PlnVCodeGen::generate(const Module& module)
         currentPlnFunc_ = &pf;
         for (auto& s : pf.body)
             lowerStmt(*s, vf);
-        if (vf.instrs.empty() || !std::get_if<RetPln>(&vf.instrs.back()))
+        const VBlock* last = vf.blocks.empty() ? nullptr : &vf.blocks.back();
+        if (!last || last->instrs.empty() || !std::get_if<RetPln>(&last->instrs.back()))
             lowerBareReturn(vf);
+        vf.linkBlocks();
         currentPlnFunc_ = nullptr;
         leaveVarScope();
         prog.funcs.push_back(move(vf));

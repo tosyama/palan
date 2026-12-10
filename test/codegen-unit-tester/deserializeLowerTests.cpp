@@ -47,8 +47,9 @@ TEST(syscall_lower, value_context) {
     for (auto& f : prog.funcs) if (f.name == "main") mainFunc = &f;
     ASSERT_NE(mainFunc, nullptr);
     const CallSys* call = nullptr;
-    for (auto& instr : mainFunc->instrs)
-        if (auto* c = std::get_if<CallSys>(&instr)) call = c;
+    for (auto& b : mainFunc->blocks)
+        for (auto& instr : b.instrs)
+            if (auto* c = std::get_if<CallSys>(&instr)) call = c;
     ASSERT_NE(call, nullptr);
     EXPECT_EQ(call->num, 1);
     ASSERT_EQ(call->args.size(), 1u);
@@ -83,8 +84,9 @@ TEST(syscall_lower, stmt_context_discards_return) {
     for (auto& f : prog.funcs) if (f.name == "main") mainFunc = &f;
     ASSERT_NE(mainFunc, nullptr);
     const CallSys* call = nullptr;
-    for (auto& instr : mainFunc->instrs)
-        if (auto* c = std::get_if<CallSys>(&instr)) call = c;
+    for (auto& b : mainFunc->blocks)
+        for (auto& instr : b.instrs)
+            if (auto* c = std::get_if<CallSys>(&instr)) call = c;
     ASSERT_NE(call, nullptr);
     EXPECT_EQ(call->num, 1);
     EXPECT_EQ(call->dsts.size(), 0u);
@@ -113,10 +115,11 @@ TEST(syscall_lower, palan_call_unaffected) {
     for (auto& f : prog.funcs) if (f.name == "main") mainFunc = &f;
     ASSERT_NE(mainFunc, nullptr);
     bool foundCallPln = false, foundCallSys = false;
-    for (auto& instr : mainFunc->instrs) {
-        if (std::get_if<CallPln>(&instr)) foundCallPln = true;
-        if (std::get_if<CallSys>(&instr)) foundCallSys = true;
-    }
+    for (auto& b : mainFunc->blocks)
+        for (auto& instr : b.instrs) {
+            if (std::get_if<CallPln>(&instr)) foundCallPln = true;
+            if (std::get_if<CallSys>(&instr)) foundCallSys = true;
+        }
     EXPECT_TRUE(foundCallPln);
     EXPECT_FALSE(foundCallSys);
 }
