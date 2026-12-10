@@ -185,6 +185,8 @@ inline string sizedRegName(PhysReg reg, VRegType type) { return sizedRegName(x86
 //   reg    → "%rsi"      (sized register name)
 inline string srcOperand(const PhysLoc& loc)
 {
+    if (loc.isImm) return "$" + std::to_string(loc.imm);
+    if (!loc.memLabel.empty()) return loc.memLabel + "(%rip)";
     if (loc.isLoadedFrom()) {
         string addr = (loc.memOffset ? std::to_string(loc.memOffset) : "") + "(" + x86RegName(loc.memBase);
         if (loc.memIndex != NoReg)

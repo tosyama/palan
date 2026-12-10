@@ -444,6 +444,88 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     // Step 2: Assign physical registers or stack slots.
     RegMap result;
 
+    // A constant every reader takes as an operand in place takes no register:
+    // an integer is an immediate, a float is read at its label. With no live
+    // range to keep, readers anywhere take it.
+    {
+        // Each operand the instruction reads and whether it may be the
+        // constant in place: an immediate (imm) or a float in memory.
+        auto operands = [&](int i, bool imm, VRegType t) -> vector<pair<VReg, bool>> {
+            auto same = [&](VRegType type) { return type == t; };
+            auto bin = [&](VReg lhs, VReg rhs, VRegType type, bool lhsOk, bool rhsOk) -> vector<pair<VReg, bool>> {
+                return {{lhs, same(type) && lhsOk}, {rhs, same(type) && rhsOk}};
+            };
+            auto all = [](const vector<VReg>& vs, bool ok) {
+                vector<pair<VReg, bool>> r;
+                for (VReg v : vs) r.push_back({v, ok});
+                return r;
+            };
+            using Ops = vector<pair<VReg, bool>>;
+            return std::visit(overloaded{
+                [&](const Add& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                [&](const Sub& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                // imulb has no two-operand form; the emitter extends both operands.
+                [&](const Mul& a)    -> Ops { bool ok = !imm || intWidth(a.type) > 1; return bin(a.lhs, a.rhs, a.type, ok, ok); },
+                // An integer divisor is an operand no immediate may be; a narrow dividend is extended.
+                [&](const Div& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, !imm || intWidth(a.type) >= 4, !imm); },
+                [&](const Mod& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, !imm || intWidth(a.type) >= 4, !imm); },
+                [&](const BitAnd& a) -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                [&](const BitOr& a)  -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                [&](const BitXor& a) -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                [&](const Cmp& c)    -> Ops { return bin(c.lhs, c.rhs, c.type, true, true); },
+                [&](const Shift& h)  -> Ops { return bin(h.lhs, h.rhs, h.type, imm, imm); },
+                [&](const Neg& n)    -> Ops { return {{n.src, imm && same(n.type)}}; },
+                [&](const BitNot& n) -> Ops { return {{n.src, imm && same(n.type)}}; },
+                [&](const ShiftImm& n) -> Ops { return {{n.src, imm && same(n.type)}}; },
+                [&](const Convert& c) -> Ops { return {{c.src, !imm && c.from == t && !isX87(c.to)}}; },
+                [&](const Mov& m)    -> Ops { return {{m.src, same(m.type)}}; },
+                [&](const Copy& m)   -> Ops { return {{m.src, same(m.type)}}; },
+                [&](const DerefStore& d) -> Ops { return {{d.ptr, false}, {d.src, same(d.type)}}; },
+                [&](const DerefStoreIdx& d) -> Ops { return {{d.base, false}, {d.idx, false}, {d.src, same(d.type)}}; },
+                [&](const CallC& c)  -> Ops {
+                    Ops r = all(c.args, true);
+                    if (c.callee) r.push_back({*c.callee, false});
+                    return r;
+                },
+                [&](const CallPln& c) -> Ops { return all(c.args, true); },
+                [&](const CallSys& c) -> Ops { return all(c.args, imm); },
+                [&](const RetPln& r) -> Ops { return all(r.rets, true); },
+                [](const auto&)      -> Ops { return {}; },
+            }, *code[i]);
+        };
+        vector<vector<int>> readersOf(maxVReg + 1);
+        for (int i = 0; i < (int)code.size(); i++)
+            for (VReg v : reads[i])
+                if (readersOf[v].empty() || readersOf[v].back() != i) readersOf[v].push_back(i);
+        for (int i = 0; i < (int)code.size(); i++) {
+            PhysLoc loc{NoReg, VRegType::Int64};
+            VReg v;
+            if (auto* m = get_if<MovImm>(code[i])) {
+                // On 64 bits an immediate is a sign-extended 32 bits.
+                if (intWidth(m->type) == 8 && (m->value < INT32_MIN || m->value > INT32_MAX)) continue;
+                v = m->dst;
+                loc.type = m->type;
+                loc.isImm = true;
+                loc.imm = m->value;
+            } else if (auto* f = get_if<InitVarF>(code[i])) {
+                if (isX87(f->type)) continue;
+                v = f->dst;
+                loc.type = f->type;
+                loc.memLabel = f->label;
+            } else continue;
+            const VRegMeta& m = meta[v];
+            if (m.addrTaken || m.writes != vector<int>{i} || readersOf[v].empty()) continue;
+            bool ok = true;
+            for (int r : readersOf[v]) {
+                bool seen = false;
+                for (auto& [o, accepts] : operands(r, loc.isImm, loc.type))
+                    if (o == v) { seen = true; ok = ok && accepts; }
+                ok = ok && seen;
+            }
+            if (ok) result[v] = loc;
+        }
+    }
+
     int stack_bytes = 0;  // bytes consumed below %rbp so far
 
     static auto sizeOfType = [](VRegType type) -> int {
@@ -871,7 +953,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
                     allocInitVar(vr, meta[vr].type);
             if (auto* bl = std::get_if<BlockLeave>(code[i])) {
                 for (VReg vr : bl->expiredVars) {
-                    if (result.count(vr) && result[vr].isStack())
+                    if (result.count(vr) && result[vr].isStack() && !result[vr].inPlace())
                         freePool[sizeOfType(result[vr].type)].push_back(result[vr].stackOffset);
                 }
             }
@@ -885,7 +967,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     if (k > 0) {
         int save_area = k * 8;
         for (auto& [vreg, loc] : result) {
-            if (loc.isStack() && !loc.isLoadedFrom() && loc.stackOffset < 0)
+            if (loc.isStack() && !loc.inPlace() && loc.stackOffset < 0)
                 loc.stackOffset -= save_area;
             if (loc.homeOffset < 0)
                 loc.homeOffset -= save_area;

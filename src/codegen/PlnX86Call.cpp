@@ -31,8 +31,11 @@ static RegMove makeIntArgMove(const PhysLoc& src_loc, const string& dstBase)
 {
     VRegType t = src_loc.type;
     bool narrow = isNarrowInt(t);
+    // A narrow immediate is extended already: its value is what 32 bits hold.
+    string mov = !narrow ? movInstrForType(t)
+               : src_loc.isImm ? "movl" : extendMnemonic(isSignedInt(t), intWidth(t), 4);
     return RegMove{ // LCOV_EXCL_BR_LINE
-        narrow ? extendMnemonic(isSignedInt(t), intWidth(t), 4) : string(movInstrForType(t)), t,
+        mov, t,
         srcOperand(src_loc), src_loc.isStack() ? "" : x86RegName(src_loc.reg),
         dstBase, sizedRegName(dstBase, narrow ? VRegType::Int32 : t)
     };
@@ -42,13 +45,17 @@ static void emitIntStackArg(ostream& out, const PhysLoc& src_loc, int offset)
 {
     VRegType t = src_loc.type;
     string src = srcOperand(src_loc);
+    if (isNarrowInt(t) && src_loc.isImm) {
+        out << "\tmovl " << src << ", " << offset << "(%rsp)\n";
+        return;
+    }
     if (isNarrowInt(t)) {
         out << "\t" << extendMnemonic(isSignedInt(t), intWidth(t), 4) << " " << src << ", %r10d\n";
         out << "\tmovl %r10d, " << offset << "(%rsp)\n";
         return;
     }
     const char* mov = movInstrForType(t);
-    if (src_loc.isStack()) {
+    if (src_loc.isStack() && !src_loc.isImm) {
         string scratch = sizedRegName("%r10", t);
         out << "\t" << mov << " " << src << ", " << scratch << "\n";
         src = scratch;

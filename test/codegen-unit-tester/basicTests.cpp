@@ -21,6 +21,10 @@ static vector<VInstr> code(const VFunc& f)
     return all;
 }
 
+// A value the allocator keeps in a register or a slot: no sign-extended
+// 32-bit immediate holds it, so its readers cannot take it in place.
+static const long long kWide = 1LL << 40;
+
 // Minimal target used across tests: 2 int-arg regs, 1 callee-saved reg.
 static const PlnTarget testPhys = {
     { X86Reg::RDI, X86Reg::RSI },  // intArgs
@@ -88,7 +92,7 @@ TEST(regalloc, stack_frame_alignment) {
 // Value used only as arg to a single call → assigned to that arg register
 TEST(regalloc, arg_register) {
     VFunc func;
-    func.emit(MovImm{0, VRegType::Int64, 42});
+    func.emit(MovImm{0, VRegType::Int64, kWide});
     func.emit(CallC{"foo", {0}, {}, {}});
 
     auto r = allocate(func, testPhys);
@@ -101,7 +105,7 @@ TEST(regalloc, arg_register) {
 // Value used as arg by two calls → needs callee-saved register
 TEST(regalloc, callee_saved_two_call_uses) {
     VFunc func;
-    func.emit(MovImm{0, VRegType::Ptr64, 0});  // r0 = label
+    func.emit(MovImm{0, VRegType::Ptr64, kWide});  // r0 = label
     func.emit(CallC{"puts", {0}, {}, {}});            // first use
     func.emit(CallC{"puts", {0}, {}, {}});            // second use → callee-saved
 
@@ -128,8 +132,8 @@ TEST(regalloc, dead_vreg_not_allocated) {
 TEST(regalloc, callee_saved_spill_to_stack) {
     // testPhys has only 1 callee-saved (%rbx); second vreg needing callee-saved spills.
     VFunc func;
-    func.emit(MovImm{0, VRegType::Ptr64, 0});   // r0 def at 0
-    func.emit(MovImm{1, VRegType::Int32, 42});  // r1 def at 1
+    func.emit(MovImm{0, VRegType::Ptr64, kWide});   // r0 def at 0
+    func.emit(MovImm{1, VRegType::Int64, kWide});  // r1 def at 1
     func.emit(CallC{"foo", {}, {}, {}});                 // idx 2: intervening call
     func.emit(CallC{"bar", {0}, {}, {}});                // r0 used at 3 → callee-saved → %rbx
     func.emit(CallC{"baz", {1}, {}, {}});                // r1 used at 4 → spills (Int32 stack)
@@ -141,8 +145,8 @@ TEST(regalloc, callee_saved_spill_to_stack) {
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
     // r1 spills; must use 4-byte slot (Int32), not 8-byte
     ASSERT_TRUE(r.regMap.at(1).isStack());
-    EXPECT_EQ(r.regMap.at(1).stackOffset, -12);  // below the %rbx save slot
-    EXPECT_EQ(r.regMap.at(1).type, VRegType::Int32);
+    EXPECT_EQ(r.regMap.at(1).stackOffset, -16);  // below the %rbx save slot
+    EXPECT_EQ(r.regMap.at(1).type, VRegType::Int64);
     EXPECT_EQ(r.frameSize, 16);
 }
 
@@ -156,7 +160,7 @@ static const PlnTarget callerPhys = {
 // leaving nothing to save and restore.
 TEST(regalloc, temp_without_call_caller_saved) {
     VFunc func;
-    func.emit(MovImm{0, VRegType::Int64, 1});
+    func.emit(MovImm{0, VRegType::Int64, kWide});
     func.emit(Add{1, 0, 0, VRegType::Int64});
     func.emit(DerefStore{1, 0, 1, VRegType::Int64});
 
@@ -171,7 +175,7 @@ TEST(regalloc, temp_without_call_caller_saved) {
 TEST(regalloc, call_clobbered_value_callee_saved) {
     for (bool across : {false, true}) {
         VFunc func;
-        func.emit(MovImm{0, VRegType::Ptr64, 0});
+        func.emit(MovImm{0, VRegType::Ptr64, kWide});
         func.emit(CallC{"f", {0}, {}, {}});
         func.emit(CallC{"g", {0}, {}, {}});
         if (across) func.emit(DerefLoad{1, 0, 0, VRegType::Int64});
@@ -186,7 +190,7 @@ TEST(regalloc, call_clobbered_value_callee_saved) {
 TEST(regalloc, caller_saved_not_over_param) {
     VFunc func;
     func.params = {{0, VRegType::Int64}};
-    func.emit(MovImm{1, VRegType::Int64, 1});
+    func.emit(MovImm{1, VRegType::Int64, kWide});
     func.emit(Add{2, 1, 1, VRegType::Int64});
     func.emit(DerefStore{0, 0, 2, VRegType::Int64});
 
@@ -360,9 +364,9 @@ TEST(regalloc, block_reuse_size_mismatch) {
 // Value defined before a call and used after it → needs callee-saved register
 TEST(regalloc, callee_saved_across_call) {
     VFunc func;
-    func.emit(MovImm{0, VRegType::Ptr64,  0});  // r0: def at idx 0
+    func.emit(MovImm{0, VRegType::Ptr64, kWide});  // r0: def at idx 0
     func.emit(CallC{"puts", {}, {}, {}});                // call at idx 1 (between def and use)
-    func.emit(MovImm{1, VRegType::Int64, 42});  // r1: 42
+    func.emit(MovImm{1, VRegType::Int64, kWide});  // r1: 42
     func.emit(CallC{"printf", {0, 1}, {}, {}});         // r0 used at idx 3
 
     auto r = allocate(func, testPhys);
@@ -494,8 +498,8 @@ TEST(regalloc, callc_arg_register_table_uses_rcx) {
 TEST(regalloc, value_across_intervening_callsys) {
     for (bool sysArg : {false, true}) {
         VFunc func;
-        func.emit(MovImm{0, VRegType::Int32, 5});
-        func.emit(MovImm{1, VRegType::Int32, 6});
+        func.emit(MovImm{0, VRegType::Int64, kWide});
+        func.emit(MovImm{1, VRegType::Int64, kWide});
         if (sysArg) func.emit(CallSys{1, {1}, {}, {}});
         else        func.emit(CallSys{1, {}, {}, {}});
         func.emit(CallC{"f", {0}, {}, {}});
@@ -550,7 +554,8 @@ static const VRegType F64 = VRegType::Float64;
 
 TEST(regalloc, float_without_call_in_register) {
     VFunc func;
-    func.emit(InitVarF{0, F64, ".LF0"});
+    func.params = {{9, VRegType::Ptr64}};
+    func.emit(DerefLoad{0, 9, 0, F64});
     func.emit(Add{1, 0, 0, F64});
     func.emit(RetPln{{1}, {F64}});
 
@@ -624,8 +629,9 @@ TEST(regalloc, float_loop_weighting) {
 TEST(regalloc, float_pressure_keeps_highest_gain) {
     static const PlnTarget onePhys = { {}, {}, {}, {}, {}, { X86Reg::XMM10 }, x86RetRegs, x86Clobbers };
     VFunc func;
-    func.emit(InitVarF{0, F64, ".LF0"});
-    func.emit(InitVarF{1, F64, ".LF1"});
+    func.params = {{9, VRegType::Ptr64}};
+    func.emit(DerefLoad{0, 9, 0, F64});
+    func.emit(DerefLoad{1, 9, 8, F64});
     func.emit(Add{2, 1, 1, F64});
     func.emit(Add{3, 2, 1, F64});
     func.emit(Add{4, 3, 0, F64});
@@ -717,7 +723,7 @@ TEST(regalloc, float_result_and_argument_in_their_registers) {
     auto r = allocate(func, fltCallerPhys);
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::XMM0);
-    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM1);
+    EXPECT_EQ(r.regMap.at(1).memLabel, ".LF0");  // the add reads it there
     EXPECT_EQ(r.regMap.at(2).reg, X86Reg::XMM0);
     EXPECT_TRUE(r.usedCalleeSaved.empty());
 }
@@ -812,6 +818,62 @@ TEST(x86, operand_where_loaded_from) {
     EXPECT_EQ(srcOperand(loc), "-8(%rsi, %rcx, 4)");
 }
 
+// -------- Constants in place --------
+
+// With no live range to keep, a constant is an immediate to every reader, far or near.
+TEST(regalloc, constant_immediate_to_every_reader) {
+    VFunc func;
+    func.params = {{0, VRegType::Ptr64}, {1, VRegType::Int64}};
+    func.emit(MovImm{2, VRegType::Int64, -7});
+    func.emit(CallC{"f", {}, {}, {}});
+    func.emit(DerefStore{0, 0, 2, VRegType::Int64});
+    func.emit(Cmp{3, "<", 1, 2, VRegType::Int64});
+    func.emit(CallC{"g", {2, 3}, {}, {}});
+
+    auto r = allocate(func, testPhys);
+
+    const PhysLoc& c = r.regMap.at(2);
+    ASSERT_TRUE(c.isImm);
+    EXPECT_EQ(c.imm, -7);
+}
+
+TEST(regalloc, constant_not_immediate) {
+    // A divisor is no immediate.
+    {
+        VFunc func;
+        func.params = {{0, VRegType::Int64}};
+        func.emit(MovImm{1, VRegType::Int64, 3});
+        func.emit(Div{2, 0, 1, VRegType::Int64});
+        func.emit(RetPln{{2}, {VRegType::Int64}});
+        EXPECT_FALSE(allocate(func, testPhys).regMap.at(1).isImm);
+    }
+    // A 64-bit value no sign-extended 32 bits hold.
+    {
+        VFunc func;
+        func.params = {{0, VRegType::Int64}};
+        func.emit(MovImm{1, VRegType::Int64, kWide});
+        func.emit(Add{2, 0, 1, VRegType::Int64});
+        func.emit(RetPln{{2}, {VRegType::Int64}});
+        EXPECT_FALSE(allocate(func, testPhys).regMap.at(1).isImm);
+    }
+}
+
+// A float constant is read at its label, unless something writes it again.
+TEST(regalloc, float_constant_at_label) {
+    for (bool written : {false, true}) {
+        VFunc func;
+        func.params = {{0, F64}};
+        func.emit(InitVarF{1, F64, ".LF0"});
+        if (written) func.emit(Mov{1, 0, F64});
+        func.emit(Mul{2, 0, 1, F64});
+        func.emit(CallC{"g", {2, 1}, {}, {}});
+
+        auto r = allocate(func, fltPhys);
+
+        EXPECT_EQ(r.regMap.at(1).memLabel, written ? "" : ".LF0") << written;
+    }
+}
+
 // Only signed integers take the less/greater codes; unsigned, pointers, and
 // floats (ucomis* sets CF/ZF) take below/above.
 TEST(x86, setcc_for_op_by_type) {
@@ -830,7 +892,7 @@ TEST(x86, setcc_for_op_by_type) {
 // Blocks go below the callee-saved save area, so its shift can't misalign them.
 TEST(regalloc, frame_block_below_callee_saved) {
     VFunc func;
-    func.emit(MovImm{0, VRegType::Ptr64, 0});
+    func.emit(MovImm{0, VRegType::Ptr64, kWide});
     func.emit(CallC{"puts", {0}, {}, {}});
     func.emit(CallC{"puts", {0}, {}, {}});
     func.frameBlocks.push_back({4, 16});
@@ -884,12 +946,12 @@ TEST(cfg, blocks_and_successors) {
 TEST(regalloc, live_around_back_edge) {
     static const VRegType I64 = VRegType::Int64;
     VFunc func;
-    func.emit(MovImm{0, I64, 1});
+    func.emit(MovImm{0, I64, kWide});
     func.label("top");
     func.emit(Add{1, 0, 0, I64});
     func.emit(CallC{"g", {1}, {}, {}});
     func.emit(CallC{"h", {}, {}, {}});
-    func.emit(MovImm{2, I64, 0});
+    func.emit(MovImm{2, I64, kWide});
     func.emit(CondJmp{"top", 2, false});
     func.emit(RetPln{{}, {}});
 

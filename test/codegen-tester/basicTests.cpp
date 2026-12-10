@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <fstream>
+#include <regex>
 #include <sstream>
 #include "../test-base/testBase.h"
 #include "../../src/codegen/PlnVProg.h"
@@ -221,11 +222,13 @@ TEST(codegen, callpln_retpln_regalloc) {
     RegAllocResult ra = allocateRegisters(f, testPhysRegs);
     const RegMap& rm  = ra.regMap;
 
-    // v0 and v1 should be assigned to arg registers (rdi, rsi)
+    // The constants are passed as immediates.
     ASSERT_TRUE(rm.count(0));
-    EXPECT_EQ(rm.at(0).reg, X86Reg::RDI);
+    EXPECT_TRUE(rm.at(0).isImm);
+    EXPECT_EQ(rm.at(0).imm, 1);
     ASSERT_TRUE(rm.count(1));
-    EXPECT_EQ(rm.at(1).reg, X86Reg::RSI);
+    EXPECT_TRUE(rm.at(1).isImm);
+    EXPECT_EQ(rm.at(1).imm, 2);
 
     // v2 is defined by CallPln and used by RetPln — must be allocated
     ASSERT_TRUE(rm.count(2));
@@ -297,7 +300,8 @@ TEST(codegen, named_ret_double_assign) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("test:"),        string::npos);
     ASSERT_NE(asm_text.find("call test"),    string::npos);
-    ASSERT_EQ(countOccurrences(asm_text, "movl %edi, -4(%rbp)"), 2u);
+    static const regex store("movl %e[a-z]+, -4\\(%rbp\\)");
+    ASSERT_EQ(distance(sregex_iterator(asm_text.begin(), asm_text.end(), store), sregex_iterator()), 2);
     ASSERT_NE(asm_text.find("movl -4(%rbp), %eax"), string::npos);
     ASSERT_NE(asm_text.find("ret"),          string::npos);
 }

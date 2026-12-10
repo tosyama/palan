@@ -324,6 +324,10 @@ Design:
    is where it was loaded from, and the instruction reads it there. Its pointer (and a 64-bit
    index scaled by 1, 2, 4 or 8) lives up to that instruction; one going to the stack takes the
    value there with it. A stack slot is an operand in place as well.
+ - Register allocation: a constant whose every reader takes it as an operand in place takes no
+   register: an integer is an immediate (on 64 bits, one a sign-extended 32 bits holds), a float
+   in an expression is read from its label. Neither has a live range, so a reader anywhere,
+   in a loop or far away, reads it there.
  - palan-sa: a struct literal used only for the call or expression it is in is built in the frame,
    not on the heap.
 

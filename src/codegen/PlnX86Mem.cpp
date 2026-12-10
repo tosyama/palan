@@ -55,7 +55,7 @@ static string loadIdxR11(ostream& out, VRegType idx_type, const PhysLoc& loc)
 void PlnX86CodeGen::emitInstrDerefLoadIdx(const DerefLoadIdx& dl, const RegMap& rm)
 {
     if (!rm.count(dl.dst) || !rm.count(dl.base) || !rm.count(dl.idx)) return;
-    if (rm.at(dl.dst).isLoadedFrom()) return;  // its reader loads it
+    if (rm.at(dl.dst).inPlace()) return;  // its reader loads it
     const PhysLoc& base_loc = rm.at(dl.base);
     const PhysLoc& idx_loc  = rm.at(dl.idx);
     const PhysLoc& dst_loc  = rm.at(dl.dst);
@@ -102,12 +102,12 @@ void PlnX86CodeGen::emitInstrDerefStoreIdx(const DerefStoreIdx& ds, const RegMap
     string idx_reg = loadIdxR11(out, ds.idx_type, idx_loc);
 
     string addr = indexedAddr(out, base_reg, idx_reg, ds.scale);
-    if (!src_loc.isStack()) {
-        out << "\t" << mov << " " << sizedRegName(src_loc.reg, ds.type)
-            << ", " << addr << "\n";
+    if (!src_loc.isStack() || src_loc.isImm) {
+        string src = src_loc.isImm ? srcOperand(src_loc) : sizedRegName(src_loc.reg, ds.type);
+        out << "\t" << mov << " " << src << ", " << addr << "\n";
     } else {
         string scratch = movedViaXmm(ds.type) ? "%xmm8" : sizedRegName("%rax", ds.type);
-        out << "\t" << mov << " " << src_loc.stackOffset << "(%rbp), " << scratch << "\n";
+        out << "\t" << mov << " " << srcOperand(src_loc) << ", " << scratch << "\n";
         out << "\t" << mov << " " << scratch << ", " << addr << "\n";
     }
 }
@@ -143,7 +143,7 @@ void PlnX86CodeGen::emitInstrCalcAddrIdx(const CalcAddrIdx& ca, const RegMap& rm
 void PlnX86CodeGen::emitInstrDerefLoad(const DerefLoad& dl, const RegMap& rm)
 {
     if (!rm.count(dl.dst) || !rm.count(dl.ptr)) return;
-    if (rm.at(dl.dst).isLoadedFrom()) return;  // its reader loads it
+    if (rm.at(dl.dst).inPlace()) return;  // its reader loads it
     const PhysLoc& ptr_loc = rm.at(dl.ptr);
     const PhysLoc& dst_loc = rm.at(dl.dst);
     const char* mov = movInstrForType(dl.type);
@@ -244,12 +244,12 @@ void PlnX86CodeGen::emitInstrDerefStore(const DerefStore& ds, const RegMap& rm)
 
     string addr = (ds.offset ? std::to_string(ds.offset) : "") + "(" + ptr_reg + ")";
 
-    if (!src_loc.isStack()) {
-        out << "\t" << mov << " " << sizedRegName(src_loc.reg, ds.type)
-            << ", " << addr << "\n";
+    if (!src_loc.isStack() || src_loc.isImm) {
+        string src = src_loc.isImm ? srcOperand(src_loc) : sizedRegName(src_loc.reg, ds.type);
+        out << "\t" << mov << " " << src << ", " << addr << "\n";
     } else {
         string scratch = movedViaXmm(ds.type) ? "%xmm8" : sizedRegName("%rax", ds.type);
-        out << "\t" << mov << " " << src_loc.stackOffset << "(%rbp), " << scratch << "\n";
+        out << "\t" << mov << " " << srcOperand(src_loc) << ", " << scratch << "\n";
         out << "\t" << mov << " " << scratch << ", " << addr << "\n";
     }
 }

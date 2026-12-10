@@ -28,9 +28,14 @@ struct PhysLoc {
     PhysReg  memIndex = NoReg;
     int      memScale = 1;
     int      memOffset = 0;
-    // In memory: a stack slot, or where it was loaded from.
+    // A constant every reader takes in place: an integer immediate, or a float at its label.
+    bool      isImm = false;
+    long long imm = 0;
+    string    memLabel;
+    // Not in a register: a stack slot, or where its readers take it in place.
     bool isStack() const { return reg == NoReg; }
     bool isLoadedFrom() const { return memBase != NoReg; }
+    bool inPlace() const { return isImm || isLoadedFrom() || !memLabel.empty(); }
 };
 
 using RegMap = map<VReg, PhysLoc>;

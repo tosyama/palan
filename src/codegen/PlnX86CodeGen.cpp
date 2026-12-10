@@ -182,6 +182,7 @@ void PlnX86CodeGen::emitInstrLoadGotAddr(const LoadGotAddr& i, const RegMap& rm)
 void PlnX86CodeGen::emitInstrMovImm(const MovImm& i, const RegMap& rm)
 {
     const PhysLoc& loc = rm.at(i.dst);
+    if (loc.inPlace()) return;  // its readers take the immediate
     string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.reg, i.type);
     emitMovImm(dst, loc.isStack(), i.type, i.value);
 }
@@ -196,6 +197,7 @@ void PlnX86CodeGen::emitInstrInitVar(const InitVar& i, const RegMap& rm)
 void PlnX86CodeGen::emitInstrInitVarF(const InitVarF& i, const RegMap& rm)
 {
     const PhysLoc& loc = rm.at(i.dst);
+    if (loc.inPlace()) return;  // its readers read the label
     const char* mov = movInstrForType(i.type);
     if (loc.isStack()) {
         out << "\t" << mov << " " << i.label << "(%rip), %xmm8\n";
@@ -232,7 +234,7 @@ void PlnX86CodeGen::emitInstrMov(const Mov& mv, const RegMap& rm)
     if (!dst_loc.isStack()) {
         string dst_reg = sizedRegName(dst_loc.reg, mv.type);
         out << "\t" << movInstrForType(mv.type) << " " << s << ", " << dst_reg << "\n";
-    } else if (!src_loc.isStack()) {
+    } else if (!src_loc.isStack() || src_loc.isImm) {
         out << "\t" << movInstrForType(mv.type) << " " << s << ", " << d << "\n";
     } else {
         // Both on stack: route through scratch register.
