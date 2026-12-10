@@ -14,9 +14,12 @@
 
 using namespace std;
 
+// Generates the assembly and, when that succeeds, assembles it.
 static string run_codegen(const string& sa_file, const string& asm_out)
 {
-    return execTestCommand("palan-codegen " + sa_file + " -o " + asm_out);
+    string err = execTestCommand("palan-codegen " + sa_file + " -o " + asm_out);
+    if (!err.empty()) return err;
+    return execTestCommand("as " + asm_out + " -o " + asm_out + ".o");
 }
 
 static string readFile(const string& path)
@@ -1285,8 +1288,6 @@ TEST(codegen, struct_ret_sse) {
     ASSERT_NE(asm_text.find("call get_flo"),  string::npos);
     ASSERT_NE(asm_text.find("movsd %xmm0,"),  string::npos);
     ASSERT_EQ(asm_text.find("%rdx"),          string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/070_struct_ret_sse.o"), "");
 }
 
 TEST(codegen, struct_ret_mixed) {
@@ -1306,8 +1307,6 @@ TEST(codegen, struct_ret_mixed) {
     ASSERT_NE(asm_text.find(", 8(%r"),         string::npos);
     ASSERT_EQ(asm_text.find("%xmm1,"),         string::npos);
     ASSERT_EQ(asm_text.find("%xmm1\n"),        string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/071_struct_ret_mixed.o"), "");
 }
 
 TEST(codegen, struct_ret_flo64) {
@@ -1327,8 +1326,6 @@ TEST(codegen, struct_ret_flo64) {
     size_t pack = asm_text.find("unpcklps");
     ASSERT_NE(pack, string::npos);
     ASSERT_EQ(asm_text.find("unpcklps", pack + 1), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/079_struct_ret_flo64.o"), "");
 }
 
 // Another module links to an exported global's slot, never to a private one.
@@ -1341,7 +1338,6 @@ TEST(codegen, export_global) {
     ASSERT_NE(asm_text.find("\t.globl _080_export_global.n\n_080_export_global.n:"), string::npos);
     ASSERT_NE(asm_text.find("\t.globl _080_export_global.a\n_080_export_global.a:"), string::npos);
     ASSERT_EQ(asm_text.find(".globl _080_export_global.m"), string::npos);
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/080_export_global.o"), "");
 }
 
 TEST(codegen, struct_ret_memory) {
@@ -1359,8 +1355,6 @@ TEST(codegen, struct_ret_memory) {
     ASSERT_NE(asm_text.find("call get_big"),    string::npos);
     ASSERT_EQ(asm_text.find("%xmm"),            string::npos);
     ASSERT_NE(asm_text.find("call get_big\n\tleave\n"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/072_struct_ret_memory.o"), "");
 }
 
 TEST(codegen, struct_ret_int_tail_widths) {
@@ -1380,8 +1374,6 @@ TEST(codegen, struct_ret_int_tail_widths) {
     ASSERT_NE(asm_text.find("movw %ax,"),      string::npos);
     ASSERT_NE(asm_text.find("call get_tinyc"), string::npos);
     ASSERT_NE(asm_text.find("movl %eax,"),     string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/073_struct_ret_int_tail_widths.o"), "");
 }
 
 TEST(codegen, func_ref) {
@@ -1397,8 +1389,6 @@ TEST(codegen, func_ref) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("leaq cmp(%rip)"), string::npos);
     ASSERT_NE(asm_text.find("call qsort"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/074_func_ref.o"), "");
 }
 
 TEST(codegen, func_ref_c) {
@@ -1414,8 +1404,6 @@ TEST(codegen, func_ref_c) {
     ASSERT_EQ(countOccurrences(asm_text, "\tmovq puts@GOTPCREL(%rip), "), 6u);
     ASSERT_NE(asm_text.find("\tmovq puts@GOTPCREL(%rip), %rax\n\tmovq %rax, -"), string::npos);  // spilled
     ASSERT_EQ(asm_text.find("leaq puts"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/084_func_ref_c.o"), "");
 }
 
 TEST(codegen, syscall) {
@@ -1446,8 +1434,6 @@ TEST(codegen, syscall) {
     ASSERT_NE(asm_text.find("movl $231, %eax\n\tsyscall\n"), string::npos);
     ASSERT_EQ(countOccurrences(asm_text, "\tsyscall\n"),    4u);
     ASSERT_EQ(countOccurrences(asm_text, "\tcall "),        1u);  // get_pid_wrap
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/075_syscall.o"), "");
 }
 
 TEST(codegen, entry) {
@@ -1523,8 +1509,6 @@ TEST(codegen, uint64_float_convert) {
     ASSERT_NE(asm_text.find("cvttss2siq"), string::npos);
     ASSERT_NE(asm_text.find("movabsq $-9223372036854775808"), string::npos);
     ASSERT_NE(asm_text.find("xorq"),       string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/076_uint64_float_convert.o"), "");
 }
 
 TEST(codegen, frame_alloc)
@@ -1542,8 +1526,6 @@ TEST(codegen, frame_alloc)
     ASSERT_NE(asm_text.find("leaq -48(%rbp)"), string::npos);
     ASSERT_NE(asm_text.find("leaq -24(%rbp)"), string::npos);  // below the top level's callee-saved slot
     ASSERT_NE(asm_text.find("call memset"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/077_frame_alloc.o"), "");
 }
 
 TEST(codegen, global_var)
@@ -1564,8 +1546,6 @@ TEST(codegen, global_var)
     ASSERT_NE(asm_text.find("leaq _078_global.n(%rip)"), string::npos);
     ASSERT_NE(asm_text.find("leaq _078_global.p(%rip)"), string::npos);
     ASSERT_NE(asm_text.find("leaq optind(%rip)"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/078_global.o"), "");
 }
 
 TEST(codegen, bit_field)
@@ -1585,8 +1565,6 @@ TEST(codegen, bit_field)
     ASSERT_NE(asm_text.find("orq"),      string::npos);
     ASSERT_NE(asm_text.find("sarq $59"), string::npos);
     ASSERT_NE(asm_text.find("shrq $61"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/081_bit_field.o"), "");
 }
 
 // A flo80 stays in memory: the x87 unit loads and stores it around each
@@ -1608,7 +1586,6 @@ TEST(codegen, flo80)
     ASSERT_NE(asm_text.find("\tfstpl -16(%rsp)\n"), string::npos);
     // The returned value is taken off the x87 stack.
     ASSERT_NE(asm_text.find("flo80\n\taddq $32, %rsp\n\tfstpt "), string::npos);
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/082_flo80.o"), "");
 }
 
 TEST(codegen, static_data)
@@ -1627,5 +1604,4 @@ TEST(codegen, static_data)
     ASSERT_NE(asm_text.find(".f.data:\n\t.double 1.5\n"), string::npos);
     ASSERT_NE(asm_text.find(".g.data:\n\t.tfloat 1.25\n\t.zero 6\n\t.tfloat 2\n\t.zero 6\n"), string::npos);
     ASSERT_NE(asm_text.find(".z.data:\n\t.zero 8\n"), string::npos);
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/083_static_data.o"), "");
 }
