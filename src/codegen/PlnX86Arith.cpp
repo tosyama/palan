@@ -201,15 +201,27 @@ void PlnX86CodeGen::emitInstrShiftImm(const ShiftImm& s, const RegMap& rm)
                 s.dst, s.src, s.type, rm);
 }
 
-// %xmm8/%xmm9 are the emitter's scratch, never assigned to a VReg.
+// %xmm8/%xmm9 are the emitter's scratch, never assigned to a VReg. Only the
+// low 64 bits are the result, so lanes above them may hold anything.
 void PlnX86CodeGen::emitInstrPackF32x2(const PackF32x2& p, const RegMap& rm)
 {
     if (!rm.count(p.dst)) return;  // dead
-    out << "\tmovss " << srcOperand(rm.at(p.lo)) << ", %xmm8\n";
-    out << "\tmovss " << srcOperand(rm.at(p.hi)) << ", %xmm9\n";
-    out << "\tunpcklps %xmm9, %xmm8\n";
     const PhysLoc& dst = rm.at(p.dst);
-    out << "\tmovsd %xmm8, " << (dst.isStack() ? srcOperand(dst) : x86RegName(dst.reg)) << "\n";
+    const PhysLoc& lo = rm.at(p.lo);
+    const PhysLoc& hi = rm.at(p.hi);
+    // unpcklps reads a 16-byte aligned memory operand: hi comes in a register.
+    string hiReg = hi.isStack() ? "%xmm9" : x86RegName(hi.reg);
+    if (hi.isStack())
+        out << "\tmovss " << srcOperand(hi) << ", %xmm9\n";
+    if (!dst.isStack() && (hi.isStack() || hi.reg != dst.reg)) {
+        if (lo.isStack() || lo.reg != dst.reg)
+            out << "\tmovss " << srcOperand(lo) << ", " << x86RegName(dst.reg) << "\n";
+        out << "\tunpcklps " << hiReg << ", " << x86RegName(dst.reg) << "\n";
+        return;
+    }
+    out << "\tmovss " << srcOperand(lo) << ", %xmm8\n";
+    out << "\tunpcklps " << hiReg << ", %xmm8\n";
+    out << "\tmovsd %xmm8, " << srcOperand(dst) << "\n";
 }
 
 void PlnX86CodeGen::emitInstrCmp(const Cmp& cm, const RegMap& rm)

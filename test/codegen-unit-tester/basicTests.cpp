@@ -875,6 +875,21 @@ TEST(regalloc, float_constant_at_label) {
     }
 }
 
+// Two flo32 are packed in the low one's register where it dies there.
+TEST(regalloc, pack_shares_low_register) {
+    VFunc func;
+    func.params = {{0, VRegType::Ptr64}};
+    func.emit(DerefLoad{1, 0, 0, VRegType::Float32});
+    func.emit(DerefLoad{2, 0, 4, VRegType::Float32});
+    func.emit(Add{3, 1, 2, VRegType::Float32});
+    func.emit(PackF32x2{4, 3, 2});
+    func.emit(RetPln{{4}, {F64}});
+
+    auto r = allocate(func, fltCallerPhys);
+
+    EXPECT_EQ(r.regMap.at(4).reg, r.regMap.at(3).reg);
+}
+
 // -------- Stores forwarded within a frame block --------
 
 static const VRegType F32 = VRegType::Float32;

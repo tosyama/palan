@@ -304,6 +304,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             [](const BitNot& n)   -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
             [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
             [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
+            [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
             [](const auto&)       -> pair<VReg, vector<VReg>> { return {-1, {}}; },
         }, *code[i]);
     };

@@ -1326,6 +1326,8 @@ TEST(codegen, struct_ret_flo64) {
     size_t pack = asm_text.find("unpcklps");
     ASSERT_NE(pack, string::npos);
     ASSERT_EQ(asm_text.find("unpcklps", pack + 1), string::npos);
+    // Packed in the result's own register, not through the scratch ones.
+    ASSERT_TRUE(regex_search(asm_text, regex("unpcklps %xmm[0-7], %xmm[0-7]\n")));
 }
 
 // Another module links to an exported global's slot, never to a private one.
