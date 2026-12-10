@@ -56,7 +56,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrCallC(const CallC& i, const RegMap& rm);
     void emitInstrCallPln(const CallPln& i, const RegMap& rm);
     void emitInstrCallSys(const CallSys& i, const RegMap& rm);
-    void emitInstrRetPln(const RetPln& i, const RegMap& rm, const vector<string>& usedCalleeSaved);
+    void emitInstrRetPln(const RetPln& i, const RegMap& rm, const vector<PhysReg>& usedCalleeSaved);
     void emitInstrCondJmp(const CondJmp& i, const RegMap& rm);
     void emitInstrMov(const Mov& i, const RegMap& rm);
     void emitInstrDerefLoadIdx(const DerefLoadIdx& dl, const RegMap& rm);
@@ -69,7 +69,6 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrFrameAddr (const FrameAddr&  fa, const RegMap& rm, const vector<int>& blockOffsets);
 
 public:
-    static const PhysRegs x86PhysRegs;
 
     explicit PlnX86CodeGen(std::ostream& out) : out(out) {}
 

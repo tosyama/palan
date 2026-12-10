@@ -14,7 +14,7 @@ using namespace std;
 template<class... Ts> struct overloaded : Ts... { using Ts::operator()...; };
 template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
 
-RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
+RegAllocResult allocateRegisters(const VFunc& func, const PlnTarget& target)
 {
     // Step 1: Collect VReg metadata.
     struct VRegMeta {
@@ -26,7 +26,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         vector<int> writes;              // instructions writing it (defs and Mov into it)
         vector<int> accesses;            // every operand occurrence, writes included
         int      last_any_use = -1;      // last use by non-call-argument instructions
-        vector<pair<int,string>> call_uses; // (call_instr_idx, desired arg register)
+        vector<pair<int,PhysReg>> call_uses; // (call_instr_idx, desired arg register)
         bool     isRetValue   = false;   // true if used by RetPln
         int      live_end     = -1;      // last instruction the value must survive to
     };
@@ -34,12 +34,12 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     for (auto& [vreg, type] : func.params)
         meta[vreg].type = type;
 
-    map<string, vector<int>> clobberedAt;  // register → instructions overwriting it, in order
+    map<PhysReg, vector<int>> clobberedAt;  // register → instructions overwriting it, in order
     map<string, int> label_idx;  // label name → instruction index (for loop detection)
 
     for (int i = 0; i < (int)func.instrs.size(); i++) {
         auto& instr = func.instrs[i];
-        for (auto& reg : phys.clobbers(instr)) clobberedAt[reg].push_back(i);
+        for (auto& reg : target.clobbers(instr)) clobberedAt[reg].push_back(i);
 
         auto setDef = [&](VReg dst, VRegType type) {
             auto& m = meta[dst];
@@ -59,23 +59,23 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             addUse(rhs);
         };
         // argRegs is the integer/pointer arg register table for this call kind
-        // (CallC/CallPln use phys.intArgs, CallSys uses phys.syscallArgs -- they
-        // differ at slot 4: %rcx vs %r10). A slot that lands on an x86-emitter
-        // scratch register (phys.scratch) cannot be bound directly either, since
+        // (CallC/CallPln use target.intArgs, CallSys uses target.syscallArgs -- on x86
+        // they differ at slot 4: %rcx vs %r10). A slot that lands on an emitter
+        // scratch register (target.scratch) cannot be bound directly either, since
         // other instructions between this def and the call may clobber it --
         // it falls through to addUse, same as an out-of-table slot.
-        auto addCallArgs = [&](const vector<VReg>& args, const vector<string>& argRegs,
+        auto addCallArgs = [&](const vector<VReg>& args, const vector<PhysReg>& argRegs,
                                const vector<StructArgSpan>& spans) {
             vector<VRegType> types;
             for (auto vr : args)
                 types.push_back(meta.count(vr) ? meta[vr].type : VRegType::Int64);
-            vector<int> slots = placeCallArgs(types, spans, (int)argRegs.size(), (int)phys.floatArgs.size());
+            vector<int> slots = placeCallArgs(types, spans, (int)argRegs.size(), (int)target.floatArgs.size());
             for (size_t k = 0; k < args.size(); k++) {
                 VReg vr = args[k];
                 // Float args go to XMM registers, not intArgs. Track only liveness.
                 bool in_table = !isFloat(types[k]) && slots[k] >= 0;
-                bool is_scratch = in_table && find(phys.scratch.begin(), phys.scratch.end(),
-                                                     argRegs[slots[k]]) != phys.scratch.end();
+                bool is_scratch = in_table && find(target.scratch.begin(), target.scratch.end(),
+                                                     argRegs[slots[k]]) != target.scratch.end();
                 if (in_table && !is_scratch)
                     meta[vr].call_uses.push_back({i, argRegs[slots[k]]});
                 else
@@ -107,17 +107,17 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             [&](const Convert& c)  { setDef(c.dst, c.to); addUse(c.src); },
             [&](const CallC& c) {
                 if (c.callee) addUse(*c.callee);
-                addCallArgs(c.args, phys.intArgs, c.structArgs);
+                addCallArgs(c.args, target.intArgs, c.structArgs);
                 for (int k = 0; k < (int)c.dsts.size(); k++)
                     setDef(c.dsts[k], c.retTypes[k]);
             },
             [&](const CallPln& c) {
-                addCallArgs(c.args, phys.intArgs, {});
+                addCallArgs(c.args, target.intArgs, {});
                 for (int k = 0; k < (int)c.dsts.size(); k++)
                     setDef(c.dsts[k], c.retTypes[k]);
             },
             [&](const CallSys& c) {
-                addCallArgs(c.args, phys.syscallArgs, {});
+                addCallArgs(c.args, target.syscallArgs, {});
                 for (int k = 0; k < (int)c.dsts.size(); k++)
                     setDef(c.dsts[k], c.retTypes[k]);
             },
@@ -161,7 +161,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
 
     // Whether an instruction strictly between `from` and `to` overwrites the register:
     // the one at `to` reads its operands before it writes.
-    auto clobbered = [&](const string& reg, int from, int to) {
+    auto clobbered = [&](PhysReg reg, int from, int to) {
         auto it = clobberedAt.find(reg);
         if (it == clobberedAt.end()) return false;
         auto next = upper_bound(it->second.begin(), it->second.end(), from);
@@ -228,7 +228,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     auto allocStackSlot = [&](VReg vreg, VRegType type) {
         int size    = sizeOfType(type);
         stack_bytes = alignUp(stack_bytes, size) + size;
-        result[vreg] = PhysLoc{"", type, -stack_bytes}; // LCOV_EXCL_BR_LINE
+        result[vreg] = PhysLoc{NoReg, type, -stack_bytes}; // LCOV_EXCL_BR_LINE
         slotEnds[size][-stack_bytes] = meta[vreg].live_end;
     };
 
@@ -237,7 +237,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     auto allocTempStackSlot = [&](VReg vreg, VRegType type, int def_idx) {
         for (auto& [offset, max_end] : slotEnds[sizeOfType(type)]) {
             if (max_end < def_idx) {
-                result[vreg] = PhysLoc{"", type, offset}; // LCOV_EXCL_BR_LINE
+                result[vreg] = PhysLoc{NoReg, type, offset}; // LCOV_EXCL_BR_LINE
                 max_end = std::max(max_end, meta[vreg].live_end);
                 return;
             }
@@ -267,11 +267,11 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     // sequence (SysV), overflow of either class to the caller's stack in order.
     // A parameter whose argument register is clobbered within its live range
     // moves to a callee-saved register or the stack at entry.
-    vector<tuple<string, VReg, VRegType>> pendingParamCopies;
-    map<VReg, string> floatParamRegs;  // float params arriving in XMM arg regs
+    vector<tuple<PhysReg, VReg, VRegType>> pendingParamCopies;
+    map<VReg, PhysReg> floatParamRegs;  // float params arriving in XMM arg regs
     vector<VRegType> paramTypes;
     for (auto& [vreg, type] : func.params) paramTypes.push_back(type);
-    vector<int> paramSlots = placeCallArgs(paramTypes, {}, (int)phys.intArgs.size(), (int)phys.floatArgs.size());
+    vector<int> paramSlots = placeCallArgs(paramTypes, {}, (int)target.intArgs.size(), (int)target.floatArgs.size());
     int paramStackBytes;
     vector<int> paramOffsets = placeStackArgs(paramTypes, {}, paramSlots, paramStackBytes);
     for (size_t pi = 0; pi < func.params.size(); pi++) {
@@ -279,14 +279,14 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         if (paramSlots[pi] < 0) {
             // Stack parameter: passed by caller above %rbp, from 16(%rbp).
             // The caller's stack is stable across all calls within this function.
-            result[vreg] = PhysLoc{"", type, 16 + paramOffsets[pi]}; // LCOV_EXCL_BR_LINE
+            result[vreg] = PhysLoc{NoReg, type, 16 + paramOffsets[pi]}; // LCOV_EXCL_BR_LINE
             continue;
         }
         if (isFloat(type)) {
-            floatParamRegs[vreg] = phys.floatArgs[paramSlots[pi]];
+            floatParamRegs[vreg] = target.floatArgs[paramSlots[pi]];
             continue;
         }
-        const string& argReg = phys.intArgs[paramSlots[pi]];
+        PhysReg argReg = target.intArgs[paramSlots[pi]];
 
         if (clobbered(argReg, -1, meta[vreg].live_end)) {
             allocIntRegOrStack(vreg, type);
@@ -303,13 +303,13 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     // registers run short, the values saving the most keep them.
     map<int, vector<VReg>> storesAfter, reloadsAfter;
     vector<int> floatClobbers;  // instructions overwriting some register of floatAlloc
-    for (auto& reg : phys.floatAlloc) {
+    for (auto& reg : target.floatAlloc) {
         auto it = clobberedAt.find(reg);
         if (it != clobberedAt.end()) floatClobbers.insert(floatClobbers.end(), it->second.begin(), it->second.end());
     }
     sort(floatClobbers.begin(), floatClobbers.end());
     floatClobbers.erase(unique(floatClobbers.begin(), floatClobbers.end()), floatClobbers.end());
-    vector<tuple<string, VReg, VRegType>> homeParamCopies;
+    vector<tuple<PhysReg, VReg, VRegType>> homeParamCopies;
     {
         struct Cand { VReg vr; int start, end; double gain; vector<int> crossed; int reg = -1; };
         vector<Cand> cands;
@@ -342,7 +342,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
         stable_sort(cands.begin(), cands.end(),
                     [](const Cand& a, const Cand& b) { return a.start < b.start; });
-        vector<int> owner(phys.floatAlloc.size(), -1);  // cands index holding each reg
+        vector<int> owner(target.floatAlloc.size(), -1);  // cands index holding each reg
         for (int k = 0; k < (int)cands.size(); k++) {
             int pick = -1;
             for (int r = 0; r < (int)owner.size(); r++) {
@@ -366,7 +366,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
                 if (pit != floatParamRegs.end()) paramToStack(c.vr);
                 continue;  // a variable goes to Pass B, a temp to the stack below
             }
-            PhysLoc loc{phys.floatAlloc[c.reg], m.type};
+            PhysLoc loc{target.floatAlloc[c.reg], m.type};
             if (!c.crossed.empty()) {
                 int size = sizeOfType(m.type);
                 stack_bytes = alignUp(stack_bytes, size) + size;
@@ -395,8 +395,8 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         if (m.call_uses.empty()) {
             bool is_flt = isFloat(m.type) || isX87(m.type);
             if (m.isRetValue && numRetValues == 1 && !is_flt) {
-                if (!clobbered("%rax", m.def_idx, m.live_end)) {
-                    result[vreg] = PhysLoc{"%rax", m.type}; // LCOV_EXCL_BR_LINE
+                if (!clobbered(target.intRet, m.def_idx, m.live_end)) {
+                    result[vreg] = PhysLoc{target.intRet, m.type}; // LCOV_EXCL_BR_LINE
                 } else {
                     allocIntRegOrStack(vreg, m.type);
                 }
@@ -415,7 +415,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         // The argument register holds the value only up to the call, which
         // clobbers it: a later use (e.g. a struct pointer passed as an
         // out-param, then dereferenced) needs the value kept elsewhere.
-        const string& desired = m.call_uses.front().second;
+        PhysReg desired = m.call_uses.front().second;
         int use_idx = m.call_uses.front().first;
         bool needs_callee_saved = m.call_uses.size() > 1 || m.live_end > use_idx
             || clobbered(desired, m.def_idx, use_idx);
@@ -428,7 +428,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             // (e.g. Mod dst and the rhs param both want %rsi, but rhs is still live at Mod.)
             bool conflict = false;
             for (auto& [vr, loc] : result) {
-                if (loc.isStack() || loc.base != desired) continue;
+                if (loc.isStack() || loc.reg != desired) continue;
                 // Check if vr is live at m.def_idx.
                 // Params have def_idx=-1 (never set by an instruction); treat them as
                 // defined at 0 (live from function entry).
@@ -449,18 +449,18 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
     }
 
-    // Linear scan: a value takes a caller-saved register of phys.intAlloc that
+    // Linear scan: a value takes a caller-saved register of target.intAlloc that
     // nothing in its live range clobbers, else a callee-saved one. A register
     // frees when its value's live range ends, so values that do not overlap
     // share it. When callee-saved registers run short, the values accessed
     // most (weighted by loop depth) keep them.
-    vector<string> usedCallee;
+    vector<PhysReg> usedCallee;
     {
         struct Cand { VReg vr; int start, end; double gain; int reg = -1; bool callee = false; };
         // Values already bound to an intAlloc register, as the live ranges holding it.
-        map<string, vector<pair<int,int>>> bound;
+        map<PhysReg, vector<pair<int,int>>> bound;
         for (auto& [vr, loc] : result)
-            if (!loc.isStack()) bound[loc.base].push_back({meta[vr].first_def, meta[vr].live_end});
+            if (!loc.isStack()) bound[loc.reg].push_back({meta[vr].first_def, meta[vr].live_end});
         vector<Cand> cands;
         for (VReg vr : intCands) {
             const VRegMeta& m = meta[vr];
@@ -473,20 +473,20 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         // An instruction both reading the value and clobbering the register
         // (a call taking it as an argument) may clobber it before the read.
         // A parameter is moved at entry together with others, so stays out.
-        auto callerFits = [&](const string& reg, const Cand& c) {
+        auto callerFits = [&](PhysReg reg, const Cand& c) {
             if (c.start < 0 || clobbered(reg, c.start, c.end + 1)) return false;
             for (auto& [s, e] : bound[reg])
                 if (!(e < c.start || c.end < s)) return false;
             return true;
         };
-        vector<int> callerOwner(phys.intAlloc.size(), -1);
-        vector<int> owner(phys.calleeSaved.size(), -1);  // cands index holding each reg
-        vector<bool> used(phys.calleeSaved.size(), false);
+        vector<int> callerOwner(target.intAlloc.size(), -1);
+        vector<int> owner(target.calleeSaved.size(), -1);  // cands index holding each reg
+        vector<bool> used(target.calleeSaved.size(), false);
         for (int k = 0; k < (int)cands.size(); k++) {
             int pick = -1;
             for (int r = 0; r < (int)callerOwner.size(); r++) {
                 if (callerOwner[r] >= 0 && cands[callerOwner[r]].end < cands[k].start) callerOwner[r] = -1;
-                if (callerOwner[r] < 0 && pick < 0 && callerFits(phys.intAlloc[r], cands[k])) pick = r;
+                if (callerOwner[r] < 0 && pick < 0 && callerFits(target.intAlloc[r], cands[k])) pick = r;
             }
             if (pick >= 0) {
                 callerOwner[pick] = k;
@@ -513,14 +513,14 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             if (c.reg < 0) {
                 allocStack(c.vr, type);
             } else if (!c.callee) {
-                result[c.vr] = PhysLoc{phys.intAlloc[c.reg], type}; // LCOV_EXCL_BR_LINE
+                result[c.vr] = PhysLoc{target.intAlloc[c.reg], type}; // LCOV_EXCL_BR_LINE
             } else {
-                result[c.vr] = PhysLoc{phys.calleeSaved[c.reg], type}; // LCOV_EXCL_BR_LINE
+                result[c.vr] = PhysLoc{target.calleeSaved[c.reg], type}; // LCOV_EXCL_BR_LINE
                 used[c.reg] = true;
             }
         }
         for (int r = 0; r < (int)used.size(); r++)
-            if (used[r]) usedCallee.push_back(phys.calleeSaved[r]);
+            if (used[r]) usedCallee.push_back(target.calleeSaved[r]);
     }
 
     // Pass B: assign stack slots to isVar VRegs in instruction-definition order,
@@ -546,7 +546,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             if (!pool.empty()) {
                 int off = pool.back();
                 pool.pop_back();
-                result[dst] = PhysLoc{"", type, off}; // LCOV_EXCL_BR_LINE
+                result[dst] = PhysLoc{NoReg, type, off}; // LCOV_EXCL_BR_LINE
             } else {
                 allocStackSlot(dst, type);
             }
@@ -601,7 +601,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     for (auto& [argReg, vreg, ptype] : pendingParamCopies)
         paramCopies.push_back({argReg, result[vreg], ptype});
     for (auto& [argReg, vreg, ptype] : homeParamCopies)
-        paramCopies.push_back({argReg, PhysLoc{"", ptype, result[vreg].homeOffset}, ptype});
+        paramCopies.push_back({argReg, PhysLoc{NoReg, ptype, result[vreg].homeOffset}, ptype});
 
     return {result, frameSize, usedCallee, paramCopies, frameBlockOffsets, storesAfter, reloadsAfter};
 } // LCOV_EXCL_BR_LINE

@@ -124,6 +124,7 @@ src/
 │   ├── PlnSaExpr.cpp
 │   ├── PlnSaCall.cpp    Calls, callee lookup, method-form and chained calls
 │   ├── PlnSaStorage.cpp Storage types of structs and arrays; their allocation, release and copy
+│   ├── PlnSaTarget.*    palan-sa's part of the target: type layout, struct-by-value classification
 │   ├── PlnSaSafety.*    Memory safety checks (a component the analysis reports events to)
 │   ├── PlnSaSafetyOrigins.cpp  What borrows may point into
 │   ├── PlnSaMessage.*
@@ -136,7 +137,9 @@ src/
 │   ├── PlnVCodeGen.*    AST → VProg (functions, statements, control flow)
 │   ├── PlnVCodeGenExpr.cpp  Expressions, array elements, bit-fields
 │   ├── PlnVCodeGenCall.cpp  Calls, arguments, struct values by value, returns
+│   ├── PlnTarget.h      Target description (registers as numbers, argument/return registers, clobbers)
 │   ├── PlnRegAlloc.*    VProg → RegMap (register allocator plug-in point)
+│   ├── PlnX86Target.*   The x86-64 target description and register names
 │   ├── PlnX86CodeGen.*  VProg + RegMap → AT&T assembly (dispatch)
 │   ├── PlnX86Arith.cpp  Arithmetic instruction emission
 │   ├── PlnX86Call.cpp   Call instruction emission (C calls, Palan calls, syscalls)

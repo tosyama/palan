@@ -12,10 +12,7 @@
 #include "PlnSaMessage.h"
 #include "PlnSaInternal.h"
 #include "../common/PlnDefs.h"
-#include "../common/PlnCBitField.h"
 #include "../common/PlnStrLit.h"
-
-static int alignUp(int val, int align) { return (val + align - 1) & ~(align - 1); }
 
 // The non-pointer type a pointer finally points to.
 static const json& pointeeLeaf(const json& pntr)
@@ -71,26 +68,11 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 	StructDef def;
 	def.name = name;
 	def.isUnion = isUnion;
-	int offset = 0, maxAlign = aligned;
-	int64_t tailBits = 0;  // unused bits of offset's last byte, after a bit-field
+	StructPlacer placer(isUnion, packed, aligned);
 	bool fieldPacked = false;
 	int fieldAligned = 1;
-	// Returns the new field's offset; a union overlays every field at 0 and
-	// sizes to its largest member instead of advancing past each one.
-	// GCC's packed/aligned attributes (C structs only) override `align`.
 	auto place = [&](int64_t size, int align) {
-		int naturalAlign = align;
-		if (packed || fieldPacked) align = 1;
-		align = max(align, fieldAligned);
-		maxAlign = max(maxAlign, align);
-		if (isUnion) {
-			offset = max<int64_t>(offset, size);
-			return 0;
-		}
-		int at = alignUp(offset, align);
-		if (at % naturalAlign) def.hasUnalignedField = true;
-		offset = at + size;
-		return at;
+		return placer.place(size, align, fieldPacked, fieldAligned, def.hasUnalignedField);
 	};
 	for (auto& f : fields) {
 		fieldPacked = f.value("packed", false);
@@ -106,16 +88,7 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 			string tname = vtype["type-name"].get<string>();
 			int64_t width = f["bits"].get<int64_t>();
 			int align = elemSizeBytes(tname);
-			bool isPacked = packed || fieldPacked;
-			if (!fieldName.empty() && !isPacked) maxAlign = max(maxAlign, align);
-			int64_t at = 0;
-			if (isUnion) {
-				offset = max<int64_t>(offset, (width + 7) / 8);
-			} else {
-				at = placeCBitField(int64_t(offset) * 8 - tailBits, width, align, isPacked);
-				offset = (at + width + 7) / 8;
-				tailBits = int64_t(offset) * 8 - (at + width);
-			}
+			int64_t at = placer.placeBits(width, align, fieldPacked, !fieldName.empty());
 			if (fieldName.empty()) continue;
 			int64_t unitBits = int64_t(align) * 8, unit = at / unitBits;
 			if ((at + width - 1) / unitBits == unit) {
@@ -129,7 +102,6 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 			}
 			continue;
 		}
-		tailBits = 0;
 
 		if (tk == "prim") {
 			string tname = vtype["type-name"].get<string>();
@@ -229,8 +201,8 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 			def.ownsFields = true;
 		}
 	}
-	def.totalSize  = alignUp(offset, maxAlign);
-	def.maxAlign   = maxAlign;
+	def.totalSize  = placer.totalSize();
+	def.maxAlign   = placer.maxAlign();
 	def.isComplete = true;
 	// A packed struct can end inside a bit-field's unit.
 	for (auto& f : def.fields) {
@@ -1469,14 +1441,18 @@ json PlnSemanticAnalyzer::sa_union_def(const json& stmt)
 	}
 	resolveFieldTypes(stmt, contents);
 	StructDef overlay = buildStructDef(name, contents, stmt, /*isUnion=*/true);
-	def.maxAlign = max(4, overlay.maxAlign);
-	int at = alignUp(4, overlay.maxAlign);
+	// The tag, then the variants' values overlaid.
+	StructPlacer placer(false, false, 1);
+	bool unaligned = false;
+	placer.place(4, 4, false, 1, unaligned);
+	int at = placer.place(overlay.totalSize, overlay.maxAlign, false, 1, unaligned);
 	def.fields.push_back({.name="", .typeKind="prim", .typeName="uint32", .offset=0, .size=4});
 	for (FieldLayout f : overlay.fields) {
 		f.offset += at;
 		def.fields.push_back(move(f));
 	}
-	def.totalSize = alignUp(at + overlay.totalSize, def.maxAlign);
+	def.totalSize = placer.totalSize();
+	def.maxAlign = placer.maxAlign();
 	def.ownsFields = overlay.ownsFields;
 	def.hasUnalignedField = overlay.hasUnalignedField;
 	// The tag is written wherever one comes to exist.

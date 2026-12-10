@@ -10,20 +10,6 @@
 
 using namespace std;
 
-// x86-64 System V ABI physical register lists
-const PhysRegs PlnX86CodeGen::x86PhysRegs = {
-    { "%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9" },
-    { "%xmm0", "%xmm1", "%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7" },
-    { "%rbx", "%r12", "%r13", "%r14", "%r15" },
-    sysvSyscallArgs,
-    { "%r10", "%r11" },
-    { "%xmm10", "%xmm11", "%xmm12", "%xmm13", "%xmm14", "%xmm15" },
-    x86Clobbers,
-    // Not %rax (most emitters' scratch) nor %rdx (a C call's second return
-    // register, copied out after the first).
-    { "%rsi", "%rdi", "%r8", "%r9", "%rcx" }
-};
-
 // Whether some function negates a float of `type`, which takes a sign mask (emitInstrNeg).
 static bool negatesFloat(const VProg& prog, VRegType type)
 {
@@ -143,7 +129,7 @@ void PlnX86CodeGen::emitHomeMoves(const map<int, vector<VReg>>& moves, int idx, 
         const PhysLoc& loc = rm.at(vr);
         string home = to_string(loc.homeOffset) + "(%rbp)";
         out << "\t" << movInstrForType(loc.type) << " "
-            << (store ? loc.base : home) << ", " << (store ? home : loc.base) << "\n";
+            << (store ? x86RegName(loc.reg) : home) << ", " << (store ? home : x86RegName(loc.reg)) << "\n";
     }
 }
 
@@ -156,7 +142,7 @@ void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra
         out << "\tsubq $" << ra.frameSize << ", %rsp\n";
     // Save callee-saved registers into reserved frame slots (top of frame)
     for (int i = 0; i < (int)ra.usedCalleeSaved.size(); i++)
-        out << "\tmovq " << ra.usedCalleeSaved[i] << ", " << -(i + 1) * 8 << "(%rbp)\n";
+        out << "\tmovq " << x86RegName(ra.usedCalleeSaved[i]) << ", " << -(i + 1) * 8 << "(%rbp)\n";
     // Copy parameters remapped from argument registers to their allocated locations
     for (auto& pc : ra.paramCopies) {
         string src = sizedRegName(pc.srcArgReg, pc.type);
@@ -171,7 +157,7 @@ void PlnX86CodeGen::emitInstrLeaLabel(const LeaLabel& i, const RegMap& rm)
     if (!rm.count(i.dst)) return;  // dead: result never used
     const PhysLoc& loc = rm.at(i.dst);
     if (!loc.isStack()) {
-        emitLeaLabel(sizedRegName(loc.base, loc.type), i.label);
+        emitLeaLabel(sizedRegName(loc.reg, loc.type), i.label);
     } else {
         // Spilled dst: load address into scratch %rax then store to stack.
         out << "\tleaq " << i.label << "(%rip), %rax\n";
@@ -185,7 +171,7 @@ void PlnX86CodeGen::emitInstrLoadGotAddr(const LoadGotAddr& i, const RegMap& rm)
     const PhysLoc& loc = rm.at(i.dst);
     string src = i.label + "@GOTPCREL(%rip)";
     if (!loc.isStack()) {
-        out << "\tmovq " << src << ", " << sizedRegName(loc.base, VRegType::Ptr64) << "\n";
+        out << "\tmovq " << src << ", " << sizedRegName(loc.reg, VRegType::Ptr64) << "\n";
     } else {
         out << "\tmovq " << src << ", %rax\n";
         out << "\tmovq %rax, " << srcOperand(loc) << "\n";
@@ -195,14 +181,14 @@ void PlnX86CodeGen::emitInstrLoadGotAddr(const LoadGotAddr& i, const RegMap& rm)
 void PlnX86CodeGen::emitInstrMovImm(const MovImm& i, const RegMap& rm)
 {
     const PhysLoc& loc = rm.at(i.dst);
-    string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.base, i.type);
+    string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.reg, i.type);
     emitMovImm(dst, loc.isStack(), i.type, i.value);
 }
 
 void PlnX86CodeGen::emitInstrInitVar(const InitVar& i, const RegMap& rm)
 {
     const PhysLoc& loc = rm.at(i.dst);
-    string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.base, i.type);
+    string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.reg, i.type);
     emitMovImm(dst, loc.isStack(), i.type, i.imm);
 }
 
@@ -215,7 +201,7 @@ void PlnX86CodeGen::emitInstrInitVarF(const InitVarF& i, const RegMap& rm)
         out << "\t" << mov << " " << i.label << "(%rip), %xmm0\n";
         out << "\t" << mov << " %xmm0, " << loc.stackOffset << "(%rbp)\n";
     } else {
-        out << "\t" << mov << " " << i.label << "(%rip), " << loc.base << "\n";
+        out << "\t" << mov << " " << i.label << "(%rip), " << x86RegName(loc.reg) << "\n";
     }
 }
 
@@ -244,7 +230,7 @@ void PlnX86CodeGen::emitInstrMov(const Mov& mv, const RegMap& rm)
     string d = srcOperand(dst_loc);
     if (s == d) return;  // same location: no-op
     if (!dst_loc.isStack()) {
-        string dst_reg = sizedRegName(dst_loc.base, mv.type);
+        string dst_reg = sizedRegName(dst_loc.reg, mv.type);
         out << "\t" << movInstrForType(mv.type) << " " << s << ", " << dst_reg << "\n";
     } else if (!src_loc.isStack()) {
         out << "\t" << movInstrForType(mv.type) << " " << s << ", " << d << "\n";

@@ -24,7 +24,7 @@ void PlnX86CodeGen::emitBinArith(const string& op, VReg dst, VReg lhs, VReg rhs,
     }
     const char* mov = movInstrForType(type);
     if (!dst_loc.isStack()) {
-        string dst_reg = sizedRegName(dst_loc.base, type);
+        string dst_reg = sizedRegName(dst_loc.reg, type);
         out << "\t" << mov << " " << srcOperand(lhs_loc) << ", " << dst_reg << "\n";
         out << "\t" << op  << " " << srcOperand(rm.at(rhs)) << ", " << dst_reg << "\n";
     } else {
@@ -48,7 +48,7 @@ void PlnX86CodeGen::emitInstrMul(const Mul& ml, const RegMap& rm)
     // rhs is loaded first so a dst sharing rhs's register cannot clobber it.
     const PhysLoc& dst_loc = rm.at(ml.dst);
     out << "\tmovzbl " << srcOperand(rm.at(ml.rhs)) << ", %r10d\n";
-    string acc = dst_loc.isStack() ? "%eax" : sizedRegName(dst_loc.base, VRegType::Int32);
+    string acc = dst_loc.isStack() ? "%eax" : sizedRegName(dst_loc.reg, VRegType::Int32);
     out << "\tmovzbl " << srcOperand(rm.at(ml.lhs)) << ", " << acc << "\n";
     out << "\timull %r10d, " << acc << "\n";
     if (dst_loc.isStack())
@@ -75,7 +75,7 @@ void PlnX86CodeGen::emitIntDivMod(VReg dst, VReg lhs, VReg rhs, VRegType type, c
         out << "\t" << extendMnemonic(sign, w, 4) << " " << srcOperand(lhs_loc) << ", %eax\n";
         rhs_src = "%r10d";
     } else {
-        if (!rhs_loc.isStack() && (rhs_loc.base == "%rax" || rhs_loc.base == "%rdx")) {
+        if (!rhs_loc.isStack() && (rhs_loc.reg == X86Reg::RAX || rhs_loc.reg == X86Reg::RDX)) {
             string r10 = sizedRegName("%r10", type);
             out << "\t" << mov << " " << rhs_src << ", " << r10 << "\n";
             rhs_src = r10;
@@ -87,7 +87,7 @@ void PlnX86CodeGen::emitIntDivMod(VReg dst, VReg lhs, VReg rhs, VRegType type, c
     else
         out << "\txorl %edx, %edx\n";
     out << "\t" << intMnemonic(sign ? "idiv" : "div", div_type) << " " << rhs_src << "\n";
-    if (dst_loc.isStack() || dst_loc.base != result_reg)
+    if (dst_loc.isStack() || x86RegName(dst_loc.reg) != result_reg)
         out << "\t" << mov << " " << sizedRegName(result_reg, type) << ", " << srcOperand(dst_loc) << "\n";
 }
 
@@ -116,7 +116,7 @@ void PlnX86CodeGen::emitUnArith(const string& op, VReg dst, VReg src, VRegType t
     const PhysLoc& dst_loc = rm.at(dst);
     string mov = movInstrForType(type);
     if (!dst_loc.isStack()) {
-        string dst_reg = sizedRegName(dst_loc.base, type);
+        string dst_reg = sizedRegName(dst_loc.reg, type);
         out << "\t" << mov << " " << srcOperand(src_loc) << ", " << dst_reg << "\n";
         out << "\t" << op  << " " << dst_reg << "\n";
     } else {
@@ -144,7 +144,7 @@ void PlnX86CodeGen::emitInstrNeg(const Neg& n, const RegMap& rm)
         const char* mov  = movInstrForType(n.type);
         const char* xorI = (n.type == VRegType::Float32) ? "xorps" : "xorpd";
         const char* mask = (n.type == VRegType::Float32) ? ".neg_mask_f32" : ".neg_mask_f64";
-        string reg = dst_loc.isStack() ? "%xmm8" : dst_loc.base;
+        string reg = dst_loc.isStack() ? "%xmm8" : x86RegName(dst_loc.reg);
         out << "\t" << mov  << " " << srcOperand(src_loc) << ", " << reg << "\n";
         out << "\t" << xorI << " " << mask << "(%rip), " << reg << "\n";
         if (dst_loc.isStack())
@@ -197,7 +197,7 @@ void PlnX86CodeGen::emitInstrPackF32x2(const PackF32x2& p, const RegMap& rm)
     out << "\tmovss " << srcOperand(rm.at(p.hi)) << ", %xmm9\n";
     out << "\tunpcklps %xmm9, %xmm8\n";
     const PhysLoc& dst = rm.at(p.dst);
-    out << "\tmovsd %xmm8, " << (dst.isStack() ? srcOperand(dst) : dst.base) << "\n";
+    out << "\tmovsd %xmm8, " << (dst.isStack() ? srcOperand(dst) : x86RegName(dst.reg)) << "\n";
 }
 
 void PlnX86CodeGen::emitInstrCmp(const Cmp& cm, const RegMap& rm)
@@ -205,7 +205,7 @@ void PlnX86CodeGen::emitInstrCmp(const Cmp& cm, const RegMap& rm)
     if (!rm.count(cm.dst)) return;  // dead
     const PhysLoc& dst_loc = rm.at(cm.dst);
     const PhysLoc& lhs_loc = rm.at(cm.lhs);
-    string dst = dst_loc.isStack() ? srcOperand(dst_loc) : sizedRegName(dst_loc.base, VRegType::Uint8);
+    string dst = dst_loc.isStack() ? srcOperand(dst_loc) : sizedRegName(dst_loc.reg, VRegType::Uint8);
     if (isX87(cm.type)) {
         // fucomip sets CF/ZF as ucomis* does, comparing %st (lhs) with %st(1) (rhs).
         out << "\tfldt " << srcOperand(rm.at(cm.rhs)) << "\n";
@@ -246,7 +246,7 @@ void PlnX86CodeGen::emitInstrConvert(const Convert& c, const RegMap& rm)
         string scratch = dst_is_float ? scratchBase : sizedRegName(scratchBase, c.to);
         out << "\t" << movInstrForType(c.to) << " " << scratch << ", " << srcOperand(dst_loc) << "\n";
     } else {
-        emitConvert(dst_loc.base, rm.at(c.src), c.from, c.to);
+        emitConvert(x86RegName(dst_loc.reg), rm.at(c.src), c.from, c.to);
     }
 }
 
@@ -255,7 +255,7 @@ void PlnX86CodeGen::emitConvert(const string& dstBase, const PhysLoc& src, VRegT
     // Stack is a memory ref; register is sized by the requested type.
     auto srcAt = [&](VRegType t) -> string {
         if (src.isStack()) return std::to_string(src.stackOffset) + "(%rbp)";
-        return sizedRegName(src.base, t);
+        return sizedRegName(src.reg, t);
     };
     // Destination is always a register; XMM register names ignore width.
     auto dstAt = [&](VRegType t) -> string {
@@ -404,7 +404,7 @@ void PlnX86CodeGen::emitX87Convert(const Convert& c, const RegMap& rm)
     if (isFloat(c.to)) {
         const char* mov = movInstrForType(c.to);
         out << "\t" << (c.to == VRegType::Float32 ? "fstps " : "fstpl ") << tmp << "\n";
-        string reg = dst.isStack() ? "%xmm8" : dst.base;
+        string reg = dst.isStack() ? "%xmm8" : x86RegName(dst.reg);
         out << "\t" << mov << " " << tmp << ", " << reg << "\n";
         if (dst.isStack())
             out << "\t" << mov << " %xmm8, " << srcOperand(dst) << "\n";
@@ -412,7 +412,7 @@ void PlnX86CodeGen::emitX87Convert(const Convert& c, const RegMap& rm)
     }
     // Truncation toward zero; a narrower integer takes the low bits, as cvtt*2si does.
     out << "\tfisttpq " << tmp << "\n";
-    string reg = dst.isStack() ? "%rax" : dst.base;
+    string reg = dst.isStack() ? "%rax" : x86RegName(dst.reg);
     out << "\tmovq " << tmp << ", " << reg << "\n";
     if (dst.isStack())
         out << "\t" << movInstrForType(c.to) << " " << sizedRegName("%rax", c.to) << ", " << srcOperand(dst) << "\n";

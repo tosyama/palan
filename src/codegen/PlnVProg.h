@@ -82,8 +82,8 @@ struct Cmp      { VReg dst; string op; VReg lhs; VReg rhs; VRegType type; }; // 
 struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (to)src
 // dsts/retTypes hold zero (statement-level, no return used), one (an ordinary
 // scalar/pointer return), or more (a struct-by-value return classified into
-// eightbytes by palan-sa; each dst receives one eightbyte from %rax/%rdx or
-// %xmm0/%xmm1, then a DerefStore writes it into the destination struct) VRegs
+// eightbytes by palan-sa; each dst receives one eightbyte from its return
+// register, then a DerefStore writes it into the destination struct) VRegs
 // -- the same shape as CallPln, so both share PlnRegAlloc's CallPln visitor
 // logic.
 // With callee set, the call goes through that function pointer instead of
@@ -94,7 +94,7 @@ struct StructArgSpan { size_t first; size_t count; bool inMemory; int align = 8;
 struct CallC    { string name; vector<VReg> args; vector<VReg> dsts; vector<VRegType> retTypes;
                   std::optional<VReg> callee = std::nullopt; vector<StructArgSpan> structArgs = {}; };
 // sysvRet: the dsts are a returned struct's eightbytes, in the System V
-// return registers (%rax/%rdx, %xmm0/%xmm1) instead of Palan's multiple-value ones.
+// return registers instead of Palan's multiple-value ones.
 struct CallPln  { string name; vector<VReg> args; vector<VReg> dsts; vector<VRegType> retTypes; bool sysvRet = false; };
 // Same dsts/retTypes shape as CallC/CallPln, but always 0 or 1 (palan-sa's
 // validateSyscallDecl rejects multi-return syscall declarations) and no

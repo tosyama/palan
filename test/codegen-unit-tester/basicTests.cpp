@@ -7,11 +7,12 @@
 #include "PlnRegAlloc.h"
 #include "PlnX86Internal.h"
 
-// Minimal PhysRegs used across tests: 2 int-arg regs, 1 callee-saved reg.
-static const PhysRegs testPhys = {
-    { "%rdi", "%rsi" },   // intArgs
-    {},                    // floatArgs
-    { "%rbx" },            // calleeSaved
+// Minimal target used across tests: 2 int-arg regs, 1 callee-saved reg.
+static const PlnTarget testPhys = {
+    { X86Reg::RDI, X86Reg::RSI },  // intArgs
+    {},                            // floatArgs
+    X86Reg::RAX,                   // intRet
+    { X86Reg::RBX },               // calleeSaved
     {}, {}, {}, x86Clobbers
 };
 
@@ -80,7 +81,7 @@ TEST(regalloc, arg_register) {
     auto r = allocateRegisters(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.regMap.at(0).base, "%rdi");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
     EXPECT_EQ(r.frameSize, 0);
 }
 
@@ -94,7 +95,7 @@ TEST(regalloc, callee_saved_two_call_uses) {
     auto r = allocateRegisters(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.regMap.at(0).base, "%rbx");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
 }
 
 // -------- Bug-prone cases --------
@@ -124,7 +125,7 @@ TEST(regalloc, callee_saved_spill_to_stack) {
 
     // r0 (live first, same access count) keeps the only callee-saved register
     ASSERT_FALSE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.regMap.at(0).base, "%rbx");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
     // r1 spills; must use 4-byte slot (Int32), not 8-byte
     ASSERT_TRUE(r.regMap.at(1).isStack());
     EXPECT_EQ(r.regMap.at(1).stackOffset, -12);  // below the %rbx save slot
@@ -134,8 +135,8 @@ TEST(regalloc, callee_saved_spill_to_stack) {
 
 // -------- Caller-saved registers for values nothing clobbers --------
 
-static const PhysRegs callerPhys = {
-    { "%rdi", "%rsi" }, {}, { "%rbx" }, {}, {}, {}, x86Clobbers, { "%rdi", "%rsi" }
+static const PlnTarget callerPhys = {
+    { X86Reg::RDI, X86Reg::RSI }, {}, X86Reg::RAX, { X86Reg::RBX }, {}, {}, {}, x86Clobbers, { X86Reg::RDI, X86Reg::RSI }
 };
 
 // A temporary in a function without calls takes a caller-saved register,
@@ -148,8 +149,8 @@ TEST(regalloc, temp_without_call_caller_saved) {
 
     auto r = allocateRegisters(func, callerPhys);
 
-    EXPECT_EQ(r.regMap.at(0).base, "%rdi");
-    EXPECT_EQ(r.regMap.at(1).base, "%rsi");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
     EXPECT_TRUE(r.usedCalleeSaved.empty());
 }
 
@@ -164,7 +165,7 @@ TEST(regalloc, call_clobbered_value_callee_saved) {
 
         auto r = allocateRegisters(func, callerPhys);
 
-        EXPECT_EQ(r.regMap.at(0).base, "%rbx") << across;
+        EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX) << across;
     }
 }
 
@@ -178,9 +179,9 @@ TEST(regalloc, caller_saved_not_over_param) {
 
     auto r = allocateRegisters(func, callerPhys);
 
-    EXPECT_EQ(r.regMap.at(0).base, "%rdi");
-    EXPECT_EQ(r.regMap.at(1).base, "%rsi");
-    EXPECT_NE(r.regMap.at(2).base, "%rdi");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
+    EXPECT_NE(r.regMap.at(2).reg, X86Reg::RDI);
 }
 
 // A callee-saved register frees when its value's live range ends.
@@ -195,9 +196,9 @@ TEST(regalloc, callee_saved_shared_after_range_ends) {
 
     auto r = allocateRegisters(func, testPhys);
 
-    EXPECT_EQ(r.regMap.at(0).base, "%rbx");
-    EXPECT_EQ(r.regMap.at(2).base, "%rbx");
-    EXPECT_EQ(r.usedCalleeSaved, vector<string>{"%rbx"});
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
+    EXPECT_EQ(r.regMap.at(2).reg, X86Reg::RBX);
+    EXPECT_EQ(r.usedCalleeSaved, vector<PhysReg>{X86Reg::RBX});
 }
 
 // When callee-saved registers run short, the value accessed more keeps one.
@@ -214,7 +215,7 @@ TEST(regalloc, callee_saved_pressure_keeps_most_used) {
     auto r = allocateRegisters(func, testPhys);
 
     EXPECT_TRUE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.regMap.at(1).base, "%rbx");
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RBX);
 }
 
 // Convert src: has last_any_use but no call_uses → allocCalleeSavedOrStack path
@@ -230,10 +231,10 @@ TEST(regalloc, convert_src_uses_callee_saved) {
 
     // r0: no call_uses, last_any_use>=0, !isVar → allocCalleeSavedOrStack → %rbx
     ASSERT_FALSE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.regMap.at(0).base, "%rbx");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
     // r1: call_use, no intervening call → arg register %rdi
     ASSERT_FALSE(r.regMap.at(1).isStack());
-    EXPECT_EQ(r.regMap.at(1).base, "%rdi");
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RDI);
     // k=1 callee-saved used → save area = 8 bytes → frameSize = alignUp(8,16) = 16
     EXPECT_EQ(r.frameSize, 16);
 }
@@ -280,7 +281,7 @@ TEST(regalloc, add_result_as_arg_register) {
     ASSERT_TRUE(r.regMap.at(0).isStack());
     ASSERT_TRUE(r.regMap.at(1).isStack());
     ASSERT_FALSE(r.regMap.at(2).isStack());
-    EXPECT_EQ(r.regMap.at(2).base, "%rdi");
+    EXPECT_EQ(r.regMap.at(2).reg, X86Reg::RDI);
 }
 
 // Convert result used directly by call → arg register; int32 source var → 4-byte stack slot
@@ -298,7 +299,7 @@ TEST(regalloc, convert_result_as_arg_register) {
     EXPECT_EQ(r.regMap.at(0).type, VRegType::Int32);
     // r1: Convert result, direct call use → arg register
     ASSERT_FALSE(r.regMap.at(1).isStack());
-    EXPECT_EQ(r.regMap.at(1).base, "%rdi");
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RDI);
 }
 
 // -------- Block scope slot reuse --------
@@ -354,10 +355,10 @@ TEST(regalloc, callee_saved_across_call) {
     auto r = allocateRegisters(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.regMap.at(0).base, "%rbx");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
     // r1: single use, no intervening call between def(idx 2) and use(idx 3)
     ASSERT_FALSE(r.regMap.at(1).isStack());
-    EXPECT_EQ(r.regMap.at(1).base, "%rsi");
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
 }
 
 // Value passed as a call argument and dereferenced again afterward (e.g. a
@@ -373,7 +374,7 @@ TEST(regalloc, callee_saved_call_arg_reused_after_call) {
     auto r = allocateRegisters(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.regMap.at(0).base, "%rbx");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
 }
 
 // A single return value is bound straight to %rax only when nothing between
@@ -389,7 +390,7 @@ TEST(regalloc, ret_value_in_rax_when_adjacent) {
     auto r = allocateRegisters(func, testPhys);
 
     ASSERT_FALSE(r.regMap.at(2).isStack());
-    EXPECT_EQ(r.regMap.at(2).base, "%rax");
+    EXPECT_EQ(r.regMap.at(2).reg, X86Reg::RAX);
 }
 
 TEST(regalloc, ret_value_across_call_not_in_rax) {
@@ -402,7 +403,7 @@ TEST(regalloc, ret_value_across_call_not_in_rax) {
 
     auto r = allocateRegisters(func, testPhys);
 
-    EXPECT_TRUE(r.regMap.at(2).isStack() || r.regMap.at(2).base != "%rax");
+    EXPECT_TRUE(r.regMap.at(2).isStack() || r.regMap.at(2).reg != X86Reg::RAX);
 }
 
 // flo64 variable → 8-byte slot at -8(%rbp)
@@ -433,15 +434,16 @@ TEST(regalloc, stack_float32) {
 
 // -------- CallSys argument register table --------
 
-// Full x86 PhysRegs, mirroring PlnX86CodeGen::x86PhysRegs, needed here because
+// The x86 target but for float registers, needed here because
 // testPhys above only has 2 intArgs -- too narrow to exercise slot 4 (%rcx vs
 // %r10) or scratch-register exclusion (%r10/%r11).
-static const PhysRegs x86Phys = {
-    { "%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9" },
+static const PlnTarget x86Phys = {
+    { X86Reg::RDI, X86Reg::RSI, X86Reg::RDX, X86Reg::RCX, X86Reg::R8, X86Reg::R9 },
     {},
-    { "%rbx", "%r12", "%r13", "%r14", "%r15" },
-    { "%rdi", "%rsi", "%rdx", "%r10", "%r8", "%r9" },
-    { "%r10", "%r11" },
+    X86Reg::RAX,
+    { X86Reg::RBX, X86Reg::R12, X86Reg::R13, X86Reg::R14, X86Reg::R15 },
+    { X86Reg::RDI, X86Reg::RSI, X86Reg::RDX, X86Reg::R10, X86Reg::R8, X86Reg::R9 },
+    { X86Reg::R10, X86Reg::R11 },
     {},
     x86Clobbers
 };
@@ -455,13 +457,13 @@ TEST(regalloc, callsys_arg_register_table) {
 
     auto r = allocateRegisters(func, x86Phys);
 
-    EXPECT_EQ(r.regMap.at(0).base, "%rdi");
-    EXPECT_EQ(r.regMap.at(1).base, "%rsi");
-    EXPECT_EQ(r.regMap.at(2).base, "%rdx");
-    EXPECT_NE(r.regMap.at(3).base, "%rcx");
-    EXPECT_NE(r.regMap.at(3).base, "%r10");
-    EXPECT_EQ(r.regMap.at(4).base, "%r8");
-    EXPECT_EQ(r.regMap.at(5).base, "%r9");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
+    EXPECT_EQ(r.regMap.at(2).reg, X86Reg::RDX);
+    EXPECT_NE(r.regMap.at(3).reg, X86Reg::RCX);
+    EXPECT_NE(r.regMap.at(3).reg, X86Reg::R10);
+    EXPECT_EQ(r.regMap.at(4).reg, X86Reg::R8);
+    EXPECT_EQ(r.regMap.at(5).reg, X86Reg::R9);
 }
 
 // Same argument shape through CallC instead: slot 3 lands on %rcx, proving
@@ -472,7 +474,7 @@ TEST(regalloc, callc_arg_register_table_uses_rcx) {
 
     auto r = allocateRegisters(func, x86Phys);
 
-    EXPECT_EQ(r.regMap.at(3).base, "%rcx");
+    EXPECT_EQ(r.regMap.at(3).reg, X86Reg::RCX);
 }
 
 // A syscall overwrites only %rax, %rcx, %r11 and the argument registers it
@@ -489,7 +491,7 @@ TEST(regalloc, value_across_intervening_callsys) {
         auto r = allocateRegisters(func, x86Phys);
 
         ASSERT_FALSE(r.regMap.at(0).isStack());
-        EXPECT_EQ(r.regMap.at(0).base == "%rdi", !sysArg) << sysArg;
+        EXPECT_EQ(r.regMap.at(0).reg == X86Reg::RDI, !sysArg) << sysArg;
     }
 }
 
@@ -505,9 +507,9 @@ TEST(regalloc, param_in_rdx_across_divmod) {
 
     auto r = allocateRegisters(after, x86Phys);
 
-    EXPECT_NE(r.regMap.at(2).base, "%rdx");
+    EXPECT_NE(r.regMap.at(2).reg, X86Reg::RDX);
     ASSERT_EQ(r.paramCopies.size(), 1u);
-    EXPECT_EQ(r.paramCopies[0].srcArgReg, "%rdx");
+    EXPECT_EQ(r.paramCopies[0].srcArgReg, X86Reg::RDX);
 
     VFunc divisor;
     divisor.params = {{0, I64}, {1, I64}, {2, I64}};
@@ -517,15 +519,15 @@ TEST(regalloc, param_in_rdx_across_divmod) {
 
     r = allocateRegisters(divisor, x86Phys);
 
-    EXPECT_EQ(r.regMap.at(2).base, "%rdx");
+    EXPECT_EQ(r.regMap.at(2).reg, X86Reg::RDX);
     EXPECT_TRUE(r.paramCopies.empty());
 }
 
 // -------- Float values in XMM registers --------
 
-static const PhysRegs fltPhys = {
-    { "%rdi", "%rsi" }, { "%xmm0" }, { "%rbx" }, {}, {},
-    { "%xmm10", "%xmm11", "%xmm12" },
+static const PlnTarget fltPhys = {
+    { X86Reg::RDI, X86Reg::RSI }, { X86Reg::XMM0 }, X86Reg::RAX, { X86Reg::RBX }, {}, {},
+    { X86Reg::XMM10, X86Reg::XMM11, X86Reg::XMM12 },
     x86Clobbers
 };
 static const VRegType F64 = VRegType::Float64;
@@ -538,8 +540,8 @@ TEST(regalloc, float_without_call_in_register) {
 
     auto r = allocateRegisters(func, fltPhys);
 
-    EXPECT_EQ(r.regMap.at(0).base, "%xmm10");
-    EXPECT_EQ(r.regMap.at(1).base, "%xmm11");
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::XMM10);
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM11);
     EXPECT_EQ(r.regMap.at(1).homeOffset, 0);
     EXPECT_EQ(r.frameSize, 0);
 }
@@ -597,7 +599,7 @@ TEST(regalloc, float_loop_weighting) {
 }
 
 TEST(regalloc, float_pressure_keeps_highest_gain) {
-    static const PhysRegs onePhys = { {}, {}, {}, {}, {}, { "%xmm10" }, x86Clobbers };
+    static const PlnTarget onePhys = { {}, {}, X86Reg::RAX, {}, {}, {}, { X86Reg::XMM10 }, x86Clobbers };
     VFunc func;
     func.instrs.push_back(InitVarF{0, F64, ".LF0"});
     func.instrs.push_back(InitVarF{1, F64, ".LF1"});
@@ -609,7 +611,7 @@ TEST(regalloc, float_pressure_keeps_highest_gain) {
     auto r = allocateRegisters(func, onePhys);
 
     EXPECT_TRUE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.regMap.at(1).base, "%xmm10");
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM10);
 }
 
 TEST(regalloc, float_address_taken_on_stack) {
@@ -639,7 +641,7 @@ TEST(regalloc, float_param_homed) {
     const PhysLoc& p = r.regMap.at(0);
     ASSERT_FALSE(p.isStack());
     ASSERT_EQ(r.paramCopies.size(), 2u);
-    EXPECT_EQ(r.paramCopies[0].dst.base, p.base);
+    EXPECT_EQ(r.paramCopies[0].dst.reg, p.reg);
     EXPECT_TRUE(r.paramCopies[1].dst.isStack());
     EXPECT_EQ(r.paramCopies[1].dst.stackOffset, p.homeOffset);
     EXPECT_EQ(r.reloadsAfter.at(0), vector<VReg>{0});

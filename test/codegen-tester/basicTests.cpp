@@ -202,10 +202,11 @@ TEST(codegen, cast_narrowing_int64_to_int32) {
 }
 
 TEST(codegen, callpln_retpln_regalloc) {
-    static const PhysRegs testPhysRegs = {
-        {"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"},  // intArgs
-        {},                                                // floatArgs
-        {"%rbx", "%r12", "%r13", "%r14", "%r15"},         // calleeSaved
+    static const PlnTarget testPhysRegs = {
+        {X86Reg::RDI, X86Reg::RSI, X86Reg::RDX, X86Reg::RCX, X86Reg::R8, X86Reg::R9},  // intArgs
+        {},                                                                            // floatArgs
+        X86Reg::RAX,                                                                   // intRet
+        {X86Reg::RBX, X86Reg::R12, X86Reg::R13, X86Reg::R14, X86Reg::R15},             // calleeSaved
         {}, {}, {}, x86Clobbers
     };
 
@@ -222,9 +223,9 @@ TEST(codegen, callpln_retpln_regalloc) {
 
     // v0 and v1 should be assigned to arg registers (rdi, rsi)
     ASSERT_TRUE(rm.count(0));
-    EXPECT_EQ(rm.at(0).base, "%rdi");
+    EXPECT_EQ(rm.at(0).reg, X86Reg::RDI);
     ASSERT_TRUE(rm.count(1));
-    EXPECT_EQ(rm.at(1).base, "%rsi");
+    EXPECT_EQ(rm.at(1).reg, X86Reg::RSI);
 
     // v2 is defined by CallPln and used by RetPln — must be allocated
     ASSERT_TRUE(rm.count(2));

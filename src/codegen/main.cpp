@@ -13,6 +13,7 @@
 #include "PlnVCodeGen.h"
 #include "PlnX86CodeGen.h"
 #include "PlnRegAlloc.h"
+#include "PlnX86Target.h"
 #include "PlnCodegenMessage.h"
 #include "../common/PlnDefs.h"
 
@@ -123,7 +124,7 @@ int main(int argc, char* argv[])
 	vector<RegAllocResult> allocs;
 	allocs.reserve(vprog.funcs.size());
 	for (auto& func : vprog.funcs)
-		allocs.push_back(allocateRegisters(func, PlnX86CodeGen::x86PhysRegs));
+		allocs.push_back(allocateRegisters(func, x86Target));
 
 	PlnX86CodeGen codegen(asmfile);
 	codegen.emit(vprog, allocs);

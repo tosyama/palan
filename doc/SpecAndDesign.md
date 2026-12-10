@@ -265,18 +265,25 @@ Design:
  target description what it has; allocation decides where values live; the emitter alone picks
  the instructions' forms.
 
- Target description: what is specific to a target, in one place codegen is given.
- - The registers are numbers, each of a class (integer or float); only the emitter knows their
-   names. The description lists, as such numbers, the argument and return register sequences,
-   the callee-saved registers, the emitter's scratch registers, the registers the allocator may
-   give a value, and what each virtual instruction clobbers.
- - What the target has: an instruction for a square root or an absolute value, whether a
-   variadic call sets a count of float arguments (al).
- - A type's layout (size, alignment, field offsets) and how a struct passed or returned by value
-   is classified (System V eightbytes) are palan-sa's part of the target, chosen by the target in
-   ast.json; sa.json carries the results, so codegen does not classify. Not taken: classifying in
-   codegen, which would need the layouts in sa.json and palan-sa's return lowering rebuilt
-   without the classes it decides by.
+ Target description (`PlnTarget`; x86-64's in `PlnX86Target`): what is specific to a target, in
+ one place codegen is given. It grows as a stage comes to ask it something.
+ - The registers are numbers (x86-64's an enum); only the emitter knows their names. The
+   description lists, as such numbers, the integer and float argument register sequences, the
+   integer return register, the callee-saved registers, the system call argument registers, the
+   emitter's scratch registers, the registers the allocator may give a value, and what each
+   virtual instruction clobbers.
+ - What the target has (an instruction for a square root or an absolute value, whether a
+   variadic call sets a count of float arguments in al) joins it with the transforms that ask.
+ - The frame's shape (where stack arguments start, the callee-saved save area, the frame's
+   alignment) is still the allocator's, until a function without a frame pointer reshapes it.
+ - A type's layout (a primitive's size and alignment, how a struct places its fields and
+   bit-fields) and how a struct passed or returned by value is classified (System V eightbytes)
+   are palan-sa's part of the target (`PlnSaTarget`); sa.json carries the results, so codegen
+   does not classify. Not taken: classifying in codegen, which would need the layouts in sa.json
+   and palan-sa's return lowering rebuilt without the classes it decides by.
+ - A pointer is 8 bytes on every target: the run-time structures (an array's slots, a `[+]T`'s
+   header, a dictionary), std's run-time library, the generated allocators and codegen's Ptr64
+   all take it so. Only a 64-bit target can be added.
 
  Control-flow graph: a VFunc is a sequence of basic blocks, its only form, each block its
  instructions and its successors. A label begins a block, and a jump or return ends one; a

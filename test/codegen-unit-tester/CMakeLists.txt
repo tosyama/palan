@@ -4,6 +4,7 @@ add_executable(codegen-unit-tester
     basicTests.cpp
     deserializeLowerTests.cpp
     ../../src/codegen/PlnRegAlloc.cpp
+    ../../src/codegen/PlnX86Target.cpp
     ../../src/codegen/PlnDeserialize.cpp
     ../../src/codegen/PlnVCodeGen.cpp
     ../../src/codegen/PlnVCodeGenExpr.cpp

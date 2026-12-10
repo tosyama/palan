@@ -33,7 +33,7 @@ static RegMove makeIntArgMove(const PhysLoc& src_loc, const string& dstBase)
     bool narrow = isNarrowInt(t);
     return RegMove{ // LCOV_EXCL_BR_LINE
         narrow ? extendMnemonic(isSignedInt(t), intWidth(t), 4) : string(movInstrForType(t)), t,
-        srcOperand(src_loc), src_loc.isStack() ? "" : src_loc.base,
+        srcOperand(src_loc), src_loc.isStack() ? "" : x86RegName(src_loc.reg),
         dstBase, sizedRegName(dstBase, narrow ? VRegType::Int32 : t)
     };
 }
@@ -110,8 +110,8 @@ int PlnX86CodeGen::emitCallArgs(const vector<VReg>& args, const RegMap& rm, int&
 {
     vector<VRegType> types;
     for (auto vr : args) types.push_back(rm.at(vr).type);
-    vector<int> slots = placeCallArgs(types, structArgs, (int)x86PhysRegs.intArgs.size(),
-                                      (int)x86PhysRegs.floatArgs.size());
+    vector<int> slots = placeCallArgs(types, structArgs, (int)x86Target.intArgs.size(),
+                                      (int)x86Target.floatArgs.size());
     int stack_space;
     vector<int> offsets = placeStackArgs(types, structArgs, slots, stack_space);
     if (stack_space > 0)
@@ -127,13 +127,13 @@ int PlnX86CodeGen::emitCallArgs(const vector<VReg>& args, const RegMap& rm, int&
         const PhysLoc& src_loc = rm.at(args[k]);
         bool is_flt = isFloat(src_loc.type);
         if (is_flt && slots[k] >= 0) {
-            string xmm = x86PhysRegs.floatArgs[slots[k]];
+            string xmm = x86RegName(x86Target.floatArgs[slots[k]]);
             n_flt_regs_used++;
             string s = srcOperand(src_loc);
             if (s != xmm)
                 out << "\t" << movInstrForType(src_loc.type) << " " << s << ", " << xmm << "\n";
         } else if (!is_flt && slots[k] >= 0) {
-            intMoves.push_back(makeIntArgMove(src_loc, x86PhysRegs.intArgs[slots[k]]));
+            intMoves.push_back(makeIntArgMove(src_loc, x86RegName(x86Target.intArgs[slots[k]])));
         } else {
             int offset = offsets[k];
             if (isX87(src_loc.type)) {
@@ -189,7 +189,7 @@ void PlnX86CodeGen::emitInstrCallC(const CallC& i, const RegMap& rm)
         string ret_reg = ret_is_float ? kSseRetRegs[sseRetIdx++] : sizedRegName(kIntRetRegs[intRetIdx++], i.retTypes[k]);
         if (!rm.count(i.dsts[k])) continue;  // dead: result never used
         const PhysLoc& dst_loc = rm.at(i.dsts[k]);
-        string dst_reg = ret_is_float ? (dst_loc.isStack() ? srcOperand(dst_loc) : dst_loc.base)
+        string dst_reg = ret_is_float ? (dst_loc.isStack() ? srcOperand(dst_loc) : x86RegName(dst_loc.reg))
                                       : srcOperand(dst_loc);
         if (dst_reg != ret_reg)
             out << "\t" << movInstrForType(i.retTypes[k]) << " " << ret_reg << ", " << dst_reg << "\n";
@@ -212,7 +212,7 @@ static vector<string> plnRetRegs(const vector<VRegType>& types, bool sysv)
         if (sysv)
             regs.push_back(isFloat(t) ? kSseRetRegs[flt_idx++] : kIntRetRegs[int_idx++]);
         else
-            regs.push_back(movedViaXmm(t) ? PlnX86CodeGen::x86PhysRegs.floatArgs[flt_idx++] : PlnX86CodeGen::x86PhysRegs.intArgs[int_idx++]);
+            regs.push_back(x86RegName(movedViaXmm(t) ? x86Target.floatArgs[flt_idx++] : x86Target.intArgs[int_idx++]));
     }
     return regs;
 } // LCOV_EXCL_BR_LINE
@@ -250,7 +250,7 @@ void PlnX86CodeGen::emitInstrCallPln(const CallPln& c, const RegMap& rm)
         if (dst.isStack())
             out << "\t" << movInstrForType(t) << " " << src_reg << ", " << srcOperand(dst) << "\n";
         else
-            retMoves.push_back(RegMove{movInstrForType(t), t, src_reg, regs[j], dst.base, sizedRegName(dst.base, t)}); // LCOV_EXCL_BR_LINE
+            retMoves.push_back(RegMove{movInstrForType(t), t, src_reg, regs[j], x86RegName(dst.reg), sizedRegName(dst.reg, t)}); // LCOV_EXCL_BR_LINE
     }
     emitSafeRegMoves(out, retMoves, "%r11");
 }
@@ -263,16 +263,16 @@ void PlnX86CodeGen::emitInstrCallPln(const CallPln& c, const RegMap& rm)
 // mirror from emitInstrCallC.
 void PlnX86CodeGen::emitInstrCallSys(const CallSys& c, const RegMap& rm)
 {
-    BOOST_ASSERT(c.args.size() <= x86PhysRegs.syscallArgs.size());
+    BOOST_ASSERT(c.args.size() <= x86Target.syscallArgs.size());
     BOOST_ASSERT(c.dsts.size() <= 1);
 
     // Slot 3 is %r10, left unbound by PlnRegAlloc as emitter scratch
-    // (PhysRegs::scratch) -- which is also why queueing its move with the rest
+    // (PlnTarget::scratch) -- which is also why queueing its move with the rest
     // is hazard-free: no allocated VReg lives in %r10 or %r11, so no pending
     // move can be sourced from either.
     vector<RegMove> intMoves;
     for (int j = 0; j < (int)c.args.size(); j++)
-        intMoves.push_back(makeIntArgMove(rm.at(c.args[j]), x86PhysRegs.syscallArgs[j]));
+        intMoves.push_back(makeIntArgMove(rm.at(c.args[j]), x86RegName(x86Target.syscallArgs[j])));
     emitSafeRegMoves(out, intMoves, "%r11");
 
     // Loaded after the shuffle: %rax is allocatable (PlnRegAlloc binds a single
@@ -292,7 +292,7 @@ void PlnX86CodeGen::emitInstrCallSys(const CallSys& c, const RegMap& rm)
     }
 }
 
-void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const vector<string>& usedCalleeSaved)
+void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const vector<PhysReg>& usedCalleeSaved)
 {
     vector<string> regs = plnRetRegs(r.types, r.sysvRet);
     for (int j = 0; j < (int)r.rets.size(); j++) {
@@ -307,7 +307,7 @@ void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const vec
     }
     // Restore callee-saved registers in reverse order before returning
     for (int i = (int)usedCalleeSaved.size() - 1; i >= 0; i--)
-        out << "\tmovq " << -(i + 1) * 8 << "(%rbp), " << usedCalleeSaved[i] << "\n";
+        out << "\tmovq " << -(i + 1) * 8 << "(%rbp), " << x86RegName(usedCalleeSaved[i]) << "\n";
     out << "\tleave\n";
     out << "\tret\n";
 }

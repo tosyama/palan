@@ -12,6 +12,7 @@ add_executable(palan-codegen
 	PlnX86Arith.cpp
 	PlnX86Call.cpp
 	PlnX86Mem.cpp
+	PlnX86Target.cpp
 )
 palan_tool(palan-codegen)
 
