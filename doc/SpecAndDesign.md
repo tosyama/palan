@@ -232,8 +232,8 @@ Design:
  - C and Palan function calls share the x86-64 System V argument assignment: integer/pointer
    arguments take rdi, rsi, rdx, rcx, r8, r9 and float arguments take xmm0-xmm7, each counted
    by its own class index; arguments beyond either sequence go to the stack in order.
- - Before a C call, al is set to the number of XMM argument registers used (required by
-   variadic functions such as printf).
+ - Before a call to a variadic C function (printf) or one declared without a prototype, al is
+   set to the number of XMM argument registers used. palan-sa marks such a call.
  - A single return value is returned in rax, or xmm0 for a float (System V compatible).
  - Two or more return values take each class's argument register sequence in order
    (integers in rdi/rsi/rdx/..., floats in xmm0/xmm1/...; caller-saved, read immediately after call).
@@ -250,15 +250,70 @@ Design:
    goes (`ret-dest`, SASpec.md); the hidden arguments and the stores are codegen's. An array is
    still returned as a pointer to a heap block.
  - Normal Palan functions use standard frame setup (pushq %rbp / movq %rsp, %rbp / subq $N, %rsp)
-   with frameSize rounded to a multiple of 16, and epilogue `leave; ret`.
+   with frameSize rounded to a multiple of 16, and epilogue `leave; ret`. A function that calls
+   nothing sets up no frame pointer: its slots are addressed from %rsp, below it in the 128-byte
+   red zone when they fit there.
  - A module's top-level function returns like any Palan function; `return` statements are
    rejected there by palan-sa.
  - Symbol visibility: `_start`, each module's top-level function and `export func` functions are
    emitted with `.globl`. All other Palan
    functions are local symbols (no `.globl`), equivalent to `static` in C.
 
- Register allocation (PlnRegAlloc, per function, on live ranges in instruction order; a value
- defined before a loop and used in it lives until the loop's backward jump):
+ Stages: sa.json becomes VProg (PlnVCodeGen), VProg is transformed, registers are allocated
+ (PlnRegAlloc), and the emitter (PlnX86CodeGen) writes the assembly. Each stage does only what
+ belongs to it: the transforms change what is computed and know no target but for asking the
+ target description what it has; allocation decides where values live; the emitter alone picks
+ the instructions' forms.
+
+ Target description: what is specific to a target, in one place codegen is given.
+ - The registers are numbers, each of a class (integer or float); only the emitter knows their
+   names. The description lists, as such numbers, the argument and return register sequences,
+   the callee-saved registers, the emitter's scratch registers, the registers the allocator may
+   give a value, and what each virtual instruction clobbers.
+ - What the target has: an instruction for a square root or an absolute value, whether a
+   variadic call sets a count of float arguments (al).
+ - A type's layout (size, alignment, field offsets) and how a struct passed or returned by value
+   is classified (System V eightbytes) are palan-sa's part of the target, chosen by the target in
+   ast.json; sa.json carries the results, so codegen does not classify. Not taken: classifying in
+   codegen, which would need the layouts in sa.json and palan-sa's return lowering rebuilt
+   without the classes it decides by.
+
+ Control-flow graph: a VFunc is a sequence of basic blocks, its only form, each block its
+ instructions and its successors. A label begins a block, and a jump or return ends one; a
+ block that does not end in a jump falls through to the next. The emitter writes the blocks in
+ order.
+ - Liveness is computed by backward data-flow analysis over the blocks (live-in and live-out
+   sets, iterated to a fixed point). A value's live range is one interval of the instructions
+   numbered in block order, covering every point where it is live. Not taken: a list of
+   intervals with holes (a value live in a `then` branch is dead in the `else` laid out after
+   it), which would make every overlap check per interval; it is added if measuring shows the
+   need.
+ - A loop is found from a back edge, an edge to a block that dominates its source; its blocks'
+   instructions are weighted by 10 for each loop around them.
+ - What allocation adds to the code (a float's store to its home slot after a write, its reload
+   after a call, a parameter's move off its argument register at entry) is inserted into the
+   blocks as instructions, so the emitter writes the blocks and nothing else. Not taken: tables
+   keyed by instruction number that the emitter consults, which make the emitter and the
+   allocator keep the same numbering.
+
+ Optimizations, by stage:
+ - Transforms of VProg: a comparison only a conditional jump reads becomes one compare-and-jump
+   instruction; a frame block whose address does not escape keeps a value stored to it and
+   gives it to a later load of the same place in the block, without the load (a struct returned
+   or received in registers is not built in memory); a copy of a small struct becomes loads and
+   stores; a call to the C library's `fabsf`/`fabs` becomes an absolute value, and one to
+   `sqrtf`/`sqrt` a square root followed, when the result is NaN, by the call itself, so errno
+   is set as C sets it. `fmaxf`/`fminf` stay calls, as the target's maximum and minimum treat NaN
+   and -0 differently. The same choices as gcc -O1.
+ - Register allocation: a copy whose source's live range ends where its destination's begins
+   gives both the same register where nothing in either range clobbers it, and the copy goes
+   away.
+ - Emitter: a value loaded and read only by the next instruction is read by it from memory as an
+   operand; a stack slot is an operand in place.
+ - palan-sa: a struct literal used only for the call or expression it is in is built in the frame,
+   not on the heap.
+
+ Register allocation (PlnRegAlloc, per function, on the live ranges above):
  - Each virtual instruction declares the physical registers it clobbers, from the target's table:
    a call every caller-saved register, a system call rax, rcx, r11 and the argument registers it
    fills, a division rax and rdx, and an instruction the emitter needs scratch registers for,
