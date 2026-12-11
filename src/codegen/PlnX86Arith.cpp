@@ -291,29 +291,39 @@ void PlnX86CodeGen::emitInstrCmp(const Cmp& cm, const RegMap& rm)
 {
     if (!rm.count(cm.dst)) return;  // dead
     const PhysLoc& dst_loc = rm.at(cm.dst);
-    const PhysLoc& lhs_loc = rm.at(cm.lhs);
     string dst = dst_loc.isStack() ? srcOperand(dst_loc) : sizedRegName(dst_loc.reg, VRegType::Uint8);
+    // An unordered float comparison (a NaN) sets ZF, PF and CF, so '<' and '<='
+    // are read as '>' and '>=' with the operands swapped, which CF makes false,
+    // and '==' / '!=' look at PF too.
+    bool fl = isFloat(cm.type) || isX87(cm.type);
+    bool swap = fl && (cm.op == "<" || cm.op == "<=");
+    string op = !swap ? cm.op : cm.op == "<" ? ">" : ">=";
+    const PhysLoc& lhs_loc = rm.at(swap ? cm.rhs : cm.lhs);
+    const PhysLoc& rhs_loc = rm.at(swap ? cm.lhs : cm.rhs);
     if (isX87(cm.type)) {
         // fucomip sets CF/ZF as ucomis* does, comparing %st (lhs) with %st(1) (rhs).
-        out << "\tfldt " << srcOperand(rm.at(cm.rhs)) << "\n";
+        out << "\tfldt " << srcOperand(rhs_loc) << "\n";
         out << "\tfldt " << srcOperand(lhs_loc) << "\n";
         out << "\tfucomip %st(1), %st\n";
         out << "\tfstp %st(0)\n";
-        out << "\t" << setCCForOp(cm.op, cm.type) << " " << dst << "\n";
-        return;
-    }
-    // cmpX %rhs, lhs  →  flags = lhs - rhs
-    // x86 disallows two memory operands: load lhs into scratch if spilled
-    string lhs_operand;
-    if (lhs_loc.isStack()) {
-        string scratch = isFloat(cm.type) ? "%xmm8" : sizedRegName("%rax", cm.type);
-        out << "\t" << movInstrForType(cm.type) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
-        lhs_operand = scratch;
     } else {
-        lhs_operand = srcOperand(lhs_loc);
+        // cmpX %rhs, lhs  →  flags = lhs - rhs
+        // x86 disallows two memory operands: load lhs into scratch if spilled
+        string lhs_operand;
+        if (lhs_loc.isStack()) {
+            string scratch = isFloat(cm.type) ? "%xmm8" : sizedRegName("%rax", cm.type);
+            out << "\t" << movInstrForType(cm.type) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
+            lhs_operand = scratch;
+        } else {
+            lhs_operand = srcOperand(lhs_loc);
+        }
+        out << "\t" << cmpInstrForType(cm.type) << " " << srcOperand(rhs_loc) << ", " << lhs_operand << "\n";
     }
-    out << "\t" << cmpInstrForType(cm.type) << " " << srcOperand(rm.at(cm.rhs)) << ", " << lhs_operand << "\n";
-    out << "\t" << setCCForOp(cm.op, cm.type) << " " << dst << "\n";
+    out << "\t" << setCCForOp(op, cm.type) << " " << dst << "\n";
+    if (fl && (op == "==" || op == "!=")) {
+        bool eq = op == "==";
+        out << (eq ? "\tsetnp %al\n\tandb %al, " : "\tsetp %al\n\torb %al, ") << dst << "\n";
+    }
 }
 
 void PlnX86CodeGen::emitInstrConvert(const Convert& c, const RegMap& rm)

@@ -707,8 +707,9 @@ TEST(codegen, float_cmp) {
 
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("ucomisd"), string::npos);
-    ASSERT_NE(asm_text.find("setb"),    string::npos);  // <
-    ASSERT_NE(asm_text.find("sete"),    string::npos);  // ==
+    // A NaN sets CF, so '<' is '>' with the operands swapped, and '==' needs PF clear.
+    ASSERT_NE(asm_text.find("\tmovsd .LF1(%rip), %xmm8\n\tucomisd .LF0(%rip), %xmm8\n\tseta"), string::npos);
+    ASSERT_NE(asm_text.find("\tsete %sil\n\tsetnp %al\n\tandb %al, %sil\n"), string::npos);
 }
 
 TEST(codegen, float_neg) {

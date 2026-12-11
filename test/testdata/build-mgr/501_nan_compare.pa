@@ -1,0 +1,48 @@
+cinclude <stdio.h>;
+
+func show(bool lt, bool le, bool gt, bool ge, bool eq, bool ne)
+{
+	printf("%d%d%d%d%d%d ", lt, le, gt, ge, eq, ne);
+}
+
+func c32(flo32 a, flo32 b)
+{
+	show(a < b, a <= b, a > b, a >= b, a == b, a != b);
+	if a < b { printf("<"); }
+	if a <= b { printf("l"); }
+	if a == b { printf("="); }
+	if a != b { printf("!"); }
+	printf("\n");
+}
+
+func c64(flo64 a, flo64 b)
+{
+	show(a < b, a <= b, a > b, a >= b, a == b, a != b);
+	if a < b { printf("<"); }
+	if a <= b { printf("l"); }
+	if a == b { printf("="); }
+	if a != b { printf("!"); }
+	printf("\n");
+}
+
+func c80(flo80 a, flo80 b)
+{
+	show(a < b, a <= b, a > b, a >= b, a == b, a != b);
+	if a < b { printf("<"); }
+	if a <= b { printf("l"); }
+	if a == b { printf("="); }
+	if a != b { printf("!"); }
+	printf("\n");
+}
+
+flo64 z = 0.0;
+flo64 n = z / z;
+c32(flo32(n), 1.0);
+c32(1.0, 2.0);
+c32(2.0, 2.0);
+c64(n, n);
+c64(1.0, 2.0);
+c64(3.0, 2.0);
+c80(flo80(n), 1.0);
+c80(1.0, 2.0);
+c80(2.0, 2.0);
