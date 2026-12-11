@@ -28,4 +28,8 @@ struct PlnTarget {
     vector<PhysReg> intAlloc = {};
     // Float registers a value may take when nothing in its live range clobbers them.
     vector<PhysReg> floatCallerAlloc = {};
+    // Whether the target has an instruction for a float's absolute value, and
+    // for its square root.
+    bool floatAbs = false;
+    bool floatSqrt = false;
 };

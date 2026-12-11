@@ -1,0 +1,20 @@
+// fabsf/fabs and sqrtf/sqrt become instructions; a negative square root still
+// calls the function, which sets errno, and keeps the values live across it.
+cinclude <stdio.h>;
+cinclude <math.h> link "m";
+
+func root(flo32 x, flo64 y, int64 k) -> flo32 r, flo64 s, int64 t
+{
+	flo64 keep = y * 2.0;
+	sqrtf(x) -> r;
+	sqrt(y) + keep -> s;
+	k + 1 -> t;
+}
+
+(flo32 a, flo64 b, int64 c) = root(16.0, 9.0, 5);
+printf("%.1f %.1f %ld\n", a, b, c);
+perror("16");
+(flo32 a2, flo64 b2, int64 c2) = root(-1.0, 4.0, 7);
+printf("%.1f %.1f %ld\n", a2, b2, c2);
+perror("-1");
+printf("%.2f %.2f\n", fabsf(-2.5), fabs(-0.25));

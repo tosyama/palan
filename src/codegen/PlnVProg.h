@@ -82,6 +82,13 @@ enum class ShiftOp { Shl, Shr, Sar };  // Sar only lowers division and signed bi
 struct Shift    { VReg dst; VReg lhs; VReg rhs; ShiftOp op; VRegType type; }; // count taken modulo the width
 struct ShiftImm { VReg dst; VReg src; int count; ShiftOp op; VRegType type; }; // 0 < count < width
 struct PackF32x2 { VReg dst; VReg lo; VReg hi; };                               // Float64 dst = lo, hi as its two halves
+// A float's absolute value and square root, for a target with instructions for
+// them. fallback: the C function a square root that is NaN is taken again from,
+// so errno is set as the call would set it. saved: the registers holding a
+// value past the instruction that a call may overwrite, which register
+// allocation fills in.
+struct Abs  { VReg dst; VReg src; VRegType type; };
+struct Sqrt { VReg dst; VReg src; VRegType type; string fallback; vector<PhysReg> saved = {}; };
 struct Cmp      { VReg dst; string op; VReg lhs; VReg rhs; VRegType type; }; // dst (uint8) = (lhs op rhs) ? 1 : 0
 struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (to)src
 // dsts/retTypes hold zero (statement-level, no return used), one (an ordinary
@@ -95,8 +102,11 @@ struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (t
 // structArgs marks the runs of args that are the eightbytes of one struct
 // passed by value (in argument order).
 struct StructArgSpan { size_t first; size_t count; bool inMemory; int align = 8; };
+// variadic: the callee takes `...`, so %al carries the count of float
+// arguments in registers.
 struct CallC    { string name; vector<VReg> args; vector<VReg> dsts; vector<VRegType> retTypes;
-                  std::optional<VReg> callee = std::nullopt; vector<StructArgSpan> structArgs = {}; };
+                  std::optional<VReg> callee = std::nullopt; vector<StructArgSpan> structArgs = {};
+                  bool variadic = false; };
 // sysvRet: the dsts are a returned struct's eightbytes, in the System V
 // return registers instead of Palan's multiple-value ones.
 struct CallPln  { string name; vector<VReg> args; vector<VReg> dsts; vector<VRegType> retTypes; bool sysvRet = false; };
@@ -127,7 +137,7 @@ struct LeaLocal      { VReg dst; VReg local; };                                 
 struct FrameAddr     { VReg dst; int block; };                                                         // dst = address of VFunc::frameBlocks[block]
 
 using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, Div, Mod, Neg,
-                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Cmp, Convert,
+                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
                              Jmp, CondJmp, Mov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
@@ -176,6 +186,8 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<Shift>(&instr))       return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<ShiftImm>(&instr))    return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<PackF32x2>(&instr))   return bin(i->dst, i->lo, i->hi, VRegType::Float64);
+    if (auto* i = std::get_if<Abs>(&instr))         return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<Sqrt>(&instr))        return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<Cmp>(&instr))         return bin(i->dst, i->lhs, i->rhs, VRegType::Uint8);
     if (auto* i = std::get_if<Convert>(&instr))     return un(i->dst, i->src, i->to);
     if (auto* i = std::get_if<CallC>(&instr))       return call(i->callee, i->args, i->dsts, i->retTypes);

@@ -5,6 +5,7 @@
 
 #pragma once
 #include <ostream>
+#include <sstream>
 #include "PlnCodeGen.h"
 #include "PlnRegAlloc.h"
 
@@ -14,6 +15,7 @@
 struct X86Frame {
     bool hasFramePointer = true;
     int reserved = 0;
+    int redZone = 0;  // bytes of the frame below %rsp
     std::string slot(int offset) const
     {
         if (hasFramePointer) return std::to_string(offset) + "(%rbp)";
@@ -24,6 +26,10 @@ struct X86Frame {
 class PlnX86CodeGen : public PlnCodeGen {
     std::ostream& out;
     X86Frame frame;  // the function being emitted
+    // Code reached only rarely, placed after the function's own.
+    std::ostringstream cold;
+    int coldLabels = 0;
+    bool absMask[2] = {false, false};  // flo32's, flo64's
 
     string srcOperand(const PhysLoc& loc) const;
 
@@ -39,7 +45,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitConvert(const string& dstBase, const PhysLoc& src, VRegType from, VRegType to);
     void emitX87Convert(const Convert& c, const RegMap& rm);
     void emitX87RetStore(VReg dst, const RegMap& rm);
-    void emitCallC(const string& name, int nFloatArgs = 0, bool indirect = false);
+    void emitCallC(const string& name, int nFloatArgs, bool indirect);
     int  emitCallArgs(const vector<VReg>& args, const RegMap& rm, int& nFloatArgs,
                       const PhysLoc* callee = nullptr, const vector<StructArgSpan>& structArgs = {});
 
@@ -70,6 +76,8 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrShift(const Shift& i, const RegMap& rm);
     void emitInstrShiftImm(const ShiftImm& i, const RegMap& rm);
     void emitInstrPackF32x2(const PackF32x2& i, const RegMap& rm);
+    void emitInstrAbs(const Abs& i, const RegMap& rm);
+    void emitInstrSqrt(const Sqrt& i, const RegMap& rm);
     void emitInstrCmp(const Cmp& i, const RegMap& rm);
     void emitInstrConvert(const Convert& i, const RegMap& rm);
     void emitInstrCallC(const CallC& i, const RegMap& rm);

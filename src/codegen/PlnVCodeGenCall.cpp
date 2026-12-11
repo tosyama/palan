@@ -155,7 +155,7 @@ VReg PlnVCodeGen::lowerCCCall(const CCCallExpr& expr, bool valueUsed, VFunc& fun
     vector<StructArgSpan> spans;
     vector<VReg> args = lowerCCallArgs(expr, spans, func, move(prefix));
     auto [dsts, types] = callDsts(expr.structRet, expr.hasRet, expr.retType, valueUsed);
-    func.emit(CallC{expr.name, args, dsts, types, std::nullopt, spans}); // LCOV_EXCL_BR_LINE
+    func.emit(CallC{expr.name, args, dsts, types, std::nullopt, spans, expr.variadic}); // LCOV_EXCL_BR_LINE
     storeStructRet(dest, expr.structRet, dsts, func);
     return callValue(dsts, valueUsed);
 }

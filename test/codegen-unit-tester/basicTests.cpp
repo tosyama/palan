@@ -906,9 +906,58 @@ TEST(regalloc, pack_shares_low_register) {
     EXPECT_EQ(r.regMap.at(4).reg, r.regMap.at(3).reg);
 }
 
-// -------- Stores forwarded within a frame block --------
+// -------- Math calls as instructions --------
 
 static const VRegType F32 = VRegType::Float32;
+
+TEST(transform, math_calls_expanded) {
+    VFunc func;
+    func.params = {{0, F32}, {1, F64}};
+    func.emit(CallC{"fabsf", {0}, {2}, {F32}});
+    func.emit(CallC{"sqrt", {1}, {3}, {F64}});
+    func.emit(CallC{"sqrtf", {1}, {4}, {F64}});        // not C's sqrtf
+    func.emit(CallC{"fabs", {1}, {5}, {F64}, 0});      // through a pointer
+    func.linkBlocks();
+
+    expandMathCalls(func, x86Target);
+
+    vector<VInstr> c = code(func);
+    EXPECT_TRUE(std::holds_alternative<Abs>(c[0]));
+    auto* sq = std::get_if<Sqrt>(&c[1]);
+    ASSERT_NE(sq, nullptr);
+    EXPECT_EQ(sq->fallback, "sqrt");
+    EXPECT_EQ(sq->type, F64);
+    EXPECT_TRUE(std::holds_alternative<CallC>(c[2]));
+    EXPECT_TRUE(std::holds_alternative<CallC>(c[3]));
+
+    // A target without the instructions keeps the calls.
+    VFunc other;
+    other.emit(CallC{"fabsf", {0}, {1}, {F32}});
+    expandMathCalls(other, testPhys);
+    EXPECT_TRUE(std::holds_alternative<CallC>(code(other)[0]));
+}
+
+// A square root keeps around its rare call the registers of the values that
+// live past it, but not its own result's.
+TEST(regalloc, sqrt_saves_live_registers) {
+    VFunc func;
+    func.params = {{0, F32}, {1, VRegType::Int64}};
+    func.emit(Sqrt{2, 0, F32, "sqrtf"});
+    func.emit(MovImm{3, VRegType::Int64, 1});
+    func.emit(Add{4, 1, 3, VRegType::Int64});
+    func.emit(RetPln{{2, 4}, {F32, VRegType::Int64}});
+    func.linkBlocks();
+
+    auto r = allocate(func, x86Target);
+
+    const Sqrt* sq = nullptr;
+    for (auto& instr : func.blocks[0].instrs)
+        if (auto* s = std::get_if<Sqrt>(&instr)) sq = s;
+    ASSERT_NE(sq, nullptr);
+    EXPECT_EQ(sq->saved, vector<PhysReg>{r.regMap.at(1).reg});
+}
+
+// -------- Stores forwarded within a frame block --------
 
 // A returned struct: three fields stored, two read back and one more.
 static VFunc structReturn()

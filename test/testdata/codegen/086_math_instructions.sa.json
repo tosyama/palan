@@ -1,0 +1,662 @@
+{
+  "alloc-shapes": [],
+  "functions": [
+    {
+      "body": [
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "args": [
+                {
+                  "expr-type": "add",
+                  "left": {
+                    "expr-type": "mul",
+                    "left": {
+                      "expr-type": "id",
+                      "loc": [
+                        3,
+                        52,
+                        3,
+                        53
+                      ],
+                      "name": "x",
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "flo32"
+                      },
+                      "var-type": {
+                        "type-kind": "prim",
+                        "type-name": "flo32"
+                      }
+                    },
+                    "loc": [
+                      3,
+                      52,
+                      3,
+                      57
+                    ],
+                    "right": {
+                      "expr-type": "id",
+                      "loc": [
+                        3,
+                        56,
+                        3,
+                        57
+                      ],
+                      "name": "x",
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "flo32"
+                      },
+                      "var-type": {
+                        "type-kind": "prim",
+                        "type-name": "flo32"
+                      }
+                    },
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    }
+                  },
+                  "loc": [
+                    3,
+                    52,
+                    3,
+                    65
+                  ],
+                  "right": {
+                    "expr-type": "mul",
+                    "left": {
+                      "expr-type": "id",
+                      "loc": [
+                        3,
+                        60,
+                        3,
+                        61
+                      ],
+                      "name": "y",
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "flo32"
+                      },
+                      "var-type": {
+                        "type-kind": "prim",
+                        "type-name": "flo32"
+                      }
+                    },
+                    "loc": [
+                      3,
+                      60,
+                      3,
+                      65
+                    ],
+                    "right": {
+                      "expr-type": "id",
+                      "loc": [
+                        3,
+                        64,
+                        3,
+                        65
+                      ],
+                      "name": "y",
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "flo32"
+                      },
+                      "var-type": {
+                        "type-kind": "prim",
+                        "type-name": "flo32"
+                      }
+                    },
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    }
+                  },
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo32"
+                  }
+                }
+              ],
+              "expr-type": "call",
+              "func-type": "c",
+              "loc": [
+                3,
+                46,
+                3,
+                66
+              ],
+              "name": "sqrtf",
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "flo32"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        3,
+        1,
+        3,
+        69
+      ],
+      "name": "_086_math_instructions..len.flo32.flo32",
+      "parameters": [
+        {
+          "name": "x",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo32"
+          }
+        },
+        {
+          "name": "y",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo32"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "flo32"
+      }
+    },
+    {
+      "body": [
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "add",
+              "left": {
+                "expr-type": "add",
+                "left": {
+                  "args": [
+                    {
+                      "expr-type": "sub",
+                      "left": {
+                        "expr-type": "id",
+                        "loc": [
+                          4,
+                          52,
+                          4,
+                          53
+                        ],
+                        "name": "a",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "flo64"
+                        },
+                        "var-type": {
+                          "type-kind": "prim",
+                          "type-name": "flo64"
+                        }
+                      },
+                      "loc": [
+                        4,
+                        52,
+                        4,
+                        57
+                      ],
+                      "right": {
+                        "expr-type": "id",
+                        "loc": [
+                          4,
+                          56,
+                          4,
+                          57
+                        ],
+                        "name": "b",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "flo64"
+                        },
+                        "var-type": {
+                          "type-kind": "prim",
+                          "type-name": "flo64"
+                        }
+                      },
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "flo64"
+                      }
+                    }
+                  ],
+                  "expr-type": "call",
+                  "func-type": "c",
+                  "loc": [
+                    4,
+                    47,
+                    4,
+                    58
+                  ],
+                  "name": "fabs",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "loc": [
+                  4,
+                  47,
+                  4,
+                  76
+                ],
+                "right": {
+                  "expr-type": "convert",
+                  "from-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo32"
+                  },
+                  "src": {
+                    "args": [
+                      {
+                        "expr-type": "convert",
+                        "from-type": {
+                          "type-kind": "prim",
+                          "type-name": "flo64"
+                        },
+                        "src": {
+                          "expr-type": "id",
+                          "loc": [
+                            4,
+                            73,
+                            4,
+                            74
+                          ],
+                          "name": "a",
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "flo64"
+                          },
+                          "var-type": {
+                            "type-kind": "prim",
+                            "type-name": "flo64"
+                          }
+                        },
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "flo32"
+                        }
+                      }
+                    ],
+                    "expr-type": "call",
+                    "func-type": "c",
+                    "loc": [
+                      4,
+                      61,
+                      4,
+                      76
+                    ],
+                    "name": "fabsf",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    }
+                  },
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              },
+              "loc": [
+                4,
+                47,
+                4,
+                86
+              ],
+              "right": {
+                "args": [
+                  {
+                    "expr-type": "id",
+                    "loc": [
+                      4,
+                      84,
+                      4,
+                      85
+                    ],
+                    "name": "b",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo64"
+                    },
+                    "var-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo64"
+                    }
+                  }
+                ],
+                "expr-type": "call",
+                "func-type": "c",
+                "loc": [
+                  4,
+                  79,
+                  4,
+                  86
+                ],
+                "name": "sqrt",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              },
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        4,
+        1,
+        4,
+        89
+      ],
+      "name": "_086_math_instructions..dist.flo64.flo64",
+      "parameters": [
+        {
+          "name": "a",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo64"
+          }
+        },
+        {
+          "name": "b",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo64"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "flo64"
+      }
+    },
+    {
+      "body": [
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "add",
+              "left": {
+                "args": [
+                  {
+                    "expr-type": "id",
+                    "loc": [
+                      6,
+                      42,
+                      6,
+                      43
+                    ],
+                    "name": "x",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    },
+                    "var-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    }
+                  },
+                  {
+                    "expr-type": "id",
+                    "loc": [
+                      6,
+                      45,
+                      6,
+                      46
+                    ],
+                    "name": "x",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    },
+                    "var-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    }
+                  }
+                ],
+                "expr-type": "call",
+                "func-type": "palan",
+                "loc": [
+                  6,
+                  38,
+                  6,
+                  47
+                ],
+                "name": "_086_math_instructions..len.flo32.flo32",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo32"
+                }
+              },
+              "loc": [
+                6,
+                38,
+                6,
+                58
+              ],
+              "right": {
+                "args": [
+                  {
+                    "expr-type": "id",
+                    "loc": [
+                      6,
+                      56,
+                      6,
+                      57
+                    ],
+                    "name": "x",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    },
+                    "var-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    }
+                  }
+                ],
+                "expr-type": "call",
+                "func-type": "c",
+                "loc": [
+                  6,
+                  50,
+                  6,
+                  58
+                ],
+                "name": "sqrtf",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo32"
+                }
+              },
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "flo32"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        6,
+        1,
+        6,
+        61
+      ],
+      "name": "_086_math_instructions..both.flo32",
+      "parameters": [
+        {
+          "name": "x",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo32"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "flo32"
+      }
+    },
+    {
+      "body": [],
+      "export": true,
+      "func-type": "palan",
+      "name": "_086_math_instructions..init",
+      "parameters": []
+    }
+  ],
+  "init": "_086_math_instructions..init",
+  "libs": [],
+  "main": {
+    "name": "_086_math_instructions..main",
+    "parameters": [
+      {
+        "name": "__argc",
+        "var-type": {
+          "type-kind": "prim",
+          "type-name": "int64"
+        }
+      },
+      {
+        "name": "__argv",
+        "var-type": {
+          "base-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "uint8"
+            },
+            "type-kind": "pntr"
+          },
+          "type-kind": "pntr"
+        }
+      }
+    ]
+  },
+  "objs": [],
+  "original": "/test/086_math_instructions.pa",
+  "statements": [
+    {
+      "stmt-type": "var-decl",
+      "vars": [
+        {
+          "init": {
+            "args": [
+              {
+                "expr-type": "lit-flo",
+                "loc": [
+                  8,
+                  16,
+                  8,
+                  19
+                ],
+                "value": "3.0",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo32"
+                }
+              }
+            ],
+            "expr-type": "call",
+            "func-type": "palan",
+            "loc": [
+              8,
+              11,
+              8,
+              20
+            ],
+            "name": "_086_math_instructions..both.flo32",
+            "value-type": {
+              "type-kind": "prim",
+              "type-name": "flo32"
+            }
+          },
+          "name": "l",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo32"
+          }
+        }
+      ]
+    },
+    {
+      "stmt-type": "var-decl",
+      "vars": [
+        {
+          "init": {
+            "args": [
+              {
+                "expr-type": "lit-flo",
+                "loc": [
+                  9,
+                  16,
+                  9,
+                  19
+                ],
+                "value": "1.0",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              },
+              {
+                "expr-type": "lit-flo",
+                "loc": [
+                  9,
+                  21,
+                  9,
+                  24
+                ],
+                "value": "4.0",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              }
+            ],
+            "expr-type": "call",
+            "func-type": "palan",
+            "loc": [
+              9,
+              11,
+              9,
+              25
+            ],
+            "name": "_086_math_instructions..dist.flo64.flo64",
+            "value-type": {
+              "type-kind": "prim",
+              "type-name": "flo64"
+            }
+          },
+          "name": "d",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo64"
+          }
+        }
+      ]
+    }
+  ],
+  "str-literals": [],
+  "target": "x86_64-linux-gnu"
+}

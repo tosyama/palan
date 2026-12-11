@@ -232,8 +232,9 @@ Design:
  - C and Palan function calls share the x86-64 System V argument assignment: integer/pointer
    arguments take rdi, rsi, rdx, rcx, r8, r9 and float arguments take xmm0-xmm7, each counted
    by its own class index; arguments beyond either sequence go to the stack in order.
- - Before a call to a variadic C function (printf) or one declared without a prototype, al is
-   set to the number of XMM argument registers used. palan-sa marks such a call.
+ - Before a call to a variadic C function (printf), al is set to the number of XMM argument
+   registers used; palan-sa marks such a call. A C function declared without a prototype needs
+   no count: Palan passes it no arguments.
  - A single return value is returned in rax, or xmm0 for a float (System V compatible).
  - Two or more return values take each class's argument register sequence in order
    (integers in rdi/rsi/rdx/..., floats in xmm0/xmm1/...; caller-saved, read immediately after call).
@@ -274,8 +275,8 @@ Design:
    integer return register, the callee-saved registers, the system call argument registers, the
    emitter's scratch registers, the registers the allocator may give a value, and what each
    virtual instruction clobbers.
- - What the target has (an instruction for a square root or an absolute value, whether a
-   variadic call sets a count of float arguments in al) joins it with the transforms that ask.
+ - What the target has (instructions for a float's absolute value and square root) joins it
+   with the transforms that ask.
  - The frame's shape (where stack arguments start, the callee-saved save area, the frame's
    alignment) is the allocator's: it places slots relative to where a frame pointer points
    (8 below %rsp at entry). Whether they are reached from %rbp or %rsp is the emitter's.
@@ -314,8 +315,10 @@ Design:
    built in memory); a copy of a small struct becomes loads and
    stores; a call to the C library's `fabsf`/`fabs` becomes an absolute value, and one to
    `sqrtf`/`sqrt` a square root followed, when the result is NaN, by the call itself, so errno
-   is set as C sets it. `fmaxf`/`fminf` stay calls, as the target's maximum and minimum treat NaN
-   and -0 differently. The same choices as gcc -O1.
+   is set as C sets it. That call is out of line and keeps the registers it may overwrite
+   itself, so the usual path calls nothing and its values stay in caller-saved registers (gcc
+   -O1 keeps them where the call cannot reach instead). `fmaxf`/`fminf` stay calls, as with gcc
+   -O1: the target's maximum and minimum treat NaN and -0 differently.
  - Register allocation: a value prefers the register a move to or from it would use, and the
    move goes away: a copy's or a two-operand instruction's result the register of an operand
    dying there (the right one only for an operation whose operands commute), a call's result

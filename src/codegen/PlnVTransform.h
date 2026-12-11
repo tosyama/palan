@@ -5,11 +5,16 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #pragma once
-#include "PlnVProg.h"
+#include "PlnTarget.h"
 
-void transformFunc(VFunc& func);
+void transformFunc(VFunc& func, const PlnTarget& target);
 
 // A frame block whose address does not escape gives a value stored to it to
 // a later load of the same place and type in the same basic block; a block
 // nothing loads from any more is not built at all.
 void forwardFrameStores(VFunc& func);
+
+// A call to C's fabsf, fabs, sqrtf or sqrt becomes the target's instruction
+// when it has one. C reserves these names for the standard library, whose
+// functions they are.
+void expandMathCalls(VFunc& func, const PlnTarget& target);

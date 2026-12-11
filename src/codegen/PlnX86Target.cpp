@@ -42,7 +42,7 @@ vector<PhysReg> x86Clobbers(const VInstr& instr)
     }
     if (holds_alternative<Div>(instr) || holds_alternative<Mod>(instr)) return { RAX, RDX };
     if (holds_alternative<PackF32x2>(instr)) return { XMM8, XMM9 };
-    if (holds_alternative<BlockEnter>(instr)
+    if (holds_alternative<BlockEnter>(instr) || holds_alternative<Abs>(instr) || holds_alternative<Sqrt>(instr)
             || holds_alternative<BlockLeave>(instr) || holds_alternative<Jmp>(instr)
             || holds_alternative<DeclVar>(instr))
         return {};
@@ -85,4 +85,6 @@ const PlnTarget x86Target = {
     // register, copied out after the first).
     { RSI, RDI, R8, R9, RCX },
     floatArgs,
+    true,
+    true,
 };

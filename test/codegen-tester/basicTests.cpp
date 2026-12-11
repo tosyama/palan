@@ -65,8 +65,9 @@ TEST(codegen, two_calls_arg_registers) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // puts call: only %rdi
-    ASSERT_NE(asm_text.find("call puts"),    string::npos);
+    // puts call: only %rdi, and no %al, which only a variadic callee reads
+    ASSERT_NE(asm_text.find("%rdi\n\tcall puts"), string::npos);
+    ASSERT_NE(asm_text.find("xorl %eax, %eax\n\tcall printf"), string::npos);
     // printf call: %rdi (format) and %rsi (integer 99)
     ASSERT_NE(asm_text.find("movq $99,"),    string::npos);
     ASSERT_NE(asm_text.find("%rsi"),         string::npos);
@@ -1620,4 +1621,24 @@ TEST(codegen, leaf_frame) {
     ASSERT_NE(asm_text.find("sum.int64:\n\tsubq $136, %rsp\n\tmovq %rbx, 120(%rsp)\n"), string::npos);
     ASSERT_NE(asm_text.find("\taddq $136, %rsp\n\tret\n"), string::npos);
     ASSERT_NE(asm_text.find("widen.int64:\n\tpushq %rbp\n"), string::npos);
+}
+
+// fabs and sqrt become instructions. Only a square root that is NaN calls the
+// function, out of line, keeping a value that lives past it.
+TEST(codegen, math_instructions) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/086_math_instructions.sa.json";
+    string asmf = "out/086_math_instructions.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("len.flo32.flo32:\n\tmulss"), string::npos);
+    ASSERT_NE(asm_text.find("\tsqrtss %xmm0, %xmm1\n\tucomiss %xmm1, %xmm1\n\tjp .Lsqrt0\n.Lsqrt0_back:\n"), string::npos);
+    ASSERT_NE(asm_text.find(".Lsqrt0:\n\tsubq $24, %rsp\n\tcall sqrtf\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovsd %xmm2, 0(%rsp)\n\tmovsd %xmm1, %xmm0\n\tcall sqrt\n\tmovsd 0(%rsp), %xmm2\n"), string::npos);
+    // Below a frame pointer %rsp is on a 16-byte boundary already.
+    ASSERT_NE(asm_text.find(".Lsqrt2:\n\tsubq $16, %rsp\n\tmovsd %xmm0, 0(%rsp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tandpd .LCabs64(%rip), %xmm2\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tandps .LCabs32(%rip), %xmm3\n"), string::npos);
+    ASSERT_NE(asm_text.find("\t.p2align 4\n.LCabs32:\n"), string::npos);
+    ASSERT_EQ(asm_text.find("call fabs"), string::npos);
 }

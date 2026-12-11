@@ -12,6 +12,7 @@
         "expr-type": "call",
         "func-type": "c",
         "name": "fprintf",
+        "variadic": true,
         "args": [
           {"expr-type": "id", "name": "stderr", "value-type": {"type-kind": "pntr", "mutable": true, "base-type": {"type-kind": "struct", "type-name": "_IO_FILE"}}},
           {"expr-type": "lit-str", "label": ".str0", "value-type": {"type-kind": "pntr", "base-type": {"type-kind": "prim", "type-name": "uint8"}}}

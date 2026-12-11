@@ -27,6 +27,7 @@
         "expr-type": "call",
         "func-type": "c",
         "name": "printf",
+        "variadic": true,
         "args": [
           { "expr-type": "lit-str", "label": ".str0", "value-type": {"type-kind": "pntr", "base-type": {"type-kind": "prim", "type-name": "uint8"}} },
           {
@@ -45,6 +46,7 @@
         "expr-type": "call",
         "func-type": "c",
         "name": "printf",
+        "variadic": true,
         "args": [
           { "expr-type": "lit-str", "label": ".str0", "value-type": {"type-kind": "pntr", "base-type": {"type-kind": "prim", "type-name": "uint8"}} },
           {

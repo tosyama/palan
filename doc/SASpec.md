@@ -1376,6 +1376,8 @@ Additional fields per expression kind:
   - name: for func-type "c", the symbol the function links to (its `symbol` in ast.json, else
     the written name); for func-type "palan", its symbol name (see "Symbol names"); likewise for
     a func-ref
+  - variadic added (`true`) when func-type is "c" and the function takes C's `...`: only such a
+    call sets the count of float arguments in registers that a variadic callee reads
   - syscall-number added (integer) when func-type is "syscall" -- the declaration's number,
     folded to a literal by SA; the declaration itself never reaches this or any other module's
     sa.json (see "Function model" above), so this is the only place the number survives

@@ -147,6 +147,8 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
                 [&](const BitXor& a)  { return bin(a.lhs, a.rhs, a.type); },
                 [&](const Cmp& c)     { return bin(c.lhs, c.rhs, c.type); },
                 [&](const Convert& c) { return c.src == v && c.from == t && !isX87(c.to); },
+                [&](const Abs& a)     { return a.src == v && a.type == t; },
+                [&](const Sqrt& s)    { return s.src == v && s.type == t; },
                 [](const auto&)       { return false; },
             }, *code[i]);
         };
@@ -306,6 +308,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
             [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
             [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
+            [](const Abs& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.src}}; },
             [](const auto&)       -> pair<VReg, vector<VReg>> { return {-1, {}}; },
         }, *code[i]);
     };
@@ -429,6 +432,8 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
                 [&](const BitNot& n) -> Ops { return {{n.src, imm && same(n.type)}}; },
                 [&](const ShiftImm& n) -> Ops { return {{n.src, imm && same(n.type)}}; },
                 [&](const Convert& c) -> Ops { return {{c.src, !imm && c.from == t && !isX87(c.to)}}; },
+                [&](const Abs& a)    -> Ops { return {{a.src, !imm && same(a.type)}}; },
+                [&](const Sqrt& s)   -> Ops { return {{s.src, !imm && same(s.type)}}; },
                 [&](const Mov& m)    -> Ops { return {{m.src, same(m.type)}}; },
                 [&](const Copy& m)   -> Ops { return {{m.src, same(m.type)}}; },
                 [&](const DerefStore& d) -> Ops { return {{d.ptr, false}, {d.src, same(d.type)}}; },
@@ -950,10 +955,21 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         entry.push_back(ParamIn{argReg, vreg, ptype});
     for (auto& [argReg, vreg, ptype] : homeParamCopies)
         entry.push_back(ParamIn{argReg, vreg, ptype, true});
+    vector<PhysReg> callClobbers = target.clobbers(CallC{});
     int n = 0;
     for (size_t b = 0; b < func.blocks.size(); b++) {
         vector<VInstr> instrs = b == 0 ? move(entry) : vector<VInstr>{};
         for (auto& instr : func.blocks[b].instrs) {
+            // A square root calls its fallback only on its rare path, which
+            // keeps the values a call would overwrite itself.
+            if (auto* s = get_if<Sqrt>(&instr)) {
+                set<PhysReg> regs;
+                for (auto& [vr, loc] : result)
+                    if (vr != s->dst && !loc.isStack() && meta[vr].first_def < n && meta[vr].live_end > n
+                            && find(callClobbers.begin(), callClobbers.end(), loc.reg) != callClobbers.end())
+                        regs.insert(loc.reg);
+                s->saved.assign(regs.begin(), regs.end());
+            }
             instrs.push_back(move(instr));
             if (auto it = storesAfter.find(n); it != storesAfter.end())
                 for (VReg v : it->second) instrs.push_back(SaveHome{v});

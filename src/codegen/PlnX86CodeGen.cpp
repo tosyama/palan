@@ -95,6 +95,8 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<Shift>    (&instr)) emitInstrShift(*i, rm);
                 else if (auto* i  = std::get_if<ShiftImm> (&instr)) emitInstrShiftImm(*i, rm);
                 else if (auto* i  = std::get_if<PackF32x2>(&instr)) emitInstrPackF32x2(*i, rm);
+                else if (auto* i  = std::get_if<Abs>      (&instr)) emitInstrAbs(*i, rm);
+                else if (auto* i  = std::get_if<Sqrt>     (&instr)) emitInstrSqrt(*i, rm);
                 else if (auto* i  = std::get_if<Cmp>      (&instr)) emitInstrCmp(*i, rm);
                 else if (auto* i  = std::get_if<Convert>  (&instr)) emitInstrConvert(*i, rm);
                 else if (auto* i  = std::get_if<CallC>    (&instr)) emitInstrCallC(*i, rm);
@@ -119,8 +121,17 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 // DeclVar, BlockEnter and BlockLeave are no-ops
             }
         }
+        out << cold.str();
+        cold.str("");
     }
 
+    // andps/andpd read a 16-byte aligned operand.
+    if (absMask[0] || absMask[1]) {
+        emitSection(".rodata");
+        out << "\t.p2align 4\n";
+        if (absMask[0]) out << ".LCabs32:\n\t.long 0x7fffffff, 0, 0, 0\n";
+        if (absMask[1]) out << ".LCabs64:\n\t.quad 0x7fffffffffffffff, 0\n";
+    }
     emitNoteGnuStack();
 }
 
@@ -164,7 +175,9 @@ void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra
         out << "\tmovq %rsp, %rbp\n";
         if (ra.frameSize > 0)
             out << "\tsubq $" << ra.frameSize << ", %rsp\n";
-    } else if (ra.frameSize + 8 > 128) {
+    } else if (ra.frameSize + 8 <= 128) {
+        frame.redZone = ra.frameSize + 8;
+    } else {
         // The frame starts 8 below %rsp, where a frame pointer would be pushed.
         frame.reserved = ra.frameSize + 8;
         out << "\tsubq $" << frame.reserved << ", %rsp\n";

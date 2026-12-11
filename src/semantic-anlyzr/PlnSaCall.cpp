@@ -838,6 +838,7 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 		requireSupportedCFuncSig(def, writtenName, expr);
 		sa_expr["func-type"] = "c";
 		sa_expr["name"] = cLinkName(def);
+		if (isCVariadicSig(def["parameters"])) sa_expr["variadic"] = true;
 		if (def.contains("ret-type") && def["ret-type"].value("type-name", "") != "void")
 			sa_expr["value-type"] = def["ret-type"];
 	} else {

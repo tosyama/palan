@@ -1,0 +1,9 @@
+cinclude <math.h>;
+
+func len(flo32 x, flo32 y) -> flo32 { return sqrtf(x * x + y * y); }
+func dist(flo64 a, flo64 b) -> flo64 { return fabs(a - b) + fabsf(flo32(a)) + sqrt(b); }
+// Calls len, so has a frame pointer.
+func both(flo32 x) -> flo32 { return len(x, x) + sqrtf(x); }
+
+flo32 l = both(3.0);
+flo64 d = dist(1.0, 4.0);

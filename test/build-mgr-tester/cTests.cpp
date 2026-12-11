@@ -613,6 +613,12 @@ TEST(build_mgr, math_functions) {
 		"5.000000\n");
 }
 
+TEST(build_mgr, math_instructions) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/500_math_instructions.pa");
+	ASSERT_EQ(output, "4.0 21.0 6\n-nan 10.0 8\n2.50 0.25\n:16: Success\n-1: Numerical argument out of domain\n");
+}
+
 TEST(build_mgr, syscall_write) {
 	// Also exercises calling a return-declaring syscall as a bare statement.
 	cleanTestEnv();

@@ -10,9 +10,25 @@
 
 using namespace std;
 
-void transformFunc(VFunc& func)
+void transformFunc(VFunc& func, const PlnTarget& target)
 {
+    expandMathCalls(func, target);
     forwardFrameStores(func);
+}
+
+void expandMathCalls(VFunc& func, const PlnTarget& target)
+{
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            auto* c = get_if<CallC>(&instr);
+            if (!c || c->callee || c->args.size() != 1 || c->dsts.size() != 1) continue;
+            VRegType t = c->name.back() == 'f' ? VRegType::Float32 : VRegType::Float64;
+            if (c->retTypes[0] != t) continue;
+            if ((c->name == "fabsf" || c->name == "fabs") && target.floatAbs)
+                instr = Abs{c->dsts[0], c->args[0], t};
+            else if ((c->name == "sqrtf" || c->name == "sqrt") && target.floatSqrt)
+                instr = Sqrt{c->dsts[0], c->args[0], t, c->name};
+        }
 }
 
 static int sizeOf(VRegType t)

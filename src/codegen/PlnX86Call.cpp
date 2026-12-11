@@ -170,7 +170,7 @@ void PlnX86CodeGen::emitInstrCallC(const CallC& i, const RegMap& rm)
 {
     int flt_idx;
     int stack_space = emitCallArgs(i.args, rm, flt_idx, i.callee ? &rm.at(*i.callee) : nullptr, i.structArgs);
-    emitCallC(i.name, flt_idx, i.callee.has_value());
+    emitCallC(i.name, i.variadic ? flt_idx : -1, i.callee.has_value());
     if (stack_space > 0)
         out << "\taddq $" << stack_space << ", %rsp\n";
     emitRetMoves(i.dsts, i.retTypes, x86RetRegs(i.retTypes, true), rm);
@@ -282,19 +282,21 @@ void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const Reg
     out << "\tret\n";
 }
 
-// indirect: the callee pointer is in %rax (see emitCallArgs), and moves to
-// %r11 to free %al.
+// nFloatArgs: for a variadic callee, the count of float arguments in
+// registers, which %al carries; -1 for any other. indirect: the callee
+// pointer is in %rax (see emitCallArgs), and moves to %r11 to free %al.
 void PlnX86CodeGen::emitCallC(const string& name, int nFloatArgs, bool indirect)
 {
-    if (indirect)
-        out << "\tmovq %rax, %r11\n";
-    // For variadic C functions, al = number of XMM registers used for float args.
-    if (nFloatArgs == 0)
-        out << "\txorl %eax, %eax\n";
-    else
-        out << "\tmovl $" << nFloatArgs << ", %eax\n";
-    if (indirect)
-        out << "\tcall *%r11\n";
-    else
-        out << "\tcall " << name << "\n";
+    string target = indirect ? "*%rax" : name;
+    if (nFloatArgs >= 0) {
+        if (indirect) {
+            out << "\tmovq %rax, %r11\n";
+            target = "*%r11";
+        }
+        if (nFloatArgs == 0)
+            out << "\txorl %eax, %eax\n";
+        else
+            out << "\tmovl $" << nFloatArgs << ", %eax\n";
+    }
+    out << "\tcall " << target << "\n";
 }

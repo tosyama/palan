@@ -224,6 +224,69 @@ void PlnX86CodeGen::emitInstrPackF32x2(const PackF32x2& p, const RegMap& rm)
     out << "\tmovsd %xmm8, " << srcOperand(dst) << "\n";
 }
 
+void PlnX86CodeGen::emitInstrAbs(const Abs& a, const RegMap& rm)
+{
+    if (!rm.count(a.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const PhysLoc& dst = rm.at(a.dst);
+    bool f32 = a.type == VRegType::Float32;
+    const char* mov = movInstrForType(a.type);
+    string d = dst.isStack() ? "%xmm8" : x86RegName(dst.reg);
+    string s = srcOperand(rm.at(a.src));
+    if (s != d)
+        out << "\t" << mov << " " << s << ", " << d << "\n";
+    absMask[f32 ? 0 : 1] = true;
+    out << (f32 ? "\tandps .LCabs32(%rip), " : "\tandpd .LCabs64(%rip), ") << d << "\n";
+    if (dst.isStack())
+        out << "\t" << mov << " %xmm8, " << srcOperand(dst) << "\n";
+}
+
+// The square root of a negative number is NaN, and C's function also sets
+// errno for it: that rare path calls the function, keeping around the call
+// the registers it may overwrite, so the usual path calls nothing.
+void PlnX86CodeGen::emitInstrSqrt(const Sqrt& sq, const RegMap& rm)
+{
+    if (!rm.count(sq.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const PhysLoc& dst = rm.at(sq.dst);
+    const PhysLoc& src = rm.at(sq.src);
+    bool f32 = sq.type == VRegType::Float32;
+    const char* mov = movInstrForType(sq.type);
+    // The rare path reads the operand again, so the result must not overwrite it.
+    bool viaScratch = dst.isStack() || (!src.isStack() && src.reg == dst.reg);
+    string d = viaScratch ? "%xmm8" : x86RegName(dst.reg);
+    string label = ".Lsqrt" + std::to_string(coldLabels++);
+    out << (f32 ? "\tsqrtss " : "\tsqrtsd ") << srcOperand(src) << ", " << d << "\n";
+    out << (f32 ? "\tucomiss " : "\tucomisd ") << d << ", " << d << "\n";
+    out << "\tjp " << label << "\n";
+    out << label << "_back:\n";
+    if (viaScratch)
+        out << "\t" << mov << " %xmm8, " << srcOperand(dst) << "\n";
+
+    // %rsp moves below the part of the frame in the red zone and the saved
+    // registers, to a 16-byte boundary for the call: without a frame pointer
+    // and nothing reserved, %rsp is 8 off one.
+    int misalign = !frame.hasFramePointer && frame.reserved == 0 ? 8 : 0;
+    int saveBytes = sq.saved.size() * 8;
+    int moved = (frame.redZone + saveBytes + 15) / 16 * 16 + misalign;
+    X86Frame entryFrame = frame;
+    frame.reserved += moved;
+    cold << label << ":\n";
+    if (moved)
+        cold << "\tsubq $" << moved << ", %rsp\n";
+    for (size_t k = 0; k < sq.saved.size(); k++)
+        cold << (sq.saved[k] >= XMM0 ? "\tmovsd " : "\tmovq ") << x86RegName(sq.saved[k]) << ", " << k * 8 << "(%rsp)\n";
+    if (srcOperand(src) != "%xmm0")
+        cold << "\t" << mov << " " << srcOperand(src) << ", %xmm0\n";
+    cold << "\tcall " << sq.fallback << "\n";
+    if (d != "%xmm0")
+        cold << "\t" << mov << " %xmm0, " << d << "\n";
+    for (size_t k = 0; k < sq.saved.size(); k++)
+        cold << (sq.saved[k] >= XMM0 ? "\tmovsd " : "\tmovq ") << k * 8 << "(%rsp), " << x86RegName(sq.saved[k]) << "\n";
+    if (moved)
+        cold << "\taddq $" << moved << ", %rsp\n";
+    cold << "\tjmp " << label << "_back\n";
+    frame = entryFrame;
+}
+
 void PlnX86CodeGen::emitInstrCmp(const Cmp& cm, const RegMap& rm)
 {
     if (!rm.count(cm.dst)) return;  // dead
