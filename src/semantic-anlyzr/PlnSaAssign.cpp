@@ -285,15 +285,15 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 			string name = "__lit_" + to_string(tempVarCounter_++);
 			const json type = v["value-type"];
 			declareVar(name, type);
-			for (auto& s : declareStructRet(name, type, move(v), VarStorage::Heap)) body.push_back(move(s));
-			addOwnedScopeVar(name, makeOwnedFreeStmt(name, type));
+			for (auto& s : declareStructRet(name, type, move(v), VarStorage::Frame)) body.push_back(move(s));
+			arrayScopeVars_.back().push_back({name, frameStructRelease(name, type), false});
 			return name;
 		}
 		string name = "__lit_" + to_string(tempVarCounter_++);
 		json decl = {{"stmt-type", "var-decl"}, {"loc", stmt.value("loc", json::array())},
 			{"vars", json::array({{{"name", name},
 				{"var-type", {{"type-kind", "prim"}, {"type-name", v["value-type"]["base-type"]["type-name"]}}}}})}};
-		for (auto& s : sa_struct_var_decl(decl, VarStorage::Heap)) body.push_back(s);
+		for (auto& s : sa_struct_var_decl(decl, VarStorage::Frame)) body.push_back(s);
 		const json type = *findVar(name);
 		body.push_back(makeCopyStmt(stmt, {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}}, v, CopyInto::New));
 		return name;

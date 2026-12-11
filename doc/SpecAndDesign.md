@@ -336,8 +336,9 @@ Design:
    register: an integer is an immediate (on 64 bits, one a sign-extended 32 bits holds), a float
    in an expression is read from its label. Neither has a live range, so a reader anywhere,
    in a loop or far away, reads it there.
- - palan-sa: a struct literal used only for the call or expression it is in is built in the frame,
-   not on the heap.
+ - palan-sa: a struct literal lent to a call, and a struct value a multi-value store holds until
+   its writes, are built in the frame, not on the heap. A literal the callee owns, and a
+   dictionary literal, stay on the heap.
 
  Register allocation (PlnRegAlloc, per function, on the live ranges above):
  - Each virtual instruction declares the physical registers it clobbers, from the target's table:

@@ -1190,7 +1190,9 @@ Same structure as AST expressions (see ASTSpec.md) with the following additions:
     - a literal (`[..]`/`{..}` for a struct parameter `T`, `@[..]`/`@![..]`/`@{..}`/`@!{..}` for
       a `@T`/`@!T` or a borrowed array `@[n]T`/`@![n]T` parameter): `body` declares `__lit_N` of
       the parameter's struct or (owned) array type and initializes it as a variable's initializer
-      would; `release` is that variable's scope-end free. `value` is `__lit_N` analyzed as
+      would, borrowed (`@`/`@!`) as a `frame-alloc` like a `$` variable and otherwise (the callee
+      owns it) on the heap; `release` is that variable's scope-end release. A dictionary literal is
+      always on the heap. `value` is `__lit_N` analyzed as
       written in the literal's place (`@__lit_N`), so the argument is checked as that variable would
       be: a missing `@` is E_StructBorrowNeedsAddrOf / E_ArrBorrowNeedsAddrOf, and `@` for `@!` is a
       permission error. A literal for any other parameter (numeric, a non-struct `@T`/`@!T`,

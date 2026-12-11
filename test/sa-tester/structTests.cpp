@@ -1648,20 +1648,21 @@ TEST(sa, struct_lit_struct_expr)
 	ASSERT_EQ(stmts[5]["body"][0]["vars"][0]["init"]["expr-type"], "frame-alloc");
 	ASSERT_EQ(funcName(stmts[5]["body"][1]["body"]["name"]), "mk");
 
-	// [q.b, @q.a] -> q: both values are copied into temp structs before the
-	// stores, which copy from the temps; the temps are freed at the end.
+	// [q.b, @q.a] -> q: both values are copied into temp structs in the frame
+	// before the stores, which copy from the temps; P owns nothing, so nothing
+	// releases them.
 	const auto& body = stmts[6]["body"];
-	ASSERT_EQ(body.size(), 9);
+	ASSERT_EQ(body.size(), 7);
+	ASSERT_EQ(body[0]["vars"][0]["init"]["expr-type"], "frame-alloc");
 	string t0 = body[0]["vars"][0]["name"], t1 = body[2]["vars"][0]["name"];
 	ASSERT_EQ(body[1]["body"]["args"][1]["expr-type"], "field-access");
 	ASSERT_EQ(body[3]["body"]["args"][1]["value-type"]["mutable"], false);
 	ASSERT_EQ(body[5]["body"]["args"][1]["name"], t0);
 	ASSERT_EQ(body[6]["body"]["args"][1]["name"], t1);
-	ASSERT_EQ(body[7]["body"]["args"][0]["name"], t1);
-	ASSERT_EQ(body[8]["body"]["args"][0]["name"], t0);
 
 	// [os[1], os[0]] -> os: struct elements go through temps as well.
-	ASSERT_EQ(stmts[13]["body"][7]["body"]["name"], "free");
+	ASSERT_EQ(stmts[13]["body"][0]["vars"][0]["init"]["expr-type"], "frame-alloc");
+	ASSERT_EQ(stmts[13]["body"].size(), 7);
 
 	// return [p, mk(1)] from f: the slot's owned field is built, then copied
 	// into from the '@P' parameter.

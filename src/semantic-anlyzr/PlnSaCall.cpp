@@ -792,7 +792,11 @@ json PlnSemanticAnalyzer::sa_lit_arg(const json& arg, const json* paramVT, const
 	if (isDict || isUnion) declVar["init"] = lit;
 	json decl = {{"stmt-type","var-decl"},{"loc",lit.value("loc", json::array())},
 		{"vars",json::array({move(declVar)})}};
-	body = sa_resolved_var_decl(decl);
+	// A borrowed literal lives only through the statement, so in the frame;
+	// one given to a parameter owning it is freed by the callee, and std/rt
+	// allocates a dictionary.
+	bool inFrame = isAddrOf && !isDict;
+	body = sa_resolved_var_decl(decl, {inFrame ? VarStorage::Frame : VarStorage::Heap});
 	json target = {{"expr-type","id"},{"name",name}};
 	const json varType = *findVar(name);
 	if (isStruct && !isUnion) {
