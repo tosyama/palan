@@ -51,5 +51,4 @@ printf("%ld %ld\n", ab, bc);   // 3 5
 12. [Modules and Program Structure](12-modules.md)
 13. [C Library Integration](13-c-libraries.md)
 14. [Raw Syscalls](14-syscalls.md)
-
-The [Standard Library Reference](../PalanStdLibReference.md) describes the library `std`.
+15. [Standard Library](15-standard-library.md)

@@ -776,7 +776,7 @@ and generated modules (the allocators) are exempt.
 
 ### 3.9 std/utf8
 
-PalanStdLibReference.md states what it does; this section keeps why.
+The reference's Standard Library chapter states what it does; this section keeps why.
 
 `utf8` stays an ordinary library type, built only on the features of 3.8. Positions count characters
 and are reached by a scan, since that is what a text type means by a position, rather than bytes.
@@ -886,7 +886,7 @@ was not taken: it depends on `x`, which would be analyzed twice.
 
 ### 3.12 std/json
 
-PalanStdLibReference.md states what it does; this section keeps why.
+The reference's Standard Library chapter states what it does; this section keeps why.
 
 - `json` has no accessor functions, as `is`, `j.i` and `j[k]` are them. `parseJson` returns a union of
   the value and the error rather than two values: a failure has no value to be mistaken for `null`.

@@ -311,7 +311,7 @@ Vec a = vec(3.0, 4.0);
 - The library's sources are not needed, only its `.pai` and `.a`.
 - A `libpath` may be written in any file and adds a place to look for the whole program.
 - `std` is found with the compiler, and a `libpath` cannot replace it. Its modules are described
-  in the [Palan Standard Library Reference](../PalanStdLibReference.md).
+  in [Standard Library](15-standard-library.md).
 - A package found under two `libpath`s is an error, as is a library built by another version of
   Palan or for another target.
 - A library that imports another needs that one found too, through the program's `libpath`s.
