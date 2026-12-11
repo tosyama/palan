@@ -14,7 +14,8 @@ using std::string;
 using std::vector;
 
 // Physical register location: either a physical register or a stack slot,
-// whose stackOffset is the frame-pointer-relative offset (e.g. -8).
+// whose stackOffset is relative to the frame base (e.g. -8): where a frame
+// pointer points, 8 below %rsp at entry, whether or not the function has one.
 struct PhysLoc {
     PhysReg  reg;
     VRegType type;
@@ -44,7 +45,7 @@ struct RegAllocResult {
     RegMap regMap;
     int    frameSize;          // bytes to reserve on stack (0 if no spills/callee-saves needed)
     vector<PhysReg>   usedCalleeSaved;  // callee-saved regs used, in allocation order
-    vector<int>       frameBlockOffsets;  // %rbp offset of each VFunc::frameBlocks entry
+    vector<int>       frameBlockOffsets;  // frame-base offset of each VFunc::frameBlocks entry
 };
 
 // Live-range-based register allocator.

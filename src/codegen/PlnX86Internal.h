@@ -12,6 +12,7 @@
 #include "PlnVProg.h"
 #include "PlnRegAlloc.h"
 #include "PlnX86Target.h"
+#include "PlnX86CodeGen.h"
 
 using namespace std;
 
@@ -183,7 +184,7 @@ inline string sizedRegName(PhysReg reg, VRegType type) { return sizedRegName(x86
 // Return the AT&T source operand string for a PhysLoc:
 //   stack  → "-8(%rbp)"  (memory reference)
 //   reg    → "%rsi"      (sized register name)
-inline string srcOperand(const PhysLoc& loc)
+inline string srcOperand(const PhysLoc& loc, const X86Frame& frame)
 {
     if (loc.isImm) return "$" + std::to_string(loc.imm);
     if (!loc.memLabel.empty()) return loc.memLabel + "(%rip)";
@@ -194,6 +195,6 @@ inline string srcOperand(const PhysLoc& loc)
         return addr + ")";
     }
     if (loc.isStack())
-        return std::to_string(loc.stackOffset) + "(%rbp)";
+        return frame.slot(loc.stackOffset);
     return sizedRegName(x86RegName(loc.reg), loc.type);
 }

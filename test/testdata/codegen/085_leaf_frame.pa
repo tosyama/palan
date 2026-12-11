@@ -1,0 +1,31 @@
+// Calls nothing, and its slots do not fit in the red zone.
+func sum(int64 a) -> int64 r
+{
+	int64 v0 = a + 0;
+	int64 v1 = a + 1;
+	int64 v2 = a + 2;
+	int64 v3 = a + 3;
+	int64 v4 = a + 4;
+	int64 v5 = a + 5;
+	int64 v6 = a + 6;
+	int64 v7 = a + 7;
+	int64 v8 = a + 8;
+	int64 v9 = a + 9;
+	int64 v10 = a + 10;
+	int64 v11 = a + 11;
+	int64 v12 = a + 12;
+	int64 v13 = a + 13;
+	int64 v14 = a + 14;
+	int64 v15 = a + 15;
+	int64 v16 = a + 16;
+	int64 v17 = a + 17;
+	int64 v18 = a + 18;
+	int64 v19 = a + 19;
+	v0 + v1 + v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9 + v10 + v11 + v12 + v13 + v14 + v15 + v16 + v17 + v18 + v19 -> r;
+}
+
+// Calls nothing, but its x87 conversion uses the red zone.
+func widen(int64 i) -> flo80 { return i; }
+
+int64 s = sum(3);
+flo80 w = widen(7);

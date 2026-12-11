@@ -8,8 +8,24 @@
 #include "PlnCodeGen.h"
 #include "PlnRegAlloc.h"
 
+// The allocator places a frame slot at an offset from where a frame pointer
+// points, 8 below %rsp at entry; a function without one reaches the same
+// address from %rsp, which it has moved down `reserved` bytes.
+struct X86Frame {
+    bool hasFramePointer = true;
+    int reserved = 0;
+    std::string slot(int offset) const
+    {
+        if (hasFramePointer) return std::to_string(offset) + "(%rbp)";
+        return std::to_string(offset - 8 + reserved) + "(%rsp)";
+    }
+};
+
 class PlnX86CodeGen : public PlnCodeGen {
     std::ostream& out;
+    X86Frame frame;  // the function being emitted
+
+    string srcOperand(const PhysLoc& loc) const;
 
     // Low-level emit helpers
     void emitSection(const string& name);
@@ -28,7 +44,7 @@ class PlnX86CodeGen : public PlnCodeGen {
                       const PhysLoc* callee = nullptr, const vector<StructArgSpan>& structArgs = {});
 
     // Per-function prologue
-    void emitFuncPrologue(const VFunc& func, const RegAllocResult& ra, const RegMap& rm);
+    void emitFuncPrologue(const VFunc& func, const RegAllocResult& ra);
     void emitHomeMove(VReg v, const RegMap& rm, bool store);
     void emitRetMoves(const vector<VReg>& dsts, const vector<VRegType>& types,
                       const vector<PhysReg>& regs, const RegMap& rm);
@@ -59,7 +75,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrCallC(const CallC& i, const RegMap& rm);
     void emitInstrCallPln(const CallPln& i, const RegMap& rm);
     void emitInstrCallSys(const CallSys& i, const RegMap& rm);
-    void emitInstrRetPln(const RetPln& i, const RegMap& rm, const vector<PhysReg>& usedCalleeSaved);
+    void emitInstrRetPln(const RetPln& i, const RegMap& rm, const RegAllocResult& ra);
     void emitInstrCondJmp(const CondJmp& i, const RegMap& rm);
     void emitInstrMov(const Mov& i, const RegMap& rm);
     void emitInstrDerefLoadIdx(const DerefLoadIdx& dl, const RegMap& rm);

@@ -27,7 +27,7 @@ struct RegMove {
 // callers extend it to 32 bits and clang-compiled callees rely on that.
 static bool isNarrowInt(VRegType t) { return intWidth(t) < 4; }
 
-static RegMove makeIntArgMove(const PhysLoc& src_loc, const string& dstBase)
+static RegMove makeIntArgMove(const PhysLoc& src_loc, const string& dstBase, const X86Frame& frame)
 {
     VRegType t = src_loc.type;
     bool narrow = isNarrowInt(t);
@@ -36,15 +36,15 @@ static RegMove makeIntArgMove(const PhysLoc& src_loc, const string& dstBase)
                : src_loc.isImm ? "movl" : extendMnemonic(isSignedInt(t), intWidth(t), 4);
     return RegMove{ // LCOV_EXCL_BR_LINE
         mov, t,
-        srcOperand(src_loc), src_loc.isStack() ? "" : x86RegName(src_loc.reg),
+        srcOperand(src_loc, frame), src_loc.isStack() ? "" : x86RegName(src_loc.reg),
         dstBase, sizedRegName(dstBase, narrow ? VRegType::Int32 : t)
     };
 }
 
-static void emitIntStackArg(ostream& out, const PhysLoc& src_loc, int offset)
+static void emitIntStackArg(ostream& out, const PhysLoc& src_loc, int offset, const X86Frame& frame)
 {
     VRegType t = src_loc.type;
-    string src = srcOperand(src_loc);
+    string src = srcOperand(src_loc, frame);
     if (isNarrowInt(t) && src_loc.isImm) {
         out << "\tmovl " << src << ", " << offset << "(%rsp)\n";
         return;
@@ -140,7 +140,7 @@ int PlnX86CodeGen::emitCallArgs(const vector<VReg>& args, const RegMap& rm, int&
             fltMoves.push_back(RegMove{movInstrForType(src_loc.type), src_loc.type, srcOperand(src_loc), // LCOV_EXCL_BR_LINE
                                        src_loc.isStack() ? "" : x86RegName(src_loc.reg), xmm, xmm});
         } else if (!is_flt && slots[k] >= 0) {
-            intMoves.push_back(makeIntArgMove(src_loc, x86RegName(x86Target.intArgs[slots[k]])));
+            intMoves.push_back(makeIntArgMove(src_loc, x86RegName(x86Target.intArgs[slots[k]]), frame));
         } else {
             int offset = offsets[k];
             if (isX87(src_loc.type)) {
@@ -155,11 +155,11 @@ int PlnX86CodeGen::emitCallArgs(const vector<VReg>& args, const RegMap& rm, int&
                     out << "\t" << mov << " " << srcOperand(src_loc) << ", " << offset << "(%rsp)\n";
                 }
             } else {
-                emitIntStackArg(out, src_loc, offset);
+                emitIntStackArg(out, src_loc, offset, frame);
             }
         }
     }
-    if (callee) intMoves.push_back(makeIntArgMove(*callee, "%rax"));
+    if (callee) intMoves.push_back(makeIntArgMove(*callee, "%rax", frame));
     emitSafeRegMoves(out, fltMoves);
     emitSafeRegMoves(out, intMoves);
     nFloatArgs = n_flt_regs_used;
@@ -237,7 +237,7 @@ void PlnX86CodeGen::emitInstrCallSys(const CallSys& c, const RegMap& rm)
     // move can be sourced from either.
     vector<RegMove> intMoves;
     for (int j = 0; j < (int)c.args.size(); j++)
-        intMoves.push_back(makeIntArgMove(rm.at(c.args[j]), x86RegName(x86Target.syscallArgs[j])));
+        intMoves.push_back(makeIntArgMove(rm.at(c.args[j]), x86RegName(x86Target.syscallArgs[j]), frame));
     emitSafeRegMoves(out, intMoves);
 
     // Loaded after the shuffle: %rax is allocatable (PlnRegAlloc binds a single
@@ -257,7 +257,7 @@ void PlnX86CodeGen::emitInstrCallSys(const CallSys& c, const RegMap& rm)
     }
 }
 
-void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const vector<PhysReg>& usedCalleeSaved)
+void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const RegAllocResult& ra)
 {
     vector<PhysReg> regs = x86RetRegs(r.types, r.sysvRet);
     vector<RegMove> moves;
@@ -273,9 +273,12 @@ void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const vec
     }
     emitSafeRegMoves(out, moves);
     // Restore callee-saved registers in reverse order before returning
-    for (int i = (int)usedCalleeSaved.size() - 1; i >= 0; i--)
-        out << "\tmovq " << -(i + 1) * 8 << "(%rbp), " << x86RegName(usedCalleeSaved[i]) << "\n";
-    out << "\tleave\n";
+    for (int i = (int)ra.usedCalleeSaved.size() - 1; i >= 0; i--)
+        out << "\tmovq " << frame.slot(-(i + 1) * 8) << ", " << x86RegName(ra.usedCalleeSaved[i]) << "\n";
+    if (frame.hasFramePointer)
+        out << "\tleave\n";
+    else if (frame.reserved)
+        out << "\taddq $" << frame.reserved << ", %rsp\n";
     out << "\tret\n";
 }
 

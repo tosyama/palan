@@ -303,9 +303,9 @@ TEST(codegen, named_ret_double_assign) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("test:"),        string::npos);
     ASSERT_NE(asm_text.find("call test"),    string::npos);
-    static const regex store("movl %e[a-z]+, -4\\(%rbp\\)");
+    static const regex store("movl %e[a-z]+, -12\\(%rsp\\)");
     ASSERT_EQ(distance(sregex_iterator(asm_text.begin(), asm_text.end(), store), sregex_iterator()), 2);
-    ASSERT_NE(asm_text.find("movl -4(%rbp), %eax"), string::npos);
+    ASSERT_NE(asm_text.find("movl -12(%rsp), %eax"), string::npos);
     ASSERT_NE(asm_text.find("ret"),          string::npos);
 }
 
@@ -507,8 +507,8 @@ TEST(codegen, int8_var) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // Int8 variable → 1-byte stack slot: movb instruction and -1(%rbp) offset
-    ASSERT_NE(asm_text.find("movb $5, -1(%rbp)"), string::npos);
+    // Int8 variable → 1-byte stack slot: movb instruction and a 1-byte offset
+    ASSERT_NE(asm_text.find("movb $5, -9(%rsp)"), string::npos);
 }
 
 TEST(codegen, void_func) {
@@ -918,16 +918,16 @@ TEST(codegen, deref_idx_small_types) {
     string asm_text = readFile(asmf);
 
     ASSERT_NE(asm_text.find("movsbq %sil, %r11"),     string::npos);
-    ASSERT_NE(asm_text.find("movsbq -1(%rbp), %r11"), string::npos);
+    ASSERT_NE(asm_text.find("movsbq -9(%rsp), %r11"), string::npos);
     ASSERT_NE(asm_text.find("movswq %si, %r11"),      string::npos);
-    ASSERT_NE(asm_text.find("movswq -2(%rbp), %r11"), string::npos);
+    ASSERT_NE(asm_text.find("movswq -10(%rsp), %r11"), string::npos);
     ASSERT_NE(asm_text.find("movzbl %sil, %r11d"),    string::npos);
-    ASSERT_NE(asm_text.find("movzbl -8(%rbp), %r11d"), string::npos);
+    ASSERT_NE(asm_text.find("movzbl -16(%rsp), %r11d"), string::npos);
     ASSERT_NE(asm_text.find("movzwl %si, %r11d"),     string::npos);
-    ASSERT_NE(asm_text.find("movzwl -8(%rbp), %r11d"), string::npos);
+    ASSERT_NE(asm_text.find("movzwl -16(%rsp), %r11d"), string::npos);
     // Uint32 needs no dedicated zero-extend mnemonic: x86-64 movl already
     // clears the upper 32 bits of the destination register.
-    ASSERT_NE(asm_text.find("movl -8(%rbp), %r11d"),  string::npos);
+    ASSERT_NE(asm_text.find("movl -16(%rsp), %r11d"), string::npos);
 }
 
 TEST(codegen, embed_arr) {
@@ -1424,8 +1424,8 @@ TEST(codegen, syscall) {
     ASSERT_NE(asm_text.find("movl $39, %eax\n\tsyscall\n\tmovl %eax, %"), string::npos);
     // getpid inside get_pid_wrap, whose sole statement returns it directly:
     // the result stays in %eax across both the CallSys result copy and
-    // RetPln, eliding both (no "movl %eax, %eax").
-    ASSERT_NE(asm_text.find("movl $39, %eax\n\tsyscall\n\tleave\n\tret\n"), string::npos);
+    // RetPln, eliding both (no "movl %eax, %eax"); it calls nothing, so has no frame.
+    ASSERT_NE(asm_text.find("movl $39, %eax\n\tsyscall\n\tret\n"), string::npos);
     // pwrite64: 4 arguments, the 4th in %r10; its result is never read, so
     // no copy is emitted (the dead-dst guard elides it entirely).
     ASSERT_NE(asm_text.find("movl $18, %eax\n\tsyscall\n"), string::npos);
@@ -1524,8 +1524,8 @@ TEST(codegen, frame_alloc)
 
     // Each `$` variable is the address of its own block in the frame.
     string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("leaq -32(%rbp)"), string::npos);
     ASSERT_NE(asm_text.find("leaq -40(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("leaq -48(%rbp)"), string::npos);
     ASSERT_NE(asm_text.find("leaq -24(%rbp)"), string::npos);  // below the top level's callee-saved slot
     ASSERT_NE(asm_text.find("call memset"), string::npos);
 }
@@ -1580,7 +1580,7 @@ TEST(codegen, flo80)
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("\t.tfloat 2.5\n"), string::npos);
     // The parameter after seven integers is at the next 16-byte boundary.
-    ASSERT_NE(asm_text.find("\tfldt 32(%rbp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tfldt 24(%rsp)\n"), string::npos);
     ASSERT_NE(asm_text.find("\tmovdqu %xmm8, 16(%rsp)\n"), string::npos);
     ASSERT_NE(asm_text.find("\tfdivrp %st, %st(1)\n"), string::npos);
     ASSERT_NE(asm_text.find("\tfucomip %st(1), %st\n\tfstp %st(0)\n"), string::npos);
@@ -1606,4 +1606,18 @@ TEST(codegen, static_data)
     ASSERT_NE(asm_text.find(".f.data:\n\t.double 1.5\n"), string::npos);
     ASSERT_NE(asm_text.find(".g.data:\n\t.tfloat 1.25\n\t.zero 6\n\t.tfloat 2\n\t.zero 6\n"), string::npos);
     ASSERT_NE(asm_text.find(".z.data:\n\t.zero 8\n"), string::npos);
+}
+
+// A function that calls nothing has no frame pointer: its slots are below %rsp
+// in the red zone, or above it when they do not fit there. The x87 conversion
+// keeps one, for it uses the red zone itself.
+TEST(codegen, leaf_frame) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/085_leaf_frame.sa.json";
+    string asmf = "out/085_leaf_frame.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("sum.int64:\n\tsubq $136, %rsp\n\tmovq %rbx, 120(%rsp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\taddq $136, %rsp\n\tret\n"), string::npos);
+    ASSERT_NE(asm_text.find("widen.int64:\n\tpushq %rbp\n"), string::npos);
 }

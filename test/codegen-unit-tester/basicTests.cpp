@@ -219,6 +219,22 @@ TEST(regalloc, callee_saved_shared_after_range_ends) {
     EXPECT_EQ(r.usedCalleeSaved, vector<PhysReg>{X86Reg::RBX});
 }
 
+// A parameter living across a call takes one callee-saved register, and only
+// that one is saved.
+TEST(regalloc, param_across_call_saves_one) {
+    VFunc func;
+    func.params = {{0, VRegType::Ptr64}};
+    func.emit(CallC{"foo", {}, {}, {}});
+    func.emit(DerefLoad{1, 0, 0, VRegType::Int64});
+    func.emit(RetPln{{1}, {VRegType::Int64}});
+    func.linkBlocks();
+
+    auto r = allocate(func, testPhys);
+
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
+    EXPECT_EQ(r.usedCalleeSaved, vector<PhysReg>{X86Reg::RBX});
+}
+
 // When callee-saved registers run short, the value accessed more keeps one.
 TEST(regalloc, callee_saved_pressure_keeps_most_used) {
     VFunc func;
@@ -812,11 +828,11 @@ TEST(regalloc, indexed_load_stays_in_memory) {
 TEST(x86, operand_where_loaded_from) {
     PhysLoc loc{NoReg, VRegType::Float32};
     loc.memBase = X86Reg::RSI;
-    EXPECT_EQ(srcOperand(loc), "(%rsi)");
+    EXPECT_EQ(srcOperand(loc, X86Frame{}), "(%rsi)");
     loc.memOffset = -8;
     loc.memIndex = X86Reg::RCX;
     loc.memScale = 4;
-    EXPECT_EQ(srcOperand(loc), "-8(%rsi, %rcx, 4)");
+    EXPECT_EQ(srcOperand(loc, X86Frame{}), "-8(%rsi, %rcx, 4)");
 }
 
 // -------- Constants in place --------

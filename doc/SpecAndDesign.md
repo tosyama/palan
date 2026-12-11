@@ -252,7 +252,9 @@ Design:
  - Normal Palan functions use standard frame setup (pushq %rbp / movq %rsp, %rbp / subq $N, %rsp)
    with frameSize rounded to a multiple of 16, and epilogue `leave; ret`. A function that calls
    nothing sets up no frame pointer: its slots are addressed from %rsp, below it in the 128-byte
-   red zone when they fit there.
+   red zone when they fit there, else above it after moving it down. A conversion through the
+   x87 unit keeps the frame pointer, for it uses the red zone itself. Only the callee-saved
+   registers given to a value are saved.
  - A module's top-level function returns like any Palan function; `return` statements are
    rejected there by palan-sa.
  - Symbol visibility: `_start`, each module's top-level function and `export func` functions are
@@ -275,7 +277,8 @@ Design:
  - What the target has (an instruction for a square root or an absolute value, whether a
    variadic call sets a count of float arguments in al) joins it with the transforms that ask.
  - The frame's shape (where stack arguments start, the callee-saved save area, the frame's
-   alignment) is still the allocator's, until a function without a frame pointer reshapes it.
+   alignment) is the allocator's: it places slots relative to where a frame pointer points
+   (8 below %rsp at entry). Whether they are reached from %rbp or %rsp is the emitter's.
  - A type's layout (a primitive's size and alignment, how a struct places its fields and
    bit-fields) and how a struct passed or returned by value is classified (System V eightbytes)
    are palan-sa's part of the target (`PlnSaTarget`); sa.json carries the results, so codegen

@@ -72,7 +72,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
             emitGlobal(func.name);
         emitLabel(func.name);
 
-        emitFuncPrologue(func, ra, rm);
+        emitFuncPrologue(func, ra);
 
         for (auto& block : func.blocks) {
             if (!block.label.empty()) out << block.label << ":\n";
@@ -100,7 +100,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<CallC>    (&instr)) emitInstrCallC(*i, rm);
                 else if (auto* i  = std::get_if<CallPln>  (&instr)) emitInstrCallPln(*i, rm);
                 else if (auto* i  = std::get_if<CallSys>  (&instr)) emitInstrCallSys(*i, rm);
-                else if (auto* i  = std::get_if<RetPln>   (&instr)) emitInstrRetPln(*i, rm, ra.usedCalleeSaved);
+                else if (auto* i  = std::get_if<RetPln>   (&instr)) emitInstrRetPln(*i, rm, ra);
                 else if (auto* j  = std::get_if<Jmp>      (&instr)) out << "\tjmp " << j->label << "\n";
                 else if (auto* i  = std::get_if<CondJmp>  (&instr)) emitInstrCondJmp(*i, rm);
                 else if (auto* i  = std::get_if<Mov>      (&instr)) emitInstrMov(*i, rm);
@@ -127,7 +127,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
 void PlnX86CodeGen::emitHomeMove(VReg v, const RegMap& rm, bool store)
 {
     const PhysLoc& loc = rm.at(v);
-    string home = to_string(loc.homeOffset) + "(%rbp)";
+    string home = frame.slot(loc.homeOffset);
     out << "\t" << movInstrForType(loc.type) << " "
         << (store ? x86RegName(loc.reg) : home) << ", " << (store ? home : x86RegName(loc.reg)) << "\n";
 }
@@ -141,16 +141,37 @@ void PlnX86CodeGen::emitInstrParamIn(const ParamIn& i, const RegMap& rm)
         out << "\t" << movInstrForType(i.type) << " " << src << ", " << dst << "\n";
 }
 
-void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra, const RegMap& rm)
+string PlnX86CodeGen::srcOperand(const PhysLoc& loc) const { return ::srcOperand(loc, frame); }
+
+// A function that calls nothing keeps %rsp where it is, and its frame in the
+// 128-byte red zone below it when it fits. The x87 conversions use the red
+// zone themselves.
+static bool needsFramePointer(const VFunc& func)
 {
-    // Always save %rbp for leave/ret
-    out << "\tpushq %rbp\n";
-    out << "\tmovq %rsp, %rbp\n";
-    if (ra.frameSize > 0)
-        out << "\tsubq $" << ra.frameSize << ", %rsp\n";
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            if (holds_alternative<CallC>(instr) || holds_alternative<CallPln>(instr)) return true;
+            if (auto* c = get_if<Convert>(&instr); c && (isX87(c->from) || isX87(c->to))) return true;
+        }
+    return false;
+}
+
+void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra)
+{
+    frame = {needsFramePointer(func), 0};
+    if (frame.hasFramePointer) {
+        out << "\tpushq %rbp\n";
+        out << "\tmovq %rsp, %rbp\n";
+        if (ra.frameSize > 0)
+            out << "\tsubq $" << ra.frameSize << ", %rsp\n";
+    } else if (ra.frameSize + 8 > 128) {
+        // The frame starts 8 below %rsp, where a frame pointer would be pushed.
+        frame.reserved = ra.frameSize + 8;
+        out << "\tsubq $" << frame.reserved << ", %rsp\n";
+    }
     // Save callee-saved registers into reserved frame slots (top of frame)
     for (int i = 0; i < (int)ra.usedCalleeSaved.size(); i++)
-        out << "\tmovq " << x86RegName(ra.usedCalleeSaved[i]) << ", " << -(i + 1) * 8 << "(%rbp)\n";
+        out << "\tmovq " << x86RegName(ra.usedCalleeSaved[i]) << ", " << frame.slot(-(i + 1) * 8) << "\n";
 }
 
 void PlnX86CodeGen::emitInstrLeaLabel(const LeaLabel& i, const RegMap& rm)
@@ -202,7 +223,7 @@ void PlnX86CodeGen::emitInstrInitVarF(const InitVarF& i, const RegMap& rm)
     const char* mov = movInstrForType(i.type);
     if (loc.isStack()) {
         out << "\t" << mov << " " << i.label << "(%rip), %xmm8\n";
-        out << "\t" << mov << " %xmm8, " << loc.stackOffset << "(%rbp)\n";
+        out << "\t" << mov << " %xmm8, " << frame.slot(loc.stackOffset) << "\n";
     } else {
         out << "\t" << mov << " " << i.label << "(%rip), " << x86RegName(loc.reg) << "\n";
     }

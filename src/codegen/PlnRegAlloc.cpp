@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <set>
 
 using namespace std;
 
@@ -476,7 +477,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         }
     }
 
-    int stack_bytes = 0;  // bytes consumed below %rbp so far
+    int stack_bytes = 0;  // bytes consumed below the frame base so far
 
     static auto sizeOfType = [](VRegType type) -> int {
         switch (type) {
@@ -529,10 +530,11 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     // Integer values not bound to a register their instructions name; they are
     // given registers together, once all are known (below).
     vector<VReg> intCands;
+    set<VReg> queued;
     auto allocIntRegOrStack = [&](VReg vreg, VRegType type) {
         // Float VRegs cannot use integer callee-saved registers; always spill to stack.
         if (isFloat(type) || isX87(type)) allocStack(vreg, type);
-        else intCands.push_back(vreg);
+        else if (queued.insert(vreg).second) intCands.push_back(vreg);
     };
 
     // Pre-bind parameters to argument registers, each class in its own
@@ -549,7 +551,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     for (size_t pi = 0; pi < func.params.size(); pi++) {
         auto& [vreg, type] = func.params[pi];
         if (paramSlots[pi] < 0) {
-            // Stack parameter: passed by caller above %rbp, from 16(%rbp).
+            // Stack parameter: passed by caller above the frame base, from 16.
             // The caller's stack is stable across all calls within this function.
             result[vreg] = PhysLoc{NoReg, type, 16 + paramOffsets[pi]}; // LCOV_EXCL_BR_LINE
             continue;
@@ -686,7 +688,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         if (m.isRetValue) numRetValues++;
 
     for (auto& [vreg, m] : meta) {
-        if (result.count(vreg)) continue;  // already bound (e.g., param pre-binding)
+        if (result.count(vreg) || queued.count(vreg)) continue;  // already placed (e.g., param pre-binding)
         if (folds.count(vreg)) continue;
         if (m.isVar) continue;  // Pass B always allocates isVar to stack
 
@@ -926,7 +928,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     }
 
     // Frame blocks go below everything already placed, so the callee-saved
-    // shift above cannot break their alignment; %rbp itself is 16-byte aligned.
+    // shift above cannot break their alignment; the frame base itself is 16-byte aligned.
     vector<int> frameBlockOffsets;
     for (auto& b : func.frameBlocks) {
         assert(b.align > 0 && b.align <= 16 && 16 % b.align == 0);
@@ -936,9 +938,8 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         stack_bytes = s;
     }
 
-    // Align frame size for ABI compliance: call pushes the 8-byte return
-    // address, then pushq %rbp restores 16-byte alignment, so frameSize must
-    // be a multiple of 16.
+    // Align frame size for ABI compliance: the frame base is 16-byte aligned,
+    // so a call made below a frame of a multiple of 16 is too.
     int frameSize = alignUp(stack_bytes, 16);
 
     // The moves the placements need go into the code: parameters off their
