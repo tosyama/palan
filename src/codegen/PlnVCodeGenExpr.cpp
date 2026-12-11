@@ -5,6 +5,8 @@
 
 #include "PlnVCodeGen.h"
 #include <boost/assert.hpp>
+#include <climits>
+#include <optional>
 
 using namespace std;
 
@@ -250,9 +252,27 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
     }
 } // LCOV_EXCL_BR_LINE
 
+// idx * scale when the index is an integer literal and that fits a displacement.
+static std::optional<int> literalOffset(const Expr& idx, int scale)
+{
+    if (idx.kind != ExprKind::IntLit && idx.kind != ExprKind::UintLit) return std::nullopt;
+    const string& text = idx.kind == ExprKind::IntLit ? static_cast<const IntLitExpr&>(idx).value
+                                                      : static_cast<const UintLitExpr&>(idx).value;
+    long double off = stold(text) * scale;
+    if (off < INT32_MIN || off > INT32_MAX) return std::nullopt;
+    return (int)off;
+}
+
 VReg PlnVCodeGen::lowerArrIndexExpr(const ArrIndexExpr& e, VFunc& func)
 {
     VReg base = lowerExpr(*e.array, func);
+    if (auto off = e.scale_expr ? std::nullopt : literalOffset(*e.index, e.scale)) {
+        if (e.addrOnly && *off == 0) return base;
+        VReg dst = allocVReg();
+        if (e.addrOnly) func.emit(CalcAddr{dst, base, *off});
+        else            func.emit(DerefLoad{dst, base, *off, e.type});
+        return dst;
+    }
     VReg idx  = lowerExpr(*e.index, func);
     VReg dst  = allocVReg();
 
@@ -285,6 +305,11 @@ VReg PlnVCodeGen::lowerArrIndexExpr(const ArrIndexExpr& e, VFunc& func)
 void PlnVCodeGen::lowerArrAssignStmt(const ArrAssignStmt& s, VFunc& func)
 {
     VReg base = lowerExpr(*s.array, func);
+    if (auto off = literalOffset(*s.index, s.scale)) {
+        VReg src = lowerExpr(*s.value, func);
+        func.emit(DerefStore{base, *off, src, s.type});
+        return;
+    }
     VReg idx  = lowerExpr(*s.index, func);
     VReg src  = lowerExpr(*s.value, func);
     func.emit(DerefStoreIdx{base, idx, s.scale, src, s.type, s.idx_type});

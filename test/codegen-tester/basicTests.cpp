@@ -1526,7 +1526,10 @@ TEST(codegen, frame_alloc)
     // Each `$` variable is the address of its own block in the frame.
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("leaq -32(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("leaq -40(%rbp)"), string::npos);
+    // The array written and read at a literal index is not built: its value
+    // is forwarded from the store to the load.
+    ASSERT_EQ(asm_text.find("leaq -40(%rbp)"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovw $7, %di\n\tmovswl %di, %r8d\n"), string::npos);
     ASSERT_NE(asm_text.find("leaq -24(%rbp)"), string::npos);  // below the top level's callee-saved slot
     ASSERT_NE(asm_text.find("call memset"), string::npos);
 }
@@ -1659,6 +1662,23 @@ TEST(codegen, cmp_jmp) {
     EXPECT_NE(asm_text.find("\tucomisd %xmm1, %xmm0\n\tjne .Lif4_end\n\tjp .Lif4_end\n"), string::npos);
     EXPECT_NE(asm_text.find("\tucomisd %xmm1, %xmm0\n\tjp 1f\n\tje .Lif5_end\n1:\n"), string::npos);
     EXPECT_NE(asm_text.find("\tucomisd %xmm0, %xmm1\n\tjbe .Lif6_end\n"), string::npos);
+}
+
+// An element at a literal index is at a constant offset: no index register,
+// no multiply, and the first element of a pinned struct is its address.
+TEST(codegen, literal_index) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/089_literal_index.sa.json";
+    string asmf = "out/089_literal_index.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    EXPECT_EQ(asm_text.find("imulq"), string::npos);
+    EXPECT_FALSE(regex_search(asm_text, regex("\\(%r\\w+, %r")));  // no indexed address
+    EXPECT_NE(asm_text.find("\tmovl $9, 8(%rdi)\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tleaq 16(%rsi), %r8\n\tmovss .LF0(%rip), %xmm8\n\tmovss %xmm8, (%r8)\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovss %xmm8, 12(%r8)\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovl 4(%rdi), %eax\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tleaq 24(%rdi), %rsi\n\tmovss 4(%rsi), %xmm0\n"), string::npos);
 }
 
 // A struct copy of up to 256 bytes is made of 16-byte moves; a larger one

@@ -308,9 +308,12 @@ Design:
    allocator keep the same numbering.
 
  Optimizations, by stage:
+ - Generation of VProg: an array element at a literal index is read, written or addressed at a
+   constant offset from the array, with no index register or multiply.
  - Transforms of VProg: a comparison only the conditional jump right after it reads becomes one
-   compare-and-jump instruction (a float's unordered result takes the false branch, as in C); a frame block whose address does not escape keeps a value stored to it and
-   gives it to a later load of the same place and type in the basic block, without the load,
+   compare-and-jump instruction (a float's unordered result takes the false branch, as in C); a
+   frame block whose address does not escape keeps a value stored to it and gives it to a later
+   load of the same place and type in the basic block, without the load,
    and a block nothing loads from any more is not built (a struct returned in registers is not
    built in memory); a copy of a known size (a struct's `memcpy`) of up to 256 bytes becomes
    16-byte loads and stores, narrower ones for the rest, as with gcc -O1; a call to the C
