@@ -128,6 +128,9 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     // address registers are read there instead, and live up to it.
     struct Fold { VReg base, index = -1; int scale = 1, offset = 0; };
     map<VReg, Fold> folds;
+    set<VReg> frameAddrs;
+    for (const VInstr* instr : code)
+        if (auto* fa = get_if<FrameAddr>(instr)) frameAddrs.insert(fa->dst);
     {
         vector<char> blockEnd(code.size(), 0);
         int n = 0;
@@ -168,8 +171,10 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
                 v = l->dst; t = l->type; f = {l->base, l->idx, l->scale, 0};
             } else continue;
             const VRegMeta& m = meta[v];
-            // An address-taken variable's address register is on the stack anyway.
-            if (meta[f.base].addrTaken || (f.index >= 0 && meta[f.index].addrTaken)) continue;
+            // An address-taken variable's address register is on the stack
+            // anyway, and a frame block's address is named in place.
+            if (meta[f.base].addrTaken || (f.index >= 0 && meta[f.index].addrTaken)
+                    || frameAddrs.count(f.base) || (f.index >= 0 && frameAddrs.count(f.index))) continue;
             if (m.isVar || m.addrTaken || m.isRetValue || !m.call_uses.empty()
                     || m.accesses != vector<int>{i, i + 1} || !readsFromMemory(i + 1, v, t))
                 continue;
@@ -471,6 +476,21 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
                 if (!asImm(m->dst, m->type, m->value)) continue;
             } else if (auto* m = get_if<InitVar>(code[i])) {
                 if (!asImm(m->dst, m->type, m->imm)) continue;
+            } else if (auto* fa = get_if<FrameAddr>(code[i])) {
+                if (meta[fa->dst].writes != vector<int>{i} || readersOf[fa->dst].empty()) continue;
+                bool ok = true;
+                for (int r : readersOf[fa->dst]) {
+                    auto* l = get_if<DerefLoad>(code[r]);
+                    auto* s = get_if<DerefStore>(code[r]);
+                    auto* ca = get_if<CalcAddr>(code[r]);
+                    ok = ok && ((l && l->ptr == fa->dst) || (s && s->ptr == fa->dst && s->src != fa->dst)
+                                || (ca && ca->ptr == fa->dst));
+                }
+                if (!ok) continue;
+                PhysLoc at{NoReg, VRegType::Ptr64};
+                at.frameBlock = fa->block;
+                result[fa->dst] = at;
+                continue;
             } else if (auto* f = get_if<InitVarF>(code[i])) {
                 if (isX87(f->type)) continue;
                 v = f->dst;

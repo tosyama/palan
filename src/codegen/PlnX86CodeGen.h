@@ -26,6 +26,7 @@ struct X86Frame {
 class PlnX86CodeGen : public PlnCodeGen {
     std::ostream& out;
     X86Frame frame;  // the function being emitted
+    vector<int> blockOffsets;  // its frame blocks' frame-base offsets
     // Code reached only rarely, placed after the function's own.
     std::ostringstream cold;
     int coldLabels = 0;
@@ -95,7 +96,8 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrDerefStore(const DerefStore& ds, const RegMap& rm);
     void emitInstrCalcAddr  (const CalcAddr&   ca, const RegMap& rm);
     void emitInstrLeaLocal  (const LeaLocal&   ll, const RegMap& rm);
-    void emitInstrFrameAddr (const FrameAddr&  fa, const RegMap& rm, const vector<int>& blockOffsets);
+    void emitInstrFrameAddr (const FrameAddr&  fa, const RegMap& rm);
+    string derefAddr(const PhysLoc& ptr, int offset);
 
 public:
 

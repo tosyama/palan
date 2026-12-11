@@ -14,8 +14,94 @@ void transformFunc(VFunc& func, const PlnTarget& target)
 {
     expandMathCalls(func, target);
     expandCopies(func, target);
+    foldAddrOffsets(func);
     forwardFrameStores(func);
     fuseCmpJmps(func);
+    rematFrameAddrs(func);
+}
+
+static map<VReg, int> defCounts(const VFunc& func)
+{
+    map<VReg, int> defs;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            for (auto& [v, t] : operandsOf(instr).writes) defs[v]++;
+    return defs;
+}
+
+void foldAddrOffsets(VFunc& func)
+{
+    map<VReg, int> defs = defCounts(func);
+    map<VReg, pair<VReg, int>> from;  // an address -> (pointer, offset)
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            if (auto* ca = get_if<CalcAddr>(&instr); ca && defs[ca->dst] == 1 && defs[ca->ptr] <= 1)
+                from[ca->dst] = {ca->ptr, ca->offset};
+            else if (auto* c = get_if<Copy>(&instr); c && c->type == VRegType::Ptr64
+                     && defs[c->dst] == 1 && defs[c->src] <= 1)
+                from[c->dst] = {c->src, 0};
+        }
+    auto resolve = [&](VReg& ptr, int& offset) {
+        for (auto it = from.find(ptr); it != from.end(); it = from.find(ptr)) {
+            ptr = it->second.first;
+            offset += it->second.second;
+        }
+    };
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            if (auto* l = get_if<DerefLoad>(&instr)) resolve(l->ptr, l->offset);
+            else if (auto* s = get_if<DerefStore>(&instr); s && s->src != s->ptr) resolve(s->ptr, s->offset);
+            else if (auto* ca = get_if<CalcAddr>(&instr)) resolve(ca->ptr, ca->offset);
+        }
+
+    map<VReg, int> reads;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+    for (auto& b : func.blocks)
+        b.instrs.erase(remove_if(b.instrs.begin(), b.instrs.end(), [&](const VInstr& instr) {
+            if (auto* ca = get_if<CalcAddr>(&instr)) return from.count(ca->dst) && !reads[ca->dst];
+            if (auto* c = get_if<Copy>(&instr)) return from.count(c->dst) && !reads[c->dst];
+            return false;
+        }), b.instrs.end());
+}
+
+void rematFrameAddrs(VFunc& func)
+{
+    if (func.frameBlocks.empty()) return;
+    map<VReg, int> defs = defCounts(func);
+    map<VReg, int> blockOf;
+    VReg next = 0;
+    for (auto& [v, t] : func.params) next = max(next, v + 1);
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            VOperands ops = operandsOf(instr);
+            for (auto& [v, t] : ops.writes) next = max(next, v + 1);
+            for (VReg v : ops.reads) next = max(next, v + 1);
+            if (auto* fa = get_if<FrameAddr>(&instr); fa && defs[fa->dst] == 1) blockOf[fa->dst] = fa->block;
+        }
+    if (blockOf.empty()) return;
+
+    for (auto& b : func.blocks) {
+        vector<VInstr> instrs;
+        for (auto& instr : b.instrs) {
+            auto again = [&](VReg& v) {
+                auto it = blockOf.find(v);
+                if (it == blockOf.end()) return;
+                v = next++;
+                instrs.push_back(FrameAddr{v, it->second});
+            };
+            if (auto* l = get_if<DerefLoad>(&instr)) again(l->ptr);
+            else if (auto* s = get_if<DerefStore>(&instr)) { again(s->ptr); again(s->src); }
+            else if (auto* ca = get_if<CalcAddr>(&instr)) again(ca->ptr);
+            else if (auto* c = get_if<Copy>(&instr)) again(c->src);
+            else if (auto* m = get_if<Mov>(&instr)) again(m->src);
+            else if (auto* c = get_if<CallC>(&instr)) { for (VReg& a : c->args) again(a); }
+            else if (auto* c = get_if<CallPln>(&instr)) { for (VReg& a : c->args) again(a); }
+            instrs.push_back(move(instr));
+        }
+        b.instrs = move(instrs);
+    }
 }
 
 void fuseCmpJmps(VFunc& func)

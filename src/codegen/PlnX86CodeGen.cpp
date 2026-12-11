@@ -115,7 +115,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<DerefStore>   (&instr)) emitInstrDerefStore(*i, rm);
                 else if (auto* i  = std::get_if<CalcAddr>     (&instr)) emitInstrCalcAddr(*i, rm);
                 else if (auto* i  = std::get_if<LeaLocal>     (&instr)) emitInstrLeaLocal(*i, rm);
-                else if (auto* i  = std::get_if<FrameAddr>    (&instr)) emitInstrFrameAddr(*i, rm, ra.frameBlockOffsets);
+                else if (auto* i  = std::get_if<FrameAddr>    (&instr)) emitInstrFrameAddr(*i, rm);
                 else if (auto* i  = std::get_if<SaveHome>     (&instr)) emitHomeMove(i->v, rm, true);
                 else if (auto* i  = std::get_if<LoadHome>     (&instr)) emitHomeMove(i->v, rm, false);
                 else if (auto* i  = std::get_if<ParamIn>      (&instr)) emitInstrParamIn(*i, rm);
@@ -171,6 +171,7 @@ static bool needsFramePointer(const VFunc& func)
 void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra)
 {
     frame = {needsFramePointer(func), 0};
+    blockOffsets = ra.frameBlockOffsets;
     if (frame.hasFramePointer) {
         out << "\tpushq %rbp\n";
         out << "\tmovq %rsp, %rbp\n";

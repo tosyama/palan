@@ -993,6 +993,71 @@ TEST(transform, copies_expanded) {
     EXPECT_TRUE(std::holds_alternative<CallC>(c[12]));
 }
 
+// Offsets from an address made once from a pointer made once add up; an
+// address left unread goes. A pointer written twice keeps its address.
+TEST(transform, addr_offsets_folded) {
+    VFunc func;
+    const VRegType I32 = VRegType::Int32, P = VRegType::Ptr64;
+    func.params = {{0, P}};
+    func.emit(CalcAddr{1, 0, 16});
+    func.emit(CalcAddr{2, 1, 4});
+    func.emit(DerefLoad{3, 2, 8, I32});
+    func.emit(DerefStore{1, 0, 3, I32});
+    func.emit(MovImm{4, P, 0});
+    func.emit(Mov{4, 0, P});
+    func.emit(CalcAddr{5, 4, 8});
+    func.emit(DerefLoad{6, 5, 0, I32});
+    func.emit(RetPln{{6}, {I32}});
+    func.linkBlocks();
+
+    foldAddrOffsets(func);
+
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(c.size(), 7u);
+    auto* l = std::get_if<DerefLoad>(&c[0]);
+    ASSERT_NE(l, nullptr);
+    EXPECT_EQ(l->ptr, 0);
+    EXPECT_EQ(l->offset, 28);
+    auto* st = std::get_if<DerefStore>(&c[1]);
+    ASSERT_NE(st, nullptr);
+    EXPECT_EQ(st->ptr, 0);
+    EXPECT_EQ(st->offset, 16);
+    auto* ca = std::get_if<CalcAddr>(&c[4]);
+    ASSERT_NE(ca, nullptr);
+    EXPECT_EQ(ca->ptr, 4);
+    EXPECT_EQ(std::get<DerefLoad>(c[5]).ptr, 5);
+}
+
+// Each instruction reading a frame block's address gets it computed right
+// before it.
+TEST(transform, frame_addrs_rematerialized) {
+    VFunc func;
+    const VRegType I32 = VRegType::Int32;
+    func.frameBlocks.push_back({8, 4});
+    func.emit(FrameAddr{0, 0});
+    func.emit(CallC{"f", {0}, {}, {}});
+    func.emit(MovImm{1, I32, 7});
+    func.emit(DerefStore{0, 4, 1, I32});
+    func.emit(DerefLoad{2, 0, 4, I32});
+    func.emit(RetPln{{2}, {I32}});
+    func.linkBlocks();
+
+    rematFrameAddrs(func);
+
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(c.size(), 9u);
+    auto again = [&](int k, VReg read) {
+        auto* fa = std::get_if<FrameAddr>(&c[k]);
+        ASSERT_NE(fa, nullptr);
+        EXPECT_EQ(fa->block, 0);
+        EXPECT_EQ(fa->dst, read);
+        EXPECT_GT(fa->dst, 2);
+    };
+    again(1, std::get<CallC>(c[2]).args[0]);
+    again(4, std::get<DerefStore>(c[5]).ptr);
+    again(6, std::get<DerefLoad>(c[7]).ptr);
+}
+
 // Only a comparison the next instruction's jump alone reads is fused with it.
 TEST(transform, cmp_jmps_fused) {
     VFunc func;

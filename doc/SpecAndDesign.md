@@ -310,7 +310,11 @@ Design:
  Optimizations, by stage:
  - Generation of VProg: an array element at a literal index is read, written or addressed at a
    constant offset from the array, with no index register or multiply.
- - Transforms of VProg: a comparison only the conditional jump right after it reads becomes one
+ - Transforms of VProg: an address made once at a constant offset from a pointer made once
+   (a field's, an element's at a literal index) is folded into the loads, stores and addresses
+   made from it, which then take the pointer with the summed offset; a frame block's address is
+   computed again right before each instruction reading it instead of being kept, so it never
+   lives across a call; a comparison only the conditional jump right after it reads becomes one
    compare-and-jump instruction (a float's unordered result takes the false branch, as in C); a
    frame block whose address does not escape keeps a value stored to it and gives it to a later
    load of the same place and type in the basic block, without the load,
@@ -337,7 +341,8 @@ Design:
    value there with it. A stack slot is an operand in place as well.
  - Register allocation: a constant whose every reader takes it as an operand in place takes no
    register: an integer is an immediate (on 64 bits, one a sign-extended 32 bits holds), a float
-   in an expression is read from its label. Neither has a live range, so a reader anywhere,
+   in an expression is read from its label, and a frame block's address read only by loads,
+   stores and addresses is named by them as the frame slot itself. Neither has a live range, so a reader anywhere,
    in a loop or far away, reads it there.
  - palan-sa: a struct literal lent to a call, and a struct value a multi-value store holds until
    its writes, are built in the frame, not on the heap. A literal the callee owns, and a

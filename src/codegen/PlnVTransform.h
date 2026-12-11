@@ -25,3 +25,11 @@ void expandCopies(VFunc& func, const PlnTarget& target);
 // A comparison whose result only the conditional jump right after it reads
 // becomes one compare-and-jump.
 void fuseCmpJmps(VFunc& func);
+// A load, a store or an address at a constant offset from an address that is
+// itself a constant offset from a pointer is at the sum from that pointer,
+// when both are defined once.
+void foldAddrOffsets(VFunc& func);
+// A frame block's address is computed again right before each instruction
+// reading it, instead of being kept: in a register across calls it would be
+// saved and reloaded, and a load or store can name the frame directly.
+void rematFrameAddrs(VFunc& func);

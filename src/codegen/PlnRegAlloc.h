@@ -33,10 +33,12 @@ struct PhysLoc {
     bool      isImm = false;
     long long imm = 0;
     string    memLabel;
+    // A frame block's address its readers, loads and stores, name directly.
+    int       frameBlock = -1;
     // Not in a register: a stack slot, or where its readers take it in place.
     bool isStack() const { return reg == NoReg; }
     bool isLoadedFrom() const { return memBase != NoReg; }
-    bool inPlace() const { return isImm || isLoadedFrom() || !memLabel.empty(); }
+    bool inPlace() const { return isImm || isLoadedFrom() || !memLabel.empty() || frameBlock >= 0; }
 };
 
 using RegMap = map<VReg, PhysLoc>;

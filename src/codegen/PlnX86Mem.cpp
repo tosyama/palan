@@ -148,15 +148,7 @@ void PlnX86CodeGen::emitInstrDerefLoad(const DerefLoad& dl, const RegMap& rm)
     const PhysLoc& dst_loc = rm.at(dl.dst);
     const char* mov = movInstrForType(dl.type);
 
-    string ptr_reg;
-    if (!ptr_loc.isStack()) {
-        ptr_reg = x86RegName(ptr_loc.reg);
-    } else {
-        out << "\tmovq " << frame.slot(ptr_loc.stackOffset) << ", %r10\n";
-        ptr_reg = "%r10";
-    }
-
-    string addr = (dl.offset ? std::to_string(dl.offset) : "") + "(" + ptr_reg + ")";
+    string addr = derefAddr(ptr_loc, dl.offset);
 
     if (!dst_loc.isStack()) {
         out << "\t" << mov << " " << addr << ", "
@@ -175,15 +167,7 @@ void PlnX86CodeGen::emitInstrCalcAddr(const CalcAddr& ca, const RegMap& rm)
     const PhysLoc& ptr_loc = rm.at(ca.ptr);
     const PhysLoc& dst_loc = rm.at(ca.dst);
 
-    string ptr_reg;
-    if (!ptr_loc.isStack()) {
-        ptr_reg = x86RegName(ptr_loc.reg);
-    } else {
-        out << "\tmovq " << frame.slot(ptr_loc.stackOffset) << ", %r10\n";
-        ptr_reg = "%r10";
-    }
-
-    string addr = (ca.offset ? std::to_string(ca.offset) : "") + "(" + ptr_reg + ")";
+    string addr = derefAddr(ptr_loc, ca.offset);
 
     if (!dst_loc.isStack()) {
         out << "\tleaq " << addr << ", " << x86RegName(dst_loc.reg) << "\n";
@@ -214,10 +198,26 @@ void PlnX86CodeGen::emitInstrLeaLocal(const LeaLocal& ll, const RegMap& rm)
     }
 }
 
-void PlnX86CodeGen::emitInstrFrameAddr(const FrameAddr& fa, const RegMap& rm, const vector<int>& blockOffsets)
+// The memory `offset` bytes past where `ptr` points; a pointer on the stack is
+// loaded into %r10 first.
+string PlnX86CodeGen::derefAddr(const PhysLoc& ptr, int offset)
+{
+    if (ptr.frameBlock >= 0) return frame.slot(blockOffsets.at(ptr.frameBlock) + offset);
+    string ptr_reg;
+    if (!ptr.isStack()) {
+        ptr_reg = x86RegName(ptr.reg);
+    } else {
+        out << "\tmovq " << frame.slot(ptr.stackOffset) << ", %r10\n";
+        ptr_reg = "%r10";
+    }
+    return (offset ? std::to_string(offset) : "") + "(" + ptr_reg + ")";
+}
+
+void PlnX86CodeGen::emitInstrFrameAddr(const FrameAddr& fa, const RegMap& rm)
 {
     if (!rm.count(fa.dst)) return;
     const PhysLoc& dst_loc = rm.at(fa.dst);
+    if (dst_loc.inPlace()) return;  // its readers name the frame
     string addr = frame.slot(blockOffsets.at(fa.block));
     if (!dst_loc.isStack()) {
         out << "\tleaq " << addr << ", " << x86RegName(dst_loc.reg) << "\n";
@@ -234,15 +234,7 @@ void PlnX86CodeGen::emitInstrDerefStore(const DerefStore& ds, const RegMap& rm)
     const PhysLoc& src_loc = rm.at(ds.src);
     const char* mov = movInstrForType(ds.type);
 
-    string ptr_reg;
-    if (!ptr_loc.isStack()) {
-        ptr_reg = x86RegName(ptr_loc.reg);
-    } else {
-        out << "\tmovq " << frame.slot(ptr_loc.stackOffset) << ", %r10\n";
-        ptr_reg = "%r10";
-    }
-
-    string addr = (ds.offset ? std::to_string(ds.offset) : "") + "(" + ptr_reg + ")";
+    string addr = derefAddr(ptr_loc, ds.offset);
 
     if (!src_loc.isStack() || src_loc.isImm) {
         string src = src_loc.isImm ? srcOperand(src_loc) : sizedRegName(src_loc.reg, ds.type);

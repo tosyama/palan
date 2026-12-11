@@ -1088,8 +1088,8 @@ TEST(codegen, deref_stack_spill) {
 }
 
 // Six Widget struct pointers living across a call exhaust the callee-saved
-// registers; the spilled one takes w.tris[0].x through the address-only
-// CalcAddr path (not DerefLoad/DerefStore).
+// registers; for the spilled one, w.tris[0].x's address folds into the load
+// through the reloaded pointer.
 TEST(codegen, calcaddr_stack_spill) {
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/059_calcaddr_stack_spill.sa.json";
@@ -1099,9 +1099,8 @@ TEST(codegen, calcaddr_stack_spill) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // Spilled ptr reload immediately followed by an address-only leaq (no
-    // dereference), matching emitInstrCalcAddr's stack branch.
-    ASSERT_NE(asm_text.find("(%rbp), %r10\n\tleaq (%r10),"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovq -48(%rbp), %r10\n\tmovq (%r10), %rsi\n"), string::npos);
+    ASSERT_EQ(asm_text.find("leaq (%r10)"), string::npos);
 }
 
 // Regression: an address-taken CallC result (`x`, then `@x`) must be forced
@@ -1523,14 +1522,17 @@ TEST(codegen, frame_alloc)
     string err = run_codegen(sa, asmf);
     ASSERT_EQ(err, "");
 
-    // Each `$` variable is the address of its own block in the frame.
+    // Each `$` variable is its own block in the frame, named directly by its
+    // stores and loads, and its address taken where a call needs it.
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("leaq -32(%rbp)"), string::npos);
+    ASSERT_NE(asm_text.find("\tleaq -24(%rbp), %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovl %ebx, -24(%rbp)\n\tmovl -24(%rbp), %esi\n"), string::npos);
     // The array written and read at a literal index is not built: its value
     // is forwarded from the store to the load.
     ASSERT_EQ(asm_text.find("leaq -40(%rbp)"), string::npos);
     ASSERT_NE(asm_text.find("\tmovw $7, %di\n\tmovswl %di, %r8d\n"), string::npos);
-    ASSERT_NE(asm_text.find("leaq -24(%rbp)"), string::npos);  // below the top level's callee-saved slot
+    ASSERT_NE(asm_text.find("\tleaq -16(%rbp), %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovq $5, -8(%rbp)\n"), string::npos);
     ASSERT_NE(asm_text.find("call memset"), string::npos);
 }
 
@@ -1665,7 +1667,7 @@ TEST(codegen, cmp_jmp) {
 }
 
 // An element at a literal index is at a constant offset: no index register,
-// no multiply, and the first element of a pinned struct is its address.
+// no multiply, and the offset folds into the access with the field's.
 TEST(codegen, literal_index) {
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/089_literal_index.sa.json";
@@ -1675,10 +1677,11 @@ TEST(codegen, literal_index) {
     EXPECT_EQ(asm_text.find("imulq"), string::npos);
     EXPECT_FALSE(regex_search(asm_text, regex("\\(%r\\w+, %r")));  // no indexed address
     EXPECT_NE(asm_text.find("\tmovl $9, 8(%rdi)\n"), string::npos);
-    EXPECT_NE(asm_text.find("\tleaq 16(%rsi), %r8\n\tmovss .LF0(%rip), %xmm8\n\tmovss %xmm8, (%r8)\n"), string::npos);
-    EXPECT_NE(asm_text.find("\tmovss %xmm8, 12(%r8)\n"), string::npos);
+    EXPECT_EQ(asm_text.find("leaq"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovss %xmm8, 16(%rsi)\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovss %xmm8, 12(%rsi)\n"), string::npos);
     EXPECT_NE(asm_text.find("\tmovl 4(%rdi), %eax\n"), string::npos);
-    EXPECT_NE(asm_text.find("\tleaq 24(%rdi), %rsi\n\tmovss 4(%rsi), %xmm0\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovss 28(%rdi), %xmm0\n"), string::npos);
 }
 
 // A struct copy of up to 256 bytes is made of 16-byte moves; a larger one
@@ -1689,6 +1692,7 @@ TEST(codegen, struct_copy) {
     string asmf = "out/087_struct_copy.s";
     ASSERT_EQ(run_codegen(sa, asmf), "");
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("\tmovdqu (%rdi), %xmm0\n\tmovdqu %xmm0, (%rsi)\n\tmovdqu 16(%rdi), %xmm0\n\tmovdqu %xmm0, 16(%rsi)\n"), string::npos);
-    ASSERT_NE(asm_text.find("\tmovq $264, %rdx\n\tmovq %rbx, %rdi\n\tcall memcpy\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovdqu (%rdi), %xmm0\n\tmovdqu %xmm0, -40(%rsp)\n\tmovdqu 16(%rdi), %xmm0\n\tmovdqu %xmm0, -24(%rsp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tleaq -264(%rbp), %rsi\n\tmovq $264, %rdx\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tcall memcpy\n\tmovq -8(%rbp), %rax\n"), string::npos);
 }
