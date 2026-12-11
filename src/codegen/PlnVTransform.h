@@ -22,3 +22,6 @@ void expandMathCalls(VFunc& func, const PlnTarget& target);
 // A call to C's memcpy of a constant size up to the target's limit becomes
 // loads and stores, the widest the target moves first.
 void expandCopies(VFunc& func, const PlnTarget& target);
+// A comparison whose result only the conditional jump right after it reads
+// becomes one compare-and-jump.
+void fuseCmpJmps(VFunc& func);

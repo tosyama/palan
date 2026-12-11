@@ -287,20 +287,16 @@ void PlnX86CodeGen::emitInstrSqrt(const Sqrt& sq, const RegMap& rm)
     frame = entryFrame;
 }
 
-void PlnX86CodeGen::emitInstrCmp(const Cmp& cm, const RegMap& rm)
+// Sets the flags for (lhs op rhs) and returns the op they are read as. An
+// unordered float comparison (a NaN) sets ZF, PF and CF, so '<' and '<=' are
+// read as '>' and '>=' with the operands swapped, which CF makes false; '=='
+// and '!=' are left for the reader to check PF too.
+string PlnX86CodeGen::emitCompare(const string& op, VReg lhs, VReg rhs, VRegType type, const RegMap& rm)
 {
-    if (!rm.count(cm.dst)) return;  // dead
-    const PhysLoc& dst_loc = rm.at(cm.dst);
-    string dst = dst_loc.isStack() ? srcOperand(dst_loc) : sizedRegName(dst_loc.reg, VRegType::Uint8);
-    // An unordered float comparison (a NaN) sets ZF, PF and CF, so '<' and '<='
-    // are read as '>' and '>=' with the operands swapped, which CF makes false,
-    // and '==' / '!=' look at PF too.
-    bool fl = isFloat(cm.type) || isX87(cm.type);
-    bool swap = fl && (cm.op == "<" || cm.op == "<=");
-    string op = !swap ? cm.op : cm.op == "<" ? ">" : ">=";
-    const PhysLoc& lhs_loc = rm.at(swap ? cm.rhs : cm.lhs);
-    const PhysLoc& rhs_loc = rm.at(swap ? cm.lhs : cm.rhs);
-    if (isX87(cm.type)) {
+    bool swap = (isFloat(type) || isX87(type)) && (op == "<" || op == "<=");
+    const PhysLoc& lhs_loc = rm.at(swap ? rhs : lhs);
+    const PhysLoc& rhs_loc = rm.at(swap ? lhs : rhs);
+    if (isX87(type)) {
         // fucomip sets CF/ZF as ucomis* does, comparing %st (lhs) with %st(1) (rhs).
         out << "\tfldt " << srcOperand(rhs_loc) << "\n";
         out << "\tfldt " << srcOperand(lhs_loc) << "\n";
@@ -311,19 +307,47 @@ void PlnX86CodeGen::emitInstrCmp(const Cmp& cm, const RegMap& rm)
         // x86 disallows two memory operands: load lhs into scratch if spilled
         string lhs_operand;
         if (lhs_loc.isStack()) {
-            string scratch = isFloat(cm.type) ? "%xmm8" : sizedRegName("%rax", cm.type);
-            out << "\t" << movInstrForType(cm.type) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
+            string scratch = isFloat(type) ? "%xmm8" : sizedRegName("%rax", type);
+            out << "\t" << movInstrForType(type) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
             lhs_operand = scratch;
         } else {
             lhs_operand = srcOperand(lhs_loc);
         }
-        out << "\t" << cmpInstrForType(cm.type) << " " << srcOperand(rhs_loc) << ", " << lhs_operand << "\n";
+        out << "\t" << cmpInstrForType(type) << " " << srcOperand(rhs_loc) << ", " << lhs_operand << "\n";
     }
+    return !swap ? op : op == "<" ? ">" : ">=";
+}
+
+void PlnX86CodeGen::emitInstrCmp(const Cmp& cm, const RegMap& rm)
+{
+    if (!rm.count(cm.dst)) return;  // dead
+    const PhysLoc& dst_loc = rm.at(cm.dst);
+    string dst = dst_loc.isStack() ? srcOperand(dst_loc) : sizedRegName(dst_loc.reg, VRegType::Uint8);
+    string op = emitCompare(cm.op, cm.lhs, cm.rhs, cm.type, rm);
     out << "\t" << setCCForOp(op, cm.type) << " " << dst << "\n";
-    if (fl && (op == "==" || op == "!=")) {
+    if ((isFloat(cm.type) || isX87(cm.type)) && (op == "==" || op == "!=")) {
         bool eq = op == "==";
         out << (eq ? "\tsetnp %al\n\tandb %al, " : "\tsetp %al\n\torb %al, ") << dst << "\n";
     }
+}
+
+void PlnX86CodeGen::emitInstrCmpJmp(const CmpJmp& cj, const RegMap& rm)
+{
+    string op = emitCompare(cj.op, cj.lhs, cj.rhs, cj.type, rm);
+    if ((isFloat(cj.type) || isX87(cj.type)) && (op == "==" || op == "!=")) {
+        // Equal is ZF set with PF clear; unordered (PF set) counts as not equal.
+        if ((op == "==") != cj.jumpIfFalse)
+            out << "\tjp 1f\n\tje " << cj.label << "\n1:\n";
+        else
+            out << "\tjne " << cj.label << "\n\tjp " << cj.label << "\n";
+        return;
+    }
+    // After the swap a float op is '>' or '>=', whose negation (jbe, jb) also
+    // jumps when unordered.
+    static const map<string, string> negated = {
+        {"<", ">="}, {"<=", ">"}, {">", "<="}, {">=", "<"}, {"==", "!="}, {"!=", "=="} };
+    string cc = setCCForOp(cj.jumpIfFalse ? negated.at(op) : op, cj.type);
+    out << "\tj" << cc.substr(3) << " " << cj.label << "\n";
 }
 
 void PlnX86CodeGen::emitInstrConvert(const Convert& c, const RegMap& rm)

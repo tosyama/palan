@@ -123,6 +123,8 @@ struct BlockEnter {};
 struct BlockLeave { vector<VReg> expiredVars; };
 struct Jmp        { string label; };                             // jmp label
 struct CondJmp    { string label; VReg cond; bool jumpIfZero; }; // testl+je/jne
+// Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true.
+struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; };
 struct Mov        { VReg dst; VReg src; VRegType type; };        // dst = src (variable update)
 struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (defines dst)
 // Moves register allocation adds: a float value kept in a register across a
@@ -144,7 +146,7 @@ using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, De
                              BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
-                             Jmp, CondJmp, Mov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
+                             Jmp, CondJmp, CmpJmp, Mov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
                              DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr,
                              SaveHome, LoadHome, ParamIn>;
 
@@ -199,6 +201,7 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<CallSys>(&instr))     return call(std::nullopt, i->args, i->dsts, i->retTypes);
     if (auto* i = std::get_if<RetPln>(&instr))      return O{i->rets, {}};
     if (auto* i = std::get_if<CondJmp>(&instr))     return O{{i->cond}, {}};
+    if (auto* i = std::get_if<CmpJmp>(&instr))      return O{{i->lhs, i->rhs}, {}};
     if (auto* i = std::get_if<Mov>(&instr))         return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<Copy>(&instr))        return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<DerefLoadIdx>(&instr))  return bin(i->dst, i->base, i->idx, i->type);
@@ -302,7 +305,8 @@ struct VBlock {
 
 inline bool endsBlock(const VInstr& i)
 {
-    return std::holds_alternative<Jmp>(i) || std::holds_alternative<CondJmp>(i) || std::holds_alternative<RetPln>(i);
+    return std::holds_alternative<Jmp>(i) || std::holds_alternative<CondJmp>(i) || std::holds_alternative<CmpJmp>(i)
+        || std::holds_alternative<RetPln>(i);
 }
 
 struct VFunc {
@@ -343,6 +347,7 @@ struct VFunc {
             }
             if (last && std::holds_alternative<RetPln>(*last)) continue;
             if (auto* cj = last ? std::get_if<CondJmp>(last) : nullptr) blk.succs.push_back(at.at(cj->label));
+            if (auto* cj = last ? std::get_if<CmpJmp>(last) : nullptr) blk.succs.push_back(at.at(cj->label));
             if (b + 1 < (int)blocks.size()) blk.succs.push_back(b + 1);
         }
     }

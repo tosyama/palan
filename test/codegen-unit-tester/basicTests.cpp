@@ -974,6 +974,41 @@ TEST(transform, copies_expanded) {
     EXPECT_TRUE(std::holds_alternative<CallC>(c[12]));
 }
 
+// Only a comparison the next instruction's jump alone reads is fused with it.
+TEST(transform, cmp_jmps_fused) {
+    VFunc func;
+    const VRegType I32 = VRegType::Int32;
+    func.params = {{0, I32}, {1, I32}};
+    func.emit(Cmp{2, "<", 0, 1, I32});
+    func.emit(CondJmp{".L1", 2, true});
+    func.label(".L1");
+    func.emit(Cmp{3, "==", 0, 1, I32});
+    func.emit(CondJmp{".L2", 3, false});
+    func.label(".L2");
+    func.emit(Cmp{4, "!=", 0, 1, I32});
+    func.emit(Add{5, 0, 1, I32});
+    func.emit(CondJmp{".L3", 4, true});
+    func.label(".L3");
+    func.emit(RetPln{{3, 5}, {VRegType::Uint8, I32}});
+    func.linkBlocks();
+
+    fuseCmpJmps(func);
+
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(c.size(), 7u);
+    auto* cj = std::get_if<CmpJmp>(&c[0]);
+    ASSERT_NE(cj, nullptr);
+    EXPECT_EQ(cj->label, ".L1");
+    EXPECT_EQ(cj->op, "<");
+    EXPECT_EQ(cj->lhs, 0);
+    EXPECT_EQ(cj->rhs, 1);
+    EXPECT_TRUE(cj->jumpIfFalse);
+    EXPECT_TRUE(std::holds_alternative<Cmp>(c[1]));      // also returned
+    EXPECT_TRUE(std::holds_alternative<CondJmp>(c[2]));
+    EXPECT_TRUE(std::holds_alternative<Cmp>(c[3]));      // not right before its jump
+    EXPECT_TRUE(std::holds_alternative<CondJmp>(c[5]));
+}
+
 // A square root keeps around its rare call the registers of the values that
 // live past it, but not its own result's.
 TEST(regalloc, sqrt_saves_live_registers) {

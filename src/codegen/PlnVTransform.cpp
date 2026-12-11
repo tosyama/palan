@@ -15,6 +15,26 @@ void transformFunc(VFunc& func, const PlnTarget& target)
     expandMathCalls(func, target);
     expandCopies(func, target);
     forwardFrameStores(func);
+    fuseCmpJmps(func);
+}
+
+void fuseCmpJmps(VFunc& func)
+{
+    map<VReg, int> reads;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+
+    for (auto& b : func.blocks) {
+        size_t n = b.instrs.size();
+        if (n < 2) continue;
+        auto* c = get_if<Cmp>(&b.instrs[n - 2]);
+        auto* j = get_if<CondJmp>(&b.instrs[n - 1]);
+        if (!c || !j || j->cond != c->dst || reads[c->dst] != 1) continue;
+        CmpJmp cj{j->label, c->op, c->lhs, c->rhs, c->type, j->jumpIfZero};
+        b.instrs.pop_back();
+        b.instrs.back() = move(cj);
+    }
 }
 
 void expandCopies(VFunc& func, const PlnTarget& target)

@@ -370,9 +370,8 @@ TEST(codegen, if_stmt) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // condition: testb + je to end label
-    ASSERT_NE(asm_text.find("testb"),       string::npos);
-    ASSERT_NE(asm_text.find("je "),         string::npos);
+    // condition: the comparison jumps to the end label when false
+    ASSERT_NE(asm_text.find("\tcmpq $5, %rax\n\tjge .Lif0_end\n"), string::npos);
     ASSERT_NE(asm_text.find(".Lif0_end:"),  string::npos);
     ASSERT_NE(asm_text.find("call printf"), string::npos);
     // no else: no jmp instruction
@@ -389,8 +388,7 @@ TEST(codegen, if_else_stmt) {
 
     string asm_text = readFile(asmf);
     // conditional jump to else label
-    ASSERT_NE(asm_text.find("testb"),            string::npos);
-    ASSERT_NE(asm_text.find("je "),              string::npos);
+    ASSERT_NE(asm_text.find("\tcmpq $5, %rax\n\tjge .Lif0_else\n"), string::npos);
     ASSERT_NE(asm_text.find(".Lif0_else:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lif0_end:"),       string::npos);
     // unconditional jmp to end after then-block
@@ -491,9 +489,8 @@ TEST(codegen, while_loop) {
     // while loop: start/end labels
     ASSERT_NE(asm_text.find(".Lwhile0_start:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lwhile0_end:"),        string::npos);
-    // condition test and conditional jump to end
-    ASSERT_NE(asm_text.find("testb"),                string::npos);
-    ASSERT_NE(asm_text.find("je "),                  string::npos);
+    // condition: the comparison jumps to the end when false
+    ASSERT_NE(asm_text.find("\tcmpq $3, %rax\n\tjge .Lwhile0_end\n"), string::npos);
     // unconditional back-jump to start
     ASSERT_NE(asm_text.find("\tjmp .Lwhile0_start"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
@@ -1642,6 +1639,24 @@ TEST(codegen, math_instructions) {
     ASSERT_NE(asm_text.find("\tandps .LCabs32(%rip), %xmm3\n"), string::npos);
     ASSERT_NE(asm_text.find("\t.p2align 4\n.LCabs32:\n"), string::npos);
     ASSERT_EQ(asm_text.find("call fabs"), string::npos);
+}
+
+// A comparison only a branch reads jumps on its flags. Unordered floats take
+// the false branch: '<' is '>' swapped, and equality also needs PF clear.
+TEST(codegen, cmp_jmp) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/088_cmp_jmp.sa.json";
+    string asmf = "out/088_cmp_jmp.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    EXPECT_EQ(asm_text.find("set"), string::npos);
+    EXPECT_NE(asm_text.find("\tcmpl %esi, %edi\n\tjne .Lif0_end\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tcmpl %esi, %edi\n\tjl .Lif1_end\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tjl .Llor3_skip\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tjge .Lif2_end\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tucomisd %xmm1, %xmm0\n\tjne .Lif4_end\n\tjp .Lif4_end\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tucomisd %xmm1, %xmm0\n\tjp 1f\n\tje .Lif5_end\n1:\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tucomisd %xmm0, %xmm1\n\tjbe .Lif6_end\n"), string::npos);
 }
 
 // A struct copy of up to 256 bytes is made of 16-byte moves; a larger one
