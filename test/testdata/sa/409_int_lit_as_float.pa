@@ -1,0 +1,9 @@
+flo32 x = 1.5;
+flo64 y = 2.5;
+int8 i = 1;
+bool a = x < 10;
+bool b = 10 <= y;
+flo32 c = x + 2u;
+bool d = 2u > y;
+flo32 e = 3u;
+bool f = i < 300;

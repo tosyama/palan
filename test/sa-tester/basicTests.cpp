@@ -437,6 +437,29 @@ TEST(sa, int_to_float_implicit) {
 	ASSERT_EQ(x["init"]["src"]["name"], "n");
 }
 
+// An integer literal where a float is expected, or compared with a float, is
+// that float's constant; compared with an integer it takes no type from it.
+TEST(sa, int_lit_as_float) {
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/409_int_lit_as_float.pa");
+	ASSERT_TRUE(jout.is_object());
+	const auto& stmts = jout["statements"];
+	auto init = [&](int k) -> const json& { return stmts[k]["vars"][0]["init"]; };
+	auto expectFlo = [](const json& e, const char* type, const char* value) {
+		EXPECT_EQ(e["expr-type"], "lit-flo");
+		EXPECT_EQ(e["value-type"]["type-name"], type);
+		EXPECT_EQ(e["value"], value);
+	};
+	expectFlo(init(3)["right"], "flo32", "10");
+	expectFlo(init(4)["left"], "flo64", "10");
+	expectFlo(init(5)["right"], "flo32", "2");
+	expectFlo(init(6)["left"], "flo64", "2");
+	expectFlo(init(7), "flo32", "3");
+	EXPECT_EQ(init(8)["left"]["expr-type"], "convert");
+	EXPECT_EQ(init(8)["right"]["expr-type"], "lit-int");
+	EXPECT_EQ(init(8)["right"]["value-type"]["type-name"], "int64");
+}
+
 TEST(sa, logical_ops) {
 	cleanTestEnv();
 	json jout = run_sa("../test/testdata/sa/054_logical_ops.pa");

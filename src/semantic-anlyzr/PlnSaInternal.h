@@ -116,6 +116,13 @@ inline bool isUntypedHexLit(const json& e)
 	return e.value("hex", false) && !e.contains("value-type");
 }
 
+// An integer literal written in the source, whose type its context gives.
+inline bool isUntypedIntLit(const json& e)
+{
+	string et = e.value("expr-type", "");
+	return (et == "lit-int" || et == "lit-uint") && !e.contains("value-type");
+}
+
 // The number whose two's complement in `bits` bits is `value`.
 inline string signedFromBits(const string& value, int bits)
 {

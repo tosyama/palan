@@ -1017,6 +1017,10 @@ Same structure as AST expressions (see ASTSpec.md) with the following additions:
     declaration, not by where the expression appears
   - lit-uint: adopts the expected uint type when in a uint-typed context (e.g. `uint32 x = 1u;` → uint32);
     defaults to uint64 when no expected uint type is available
+  - An integer literal (`lit-int` without its own `value-type`, or `lit-uint`) where a float type
+    is expected, or compared with a float operand, is emitted as a `lit-flo` of that type with the
+    same `value` text, so a float constant has one form and no `convert` of a literal reaches
+    codegen
   - sizeof: replaced by a `lit-uint` of the type's byte size, typed as above; it never reaches
     sa.json. A struct is its C ABI layout size (incomplete → `E_IncompleteStructType`), an enum its
     base type's, a pointer 8. An array is `n * element size`, where a `$` element is stored in
