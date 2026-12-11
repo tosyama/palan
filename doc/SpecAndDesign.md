@@ -356,8 +356,9 @@ Design:
    moves at entry are not ordered against each other. A register is free again once the live
    range holding it ends, so values that do not overlap share it, and only the callee-saved ones
    used are saved and restored. When callee-saved registers run short, the values accessed most
-   (weighted as for floats below) keep them. The rest, and locals initialized by a literal, take
-   stack slots.
+   (weighted as for floats below) keep them. The rest take stack slots. A variable is placed as
+   any value is, however it is initialized; one written once by a literal is read as that
+   constant.
  - A float value takes, where nothing in its live range clobbers it, one of xmm0-xmm7, else one
    of xmm10-xmm15 (xmm8 and xmm9 are the emitter's scratch). A parameter keeps only its own
    argument register of the first ones. Every XMM register is caller-saved, so a value in

@@ -225,7 +225,9 @@ void PlnX86CodeGen::emitInstrMovImm(const MovImm& i, const RegMap& rm)
 
 void PlnX86CodeGen::emitInstrInitVar(const InitVar& i, const RegMap& rm)
 {
+    if (!rm.count(i.dst)) return;  // dead: never read
     const PhysLoc& loc = rm.at(i.dst);
+    if (loc.inPlace()) return;  // its readers take the immediate
     string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.reg, i.type);
     emitMovImm(dst, loc.isStack(), i.type, i.imm);
 }

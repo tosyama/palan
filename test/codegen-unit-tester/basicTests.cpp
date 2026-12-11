@@ -275,38 +275,41 @@ TEST(regalloc, convert_src_uses_callee_saved) {
 
 // -------- Efficiency cases --------
 
-// InitVar with a direct call use bypasses isVar→stack rule → gets arg register (no stack needed)
-// InitVar (isVar) always goes to stack regardless of call uses — callers load from stack
-TEST(regalloc, initvar_direct_call_use_always_stack) {
+// A variable a literal writes once is read as that constant.
+TEST(regalloc, initvar_constant_in_place) {
     VFunc func;
     func.emit(InitVar{0, VRegType::Int64, 10});
-    func.emit(CallC{"foo", {0}, {}, {}});
+    func.emit(CallC{"foo", {}, {}, {}});
+    func.emit(CallC{"bar", {0}, {}, {}});
 
     auto r = allocate(func, testPhys);
 
-    ASSERT_TRUE(r.regMap.at(0).isStack());
-    // Stack layout: 8-byte slot for r0 → frameSize = alignUp(8,16) = 16
-    EXPECT_EQ(r.frameSize, 16);
+    ASSERT_TRUE(r.regMap.at(0).isImm);
+    EXPECT_EQ(r.regMap.at(0).imm, 10);
+    EXPECT_EQ(r.frameSize, 0);
 }
 
-// InitVar with intervening call → still on stack (isVar always stack-allocated)
-TEST(regalloc, initvar_with_intervening_call_always_stack) {
+// A variable a literal initializes is placed as any value: across a call, in
+// a callee-saved register.
+TEST(regalloc, initvar_across_call_callee_saved) {
     VFunc func;
-    func.emit(InitVar{0, VRegType::Int64, 10});  // r0 def at 0
-    func.emit(CallC{"foo", {}, {}, {}});                  // idx 1: intervening
-    func.emit(CallC{"bar", {0}, {}, {}});                 // r0 used at 2
+    func.emit(InitVar{0, VRegType::Int64, 10});
+    func.emit(CallC{"foo", {}, {}, {}});
+    func.emit(Add{1, 0, 0, VRegType::Int64});
+    func.emit(Mov{0, 1, VRegType::Int64});
+    func.emit(CallC{"bar", {0}, {}, {}});
 
     auto r = allocate(func, testPhys);
 
-    ASSERT_TRUE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.frameSize, 16);
+    ASSERT_FALSE(r.regMap.at(0).isStack());
+    EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
 }
 
 // Add result used directly by call → gets arg register; Add operands go to stack
 TEST(regalloc, add_result_as_arg_register) {
     VFunc func;
-    func.emit(InitVar{0, VRegType::Int64, 10});  // r0: stack (isVar, no call_use)
-    func.emit(InitVar{1, VRegType::Int64, 20});  // r1: stack
+    func.emit(InitVar{0, VRegType::Int64, 10});  // r0: constant, read in place
+    func.emit(InitVar{1, VRegType::Int64, 20});  // r1: constant, read in place
     func.emit(Add{2, 0, 1, VRegType::Int64});    // r2 = r0+r1
     func.emit(CallC{"foo", {2}, {}, {}});                 // r2 → %rdi
 
@@ -318,18 +321,17 @@ TEST(regalloc, add_result_as_arg_register) {
     EXPECT_EQ(r.regMap.at(2).reg, X86Reg::RDI);
 }
 
-// Convert result used directly by call → arg register; int32 source var → 4-byte stack slot
+// Convert result used directly by call → arg register
 TEST(regalloc, convert_result_as_arg_register) {
     VFunc func;
-    func.emit(InitVar{0, VRegType::Int32, 10});              // r0: int32 stack var
+    func.emit(InitVar{0, VRegType::Int32, 10});              // r0: int32 var
     func.emit(Convert{1, 0, VRegType::Int32, VRegType::Int64}); // r1 = (int64)r0
     func.emit(CallC{"foo", {1}, {}, {}});                             // r1 → %rdi
 
     auto r = allocate(func, testPhys);
 
-    // r0: isVar, no call_uses → stack; int32 → 4-byte slot
-    ASSERT_TRUE(r.regMap.at(0).isStack());
-    EXPECT_EQ(r.regMap.at(0).stackOffset, -4);
+    // r0: a conversion takes no immediate, so a register
+    ASSERT_FALSE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(0).type, VRegType::Int32);
     // r1: Convert result, direct call use → arg register
     ASSERT_FALSE(r.regMap.at(1).isStack());
@@ -670,6 +672,23 @@ TEST(regalloc, float_address_taken_on_stack) {
     auto r = allocate(func, fltPhys);
 
     EXPECT_TRUE(r.regMap.at(0).isStack());
+}
+
+// Only a variable whose address is taken stays on the stack.
+TEST(regalloc, int_address_taken_on_stack) {
+    VFunc func;
+    func.emit(InitVar{0, VRegType::Int64, 1});
+    func.emit(InitVar{1, VRegType::Int64, 2});
+    func.emit(LeaLocal{2, 0});
+    func.emit(Add{3, 0, 1, VRegType::Int64});
+    func.emit(Mov{1, 3, VRegType::Int64});
+    func.emit(CallC{"f", {2, 1}, {}, {}});
+
+    auto r = allocate(func, testPhys);
+
+    EXPECT_TRUE(r.regMap.at(0).isStack());
+    EXPECT_FALSE(r.regMap.at(0).inPlace());
+    EXPECT_FALSE(r.regMap.at(1).isStack());
 }
 
 // A param arriving in an XMM arg register is copied to its register, and to

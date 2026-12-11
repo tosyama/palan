@@ -168,8 +168,8 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
                 v = l->dst; t = l->type; f = {l->base, l->idx, l->scale, 0};
             } else continue;
             const VRegMeta& m = meta[v];
-            // A variable's address register is on the stack anyway.
-            if (meta[f.base].isVar || (f.index >= 0 && meta[f.index].isVar)) continue;
+            // An address-taken variable's address register is on the stack anyway.
+            if (meta[f.base].addrTaken || (f.index >= 0 && meta[f.index].addrTaken)) continue;
             if (m.isVar || m.addrTaken || m.isRetValue || !m.call_uses.empty()
                     || m.accesses != vector<int>{i, i + 1} || !readsFromMemory(i + 1, v, t))
                 continue;
@@ -458,13 +458,19 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         for (int i = 0; i < (int)code.size(); i++) {
             PhysLoc loc{NoReg, VRegType::Int64};
             VReg v;
-            if (auto* m = get_if<MovImm>(code[i])) {
+            auto asImm = [&](VReg dst, VRegType type, long long value) {
                 // On 64 bits an immediate is a sign-extended 32 bits.
-                if (intWidth(m->type) == 8 && (m->value < INT32_MIN || m->value > INT32_MAX)) continue;
-                v = m->dst;
-                loc.type = m->type;
+                if (intWidth(type) == 8 && (value < INT32_MIN || value > INT32_MAX)) return false;
+                v = dst;
+                loc.type = type;
                 loc.isImm = true;
-                loc.imm = m->value;
+                loc.imm = value;
+                return true;
+            };
+            if (auto* m = get_if<MovImm>(code[i])) {
+                if (!asImm(m->dst, m->type, m->value)) continue;
+            } else if (auto* m = get_if<InitVar>(code[i])) {
+                if (!asImm(m->dst, m->type, m->imm)) continue;
             } else if (auto* f = get_if<InitVarF>(code[i])) {
                 if (isX87(f->type)) continue;
                 v = f->dst;
@@ -698,7 +704,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     for (auto& [vreg, m] : meta) {
         if (result.count(vreg) || queued.count(vreg)) continue;  // already placed (e.g., param pre-binding)
         if (folds.count(vreg)) continue;
-        if (m.isVar) continue;  // Pass B always allocates isVar to stack
+        if (m.addrTaken) continue;  // Pass B allocates it to the stack
 
         if (m.call_uses.empty()) {
             bool is_flt = inXmm(m.type) || isX87(m.type);

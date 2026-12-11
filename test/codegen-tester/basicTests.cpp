@@ -304,9 +304,10 @@ TEST(codegen, named_ret_double_assign) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("test:"),        string::npos);
     ASSERT_NE(asm_text.find("call test"),    string::npos);
-    static const regex store("movl %e[a-z]+, -12\\(%rsp\\)");
+    // The named return lives in a register, written by each assignment.
+    static const regex store("movl %r8d, %esi");
     ASSERT_EQ(distance(sregex_iterator(asm_text.begin(), asm_text.end(), store), sregex_iterator()), 2);
-    ASSERT_NE(asm_text.find("movl -12(%rsp), %eax"), string::npos);
+    ASSERT_NE(asm_text.find("movl %esi, %eax\n\tret"), string::npos);
     ASSERT_NE(asm_text.find("ret"),          string::npos);
 }
 
@@ -490,7 +491,7 @@ TEST(codegen, while_loop) {
     ASSERT_NE(asm_text.find(".Lwhile0_start:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lwhile0_end:"),        string::npos);
     // condition: the comparison jumps to the end when false
-    ASSERT_NE(asm_text.find("\tcmpq $3, %rax\n\tjge .Lwhile0_end\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjge .Lwhile0_end\n"), string::npos);
     // unconditional back-jump to start
     ASSERT_NE(asm_text.find("\tjmp .Lwhile0_start"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
@@ -905,8 +906,9 @@ TEST(codegen, if_or_complex) {
 }
 
 TEST(codegen, deref_idx_small_types) {
-    // Both register- and stack-slot-held index operands, for every small
-    // integer type, sign/zero-extend correctly before use as an array index.
+    // Both register- and stack-slot-held index operands (a variable whose
+    // address is taken), for every small integer type, sign/zero-extend
+    // correctly before use as an array index.
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/049_deref_idx_small_types.sa.json";
     string asmf = "out/049_deref_idx_small_types.s";
