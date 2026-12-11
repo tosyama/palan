@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <optional>
 #include <set>
 
 using namespace std;
@@ -16,7 +17,9 @@ using namespace std;
 template<class... Ts> struct overloaded : Ts... { using Ts::operator()...; };
 template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
 
-RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
+// Nothing when a folded load's address registers went to the stack: those
+// loads are added to noFold, to be allocated again without folding them.
+static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& target, set<VReg>& noFold)
 {
     // The instructions numbered in block order; a live range is an interval of these numbers.
     vector<const VInstr*> code;
@@ -175,7 +178,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             // anyway, and a frame block's address is named in place.
             if (meta[f.base].addrTaken || (f.index >= 0 && meta[f.index].addrTaken)
                     || frameAddrs.count(f.base) || (f.index >= 0 && frameAddrs.count(f.index))) continue;
-            if (m.isVar || m.addrTaken || m.isRetValue || !m.call_uses.empty()
+            if (noFold.count(v) || m.isVar || m.addrTaken || m.isRetValue || !m.call_uses.empty()
                     || m.accesses != vector<int>{i, i + 1} || !readsFromMemory(i + 1, v, t))
                 continue;
             folds[v] = f;
@@ -888,7 +891,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             if (used[r]) usedCallee.push_back(target.calleeSaved[r]);
     }
 
-    // A folded value whose address registers went to the stack goes there too.
+    size_t unfolded = noFold.size();
     for (auto& [v, f] : folds) {
         const PhysLoc& base = result.at(f.base);
         if (!base.isStack() && (f.index < 0 || !result.at(f.index).isStack())) {
@@ -899,9 +902,10 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             loc.memOffset = f.offset;
             result[v] = loc;
         } else {
-            allocTempStackSlot(v, meta[v].type, meta[v].def_idx);
+            noFold.insert(v);
         }
     }
+    if (noFold.size() != unfolded) return std::nullopt;
 
     // Pass B: assign stack slots to isVar VRegs in instruction-definition order,
     // reusing freed slots via freePool. isVar is set either by InitVar/InitVarF
@@ -1009,5 +1013,14 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         func.blocks[b].instrs = move(instrs);
     }
 
-    return {result, frameSize, usedCallee, frameBlockOffsets};
+    return RegAllocResult{move(result), frameSize, move(usedCallee), move(frameBlockOffsets)};
 } // LCOV_EXCL_BR_LINE
+
+// The loads whose address registers go to the stack are few, so allocating
+// again without folding them costs little.
+RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
+{
+    set<VReg> noFold;
+    for (;;)
+        if (auto r = allocate(func, target, noFold)) return std::move(*r);
+}

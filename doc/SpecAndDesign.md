@@ -337,8 +337,9 @@ Design:
  - Register allocation: a value loaded and read only by the next instruction, as an arithmetic,
    comparison or conversion operand of the type it was loaded as, takes no register: its place
    is where it was loaded from, and the instruction reads it there. Its pointer (and a 64-bit
-   index scaled by 1, 2, 4 or 8) lives up to that instruction; one going to the stack takes the
-   value there with it. A stack slot is an operand in place as well.
+   index scaled by 1, 2, 4 or 8) lives up to that instruction. When the pointer or the index goes
+   to the stack anyway, the function is allocated again without that load folded, so the value
+   is placed as any other rather than taken to the stack with its pointer; such loads are few. A stack slot is an operand in place as well.
  - Register allocation: a constant whose every reader takes it as an operand in place takes no
    register: an integer is an immediate (on 64 bits, one a sign-extended 32 bits holds), a float
    in an expression is read from its label, and a frame block's address read only by loads,

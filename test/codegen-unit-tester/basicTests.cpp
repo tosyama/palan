@@ -796,6 +796,29 @@ TEST(regalloc, load_read_once_stays_in_memory) {
     EXPECT_NE(r.regMap.at(3).reg, X86Reg::RDI);
 }
 
+// When the pointer goes to the stack, the load is not folded: its value takes
+// a register rather than following the pointer to the stack.
+TEST(regalloc, load_with_spilled_pointer_unfolded) {
+    VFunc func;
+    const VRegType I64 = VRegType::Int64;
+    func.params = {{0, VRegType::Ptr64}, {1, VRegType::Ptr64}};
+    func.emit(CallC{"f", {}, {}, {}});
+    func.emit(DerefLoad{2, 0, 0, I64});
+    func.emit(DerefLoad{3, 1, 0, I64});
+    func.emit(Add{4, 2, 3, I64});
+    func.emit(DerefLoad{5, 0, 8, I64});
+    func.emit(Add{6, 4, 5, I64});
+    func.emit(DerefLoad{7, 0, 16, I64});
+    func.emit(Add{8, 6, 7, I64});
+    func.emit(RetPln{{8}, {I64}});
+
+    auto r = allocate(func, callerPhys);
+
+    ASSERT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
+    ASSERT_TRUE(r.regMap.at(1).isStack());
+    EXPECT_FALSE(r.regMap.at(3).isStack());
+}
+
 TEST(regalloc, load_not_folded) {
     // Read twice.
     {
