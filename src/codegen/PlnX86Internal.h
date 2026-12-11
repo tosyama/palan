@@ -26,13 +26,14 @@ inline const char* movInstrForType(VRegType type) {
         case VRegType::Uint32:  return "movl";
         case VRegType::Float32: return "movss";
         case VRegType::Float64: return "movsd";
-        case VRegType::Float80: return "movdqu";
+        case VRegType::Float80:
+        case VRegType::Vec128:  return "movdqu";
         default:                return "movq";
     }
 }
 
 // A value moved through an XMM register: an SSE float, or a flo80's 16 bytes.
-inline bool movedViaXmm(VRegType t) { return isFloat(t) || isX87(t); }
+inline bool movedViaXmm(VRegType t) { return inXmm(t) || isX87(t); }
 
 inline const char* widthSuffix(int width) {
     switch (width) {

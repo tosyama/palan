@@ -275,8 +275,8 @@ Design:
    integer return register, the callee-saved registers, the system call argument registers, the
    emitter's scratch registers, the registers the allocator may give a value, and what each
    virtual instruction clobbers.
- - What the target has (instructions for a float's absolute value and square root) joins it
-   with the transforms that ask.
+ - What the target has (instructions for a float's absolute value and square root, its widest
+   move and how large a copy it makes of moves) joins it with the transforms that ask.
  - The frame's shape (where stack arguments start, the callee-saved save area, the frame's
    alignment) is the allocator's: it places slots relative to where a frame pointer points
    (8 below %rsp at entry). Whether they are reached from %rbp or %rsp is the emitter's.
@@ -312,12 +312,13 @@ Design:
    instruction; a frame block whose address does not escape keeps a value stored to it and
    gives it to a later load of the same place and type in the basic block, without the load,
    and a block nothing loads from any more is not built (a struct returned in registers is not
-   built in memory); a copy of a small struct becomes loads and
-   stores; a call to the C library's `fabsf`/`fabs` becomes an absolute value, and one to
-   `sqrtf`/`sqrt` a square root followed, when the result is NaN, by the call itself, so errno
-   is set as C sets it. That call is out of line and keeps the registers it may overwrite
-   itself, so the usual path calls nothing and its values stay in caller-saved registers (gcc
-   -O1 keeps them where the call cannot reach instead). `fmaxf`/`fminf` stay calls, as with gcc
+   built in memory); a copy of a known size (a struct's `memcpy`) of up to 256 bytes becomes
+   16-byte loads and stores, narrower ones for the rest, as with gcc -O1; a call to the C
+   library's `fabsf`/`fabs` becomes an absolute value, and one to `sqrtf`/`sqrt` a square root
+   followed, when the result is NaN, by the call itself, so errno is set as C sets it. That
+   call is out of line and keeps the registers it may overwrite itself, so the usual path calls
+   nothing and its values stay in caller-saved registers (gcc -O1 keeps them where the call
+   cannot reach instead). `fmaxf`/`fminf` stay calls, as with gcc
    -O1: the target's maximum and minimum treat NaN and -0 differently.
  - Register allocation: a value prefers the register a move to or from it would use, and the
    move goes away: a copy's or a two-operand instruction's result the register of an operand

@@ -32,4 +32,9 @@ struct PlnTarget {
     // for its square root.
     bool floatAbs = false;
     bool floatSqrt = false;
+    // The widest move between memory and a register (8, or 16 for Vec128), and
+    // the largest copy of a known size that is made of such moves rather than
+    // a call.
+    int moveWidth = 8;
+    int inlineCopyLimit = 0;
 };

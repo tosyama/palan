@@ -87,4 +87,6 @@ const PlnTarget x86Target = {
     floatArgs,
     true,
     true,
+    16,
+    256,  // as gcc -O1 does
 };

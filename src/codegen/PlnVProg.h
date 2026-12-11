@@ -33,12 +33,16 @@ enum class VRegType {
     Float32,
     Float64,
     Float80,  // x87 extended precision in a 16-byte stack slot, never in a register
+    Vec128,   // 16 bytes taken as a whole, only loaded, stored and copied
 };
 
 // An SSE float, which travels in an XMM register.
 inline bool isFloat(VRegType t) {
     return t == VRegType::Float32 || t == VRegType::Float64;
 }
+
+// A value that travels in an XMM register.
+inline bool inXmm(VRegType t) { return isFloat(t) || t == VRegType::Vec128; }
 
 inline bool isX87(VRegType t) { return t == VRegType::Float80; }
 

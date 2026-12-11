@@ -1642,3 +1642,15 @@ TEST(codegen, math_instructions) {
     ASSERT_NE(asm_text.find("\t.p2align 4\n.LCabs32:\n"), string::npos);
     ASSERT_EQ(asm_text.find("call fabs"), string::npos);
 }
+
+// A struct copy of up to 256 bytes is made of 16-byte moves; a larger one
+// stays a call.
+TEST(codegen, struct_copy) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/087_struct_copy.sa.json";
+    string asmf = "out/087_struct_copy.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("\tmovdqu (%rdi), %xmm0\n\tmovdqu %xmm0, (%rsi)\n\tmovdqu 16(%rdi), %xmm0\n\tmovdqu %xmm0, 16(%rsi)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovq $264, %rdx\n\tmovq %rbx, %rdi\n\tcall memcpy\n"), string::npos);
+}

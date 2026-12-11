@@ -491,6 +491,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             case VRegType::Int32:  return 4;
             case VRegType::Float32: return 4;
             case VRegType::Float80: return 16;
+            case VRegType::Vec128:  return 16;
             default:               return 8;  // Int64, Ptr64, Float64
         }
     };
@@ -538,7 +539,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
     set<VReg> queued;
     auto allocIntRegOrStack = [&](VReg vreg, VRegType type) {
         // Float VRegs cannot use integer callee-saved registers; always spill to stack.
-        if (isFloat(type) || isX87(type)) allocStack(vreg, type);
+        if (inXmm(type) || isX87(type)) allocStack(vreg, type);
         else if (queued.insert(vreg).second) intCands.push_back(vreg);
     };
 
@@ -597,7 +598,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
             pendingParamCopies.push_back({floatParamRegs[vr], vr, meta[vr].type});
         };
         for (auto& [vreg, m] : meta) {
-            if (!isFloat(m.type) || result.count(vreg) || folds.count(vreg)) continue;
+            if (!inXmm(m.type) || result.count(vreg) || folds.count(vreg)) continue;
             bool is_param = floatParamRegs.count(vreg);
             int start = is_param ? -1 : m.first_def;
             if (m.addrTaken || m.live_end <= start) {
@@ -698,7 +699,7 @@ RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
         if (m.isVar) continue;  // Pass B always allocates isVar to stack
 
         if (m.call_uses.empty()) {
-            bool is_flt = isFloat(m.type) || isX87(m.type);
+            bool is_flt = inXmm(m.type) || isX87(m.type);
             if (m.isRetValue && numRetValues == 1 && !is_flt) {
                 PhysReg ret = target.retRegs({m.type}, false)[0];
                 if (!clobbered(ret, m.def_idx, m.live_end)) {

@@ -13,7 +13,51 @@ using namespace std;
 void transformFunc(VFunc& func, const PlnTarget& target)
 {
     expandMathCalls(func, target);
+    expandCopies(func, target);
     forwardFrameStores(func);
+}
+
+void expandCopies(VFunc& func, const PlnTarget& target)
+{
+    map<VReg, int> defs;
+    map<VReg, long long> imm;
+    VReg next = 0;
+    for (auto& [v, t] : func.params) next = max(next, v + 1);
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            VOperands ops = operandsOf(instr);
+            for (auto& [v, t] : ops.writes) { defs[v]++; next = max(next, v + 1); }
+            for (VReg v : ops.reads) next = max(next, v + 1);
+            if (auto* m = get_if<MovImm>(&instr)) imm[m->dst] = m->value;
+        }
+
+    for (auto& b : func.blocks) {
+        vector<VInstr> instrs;
+        for (auto& instr : b.instrs) {
+            auto* c = get_if<CallC>(&instr);
+            long long size = -1;
+            if (c && c->name == "memcpy" && !c->callee && c->args.size() == 3 && c->dsts.empty()
+                    && defs[c->args[2]] == 1 && imm.count(c->args[2]))
+                size = imm[c->args[2]];
+            if (size < 0 || size > target.inlineCopyLimit) {
+                instrs.push_back(move(instr));
+                continue;
+            }
+            VReg to = c->args[0], from = c->args[1];
+            int off = 0;
+            for (int w : {16, 8, 4, 2, 1}) {
+                if (w > target.moveWidth) continue;
+                VRegType t = w == 16 ? VRegType::Vec128 : w == 8 ? VRegType::Int64
+                           : w == 4 ? VRegType::Int32 : w == 2 ? VRegType::Int16 : VRegType::Int8;
+                for (; size - off >= w; off += w) {
+                    VReg v = next++;
+                    instrs.push_back(DerefLoad{v, from, off, t});
+                    instrs.push_back(DerefStore{to, off, v, t});
+                }
+            }
+        }
+        b.instrs = move(instrs);
+    }
 }
 
 void expandMathCalls(VFunc& func, const PlnTarget& target)
@@ -35,7 +79,7 @@ static int sizeOf(VRegType t)
 {
     if (t == VRegType::Float32) return 4;
     if (t == VRegType::Float64) return 8;
-    if (t == VRegType::Float80) return 16;
+    if (t == VRegType::Float80 || t == VRegType::Vec128) return 16;
     return intWidth(t);
 }
 

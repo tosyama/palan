@@ -937,6 +937,43 @@ TEST(transform, math_calls_expanded) {
     EXPECT_TRUE(std::holds_alternative<CallC>(code(other)[0]));
 }
 
+// A copy of a known size is the widest moves first, then narrower ones for the
+// rest; one past the limit, of an unknown size or whose result is read stays.
+TEST(transform, copies_expanded) {
+    VFunc func;
+    func.params = {{0, VRegType::Ptr64}, {1, VRegType::Ptr64}, {2, VRegType::Uint64}};
+    func.emit(MovImm{3, VRegType::Uint64, 23});
+    func.emit(CallC{"memcpy", {0, 1, 3}, {}, {}});
+    func.emit(MovImm{4, VRegType::Uint64, 257});
+    func.emit(CallC{"memcpy", {0, 1, 4}, {}, {}});
+    func.emit(CallC{"memcpy", {0, 1, 2}, {}, {}});
+    func.emit(CallC{"memcpy", {0, 1, 3}, {5}, {VRegType::Ptr64}});
+    func.linkBlocks();
+
+    expandCopies(func, x86Target);
+
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(c.size(), 13u);
+    vector<pair<int, VRegType>> moves;
+    for (int k = 1; k < 9; k += 2) {
+        auto* l = std::get_if<DerefLoad>(&c[k]);
+        auto* st = std::get_if<DerefStore>(&c[k + 1]);
+        ASSERT_NE(l, nullptr);
+        ASSERT_NE(st, nullptr);
+        EXPECT_EQ(l->ptr, 1);
+        EXPECT_EQ(st->ptr, 0);
+        EXPECT_EQ(st->src, l->dst);
+        EXPECT_EQ(l->offset, st->offset);
+        EXPECT_GT(l->dst, 5);
+        moves.push_back({l->offset, l->type});
+    }
+    EXPECT_EQ(moves, (vector<pair<int, VRegType>>{{0, VRegType::Vec128}, {16, VRegType::Int32},
+                                                 {20, VRegType::Int16}, {22, VRegType::Int8}}));
+    EXPECT_TRUE(std::holds_alternative<CallC>(c[10]));
+    EXPECT_TRUE(std::holds_alternative<CallC>(c[11]));
+    EXPECT_TRUE(std::holds_alternative<CallC>(c[12]));
+}
+
 // A square root keeps around its rare call the registers of the values that
 // live past it, but not its own result's.
 TEST(regalloc, sqrt_saves_live_registers) {

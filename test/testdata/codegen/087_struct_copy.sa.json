@@ -1,0 +1,333 @@
+{
+  "alloc-shapes": [],
+  "functions": [
+    {
+      "body": [
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            {
+              "init": {
+                "align": 8,
+                "expr-type": "frame-alloc",
+                "size": 32,
+                "value-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Small"
+                  },
+                  "type-kind": "pntr"
+                }
+              },
+              "name": "d",
+              "var-type": {
+                "base-type": {
+                  "type-kind": "struct",
+                  "type-name": "__pln_L16_087_struct_copy_Small"
+                },
+                "type-kind": "pntr"
+              }
+            }
+          ]
+        },
+        {
+          "body": {
+            "args": [
+              {
+                "expr-type": "id",
+                "name": "d",
+                "value-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Small"
+                  },
+                  "type-kind": "pntr"
+                },
+                "var-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Small"
+                  },
+                  "type-kind": "pntr"
+                }
+              },
+              {
+                "expr-type": "id",
+                "loc": [
+                  5,
+                  48,
+                  5,
+                  49
+                ],
+                "name": "s",
+                "value-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Small"
+                  },
+                  "mutable": false,
+                  "type-kind": "pntr"
+                },
+                "var-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Small"
+                  },
+                  "mutable": false,
+                  "type-kind": "pntr"
+                }
+              },
+              {
+                "expr-type": "lit-uint",
+                "value": "32",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint64"
+                }
+              }
+            ],
+            "expr-type": "call",
+            "func-type": "c",
+            "name": "memcpy"
+          },
+          "stmt-type": "expr"
+        },
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "add",
+              "left": {
+                "addr-only": false,
+                "expr-type": "field-access",
+                "offset": 12,
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "int32"
+                },
+                "var": "d"
+              },
+              "loc": [
+                5,
+                58,
+                5,
+                67
+              ],
+              "right": {
+                "addr-only": false,
+                "expr-type": "field-access",
+                "offset": 24,
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "int32"
+                },
+                "var": "d"
+              },
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "int32"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        5,
+        1,
+        5,
+        70
+      ],
+      "name": "_087_struct_copy..copySmall.R31__pln_L16_087_struct_copy_Small",
+      "parameters": [
+        {
+          "name": "s",
+          "var-type": {
+            "base-type": {
+              "type-kind": "struct",
+              "type-name": "__pln_L16_087_struct_copy_Small"
+            },
+            "mutable": false,
+            "type-kind": "pntr"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "int32"
+      }
+    },
+    {
+      "body": [
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            {
+              "init": {
+                "align": 8,
+                "expr-type": "frame-alloc",
+                "size": 264,
+                "value-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Big"
+                  },
+                  "type-kind": "pntr"
+                }
+              },
+              "name": "d",
+              "var-type": {
+                "base-type": {
+                  "type-kind": "struct",
+                  "type-name": "__pln_L16_087_struct_copy_Big"
+                },
+                "type-kind": "pntr"
+              }
+            }
+          ]
+        },
+        {
+          "body": {
+            "args": [
+              {
+                "expr-type": "id",
+                "name": "d",
+                "value-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Big"
+                  },
+                  "type-kind": "pntr"
+                },
+                "var-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Big"
+                  },
+                  "type-kind": "pntr"
+                }
+              },
+              {
+                "expr-type": "id",
+                "loc": [
+                  6,
+                  42,
+                  6,
+                  43
+                ],
+                "name": "s",
+                "value-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Big"
+                  },
+                  "mutable": false,
+                  "type-kind": "pntr"
+                },
+                "var-type": {
+                  "base-type": {
+                    "type-kind": "struct",
+                    "type-name": "__pln_L16_087_struct_copy_Big"
+                  },
+                  "mutable": false,
+                  "type-kind": "pntr"
+                }
+              },
+              {
+                "expr-type": "lit-uint",
+                "value": "264",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint64"
+                }
+              }
+            ],
+            "expr-type": "call",
+            "func-type": "c",
+            "name": "memcpy"
+          },
+          "stmt-type": "expr"
+        },
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "addr-only": false,
+              "expr-type": "field-access",
+              "offset": 256,
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "int64"
+              },
+              "var": "d"
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        6,
+        1,
+        6,
+        60
+      ],
+      "name": "_087_struct_copy..copyBig.R29__pln_L16_087_struct_copy_Big",
+      "parameters": [
+        {
+          "name": "s",
+          "var-type": {
+            "base-type": {
+              "type-kind": "struct",
+              "type-name": "__pln_L16_087_struct_copy_Big"
+            },
+            "mutable": false,
+            "type-kind": "pntr"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "int64"
+      }
+    },
+    {
+      "body": [],
+      "export": true,
+      "func-type": "palan",
+      "name": "_087_struct_copy..init",
+      "parameters": []
+    }
+  ],
+  "init": "_087_struct_copy..init",
+  "libs": [],
+  "main": {
+    "name": "_087_struct_copy..main",
+    "parameters": [
+      {
+        "name": "__argc",
+        "var-type": {
+          "type-kind": "prim",
+          "type-name": "int64"
+        }
+      },
+      {
+        "name": "__argv",
+        "var-type": {
+          "base-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "uint8"
+            },
+            "type-kind": "pntr"
+          },
+          "type-kind": "pntr"
+        }
+      }
+    ]
+  },
+  "objs": [],
+  "original": "/test/087_struct_copy.pa",
+  "statements": [],
+  "str-literals": [],
+  "target": "x86_64-linux-gnu"
+}
