@@ -6,21 +6,15 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-09)
-version: 0.3.4 — type inference and faster code
+### 2.1 Iteration Goal (2026-12-12)
+version: 0.3.5 — inlining across modules, case mapping and normalization
 
-- A variable declared without a type, `name = expr`, takes the type of its initializer.
-- A tapple declaration receives a chain whose value is evaluated first
-  (`(int32 a, int32 b) = g() -> acc.two();`), and an element of an array of function pointers is
-  called without parentheses, `tbl[0](3)`.
-- palan-codegen's output runs at least as fast as gcc -O1's for the same program (the ray tracer in
-  samples/raytracer). A function's virtual instructions form a control-flow graph of basic blocks,
-  and liveness is computed on it by data-flow analysis (3.5).
-- What is specific to x86-64 (registers, calling convention, how a struct passed by value is
-  classified) is gathered in a description of the target, so another target can be added; no
-  other target is added.
+- A small function is expanded where it is called, also from another module, so the ray tracer
+  in samples/raytracer comes closer to gcc -O2's build. Which functions are expanded is decided
+  by stated rules.
+- std/utf8 maps text to upper and lower case and normalizes it (3.9).
 
-Out of scope: doc/Issues.md #1, #2, #3.
+Out of scope: doc/Issues.md #1, #3.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
