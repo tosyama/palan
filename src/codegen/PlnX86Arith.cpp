@@ -58,7 +58,7 @@ void PlnX86CodeGen::emitInstrMul(const Mul& ml, const RegMap& rm)
     // rhs is loaded first so a dst sharing rhs's register cannot clobber it.
     const PhysLoc& dst_loc = rm.at(ml.dst);
     out << "\tmovzbl " << srcOperand(rm.at(ml.rhs)) << ", %r10d\n";
-    string acc = dst_loc.isStack() ? "%eax" : sizedRegName(dst_loc.reg, VRegType::Int32);
+    string acc = dst_loc.isStack() ? "%eax" : sizedRegName(dst_loc.reg, VRegType::Int32); // LCOV_EXCL_BR_LINE
     out << "\tmovzbl " << srcOperand(rm.at(ml.lhs)) << ", " << acc << "\n";
     out << "\timull %r10d, " << acc << "\n";
     if (dst_loc.isStack())
@@ -155,7 +155,7 @@ void PlnX86CodeGen::emitInstrNeg(const Neg& n, const RegMap& rm)
         const char* mov  = movInstrForType(n.type);
         const char* xorI = (n.type == VRegType::Float32) ? "xorps" : "xorpd";
         const char* mask = (n.type == VRegType::Float32) ? ".neg_mask_f32" : ".neg_mask_f64";
-        string reg = dst_loc.isStack() ? "%xmm8" : x86RegName(dst_loc.reg);
+        string reg = dst_loc.isStack() ? "%xmm8" : x86RegName(dst_loc.reg); // LCOV_EXCL_BR_LINE
         if (srcOperand(src_loc) != reg)
             out << "\t" << mov  << " " << srcOperand(src_loc) << ", " << reg << "\n";
         out << "\t" << xorI << " " << mask << "(%rip), " << reg << "\n";
@@ -210,7 +210,7 @@ void PlnX86CodeGen::emitInstrPackF32x2(const PackF32x2& p, const RegMap& rm)
     const PhysLoc& lo = rm.at(p.lo);
     const PhysLoc& hi = rm.at(p.hi);
     // unpcklps reads a 16-byte aligned memory operand: hi comes in a register.
-    string hiReg = hi.isStack() ? "%xmm9" : x86RegName(hi.reg);
+    string hiReg = hi.isStack() ? "%xmm9" : x86RegName(hi.reg); // LCOV_EXCL_BR_LINE
     if (hi.isStack())
         out << "\tmovss " << srcOperand(hi) << ", %xmm9\n";
     if (!dst.isStack() && (hi.isStack() || hi.reg != dst.reg)) {
@@ -230,7 +230,7 @@ void PlnX86CodeGen::emitInstrAbs(const Abs& a, const RegMap& rm)
     const PhysLoc& dst = rm.at(a.dst);
     bool f32 = a.type == VRegType::Float32;
     const char* mov = movInstrForType(a.type);
-    string d = dst.isStack() ? "%xmm8" : x86RegName(dst.reg);
+    string d = dst.isStack() ? "%xmm8" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
     string s = srcOperand(rm.at(a.src));
     if (s != d)
         out << "\t" << mov << " " << s << ", " << d << "\n";
@@ -252,7 +252,7 @@ void PlnX86CodeGen::emitInstrSqrt(const Sqrt& sq, const RegMap& rm)
     const char* mov = movInstrForType(sq.type);
     // The rare path reads the operand again, so the result must not overwrite it.
     bool viaScratch = dst.isStack() || (!src.isStack() && src.reg == dst.reg);
-    string d = viaScratch ? "%xmm8" : x86RegName(dst.reg);
+    string d = viaScratch ? "%xmm8" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
     string label = ".Lsqrt" + std::to_string(coldLabels++);
     out << (f32 ? "\tsqrtss " : "\tsqrtsd ") << srcOperand(src) << ", " << d << "\n";
     out << (f32 ? "\tucomiss " : "\tucomisd ") << d << ", " << d << "\n";
@@ -307,7 +307,7 @@ string PlnX86CodeGen::emitCompare(const string& op, VReg lhs, VReg rhs, VRegType
         // x86 disallows two memory operands: load lhs into scratch if spilled
         string lhs_operand;
         if (lhs_loc.isStack()) {
-            string scratch = isFloat(type) ? "%xmm8" : sizedRegName("%rax", type);
+            string scratch = isFloat(type) ? "%xmm8" : sizedRegName("%rax", type); // LCOV_EXCL_BR_LINE
             out << "\t" << movInstrForType(type) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
             lhs_operand = scratch;
         } else {
@@ -525,7 +525,7 @@ void PlnX86CodeGen::emitX87Convert(const Convert& c, const RegMap& rm)
     if (isFloat(c.to)) {
         const char* mov = movInstrForType(c.to);
         out << "\t" << (c.to == VRegType::Float32 ? "fstps " : "fstpl ") << tmp << "\n";
-        string reg = dst.isStack() ? "%xmm8" : x86RegName(dst.reg);
+        string reg = dst.isStack() ? "%xmm8" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
         out << "\t" << mov << " " << tmp << ", " << reg << "\n";
         if (dst.isStack())
             out << "\t" << mov << " %xmm8, " << srcOperand(dst) << "\n";
@@ -533,7 +533,7 @@ void PlnX86CodeGen::emitX87Convert(const Convert& c, const RegMap& rm)
     }
     // Truncation toward zero; a narrower integer takes the low bits, as cvtt*2si does.
     out << "\tfisttpq " << tmp << "\n";
-    string reg = dst.isStack() ? "%rax" : x86RegName(dst.reg);
+    string reg = dst.isStack() ? "%rax" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
     out << "\tmovq " << tmp << ", " << reg << "\n";
     if (dst.isStack())
         out << "\t" << movInstrForType(c.to) << " " << sizedRegName("%rax", c.to) << ", " << srcOperand(dst) << "\n";

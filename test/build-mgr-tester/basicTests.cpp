@@ -612,7 +612,7 @@ TEST(build_mgr, variadic) {
 }
 
 TEST(build_mgr, type_inference_mtrace) {
-	expectMtraceRun("496_type_inference_mtrace", "10 1.5 hello 7\n5 6 5 7 6\n3 10.0 3 2\n3 5 1 10 5\n6 10\n", 15);
+	expectMtraceRun("496_type_inference_mtrace", "10 1.5 hello 7\n5 6 5 7 6\n3 10.0 3 2\n1 9\n3 5 1 10 5\n6 10\n", 16);
 }
 
 // '(..)' after an element or a call's result calls the function pointer it gives.

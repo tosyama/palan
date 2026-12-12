@@ -484,6 +484,9 @@ TEST(sa_error, infer_type)
 		{"error_1659_infer_tapple_redeclared.pa", ":3:1: error: Variable 'a' is already declared;"},
 		{"error_1660_infer_shadow.pa", ":3:2: error: Variable 'x' is already declared;"},
 		{"error_1661_infer_keeps_guaranteed.pa", ":6:1: error: NULL is given where '@&P' requires a value."},
+		{"error_1667_infer_row_not_number.pa", ":1:1: error: The type of variable 'x' " + notInferred},
+		{"error_1668_infer_str_items.pa", ":1:1: error: The type of variable 'x' " + notInferred},
+		{"error_1669_infer_empty_row.pa", ":1:1: error: The type of variable 'x' " + notInferred},
 		{"error_1672_infer_take_undefined.pa", ":1:7: error: Undefined variable 'y'."},
 	};
 	for (auto& [file, expected] : cases) {
@@ -1440,6 +1443,9 @@ TEST(sa_error, const_used_before_known)
 		{"error_878_top_const_before_var.pa", ":3:10: error: const 'N' cannot be used here: its value uses 'a', which is not a top-level array declared with its type before the const."},
 		{"error_880_top_const_cglobal.pa", ":3:11: error: const 'N' cannot be used here: its value uses 'stdin', which is not a top-level array declared with its type before the const."},
 		{"error_1665_top_const_inferred_arr.pa", ":3:10: error: const 'LN' cannot be used here: its value uses 'lights', which is not a top-level array declared with its type before the const."},
+		{"error_1666_global_tapple_decl.pa", ":2:1: error: this statement is not supported in this version."},
+		{"error_1670_export_global_tapple.pa", ":2:1: error: this statement is not supported in this version."},
+		{"error_1671_decl_list_not_impl.pa", ":1:1: error: this statement is not supported in this version."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

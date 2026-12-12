@@ -415,7 +415,7 @@ void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
 	if (et == "lit-str") {
 		type = {{"type-kind","pntr"},{"mutable",false},{"base-type",
 			{{"type-kind","arr"},{"specifier","raw"},{"size-expr",nullptr},
-			 {"base-type",{{"type-kind","prim"},{"type-name","uint8"}}}}}};
+			 {"base-type",{{"type-kind","prim"},{"type-name","uint8"}}}}}}; // LCOV_EXCL_BR_LINE
 	} else if (isAggregateLit(folded)) {
 		const json& items = folded["items"];
 		json elem = items.empty() ? json() : numberLitType(items, stmt, name);
@@ -423,11 +423,11 @@ void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
 		if (elem.is_null() || keyed != (et == "dict-lit")) fail(E_VarTypeNotInferred);
 		type = astTypeOf(elem);
 		if (keyed) {
-			type = {{"type-kind","dict"},{"base-type",move(type)}};
+			type = {{"type-kind","dict"},{"base-type",move(type)}}; // LCOV_EXCL_BR_LINE
 		} else {
 			// Each level's size is the literal's.
 			for (const json* row = &items; ; row = &(*row)[0]["items"]) {
-				type = {{"type-kind","arr"},{"specifier","raw"},{"size-expr",nullptr},{"base-type",move(type)}};
+				type = {{"type-kind","arr"},{"specifier","raw"},{"size-expr",nullptr},{"base-type",move(type)}}; // LCOV_EXCL_BR_LINE
 				if ((*row)[0].value("expr-type", "") != "arr-lit") break;
 			}
 		}
@@ -453,7 +453,7 @@ void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
 	type.erase("embedded");
 	var["var-type"] = move(type);
 	var.erase("loc");
-}
+} // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 {

@@ -1163,6 +1163,12 @@ TEST(build_mgr, lit_arg_struct_arr_mtrace)
 		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
 }
 
+// A store whose target has a call holds its temps in a block, which releases
+// what a borrowed literal owns.
+TEST(build_mgr, store_pin_lit_mtrace) {
+	expectMtraceRun("508_store_pin_lit_mtrace", "3\n", 2);
+}
+
 TEST(build_mgr, frame_mtrace) {
 	expectFrameMtrace("300_frame_mtrace",
 		"7\n2 6\n1 9 0\n6 10\n7 5\n3\n5\n8\n4\n3 4\n11\n");

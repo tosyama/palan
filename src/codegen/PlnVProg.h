@@ -162,9 +162,9 @@ struct VOperands {
 inline VOperands operandsOf(const VInstr& instr)
 {
     using O = VOperands;
-    auto bin = [](VReg dst, VReg lhs, VReg rhs, VRegType t) { return O{{lhs, rhs}, {{dst, t}}}; };
-    auto un = [](VReg dst, VReg src, VRegType t) { return O{{src}, {{dst, t}}}; };
-    auto def = [](VReg dst, VRegType t) { return O{{}, {{dst, t}}}; };
+    auto bin = [](VReg dst, VReg lhs, VReg rhs, VRegType t) { return O{{lhs, rhs}, {{dst, t}}}; }; // LCOV_EXCL_BR_LINE
+    auto un = [](VReg dst, VReg src, VRegType t) { return O{{src}, {{dst, t}}}; }; // LCOV_EXCL_BR_LINE
+    auto def = [](VReg dst, VRegType t) { return O{{}, {{dst, t}}}; }; // LCOV_EXCL_BR_LINE
     auto call = [](std::optional<VReg> callee, const std::vector<VReg>& args,
                    const std::vector<VReg>& dsts, const std::vector<VRegType>& types) {
         O o;
@@ -322,14 +322,14 @@ struct VFunc {
         if (blocks.empty() || (!blocks.back().instrs.empty() && endsBlock(blocks.back().instrs.back())))
             blocks.push_back({});
         blocks.back().instrs.push_back(std::move(instr));
-    }
+    } // LCOV_EXCL_BR_LINE
 
     // Starts the block a jump to `name` reaches.
     void label(const string& name)
     {
         if (blocks.empty()) blocks.push_back({});
         blocks.push_back({name});
-    }
+    } // LCOV_EXCL_BR_LINE
 
     // Sets each block's successors from its last instruction.
     void linkBlocks()

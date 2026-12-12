@@ -238,7 +238,7 @@ struct BodyList {
 	// with none, its type is inferred from its initializer.
 	static json inheritType(const PList<json>& prev, json var)
 	{
-		if (var.contains("name") && !var.contains("var-type") && !var.contains("not-impl"))
+		if (var.contains("name") && !var.contains("var-type"))
 			if (auto typed = prev.findLast([](const json& v) { return v.contains("var-type"); }))
 				var["var-type"] = (*typed)["var-type"];
 		return var;
@@ -253,7 +253,7 @@ struct BodyList {
 		if (exported && var.contains("name") && !var.contains("var-type"))
 			throw runtime_error(PlnGenAstMessage::locatedError(file, loc.begin.line, loc.begin.column,
 				PlnGenAstMessage::getMessage(E_UntypedExportGlobal, var["name"].get<string>())));
-		if (var.contains("name") && !var.contains("not-impl")) {
+		if (var.contains("name")) {
 			j = {{"stmt-type", "var-decl"}, {"global", true}, {"vars", json::array({var})}}; // LCOV_EXCL_BR_LINE
 			if (exported) j["export"] = true; // LCOV_EXCL_BR_LINE
 		} else

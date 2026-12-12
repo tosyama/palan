@@ -1,0 +1,15 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+
+type P { int32 a; };
+type Q { int32 n; P p; };
+func qsum(@Q q) -> int32 { return q.n + q.p.a; }
+func idx() -> int64 { return 1; }
+
+mtrace();
+{
+	[3]int32 xs = [0, 0, 0];
+	qsum(@{n: 1, p: {a: 2}}) -> xs[idx()];
+	printf("%d\n", xs[1]);
+}
+muntrace();

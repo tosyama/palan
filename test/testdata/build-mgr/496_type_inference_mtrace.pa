@@ -29,6 +29,9 @@ func inner() -> int64 { t = 5; t2 = t * 2; return t2; }
 	mm = [[1, 2], [3, 4]];
 	d = {"a": 1, "b": 2};
 	printf("%ld %.1f %ld %ld\n", arr[2], fa[1], mm[1][0], d["b"]);
+	cp = arr;
+	9 -> arr[0];
+	printf("%ld %ld\n", cp[0], arr[0]);
 	(n, P r) = two();
 	col = Color.GREEN;
 	f = mk;

@@ -287,7 +287,7 @@ void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const Reg
 // pointer is in %rax (see emitCallArgs).
 void PlnX86CodeGen::emitCallC(const string& name, int nFloatArgs, bool indirect)
 {
-    string target = indirect ? "*%rax" : name;
+    string target = indirect ? "*%rax" : name; // LCOV_EXCL_BR_LINE
     if (nFloatArgs >= 0) {
         // A variadic function cannot be a function pointer, so %al is free.
         BOOST_ASSERT(!indirect);

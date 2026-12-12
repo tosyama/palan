@@ -1,5 +1,7 @@
 # Palan
 
+[![Coverage Status](https://coveralls.io/repos/github/tosyama/palanx/badge.svg?branch=main)](https://coveralls.io/github/tosyama/palanx?branch=main)
+
 Palan is a programming language designed as a simpler, safer, and more enjoyable alternative to C.
 It compiles to native x86-64 Linux binaries and calls C libraries directly through their headers.
 
