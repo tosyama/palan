@@ -721,7 +721,7 @@ TEST(build_mgr, for_struct_mtrace) {
 // 'return' out of it, and the arguments are evaluated in the order written.
 TEST(build_mgr, for_range_temps_mtrace) {
 	expectMtraceRun("451_for_range_temps_mtrace",
-		"11 12 13 22 23 65 66 \n33 42 43 51 61 \n1 3 11 12 71\n2 3 3 4 3\n82 92\n", 61);
+		"11 12 13 22 23 65 66 \n33 42 43 51 61 \n1 3 11 12 71\n2 3 3 4 3\n82 92\n", 60);
 }
 
 TEST(build_mgr, dict_global) {
@@ -804,7 +804,7 @@ TEST(build_mgr, borrow_arr_lit_mtrace) {
 // literal from a struct one.
 TEST(build_mgr, dict_lit_mtrace) {
 	expectMtraceRun("446_dict_lit_mtrace",
-		"a=1 kk=2 c=3 \nz=9 a=3 \nlit=4 \nchained=5 \n2\n1 2\n2 3 11 3\n9 1\n6 7\n", 62);
+		"a=1 kk=2 c=3 \nz=9 a=3 \nlit=4 \nchained=5 \n2\n1 2\n2 3 11 3\n9 1\n6 7\n", 61);
 }
 
 // Values of every kind a `[+]T` holds: removed ones are released at once, and
@@ -829,7 +829,7 @@ TEST(build_mgr, empty_dict_lit_mtrace) {
 // Overloads told apart by a dictionary, one passed and returned by value, and
 // rows and structs laid out in place in dictionaries.
 TEST(build_mgr, dict_calls_mtrace) {
-	expectMtraceRun("453_dict_calls_mtrace", "4 1\n7 100\n2 11\n1\n1 2\n2 6\n", 50);
+	expectMtraceRun("453_dict_calls_mtrace", "4 1\n7 100\n2 11\n1\n1 2\n2 6\n", 49);
 }
 
 // Fields borrowing arrays and dictionaries: bound, read, written through, passed
@@ -861,7 +861,7 @@ TEST(build_mgr, func_ptr_arr_shape) {
 // Function pointers taking and returning borrowed arrays and dictionaries and
 // owned dictionaries, also through an imported struct's fields.
 TEST(build_mgr, func_ptr_arrs_mtrace) {
-	expectMtraceRun("459_func_ptr_arrs_mtrace", "1 2 5\n5 5 5 3\n8 9 2 5\n5 2 3 7\n", 34);
+	expectMtraceRun("459_func_ptr_arrs_mtrace", "1 2 5\n5 5 5 3\n8 9 2 5\n5 2 3 7\n", 33);
 }
 
 // Arrays and dictionaries lent read-only where the elements' owner differs.

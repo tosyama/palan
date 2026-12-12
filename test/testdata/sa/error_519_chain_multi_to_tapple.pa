@@ -1,3 +1,0 @@
-func divmod(int32 a, int32 b) -> int32 q, int32 r { a / b -> q; a % b -> r; }
-func swap(int32 a, int32 b) -> int32 p, int32 q { b -> p; a -> q; }
-(int32 a, int32 b) = divmod(7, 2) -> swap();

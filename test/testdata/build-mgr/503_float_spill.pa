@@ -1,0 +1,29 @@
+cinclude <stdio.h>;
+cinclude <unistd.h>;
+cinclude <math.h> link "m";
+type vec3 { flo32 x; flo32 y; flo32 z; };
+type W { flo32 a; flo32 b; flo32 c; flo32 d; flo32 e; flo32 f; flo32 g; flo32 h; };
+
+// More floats live across a call than there are registers for: some stay on
+// the stack, and so do results computed from them.
+func mk(@W w) -> vec3
+{
+	flo32 a = w.a * 2.0, b = w.b * 2.0, c = w.c * 2.0, d = w.d * 2.0;
+	flo32 e = w.e * 2.0, f = w.f * 2.0, g = w.g * 2.0, h = w.h * 2.0;
+	flo32 p = fabsf(a - b), q = sqrtf(c + d);
+	getpid();
+	flo32 r = fabsf(e - f), t = sqrtf(g + h);
+	getpid();
+	if p > 100.0 { return [c, d, e]; }
+	if q > 100.0 { return [d, e, a]; }
+	return [a + b + c + d + p + r, e + f + g + h + q + t, p * q * r * t];
+}
+$W w = {a: 1.0, b: 2.0, c: 3.0, d: 4.0, e: 5.0, f: 6.0, g: 7.0, h: 8.0};
+v = mk(@w);
+printf("%.2f %.2f %.2f\n", v.x, v.y, v.z);
+100.0 -> w.a;
+v2 = mk(@w);
+printf("%.2f %.2f %.2f\n", v2.x, v2.y, v2.z);
+1.0 -> w.a; 9000.0 -> w.c;
+v3 = mk(@w);
+printf("%.2f %.2f %.2f\n", v3.x, v3.y, v3.z);

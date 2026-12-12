@@ -1,0 +1,6 @@
+cinclude <stdio.h>;
+type P { int32 x; };
+func pick(@&P p) -> @&P { return p; }
+P base;
+g = pick(@base);
+NULL -> g;

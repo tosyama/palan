@@ -6,6 +6,9 @@
 #include "PlnRegAlloc.h"
 #include <algorithm>
 #include <cassert>
+#include <cstdint>
+#include <optional>
+#include <set>
 
 using namespace std;
 
@@ -14,8 +17,15 @@ using namespace std;
 template<class... Ts> struct overloaded : Ts... { using Ts::operator()...; };
 template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
 
-RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
+// Nothing when a folded load's address registers went to the stack: those
+// loads are added to noFold, to be allocated again without folding them.
+static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& target, set<VReg>& noFold)
 {
+    // The instructions numbered in block order; a live range is an interval of these numbers.
+    vector<const VInstr*> code;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) code.push_back(&instr);
+
     // Step 1: Collect VReg metadata.
     struct VRegMeta {
         VRegType type         = VRegType::Int64;
@@ -26,7 +36,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         vector<int> writes;              // instructions writing it (defs and Mov into it)
         vector<int> accesses;            // every operand occurrence, writes included
         int      last_any_use = -1;      // last use by non-call-argument instructions
-        vector<pair<int,string>> call_uses; // (call_instr_idx, desired arg register)
+        vector<pair<int,PhysReg>> call_uses; // (call_instr_idx, desired arg register)
         bool     isRetValue   = false;   // true if used by RetPln
         int      live_end     = -1;      // last instruction the value must survive to
     };
@@ -34,12 +44,12 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     for (auto& [vreg, type] : func.params)
         meta[vreg].type = type;
 
-    map<string, vector<int>> clobberedAt;  // register → instructions overwriting it, in order
-    map<string, int> label_idx;  // label name → instruction index (for loop detection)
-
-    for (int i = 0; i < (int)func.instrs.size(); i++) {
-        auto& instr = func.instrs[i];
-        for (auto& reg : phys.clobbers(instr)) clobberedAt[reg].push_back(i);
+    map<PhysReg, vector<int>> clobberedAt;  // register → instructions overwriting it, in order
+    // What each instruction reads and writes, for the data-flow liveness.
+    vector<vector<VReg>> reads(code.size()), writes(code.size());
+    for (int i = 0; i < (int)code.size(); i++) {
+        auto& instr = *code[i];
+        for (auto& reg : target.clobbers(instr)) clobberedAt[reg].push_back(i);
 
         auto setDef = [&](VReg dst, VRegType type) {
             auto& m = meta[dst];
@@ -48,163 +58,464 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             m.type    = type;
             m.writes.push_back(i);
             m.accesses.push_back(i);
+            writes[i].push_back(dst);
         };
         auto addUse = [&](VReg vreg) {
             meta[vreg].last_any_use = max(meta[vreg].last_any_use, i);
             meta[vreg].accesses.push_back(i);
-        };
-        auto setBinOp = [&](VReg dst, VReg lhs, VReg rhs, VRegType type) {
-            setDef(dst, type);
-            addUse(lhs);
-            addUse(rhs);
+            reads[i].push_back(vreg);
         };
         // argRegs is the integer/pointer arg register table for this call kind
-        // (CallC/CallPln use phys.intArgs, CallSys uses phys.syscallArgs -- they
-        // differ at slot 4: %rcx vs %r10). A slot that lands on an x86-emitter
-        // scratch register (phys.scratch) cannot be bound directly either, since
+        // (CallC/CallPln use target.intArgs, CallSys uses target.syscallArgs -- on x86
+        // they differ at slot 4: %rcx vs %r10). A slot that lands on an emitter
+        // scratch register (target.scratch) cannot be bound directly either, since
         // other instructions between this def and the call may clobber it --
         // it falls through to addUse, same as an out-of-table slot.
-        auto addCallArgs = [&](const vector<VReg>& args, const vector<string>& argRegs,
+        auto addCallArgs = [&](const vector<VReg>& args, const vector<PhysReg>& argRegs,
                                const vector<StructArgSpan>& spans) {
             vector<VRegType> types;
             for (auto vr : args)
                 types.push_back(meta.count(vr) ? meta[vr].type : VRegType::Int64);
-            vector<int> slots = placeCallArgs(types, spans, (int)argRegs.size(), (int)phys.floatArgs.size());
+            vector<int> slots = placeCallArgs(types, spans, (int)argRegs.size(), (int)target.floatArgs.size());
             for (size_t k = 0; k < args.size(); k++) {
                 VReg vr = args[k];
                 // Float args go to XMM registers, not intArgs. Track only liveness.
                 bool in_table = !isFloat(types[k]) && slots[k] >= 0;
-                bool is_scratch = in_table && find(phys.scratch.begin(), phys.scratch.end(),
-                                                     argRegs[slots[k]]) != phys.scratch.end();
-                if (in_table && !is_scratch)
+                bool is_scratch = in_table && find(target.scratch.begin(), target.scratch.end(),
+                                                     argRegs[slots[k]]) != target.scratch.end();
+                if (in_table && !is_scratch) {
                     meta[vr].call_uses.push_back({i, argRegs[slots[k]]});
-                else
+                    reads[i].push_back(vr);
+                } else
                     addUse(vr);
             }
         };
 
-        std::visit(overloaded{
-            [&](const LeaLabel& l)  { setDef(l.dst, l.type); },
-            [&](const LoadGotAddr& l) { setDef(l.dst, VRegType::Ptr64); },
-            [&](const MovImm& m)    { setDef(m.dst, m.type); },
-            [&](const InitVar& v)   { setDef(v.dst, v.type); meta[v.dst].isVar = true; },
-            [&](const InitVarF& v)  { setDef(v.dst, v.type); meta[v.dst].isVar = true; },
-            [&](const DeclVar& v)   { setDef(v.dst, v.type); meta[v.dst].isVar = true; },
-            [&](const Add& a)      { setBinOp(a.dst, a.lhs, a.rhs, a.type); },
-            [&](const Sub& s)      { setBinOp(s.dst, s.lhs, s.rhs, s.type); },
-            [&](const Mul& m)      { setBinOp(m.dst, m.lhs, m.rhs, m.type); },
-            [&](const Div& d)      { setBinOp(d.dst, d.lhs, d.rhs, d.type); },
-            [&](const Mod& m)      { setBinOp(m.dst, m.lhs, m.rhs, m.type); },
-            [&](const Neg& n)      { setDef(n.dst, n.type); addUse(n.src); },
-            [&](const BitAnd& a)   { setBinOp(a.dst, a.lhs, a.rhs, a.type); },
-            [&](const BitOr& o)    { setBinOp(o.dst, o.lhs, o.rhs, o.type); },
-            [&](const BitXor& x)   { setBinOp(x.dst, x.lhs, x.rhs, x.type); },
-            [&](const BitNot& n)   { setDef(n.dst, n.type); addUse(n.src); },
-            [&](const Shift& s)    { setBinOp(s.dst, s.lhs, s.rhs, s.type); },
-            [&](const ShiftImm& s) { setDef(s.dst, s.type); addUse(s.src); },
-            [&](const PackF32x2& p) { setDef(p.dst, VRegType::Float64); addUse(p.lo); addUse(p.hi); },
-            [&](const Cmp& c)      { setDef(c.dst, VRegType::Uint8); addUse(c.lhs); addUse(c.rhs); },
-            [&](const Convert& c)  { setDef(c.dst, c.to); addUse(c.src); },
-            [&](const CallC& c) {
-                if (c.callee) addUse(*c.callee);
-                addCallArgs(c.args, phys.intArgs, c.structArgs);
-                for (int k = 0; k < (int)c.dsts.size(); k++)
-                    setDef(c.dsts[k], c.retTypes[k]);
-            },
-            [&](const CallPln& c) {
-                addCallArgs(c.args, phys.intArgs, {});
-                for (int k = 0; k < (int)c.dsts.size(); k++)
-                    setDef(c.dsts[k], c.retTypes[k]);
-            },
-            [&](const CallSys& c) {
-                addCallArgs(c.args, phys.syscallArgs, {});
-                for (int k = 0; k < (int)c.dsts.size(); k++)
-                    setDef(c.dsts[k], c.retTypes[k]);
-            },
-            [&](const RetPln& r) {
-                for (VReg vr : r.rets) {
-                    addUse(vr);
-                    meta[vr].isRetValue = true;
-                }
-            },
-            [&](const CondJmp& cj) { addUse(cj.cond); },
-            [&](const Label& lbl)  { label_idx[lbl.name] = i; },
-            // Mov copies src into dst (the variable's canonical VReg). The write
-            // keeps dst live too: a register freed before a later Mov into dst
-            // could be handed to another value the Mov would clobber.
-            [&](const Mov& mv)        {
-                addUse(mv.src);
-                addUse(mv.dst);
-                meta[mv.dst].writes.push_back(i);
-            },
-            [&](const Copy& c)        { setDef(c.dst, c.type); addUse(c.src); },
-            [&](const DerefLoadIdx& dl)  { setDef(dl.dst, dl.type); addUse(dl.base); addUse(dl.idx); },
-            [&](const DerefStoreIdx& ds) { addUse(ds.base); addUse(ds.idx); addUse(ds.src); },
-            [&](const CalcAddrIdx& ca)   { setDef(ca.dst, VRegType::Ptr64); addUse(ca.base); addUse(ca.idx); },
-            [&](const DerefLoad&  dl)    { setDef(dl.dst, dl.type); addUse(dl.ptr); },
-            [&](const DerefStore& ds)    { addUse(ds.ptr); addUse(ds.src); },
-            [&](const CalcAddr&   ca)    { setDef(ca.dst, VRegType::Ptr64); addUse(ca.ptr); },
-            // Taking a local's address forces it to a stable stack slot for the
-            // rest of its lifetime, exactly like an InitVar-declared variable —
-            // reuse the isVar mechanism rather than a second forced-stack path.
-            [&](const LeaLocal&   ll)    {
-                setDef(ll.dst, VRegType::Ptr64);
-                meta[ll.local].isVar = meta[ll.local].addrTaken = true;
-                addUse(ll.local);
-            },
-            [&](const FrameAddr&  fa)    { setDef(fa.dst, VRegType::Ptr64); },
-            [&](const BlockEnter&) {},
-            [&](const BlockLeave&) {},
-            [&](const Jmp&)        {},
-        }, instr);
+        VOperands ops = operandsOf(instr);
+        if (auto* mv = get_if<Mov>(&instr)) {
+            // Mov copies src into dst (the variable's canonical VReg), ending
+            // dst's previous value. dst's live range still covers the Mov, so
+            // no other value holds its register there.
+            addUse(mv->src);
+            auto& m = meta[mv->dst];
+            m.last_any_use = max(m.last_any_use, i);
+            m.accesses.push_back(i);
+            m.writes.push_back(i);
+            writes[i].push_back(mv->dst);
+            continue;
+        }
+        for (auto& [dst, type] : ops.writes) setDef(dst, type);
+        if (auto* c = get_if<CallC>(&instr)) {
+            if (c->callee) addUse(*c->callee);
+            addCallArgs(c->args, target.intArgs, c->structArgs);
+        } else if (auto* c = get_if<CallPln>(&instr)) {
+            addCallArgs(c->args, target.intArgs, {});
+        } else if (auto* c = get_if<CallSys>(&instr)) {
+            addCallArgs(c->args, target.syscallArgs, {});
+        } else {
+            for (VReg v : ops.reads) addUse(v);
+        }
+        if (auto* r = get_if<RetPln>(&instr))
+            for (VReg vr : r->rets) meta[vr].isRetValue = true;
+        if (holds_alternative<InitVar>(instr) || holds_alternative<InitVarF>(instr) || holds_alternative<DeclVar>(instr))
+            meta[ops.writes[0].first].isVar = true;
+        // Taking a local's address forces it to a stable stack slot for the
+        // rest of its lifetime, exactly like an InitVar-declared variable —
+        // reuse the isVar mechanism rather than a second forced-stack path.
+        if (auto* ll = get_if<LeaLocal>(&instr))
+            meta[ll->local].isVar = meta[ll->local].addrTaken = true;
+    }
+
+    // A value loaded and read only by the next instruction, in an operand that
+    // instruction may read from memory, is left where it was loaded from: its
+    // address registers are read there instead, and live up to it.
+    struct Fold { VReg base, index = -1; int scale = 1, offset = 0; };
+    map<VReg, Fold> folds;
+    set<VReg> frameAddrs;
+    for (const VInstr* instr : code)
+        if (auto* fa = get_if<FrameAddr>(instr)) frameAddrs.insert(fa->dst);
+    {
+        vector<char> blockEnd(code.size(), 0);
+        int n = 0;
+        for (auto& b : func.blocks) { n += b.instrs.size(); if (n > 0) blockEnd[n - 1] = 1; }
+        // Whether the instruction may read v, of the type it was loaded as, from memory.
+        auto readsFromMemory = [&](int i, VReg v, VRegType t) {
+            if (isX87(t)) return false;
+            auto bin = [&](VReg lhs, VReg rhs, VRegType type) { return type == t && (lhs == v || rhs == v); };
+            return std::visit(overloaded{
+                [&](const Add& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Sub& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Mul& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Div& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Mod& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const BitAnd& a)  { return bin(a.lhs, a.rhs, a.type); },
+                [&](const BitOr& a)   { return bin(a.lhs, a.rhs, a.type); },
+                [&](const BitXor& a)  { return bin(a.lhs, a.rhs, a.type); },
+                [&](const Cmp& c)     { return bin(c.lhs, c.rhs, c.type); },
+                [&](const CmpJmp& c)  { return bin(c.lhs, c.rhs, c.type); },
+                [&](const Convert& c) { return c.src == v && c.from == t && !isX87(c.to); },
+                [&](const Abs& a)     { return a.src == v && a.type == t; },
+                [&](const Sqrt& s)    { return s.src == v && s.type == t; },
+                [](const auto&)       { return false; },
+            }, *code[i]);
+        };
+        for (int i = 0; i + 1 < (int)code.size(); i++) {
+            if (blockEnd[i]) continue;
+            VReg v;
+            VRegType t;
+            Fold f;
+            if (auto* l = get_if<DerefLoad>(code[i])) {
+                v = l->dst; t = l->type; f = {l->ptr, -1, 1, l->offset};
+            } else if (auto* l = get_if<DerefLoadIdx>(code[i])) {
+                // The index is an address register as it is: 64 bits wide.
+                bool wide = l->idx_type == VRegType::Int64 || l->idx_type == VRegType::Uint64
+                         || l->idx_type == VRegType::Ptr64;
+                if (!wide || (l->scale != 1 && l->scale != 2 && l->scale != 4 && l->scale != 8)) continue;
+                v = l->dst; t = l->type; f = {l->base, l->idx, l->scale, 0};
+            } else continue;
+            const VRegMeta& m = meta[v];
+            // An address-taken variable's address register is on the stack
+            // anyway, and a frame block's address is named in place.
+            if (meta[f.base].addrTaken || (f.index >= 0 && meta[f.index].addrTaken)
+                    || frameAddrs.count(f.base) || (f.index >= 0 && frameAddrs.count(f.index))) continue;
+            if (noFold.count(v) || m.isVar || m.addrTaken || m.isRetValue || !m.call_uses.empty()
+                    || m.accesses != vector<int>{i, i + 1} || !readsFromMemory(i + 1, v, t))
+                continue;
+            folds[v] = f;
+            for (VReg r : {f.base, f.index}) {
+                if (r < 0) continue;
+                meta[r].last_any_use = max(meta[r].last_any_use, i + 1);
+                meta[r].accesses.push_back(i + 1);
+                reads[i + 1].push_back(r);
+            }
+        }
     }
 
     // Whether an instruction strictly between `from` and `to` overwrites the register:
     // the one at `to` reads its operands before it writes.
-    auto clobbered = [&](const string& reg, int from, int to) {
+    auto clobbered = [&](PhysReg reg, int from, int to) {
         auto it = clobberedAt.find(reg);
         if (it == clobberedAt.end()) return false;
         auto next = upper_bound(it->second.begin(), it->second.end(), from);
         return next != it->second.end() && *next < to;
     };
 
-    // Collect loop regions: backward jumps define [loop_start_label_idx, jmp_idx].
-    vector<pair<int,int>> loop_regions;
-    for (int i = 0; i < (int)func.instrs.size(); i++) {
-        if (auto* j = get_if<Jmp>(&func.instrs[i])) {
-            auto it = label_idx.find(j->label);
-            if (it != label_idx.end() && it->second < i)
-                loop_regions.push_back({it->second, i});
+    // Liveness by backward data-flow over the blocks. A value's live range is
+    // one interval of instruction numbers: its definition to the last point it
+    // is live, whether read there or live across the end of a block.
+    int nb = func.blocks.size();
+    vector<int> blockStart(nb + 1);
+    for (int b = 0; b < nb; b++) blockStart[b + 1] = blockStart[b] + func.blocks[b].instrs.size();
+    VReg maxVReg = -1;
+    for (auto& [vreg, m] : meta) maxVReg = max(maxVReg, vreg);
+    int words = (maxVReg + 64) / 64;
+    using Bits = vector<uint64_t>;
+    auto has = [](const Bits& s, VReg v) { return (s[v / 64] >> (v % 64)) & 1; };
+    auto add = [](Bits& s, VReg v) { s[v / 64] |= uint64_t(1) << (v % 64); };
+    vector<Bits> use(nb, Bits(words)), def(nb, Bits(words)), liveIn(nb, Bits(words)), liveOut(nb, Bits(words));
+    for (int b = 0; b < nb; b++) {
+        for (int i = blockStart[b]; i < blockStart[b + 1]; i++) {
+            for (VReg v : reads[i]) if (!has(def[b], v)) add(use[b], v);
+            for (VReg v : writes[i]) add(def[b], v);
         }
     }
-
-    // A value defined before a loop and used inside it is re-read on the next
-    // iteration (even if the loop defines it again), so it must survive until the backward jump, not just its last
-    // textual use. Repeat until stable so nested loops extend to the outermost.
+    for (bool changed = true; changed; ) {
+        changed = false;
+        for (int b = nb - 1; b >= 0; b--) {
+            Bits out(words);
+            for (int sb : func.blocks[b].succs)
+                for (int w = 0; w < words; w++) out[w] |= liveIn[sb][w];
+            for (int w = 0; w < words; w++) {
+                uint64_t in = use[b][w] | (out[w] & ~def[b][w]);
+                if (in != liveIn[b][w] || out[w] != liveOut[b][w]) changed = true;
+                liveIn[b][w] = in;
+                liveOut[b][w] = out[w];
+            }
+        }
+    }
     for (auto& [vreg, m] : meta) {
         m.live_end = m.last_any_use;
         for (auto& [ci, pos] : m.call_uses) m.live_end = max(m.live_end, ci);
-        bool changed = true;
-        while (changed) {
-            changed = false;
-            for (auto& [ls, le] : loop_regions) {
-                if (m.first_def < ls && ls <= m.live_end && m.live_end < le) {
-                    m.live_end = le;
-                    changed = true;
-                }
+        for (int b = 0; b < nb; b++) {
+            if (has(liveOut[b], vreg) && blockStart[b + 1] > blockStart[b])
+                m.live_end = max(m.live_end, blockStart[b + 1] - 1);
+            if (has(liveIn[b], vreg) && blockStart[b] < (int)code.size()) {
+                m.live_end = max(m.live_end, blockStart[b]);
+                if (m.first_def > blockStart[b]) m.first_def = blockStart[b];
             }
         }
     }
 
-    // Static estimate of how often an instruction runs: x10 per enclosing loop.
-    vector<double> weight(func.instrs.size(), 1.0);
-    for (auto& [ls, le] : loop_regions)
-        for (int i = ls; i <= le; i++) weight[i] *= 10;
+    // Loops: a back edge goes to a block dominating its source; the loop is
+    // the blocks reaching the source without passing that header. Static
+    // estimate of how often an instruction runs: x10 per loop around it.
+    vector<vector<int>> preds(nb);
+    for (int b = 0; b < nb; b++)
+        for (int sb : func.blocks[b].succs) preds[sb].push_back(b);
+    vector<vector<char>> dom(nb, vector<char>(nb, 1));
+    vector<char> reached(nb, 0);
+    if (nb) {
+        vector<int> work = {0};
+        reached[0] = 1;
+        while (!work.empty()) {
+            int b = work.back(); work.pop_back();
+            for (int sb : func.blocks[b].succs) if (!reached[sb]) { reached[sb] = 1; work.push_back(sb); }
+        }
+        dom[0].assign(nb, 0);
+        dom[0][0] = 1;
+    }
+    for (bool changed = true; changed; ) {
+        changed = false;
+        for (int b = 1; b < nb; b++) {
+            if (!reached[b]) continue;
+            vector<char> d(nb, 1);
+            for (int p : preds[b])
+                if (reached[p])
+                    for (int k = 0; k < nb; k++) d[k] &= dom[p][k];
+            d[b] = 1;
+            if (d != dom[b]) { dom[b] = move(d); changed = true; }
+        }
+    }
+    map<int, vector<char>> loops;  // header → the blocks of its loop
+    for (int b = 0; b < nb; b++) {
+        if (!reached[b]) continue;
+        for (int h : func.blocks[b].succs) {
+            if (!dom[b][h]) continue;
+            auto& body = loops.try_emplace(h, vector<char>(nb, 0)).first->second;
+            body[h] = 1;
+            vector<int> work;
+            if (!body[b]) { body[b] = 1; work.push_back(b); }
+            while (!work.empty()) {
+                int x = work.back(); work.pop_back();
+                for (int p : preds[x]) if (reached[p] && !body[p]) { body[p] = 1; work.push_back(p); }
+            }
+        }
+    }
+    vector<double> weight(code.size(), 1.0);
+    for (auto& [h, body] : loops)
+        for (int b = 0; b < nb; b++)
+            if (body[b])
+                for (int i = blockStart[b]; i < blockStart[b + 1]; i++) weight[i] *= 10;
+
+    // The operands a two-address instruction's result may share a register
+    // with where they die there: the left one, and the right one if they commute.
+    auto sharedOperands = [&](int i) -> pair<VReg, vector<VReg>> {
+        if (i < 0) return {-1, {}};
+        return std::visit(overloaded{
+            [](const Add& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const Sub& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs}}; },
+            [](const Mul& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const Div& a)      -> pair<VReg, vector<VReg>> {
+                if (isFloat(a.type)) return {a.dst, {a.lhs}};
+                return {-1, {}};
+            },
+            [](const BitAnd& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const BitOr& a)    -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const BitXor& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+            [](const Neg& n)      -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+            [](const BitNot& n)   -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+            [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+            [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
+            [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
+            [](const Abs& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.src}}; },
+            [](const auto&)       -> pair<VReg, vector<VReg>> { return {-1, {}}; },
+        }, *code[i]);
+    };
+    // Whether d, defined where o dies, may take o's register.
+    auto mayShare = [&](VReg d, VReg o) {
+        int i = meta[d].first_def;
+        if (i < 0 || meta[o].live_end != i || d == o) return false;
+        auto [dst, ops] = sharedOperands(i);
+        return dst == d && find(ops.begin(), ops.end(), o) != ops.end();
+    };
+    // Whether the instruction reads the values it takes before it overwrites
+    // any register, moving them as a set.
+    auto readsFirst = [&](int i) {
+        return i >= 0 && (holds_alternative<CallC>(*code[i]) || holds_alternative<CallPln>(*code[i])
+                          || holds_alternative<CallSys>(*code[i]) || holds_alternative<RetPln>(*code[i]));
+    };
+    auto isCall = [&](int i) { return readsFirst(i) && !holds_alternative<RetPln>(*code[i]); };
+    // Whether d, defined where o dies, may take o's register: as a two-address
+    // operand, or as a call's result, which the call writes after reading its operands.
+    auto mayReuse = [&](VReg d, VReg o) {
+        int i = meta[d].first_def;
+        if (mayShare(d, o)) return true;
+        return i >= 0 && meta[o].live_end == i && isCall(i)
+            && find(writes[i].begin(), writes[i].end(), d) != writes[i].end();
+    };
+    // The register a call's value comes back in.
+    auto resultReg = [&](VReg v) -> PhysReg {
+        int i = meta[v].first_def;
+        if (i < 0) return NoReg;
+        auto pick = [&](const vector<VReg>& dsts, const vector<PhysReg>& regs) {
+            size_t k = find(dsts.begin(), dsts.end(), v) - dsts.begin();
+            assert(k < dsts.size());  // a call defines only its results
+            return regs[k];
+        };
+        if (auto* c = get_if<CallC>(code[i])) return pick(c->dsts, target.retRegs(c->retTypes, true));
+        if (auto* c = get_if<CallPln>(code[i])) return pick(c->dsts, target.retRegs(c->retTypes, c->sysvRet));
+        return NoReg;
+    };
+    // The register the instruction where v dies, a call or a return, takes it in.
+    auto useReg = [&](VReg v) -> PhysReg {
+        int e = meta[v].live_end;
+        if (e < 0) return NoReg;
+        if (auto* r = get_if<RetPln>(code[e])) {
+            vector<PhysReg> regs = target.retRegs(r->types, r->sysvRet);
+            size_t j = find(r->rets.begin(), r->rets.end(), v) - r->rets.begin();
+            assert(j < r->rets.size());  // a return reads only its values
+            return regs[j];
+        }
+        const vector<VReg>* args = nullptr;
+        vector<StructArgSpan> spans;
+        if (auto* c = get_if<CallC>(code[e])) { args = &c->args; spans = c->structArgs; }
+        else if (auto* c = get_if<CallPln>(code[e])) args = &c->args;
+        if (!args) return NoReg;
+        vector<VRegType> types;
+        for (VReg a : *args) types.push_back(meta[a].type);
+        vector<int> slots = placeCallArgs(types, spans, (int)target.intArgs.size(), (int)target.floatArgs.size());
+        for (size_t k = 0; k < args->size(); k++)
+            if ((*args)[k] == v && slots[k] >= 0)
+                return isFloat(types[k]) ? target.floatArgs[slots[k]] : target.intArgs[slots[k]];
+        return NoReg;
+    };
+    auto indexOf = [](const vector<PhysReg>& regs, PhysReg r) {
+        auto it = find(regs.begin(), regs.end(), r);
+        return it == regs.end() ? -1 : int(it - regs.begin());
+    };
+    // Registers a value would rather take, so that a move to or from it goes
+    // away: a call's value comes back in one, a dying operand's may be shared,
+    // and a call or return takes its value in one.
+    auto hints = [&](VReg v, const map<VReg, PhysReg>& assigned) {
+        vector<PhysReg> regs;
+        if (PhysReg r = resultReg(v); r != NoReg) regs.push_back(r);
+        auto [dst, ops] = sharedOperands(meta[v].first_def);
+        if (dst == v)
+            for (VReg o : ops) {
+                auto it = assigned.find(o);
+                if (it != assigned.end() && mayShare(v, o)) regs.push_back(it->second);
+            }
+        if (PhysReg r = useReg(v); r != NoReg) regs.push_back(r);
+        // A register more of them name removes more moves.
+        vector<PhysReg> order;
+        for (PhysReg r : regs)
+            if (find(order.begin(), order.end(), r) == order.end()) order.push_back(r);
+        stable_sort(order.begin(), order.end(), [&](PhysReg a, PhysReg b) {
+            return count(regs.begin(), regs.end(), a) > count(regs.begin(), regs.end(), b);
+        });
+        return order;
+    };
 
     // Step 2: Assign physical registers or stack slots.
     RegMap result;
 
-    int stack_bytes = 0;  // bytes consumed below %rbp so far
+    // A constant every reader takes as an operand in place takes no register:
+    // an integer is an immediate, a float is read at its label. With no live
+    // range to keep, readers anywhere take it.
+    {
+        // Each operand the instruction reads and whether it may be the
+        // constant in place: an immediate (imm) or a float in memory.
+        auto operands = [&](int i, bool imm, VRegType t) -> vector<pair<VReg, bool>> {
+            auto same = [&](VRegType type) { return type == t; };
+            auto bin = [&](VReg lhs, VReg rhs, VRegType type, bool lhsOk, bool rhsOk) -> vector<pair<VReg, bool>> {
+                return {{lhs, same(type) && lhsOk}, {rhs, same(type) && rhsOk}};
+            };
+            auto all = [](const vector<VReg>& vs, bool ok) {
+                vector<pair<VReg, bool>> r;
+                for (VReg v : vs) r.push_back({v, ok});
+                return r;
+            };
+            using Ops = vector<pair<VReg, bool>>;
+            return std::visit(overloaded{
+                [&](const Add& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                [&](const Sub& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                // imulb has no two-operand form; the emitter extends both operands.
+                [&](const Mul& a)    -> Ops { bool ok = !imm || intWidth(a.type) > 1; return bin(a.lhs, a.rhs, a.type, ok, ok); },
+                // An integer divisor is an operand no immediate may be; a narrow dividend is extended.
+                [&](const Div& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, !imm || intWidth(a.type) >= 4, !imm); },
+                [&](const Mod& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, !imm || intWidth(a.type) >= 4, !imm); },
+                [&](const BitAnd& a) -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                [&](const BitOr& a)  -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                [&](const BitXor& a) -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
+                [&](const Cmp& c)    -> Ops { return bin(c.lhs, c.rhs, c.type, true, true); },
+                [&](const CmpJmp& c) -> Ops { return bin(c.lhs, c.rhs, c.type, true, true); },
+                [&](const Shift& h)  -> Ops { return bin(h.lhs, h.rhs, h.type, imm, imm); },
+                [&](const Neg& n)    -> Ops { return {{n.src, imm && same(n.type)}}; },
+                [&](const BitNot& n) -> Ops { return {{n.src, imm && same(n.type)}}; },
+                [&](const ShiftImm& n) -> Ops { return {{n.src, imm && same(n.type)}}; },
+                [&](const Convert& c) -> Ops { return {{c.src, !imm && c.from == t && !isX87(c.to)}}; },
+                [&](const Abs& a)    -> Ops { return {{a.src, !imm && same(a.type)}}; },
+                [&](const Sqrt& s)   -> Ops { return {{s.src, !imm && same(s.type)}}; },
+                [&](const Mov& m)    -> Ops { return {{m.src, same(m.type)}}; },
+                [&](const Copy& m)   -> Ops { return {{m.src, same(m.type)}}; },
+                [&](const DerefStore& d) -> Ops { return {{d.ptr, false}, {d.src, same(d.type)}}; },
+                [&](const DerefStoreIdx& d) -> Ops { return {{d.base, false}, {d.idx, false}, {d.src, same(d.type)}}; },
+                [&](const CallC& c)  -> Ops {
+                    Ops r = all(c.args, true);
+                    if (c.callee) r.push_back({*c.callee, false});
+                    return r;
+                },
+                [&](const CallPln& c) -> Ops { return all(c.args, true); },
+                [&](const CallSys& c) -> Ops { return all(c.args, imm); },
+                [&](const RetPln& r) -> Ops { return all(r.rets, true); },
+                [](const auto&)      -> Ops { return {}; },
+            }, *code[i]);
+        };
+        vector<vector<int>> readersOf(maxVReg + 1);
+        for (int i = 0; i < (int)code.size(); i++)
+            for (VReg v : reads[i])
+                if (readersOf[v].empty() || readersOf[v].back() != i) readersOf[v].push_back(i);
+        for (int i = 0; i < (int)code.size(); i++) {
+            PhysLoc loc{NoReg, VRegType::Int64};
+            VReg v;
+            auto asImm = [&](VReg dst, VRegType type, long long value) {
+                // On 64 bits an immediate is a sign-extended 32 bits.
+                if (intWidth(type) == 8 && (value < INT32_MIN || value > INT32_MAX)) return false;
+                v = dst;
+                loc.type = type;
+                loc.isImm = true;
+                loc.imm = value;
+                return true;
+            };
+            if (auto* m = get_if<MovImm>(code[i])) {
+                if (!asImm(m->dst, m->type, m->value)) continue;
+            } else if (auto* m = get_if<InitVar>(code[i])) {
+                if (!asImm(m->dst, m->type, m->imm)) continue;
+            } else if (auto* fa = get_if<FrameAddr>(code[i])) {
+                if (meta[fa->dst].writes != vector<int>{i} || readersOf[fa->dst].empty()) continue;
+                bool ok = true;
+                for (int r : readersOf[fa->dst]) {
+                    auto* l = get_if<DerefLoad>(code[r]);
+                    auto* s = get_if<DerefStore>(code[r]);
+                    auto* ca = get_if<CalcAddr>(code[r]);
+                    ok = ok && ((l && l->ptr == fa->dst) || (s && s->ptr == fa->dst && s->src != fa->dst)
+                                || (ca && ca->ptr == fa->dst));
+                }
+                if (!ok) continue;
+                PhysLoc at{NoReg, VRegType::Ptr64};
+                at.frameBlock = fa->block;
+                result[fa->dst] = at;
+                continue;
+            } else if (auto* f = get_if<InitVarF>(code[i])) {
+                if (isX87(f->type)) continue;
+                v = f->dst;
+                loc.type = f->type;
+                loc.memLabel = f->label;
+            } else continue;
+            const VRegMeta& m = meta[v];
+            if (m.addrTaken || m.writes != vector<int>{i} || readersOf[v].empty()) continue;
+            bool ok = true;
+            for (int r : readersOf[v]) {
+                bool seen = false;
+                for (auto& [o, accepts] : operands(r, loc.isImm, loc.type))
+                    if (o == v) { seen = true; ok = ok && accepts; }
+                ok = ok && seen;
+            }
+            if (ok) result[v] = loc;
+        }
+    }
+
+    int stack_bytes = 0;  // bytes consumed below the frame base so far
 
     static auto sizeOfType = [](VRegType type) -> int {
         switch (type) {
@@ -213,6 +524,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             case VRegType::Int32:  return 4;
             case VRegType::Float32: return 4;
             case VRegType::Float80: return 16;
+            case VRegType::Vec128:  return 16;
             default:               return 8;  // Int64, Ptr64, Float64
         }
     };
@@ -228,7 +540,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     auto allocStackSlot = [&](VReg vreg, VRegType type) {
         int size    = sizeOfType(type);
         stack_bytes = alignUp(stack_bytes, size) + size;
-        result[vreg] = PhysLoc{"", type, -stack_bytes}; // LCOV_EXCL_BR_LINE
+        result[vreg] = PhysLoc{NoReg, type, -stack_bytes}; // LCOV_EXCL_BR_LINE
         slotEnds[size][-stack_bytes] = meta[vreg].live_end;
     };
 
@@ -237,7 +549,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     auto allocTempStackSlot = [&](VReg vreg, VRegType type, int def_idx) {
         for (auto& [offset, max_end] : slotEnds[sizeOfType(type)]) {
             if (max_end < def_idx) {
-                result[vreg] = PhysLoc{"", type, offset}; // LCOV_EXCL_BR_LINE
+                result[vreg] = PhysLoc{NoReg, type, offset}; // LCOV_EXCL_BR_LINE
                 max_end = std::max(max_end, meta[vreg].live_end);
                 return;
             }
@@ -257,36 +569,37 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     // Integer values not bound to a register their instructions name; they are
     // given registers together, once all are known (below).
     vector<VReg> intCands;
+    set<VReg> queued;
     auto allocIntRegOrStack = [&](VReg vreg, VRegType type) {
         // Float VRegs cannot use integer callee-saved registers; always spill to stack.
-        if (isFloat(type) || isX87(type)) allocStack(vreg, type);
-        else intCands.push_back(vreg);
+        if (inXmm(type) || isX87(type)) allocStack(vreg, type);
+        else if (queued.insert(vreg).second) intCands.push_back(vreg);
     };
 
     // Pre-bind parameters to argument registers, each class in its own
     // sequence (SysV), overflow of either class to the caller's stack in order.
     // A parameter whose argument register is clobbered within its live range
     // moves to a callee-saved register or the stack at entry.
-    vector<tuple<string, VReg, VRegType>> pendingParamCopies;
-    map<VReg, string> floatParamRegs;  // float params arriving in XMM arg regs
+    vector<tuple<PhysReg, VReg, VRegType>> pendingParamCopies;
+    map<VReg, PhysReg> floatParamRegs;  // float params arriving in XMM arg regs
     vector<VRegType> paramTypes;
     for (auto& [vreg, type] : func.params) paramTypes.push_back(type);
-    vector<int> paramSlots = placeCallArgs(paramTypes, {}, (int)phys.intArgs.size(), (int)phys.floatArgs.size());
+    vector<int> paramSlots = placeCallArgs(paramTypes, {}, (int)target.intArgs.size(), (int)target.floatArgs.size());
     int paramStackBytes;
     vector<int> paramOffsets = placeStackArgs(paramTypes, {}, paramSlots, paramStackBytes);
     for (size_t pi = 0; pi < func.params.size(); pi++) {
         auto& [vreg, type] = func.params[pi];
         if (paramSlots[pi] < 0) {
-            // Stack parameter: passed by caller above %rbp, from 16(%rbp).
+            // Stack parameter: passed by caller above the frame base, from 16.
             // The caller's stack is stable across all calls within this function.
-            result[vreg] = PhysLoc{"", type, 16 + paramOffsets[pi]}; // LCOV_EXCL_BR_LINE
+            result[vreg] = PhysLoc{NoReg, type, 16 + paramOffsets[pi]}; // LCOV_EXCL_BR_LINE
             continue;
         }
         if (isFloat(type)) {
-            floatParamRegs[vreg] = phys.floatArgs[paramSlots[pi]];
+            floatParamRegs[vreg] = target.floatArgs[paramSlots[pi]];
             continue;
         }
-        const string& argReg = phys.intArgs[paramSlots[pi]];
+        PhysReg argReg = target.intArgs[paramSlots[pi]];
 
         if (clobbered(argReg, -1, meta[vreg].live_end)) {
             allocIntRegOrStack(vreg, type);
@@ -303,13 +616,13 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     // registers run short, the values saving the most keep them.
     map<int, vector<VReg>> storesAfter, reloadsAfter;
     vector<int> floatClobbers;  // instructions overwriting some register of floatAlloc
-    for (auto& reg : phys.floatAlloc) {
+    for (auto& reg : target.floatAlloc) {
         auto it = clobberedAt.find(reg);
         if (it != clobberedAt.end()) floatClobbers.insert(floatClobbers.end(), it->second.begin(), it->second.end());
     }
     sort(floatClobbers.begin(), floatClobbers.end());
     floatClobbers.erase(unique(floatClobbers.begin(), floatClobbers.end()), floatClobbers.end());
-    vector<tuple<string, VReg, VRegType>> homeParamCopies;
+    vector<tuple<PhysReg, VReg, VRegType>> homeParamCopies;
     {
         struct Cand { VReg vr; int start, end; double gain; vector<int> crossed; int reg = -1; };
         vector<Cand> cands;
@@ -318,7 +631,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             pendingParamCopies.push_back({floatParamRegs[vr], vr, meta[vr].type});
         };
         for (auto& [vreg, m] : meta) {
-            if (!isFloat(m.type) || result.count(vreg)) continue;
+            if (!inXmm(m.type) || result.count(vreg) || folds.count(vreg)) continue;
             bool is_param = floatParamRegs.count(vreg);
             int start = is_param ? -1 : m.first_def;
             if (m.addrTaken || m.live_end <= start) {
@@ -342,22 +655,47 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
         stable_sort(cands.begin(), cands.end(),
                     [](const Cand& a, const Cand& b) { return a.start < b.start; });
-        vector<int> owner(phys.floatAlloc.size(), -1);  // cands index holding each reg
+        // floatAlloc, then floatCallerAlloc: a value in one of the latter
+        // never moves out of its way, and is never evicted.
+        vector<PhysReg> regs = target.floatAlloc;
+        int nHomed = regs.size();
+        regs.insert(regs.end(), target.floatCallerAlloc.begin(), target.floatCallerAlloc.end());
+        vector<int> owner(regs.size(), -1);  // cands index holding each reg
+        map<VReg, PhysReg> assigned;
+        auto freeFor = [&](int r, const Cand& c) {
+            if (owner[r] < 0) return true;
+            const Cand& o = cands[owner[r]];
+            // Strictly before: an operand dying at this instruction is still read by it.
+            return o.reg == r && (o.end < c.start || (o.end == c.start && mayReuse(c.vr, o.vr)));
+        };
+        // A parameter arrives with the others at entry, so keeps only its own.
+        auto fits = [&](int r, const Cand& c) {
+            if (r < nHomed) return true;
+            if (c.start < 0 && floatParamRegs.at(c.vr) != regs[r]) return false;
+            int to = readsFirst(c.end) ? c.end : c.end + 1;
+            return c.crossed.empty() && !clobbered(regs[r], c.start, to);
+        };
         for (int k = 0; k < (int)cands.size(); k++) {
+            Cand& c = cands[k];
             int pick = -1;
-            for (int r = 0; r < (int)owner.size(); r++) {
-                // Strictly before: an operand dying at this instruction is still read by it.
-                if (owner[r] >= 0 && cands[owner[r]].end < cands[k].start) owner[r] = -1;
-                if (owner[r] < 0 && pick < 0) pick = r;
+            for (PhysReg h : hints(c.vr, assigned)) {
+                int r = indexOf(regs, h);
+                if (r >= 0 && freeFor(r, c) && fits(r, c)) { pick = r; break; }
             }
+            for (int r = nHomed; pick < 0 && r < (int)regs.size(); r++)
+                if (freeFor(r, c) && fits(r, c)) pick = r;
+            for (int r = 0; pick < 0 && r < nHomed; r++)
+                if (freeFor(r, c)) pick = r;
             if (pick < 0) {
-                for (int r = 0; r < (int)owner.size(); r++)
+                for (int r = 0; r < nHomed; r++)
                     if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
-                if (pick < 0 || cands[owner[pick]].gain >= cands[k].gain) continue;
+                if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
+                assigned.erase(cands[owner[pick]].vr);
                 cands[owner[pick]].reg = -1;
             }
             owner[pick] = k;
-            cands[k].reg = pick;
+            c.reg = pick;
+            assigned[c.vr] = regs[pick];
         }
         for (auto& c : cands) {
             const VRegMeta& m = meta[c.vr];
@@ -366,8 +704,8 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
                 if (pit != floatParamRegs.end()) paramToStack(c.vr);
                 continue;  // a variable goes to Pass B, a temp to the stack below
             }
-            PhysLoc loc{phys.floatAlloc[c.reg], m.type};
-            if (!c.crossed.empty()) {
+            PhysLoc loc{regs[c.reg], m.type};
+            if (!c.crossed.empty() && c.reg < nHomed) {
                 int size = sizeOfType(m.type);
                 stack_bytes = alignUp(stack_bytes, size) + size;
                 loc.homeOffset = -stack_bytes;
@@ -389,14 +727,16 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         if (m.isRetValue) numRetValues++;
 
     for (auto& [vreg, m] : meta) {
-        if (result.count(vreg)) continue;  // already bound (e.g., param pre-binding)
-        if (m.isVar) continue;  // Pass B always allocates isVar to stack
+        if (result.count(vreg) || queued.count(vreg)) continue;  // already placed (e.g., param pre-binding)
+        if (folds.count(vreg)) continue;
+        if (m.addrTaken) continue;  // Pass B allocates it to the stack
 
         if (m.call_uses.empty()) {
-            bool is_flt = isFloat(m.type) || isX87(m.type);
+            bool is_flt = inXmm(m.type) || isX87(m.type);
             if (m.isRetValue && numRetValues == 1 && !is_flt) {
-                if (!clobbered("%rax", m.def_idx, m.live_end)) {
-                    result[vreg] = PhysLoc{"%rax", m.type}; // LCOV_EXCL_BR_LINE
+                PhysReg ret = target.retRegs({m.type}, false)[0];
+                if (!clobbered(ret, m.def_idx, m.live_end)) {
+                    result[vreg] = PhysLoc{ret, m.type}; // LCOV_EXCL_BR_LINE
                 } else {
                     allocIntRegOrStack(vreg, m.type);
                 }
@@ -415,7 +755,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         // The argument register holds the value only up to the call, which
         // clobbers it: a later use (e.g. a struct pointer passed as an
         // out-param, then dereferenced) needs the value kept elsewhere.
-        const string& desired = m.call_uses.front().second;
+        PhysReg desired = m.call_uses.front().second;
         int use_idx = m.call_uses.front().first;
         bool needs_callee_saved = m.call_uses.size() > 1 || m.live_end > use_idx
             || clobbered(desired, m.def_idx, use_idx);
@@ -428,7 +768,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             // (e.g. Mod dst and the rhs param both want %rsi, but rhs is still live at Mod.)
             bool conflict = false;
             for (auto& [vr, loc] : result) {
-                if (loc.isStack() || loc.base != desired) continue;
+                if (loc.isStack() || loc.reg != desired) continue;
                 // Check if vr is live at m.def_idx.
                 // Params have def_idx=-1 (never set by an instruction); treat them as
                 // defined at 0 (live from function entry).
@@ -436,10 +776,12 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
                 int u_def = (um.def_idx < 0) ? 0 : um.def_idx;
                 if (u_def > m.def_idx) continue;
                 int u_last = um.live_end;
-                // Strict ">": if u_last == m.def_idx the existing VReg's last use is the
-                // same instruction as m's definition (e.g. call args die when the call
-                // produces its result), so no real conflict.
-                if (u_last > m.def_idx) { conflict = true; break; }
+                // A value dying where m is defined conflicts unless that is a call,
+                // which reads its arguments before it produces its result, or m may share it.
+                if (u_last > m.def_idx || (u_last == m.def_idx && !isCall(m.def_idx) && !mayShare(vreg, vr))) {
+                    conflict = true;
+                    break;
+                }
             }
             if (conflict) {
                 allocIntRegOrStack(vreg, m.type);
@@ -449,18 +791,25 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
     }
 
-    // Linear scan: a value takes a caller-saved register of phys.intAlloc that
+    // Linear scan: a value takes a caller-saved register of target.intAlloc that
     // nothing in its live range clobbers, else a callee-saved one. A register
     // frees when its value's live range ends, so values that do not overlap
     // share it. When callee-saved registers run short, the values accessed
     // most (weighted by loop depth) keep them.
-    vector<string> usedCallee;
+    vector<PhysReg> usedCallee;
     {
         struct Cand { VReg vr; int start, end; double gain; int reg = -1; bool callee = false; };
-        // Values already bound to an intAlloc register, as the live ranges holding it.
-        map<string, vector<pair<int,int>>> bound;
+        // Values already bound to a register, as the live ranges holding it.
+        map<PhysReg, vector<VReg>> bound;
+        map<VReg, PhysReg> assigned;
         for (auto& [vr, loc] : result)
-            if (!loc.isStack()) bound[loc.base].push_back({meta[vr].first_def, meta[vr].live_end});
+            if (!loc.isStack()) {
+                bound[loc.reg].push_back(vr);
+                assigned[vr] = loc.reg;
+            }
+        // Only argument and return registers are bound so far, and no calling
+        // convention passes or returns a value in a callee-saved register.
+        for (PhysReg r : target.calleeSaved) assert(!bound.count(r));
         vector<Cand> cands;
         for (VReg vr : intCands) {
             const VRegMeta& m = meta[vr];
@@ -470,58 +819,92 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         }
         stable_sort(cands.begin(), cands.end(),
                     [](const Cand& a, const Cand& b) { return a.start < b.start; });
-        // An instruction both reading the value and clobbering the register
-        // (a call taking it as an argument) may clobber it before the read.
+        auto apart = [&](VReg a, VReg b) {
+            const VRegMeta& ma = meta[a];
+            const VRegMeta& mb = meta[b];
+            return ma.live_end < mb.first_def || mb.live_end < ma.first_def
+                || mayReuse(a, b) || mayReuse(b, a);
+        };
+        // An instruction both reading the value and clobbering the register may
+        // clobber it before the read, unless it moves what it reads as a set.
         // A parameter is moved at entry together with others, so stays out.
-        auto callerFits = [&](const string& reg, const Cand& c) {
-            if (c.start < 0 || clobbered(reg, c.start, c.end + 1)) return false;
-            for (auto& [s, e] : bound[reg])
-                if (!(e < c.start || c.end < s)) return false;
+        auto callerFits = [&](PhysReg reg, const Cand& c) {
+            int to = readsFirst(c.end) ? c.end : c.end + 1;
+            if (c.start < 0 || clobbered(reg, c.start, to)) return false;
+            for (VReg b : bound[reg])
+                if (!apart(b, c.vr)) return false;
             return true;
         };
-        vector<int> callerOwner(phys.intAlloc.size(), -1);
-        vector<int> owner(phys.calleeSaved.size(), -1);  // cands index holding each reg
-        vector<bool> used(phys.calleeSaved.size(), false);
+        vector<int> callerOwner(target.intAlloc.size(), -1);
+        vector<int> owner(target.calleeSaved.size(), -1);  // cands index holding each reg
+        vector<bool> used(target.calleeSaved.size(), false);
+        auto freeFor = [&](const vector<int>& owners, int r, const Cand& c) {
+            if (owners[r] < 0) return true;
+            const Cand& o = cands[owners[r]];
+            // Strictly before: an operand dying at this instruction is still read by it.
+            return o.end < c.start || (o.end == c.start && mayReuse(c.vr, o.vr));
+        };
+        auto callerFree = [&](int r, const Cand& c) {
+            return freeFor(callerOwner, r, c) && callerFits(target.intAlloc[r], c);
+        };
+        auto calleeFree = [&](int r, const Cand& c) { return freeFor(owner, r, c); };
         for (int k = 0; k < (int)cands.size(); k++) {
+            Cand& c = cands[k];
             int pick = -1;
-            for (int r = 0; r < (int)callerOwner.size(); r++) {
-                if (callerOwner[r] >= 0 && cands[callerOwner[r]].end < cands[k].start) callerOwner[r] = -1;
-                if (callerOwner[r] < 0 && pick < 0 && callerFits(phys.intAlloc[r], cands[k])) pick = r;
+            bool callee = false;
+            for (PhysReg h : hints(c.vr, assigned)) {
+                int r = indexOf(target.intAlloc, h);
+                if (r >= 0 && callerFree(r, c)) { pick = r; break; }
+                r = indexOf(target.calleeSaved, h);
+                if (r >= 0 && calleeFree(r, c)) { pick = r; callee = true; break; }
             }
-            if (pick >= 0) {
-                callerOwner[pick] = k;
-                cands[k].reg = pick;
-                continue;
-            }
-            for (int r = 0; r < (int)owner.size(); r++) {
-                // Strictly before: an operand dying at this instruction is still read by it.
-                if (owner[r] >= 0 && cands[owner[r]].end < cands[k].start) owner[r] = -1;
-                if (owner[r] < 0 && pick < 0) pick = r;
-            }
+            for (int r = 0; pick < 0 && r < (int)callerOwner.size(); r++)
+                if (callerFree(r, c)) pick = r;
+            for (int r = 0; pick < 0 && r < (int)owner.size(); r++)
+                if (calleeFree(r, c)) { pick = r; callee = true; }
             if (pick < 0) {
                 for (int r = 0; r < (int)owner.size(); r++)
                     if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
-                if (pick < 0 || cands[owner[pick]].gain >= cands[k].gain) continue;
+                if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
+                assigned.erase(cands[owner[pick]].vr);
                 cands[owner[pick]].reg = -1;
+                callee = true;
             }
-            owner[pick] = k;
-            cands[k].reg = pick;
-            cands[k].callee = true;
+            (callee ? owner : callerOwner)[pick] = k;
+            c.reg = pick;
+            c.callee = callee;
+            assigned[c.vr] = callee ? target.calleeSaved[pick] : target.intAlloc[pick];
         }
         for (auto& c : cands) {
             VRegType type = meta[c.vr].type;
             if (c.reg < 0) {
                 allocStack(c.vr, type);
             } else if (!c.callee) {
-                result[c.vr] = PhysLoc{phys.intAlloc[c.reg], type}; // LCOV_EXCL_BR_LINE
+                result[c.vr] = PhysLoc{target.intAlloc[c.reg], type}; // LCOV_EXCL_BR_LINE
             } else {
-                result[c.vr] = PhysLoc{phys.calleeSaved[c.reg], type}; // LCOV_EXCL_BR_LINE
+                result[c.vr] = PhysLoc{target.calleeSaved[c.reg], type}; // LCOV_EXCL_BR_LINE
                 used[c.reg] = true;
             }
         }
         for (int r = 0; r < (int)used.size(); r++)
-            if (used[r]) usedCallee.push_back(phys.calleeSaved[r]);
+            if (used[r]) usedCallee.push_back(target.calleeSaved[r]);
     }
+
+    size_t unfolded = noFold.size();
+    for (auto& [v, f] : folds) {
+        const PhysLoc& base = result.at(f.base);
+        if (!base.isStack() && (f.index < 0 || !result.at(f.index).isStack())) {
+            PhysLoc loc{NoReg, meta[v].type};
+            loc.memBase = base.reg;
+            loc.memIndex = f.index < 0 ? NoReg : result.at(f.index).reg;
+            loc.memScale = f.scale;
+            loc.memOffset = f.offset;
+            result[v] = loc;
+        } else {
+            noFold.insert(v);
+        }
+    }
+    if (noFold.size() != unfolded) return std::nullopt;
 
     // Pass B: assign stack slots to isVar VRegs in instruction-definition order,
     // reusing freed slots via freePool. isVar is set either by InitVar/InitVarF
@@ -546,20 +929,20 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
             if (!pool.empty()) {
                 int off = pool.back();
                 pool.pop_back();
-                result[dst] = PhysLoc{"", type, off}; // LCOV_EXCL_BR_LINE
+                result[dst] = PhysLoc{NoReg, type, off}; // LCOV_EXCL_BR_LINE
             } else {
                 allocStackSlot(dst, type);
             }
         };
 
-        for (int i = 0; i < (int)func.instrs.size(); i++) {
+        for (int i = 0; i < (int)code.size(); i++) {
             auto it = varsByDefIdx.find(i);
             if (it != varsByDefIdx.end())
                 for (VReg vr : it->second)
                     allocInitVar(vr, meta[vr].type);
-            if (auto* bl = std::get_if<BlockLeave>(&func.instrs[i])) {
+            if (auto* bl = std::get_if<BlockLeave>(code[i])) {
                 for (VReg vr : bl->expiredVars) {
-                    if (result.count(vr) && result[vr].isStack())
+                    if (result.count(vr) && result[vr].isStack() && !result[vr].inPlace())
                         freePool[sizeOfType(result[vr].type)].push_back(result[vr].stackOffset);
                 }
             }
@@ -573,7 +956,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     if (k > 0) {
         int save_area = k * 8;
         for (auto& [vreg, loc] : result) {
-            if (loc.isStack() && loc.stackOffset < 0)
+            if (loc.isStack() && !loc.inPlace() && loc.stackOffset < 0)
                 loc.stackOffset -= save_area;
             if (loc.homeOffset < 0)
                 loc.homeOffset -= save_area;
@@ -582,7 +965,7 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
     }
 
     // Frame blocks go below everything already placed, so the callee-saved
-    // shift above cannot break their alignment; %rbp itself is 16-byte aligned.
+    // shift above cannot break their alignment; the frame base itself is 16-byte aligned.
     vector<int> frameBlockOffsets;
     for (auto& b : func.frameBlocks) {
         assert(b.align > 0 && b.align <= 16 && 16 % b.align == 0);
@@ -592,16 +975,51 @@ RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys)
         stack_bytes = s;
     }
 
-    // Align frame size for ABI compliance: call pushes the 8-byte return
-    // address, then pushq %rbp restores 16-byte alignment, so frameSize must
-    // be a multiple of 16.
+    // Align frame size for ABI compliance: the frame base is 16-byte aligned,
+    // so a call made below a frame of a multiple of 16 is too.
     int frameSize = alignUp(stack_bytes, 16);
 
-    vector<RegAllocResult::ParamCopy> paramCopies;
+    // The moves the placements need go into the code: parameters off their
+    // argument registers at entry, a homed value's store after each write and
+    // its reload after each call it lives across.
+    vector<VInstr> entry;
     for (auto& [argReg, vreg, ptype] : pendingParamCopies)
-        paramCopies.push_back({argReg, result[vreg], ptype});
+        entry.push_back(ParamIn{argReg, vreg, ptype});
     for (auto& [argReg, vreg, ptype] : homeParamCopies)
-        paramCopies.push_back({argReg, PhysLoc{"", ptype, result[vreg].homeOffset}, ptype});
+        entry.push_back(ParamIn{argReg, vreg, ptype, true});
+    vector<PhysReg> callClobbers = target.clobbers(CallC{});
+    int n = 0;
+    for (size_t b = 0; b < func.blocks.size(); b++) {
+        vector<VInstr> instrs = b == 0 ? move(entry) : vector<VInstr>{};
+        for (auto& instr : func.blocks[b].instrs) {
+            // A square root calls its fallback only on its rare path, which
+            // keeps the values a call would overwrite itself.
+            if (auto* s = get_if<Sqrt>(&instr)) {
+                set<PhysReg> regs;
+                for (auto& [vr, loc] : result)
+                    if (vr != s->dst && !loc.isStack() && meta[vr].first_def < n && meta[vr].live_end > n
+                            && find(callClobbers.begin(), callClobbers.end(), loc.reg) != callClobbers.end())
+                        regs.insert(loc.reg);
+                s->saved.assign(regs.begin(), regs.end());
+            }
+            instrs.push_back(move(instr));
+            if (auto it = storesAfter.find(n); it != storesAfter.end())
+                for (VReg v : it->second) instrs.push_back(SaveHome{v});
+            if (auto it = reloadsAfter.find(n); it != reloadsAfter.end())
+                for (VReg v : it->second) instrs.push_back(LoadHome{v});
+            n++;
+        }
+        func.blocks[b].instrs = move(instrs);
+    }
 
-    return {result, frameSize, usedCallee, paramCopies, frameBlockOffsets, storesAfter, reloadsAfter};
+    return RegAllocResult{move(result), frameSize, move(usedCallee), move(frameBlockOffsets)};
 } // LCOV_EXCL_BR_LINE
+
+// The loads whose address registers go to the stack are few, so allocating
+// again without folding them costs little.
+RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
+{
+    set<VReg> noFold;
+    for (;;)
+        if (auto r = allocate(func, target, noFold)) return std::move(*r);
+}

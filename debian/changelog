@@ -1,3 +1,16 @@
+palan (0.3.4-1) noble; urgency=medium
+
+  * Infer a variable's type from its initializer: 'name = expr'.
+  * Receive a chain's return values in a tapple declaration, and call an element of an array of
+    function pointers as 'tbl[0](3)'.
+  * Faster code: the ray tracer sample now runs faster than gcc -O1's build of it. A function's
+    code is a control-flow graph, and liveness is computed by data-flow analysis.
+  * Gather what is specific to x86-64 into a description of the target.
+  * Compare a float with NaN as C does.
+  * Make the standard library reference a chapter of the language reference.
+
+ -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Fri, 11 Dec 2026 15:36:29 +0000
+
 palan (0.3.3-1) noble; urgency=medium
 
   * '#strict' for stricter checks of C calls, and '#unsafe' to leave code unchecked.

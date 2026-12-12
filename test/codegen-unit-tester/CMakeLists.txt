@@ -4,10 +4,12 @@ add_executable(codegen-unit-tester
     basicTests.cpp
     deserializeLowerTests.cpp
     ../../src/codegen/PlnRegAlloc.cpp
+    ../../src/codegen/PlnX86Target.cpp
     ../../src/codegen/PlnDeserialize.cpp
     ../../src/codegen/PlnVCodeGen.cpp
     ../../src/codegen/PlnVCodeGenExpr.cpp
     ../../src/codegen/PlnVCodeGenCall.cpp
+    ../../src/codegen/PlnVTransform.cpp
     ../../src/codegen/PlnCodegenMessage.cpp
 )
 target_include_directories(codegen-unit-tester PRIVATE ../../src/codegen)

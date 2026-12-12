@@ -311,7 +311,7 @@ Vec a = vec(3.0, 4.0);
 - The library's sources are not needed, only its `.pai` and `.a`.
 - A `libpath` may be written in any file and adds a place to look for the whole program.
 - `std` is found with the compiler, and a `libpath` cannot replace it. Its modules are described
-  in the [Palan Standard Library Reference](../PalanStdLibReference.md).
+  in [Standard Library](15-standard-library.md).
 - A package found under two `libpath`s is an error, as is a library built by another version of
   Palan or for another target.
 - A library that imports another needs that one found too, through the program's `libpath`s.
@@ -434,6 +434,8 @@ report();              // 11
   export, is a compile error; import one of them with an alias.
 - The sizes of an exported array must be constants or come from its array literal
   (`export global []int32 primes = [2, 3, 5];`); a size known only at run time is a compile error.
+- An exported variable's type is written (`export global n = 1;` is a compile error): the files
+  importing it take its type from the declaration.
 - To keep a variable from being written by other files, do not export it; export functions that
   read or change it.
 

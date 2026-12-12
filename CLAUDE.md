@@ -85,6 +85,7 @@ source.pa
 **codegen IR layer** (`src/codegen/`): The code generator uses a virtual register + virtual instruction set (VProg) as an intermediate representation between the AST and x86-64 assembly. This allows future register allocation strategies to be plugged in via `PlnRegAlloc`.
 
 - `PlnVCodeGen`: AST (Module) → VProg
+- `PlnVTransform`: VProg → VProg (rewrites before allocation)
 - `PlnRegAlloc`: VProg → RegMap (VReg → physical register)
 - `PlnX86CodeGen`: VProg + RegMap → AT&T assembly
 
@@ -124,6 +125,7 @@ src/
 │   ├── PlnSaExpr.cpp
 │   ├── PlnSaCall.cpp    Calls, callee lookup, method-form and chained calls
 │   ├── PlnSaStorage.cpp Storage types of structs and arrays; their allocation, release and copy
+│   ├── PlnSaTarget.*    palan-sa's part of the target: type layout, struct-by-value classification
 │   ├── PlnSaSafety.*    Memory safety checks (a component the analysis reports events to)
 │   ├── PlnSaSafetyOrigins.cpp  What borrows may point into
 │   ├── PlnSaMessage.*
@@ -136,7 +138,10 @@ src/
 │   ├── PlnVCodeGen.*    AST → VProg (functions, statements, control flow)
 │   ├── PlnVCodeGenExpr.cpp  Expressions, array elements, bit-fields
 │   ├── PlnVCodeGenCall.cpp  Calls, arguments, struct values by value, returns
+│   ├── PlnVTransform.*  Transforms of VProg before register allocation
+│   ├── PlnTarget.h      Target description (registers as numbers, argument/return registers, clobbers)
 │   ├── PlnRegAlloc.*    VProg → RegMap (register allocator plug-in point)
+│   ├── PlnX86Target.*   The x86-64 target description and register names
 │   ├── PlnX86CodeGen.*  VProg + RegMap → AT&T assembly (dispatch)
 │   ├── PlnX86Arith.cpp  Arithmetic instruction emission
 │   ├── PlnX86Call.cpp   Call instruction emission (C calls, Palan calls, syscalls)
@@ -155,8 +160,7 @@ doc/
 ├── SpecAndDesign.md  Language spec and toolchain design
 ├── ASTSpec.md        JSON AST format specification (palan-gen-ast output)
 ├── SASpec.md         SA JSON format specification (palan-sa output)
-├── reference/        Palan language reference manual, one file per chapter (README.md is the index)
-├── PalanStdLibReference.md Palan standard library reference
+├── reference/        Palan language and standard library reference, one file per chapter (README.md is the index)
 ├── Issues.md         Open issues and topics for future consideration
 localtickets/        Local task management (Markdown, not tracked by git)
 ```

@@ -65,6 +65,17 @@ TEST(sa, block_cinclude_scope) {
 	ASSERT_EQ(jout["statements"][0]["body"][0]["body"]["func-type"], "c");
 }
 
+// Only a call to a variadic C function carries the mark: %al is set for it alone.
+TEST(sa, c_call_variadic) {
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/408_c_call_variadic.pa");
+	ASSERT_TRUE(jout.is_object());
+	ASSERT_EQ(jout["statements"][0]["body"]["name"], "puts");
+	ASSERT_FALSE(jout["statements"][0]["body"].contains("variadic"));
+	ASSERT_EQ(jout["statements"][1]["body"]["name"], "printf");
+	ASSERT_EQ(jout["statements"][1]["body"]["variadic"], true);
+}
+
 TEST(sa, cinclude_alias)
 {
 	cleanTestEnv();

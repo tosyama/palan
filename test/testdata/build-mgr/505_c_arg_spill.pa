@@ -1,0 +1,37 @@
+cinclude <stdio.h>;
+cinclude <unistd.h>;
+cinclude "505_c_arg_spill.h" link "505_c_arg_spill.o";
+
+func one() -> flo32 { getpid(); return 1.0; }
+
+// Each packed argument lives across the calls computing the later ones, with
+// more floats than registers living across them too.
+func f(@F2 u, @F2 v, flo32 a, flo32 b, flo32 c, flo32 d, flo32 e, flo32 g) -> flo32
+{
+	flo32 s = f2_sum(u, v, one());
+	flo32 t = f2_sum(v, u, one());
+	return s + t + a + b + c + d + e + g;
+}
+
+// Fourteen float arguments are live while the struct's floats are packed.
+func fm(@[14]flo32 v, @F2 s) -> flo32
+{
+	return many(v[0] * 2.0, v[1] * 2.0, v[2] * 2.0, v[3] * 2.0, v[4] * 2.0, v[5] * 2.0, v[6] * 2.0,
+		v[7] * 2.0, v[8] * 2.0, v[9] * 2.0, v[10] * 2.0, v[11] * 2.0, v[12] * 2.0, v[13] * 2.0, s);
+}
+
+// Fourteen integer arguments are live while a frame block's address is made.
+func fi(@[14]int64 v) -> int64
+{
+	$P p = {a: 3, b: 4};
+	return take(v[0] * 2, v[1] * 2, v[2] * 2, v[3] * 2, v[4] * 2, v[5] * 2, v[6] * 2,
+		v[7] * 2, v[8] * 2, v[9] * 2, v[10] * 2, v[11] * 2, v[12] * 2, v[13] * 2, @!p);
+}
+
+$F2 u = {x: 1.0, y: 2.0};
+$F2 v = {x: 3.0, y: 4.0};
+printf("%.1f\n", f(@u, @v, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0));
+[14]flo32 fv = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0];
+printf("%.1f\n", fm(@fv, @u));
+[14]int64 iv = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+printf("%ld\n", fi(@iv));

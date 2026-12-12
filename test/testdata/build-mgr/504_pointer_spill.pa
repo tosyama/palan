@@ -1,0 +1,25 @@
+cinclude <stdio.h>;
+cinclude <unistd.h>;
+
+// More pointers live across a call than there are callee-saved registers.
+func rows(@[2]$[3]int64 m1, @[2]$[3]int64 m2, @[2]$[3]int64 m3, @[2]$[3]int64 m4,
+		@[2]$[3]int64 m5, @[2]$[3]int64 m6, int64 i) -> int64
+{
+	getpid();
+	@[3]int64 r1 = @m1[i], r2 = @m2[i], r3 = @m3[i];
+	@[3]int64 r4 = @m4[i], r5 = @m5[i], r6 = @m6[i];
+	getpid();
+	return r1[0] + r2[1] + r3[2] + r4[0] + r5[1] + r6[2] + m1[i][1] + m6[i][0];
+}
+[2]$[3]int64 m = [[1, 2, 3], [4, 5, 6]];
+printf("%ld\n", rows(@m, @m, @m, @m, @m, @m, 1));
+{
+	int64 x = 7;
+	p = @x;
+	printf("%ld\n", p[0]);
+}
+{
+	int64 y = 8;
+	q = @y;
+	printf("%ld\n", q[0]);
+}

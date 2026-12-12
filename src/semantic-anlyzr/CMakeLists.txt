@@ -15,6 +15,7 @@ add_executable(palan-sa
 	PlnSaSafety.cpp
 	PlnSaSafetyOrigins.cpp
 	PlnSaMessage.cpp
+	PlnSaTarget.cpp
 	PlnType.cpp
 	../common/PlnInterface.cpp
 )

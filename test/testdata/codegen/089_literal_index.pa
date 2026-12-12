@@ -1,0 +1,9 @@
+type V { flo32 x; flo32 y; flo32 z; };
+type M { $[4]flo32 al; $V c; };
+func f(@![]int32 a, @!M m) -> int32 {
+    9 -> a[2];
+    [1, 2, 3] -> m.c;
+    0.5 -> m.al[3];
+    return a[1];
+}
+func g(@[3]$V vs) -> flo32 { return vs[2].y; }

@@ -1,5 +1,7 @@
 # Palan
 
+[![Coverage Status](https://coveralls.io/repos/github/tosyama/palanx/badge.svg?branch=main)](https://coveralls.io/github/tosyama/palanx?branch=main)
+
 Palan is a programming language designed as a simpler, safer, and more enjoyable alternative to C.
 It compiles to native x86-64 Linux binaries and calls C libraries directly through their headers.
 
@@ -84,8 +86,8 @@ s << ", " << "w\u{F6}rld";
 for copy c in s { printf("U+%04X ", c) }
 if s -> startsWith("h\u{E9}", "H\u{E9}") { printf("\n%s\n", s -> cstr()) }
 ```
-See the [Palan Language Reference](doc/reference/README.md) for the whole language, and the
-[Palan Standard Library Reference](doc/PalanStdLibReference.md) for `std` (`std/utf8`, `std/json`).
+See the [Palan Language Reference](doc/reference/README.md) for the whole language, and its
+[Standard Library](doc/reference/15-standard-library.md) chapter for `std` (`std/utf8`, `std/json`).
 
 ## Quick Start
 
@@ -169,7 +171,7 @@ of the `release` workflow's run (and attached to the GitHub Release when one is 
 level is the installed layout, so it unpacks into a prefix as `cmake --install` would:
 
 ```bash
-tar -xzf palan-0.3.0-x86_64-linux-gnu.tar.gz -C ~/.local
+tar -xzf palan-0.3.4-x86_64-linux-gnu.tar.gz -C ~/.local
 ~/.local/bin/palan hello.pa
 ```
 
@@ -191,8 +193,7 @@ Palan compiles through a pipeline of independent tools that pass JSON between th
 
 ## Documentation
 
-- [doc/reference/](doc/reference/README.md) — language reference, one file per chapter
-- [doc/PalanStdLibReference.md](doc/PalanStdLibReference.md) — standard library reference
+- [doc/reference/](doc/reference/README.md) — language and standard library reference, one file per chapter
 - [doc/SpecAndDesign.md](doc/SpecAndDesign.md) — toolchain design
 - [doc/ASTSpec.md](doc/ASTSpec.md), [doc/SASpec.md](doc/SASpec.md) — JSON formats between the tools
 - [doc/Issues.md](doc/Issues.md) — known limitations and open issues

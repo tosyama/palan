@@ -285,15 +285,15 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 			string name = "__lit_" + to_string(tempVarCounter_++);
 			const json type = v["value-type"];
 			declareVar(name, type);
-			for (auto& s : declareStructRet(name, type, move(v), VarStorage::Heap)) body.push_back(move(s));
-			addOwnedScopeVar(name, makeOwnedFreeStmt(name, type));
+			for (auto& s : declareStructRet(name, type, move(v), VarStorage::Frame)) body.push_back(move(s));
+			arrayScopeVars_.back().push_back({name, frameStructRelease(name, type), false});
 			return name;
 		}
 		string name = "__lit_" + to_string(tempVarCounter_++);
 		json decl = {{"stmt-type", "var-decl"}, {"loc", stmt.value("loc", json::array())},
 			{"vars", json::array({{{"name", name},
 				{"var-type", {{"type-kind", "prim"}, {"type-name", v["value-type"]["base-type"]["type-name"]}}}}})}};
-		for (auto& s : sa_struct_var_decl(decl, VarStorage::Heap)) body.push_back(s);
+		for (auto& s : sa_struct_var_decl(decl, VarStorage::Frame)) body.push_back(s);
 		const json type = *findVar(name);
 		body.push_back(makeCopyStmt(stmt, {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}}, v, CopyInto::New));
 		return name;
@@ -537,8 +537,12 @@ json PlnSemanticAnalyzer::sa_tapple_decl(const json& stmt)
 	json stmt2 = stmt;
 	vector<VarStorage> storage;
 	for (auto& v : stmt2["vars"]) {
-		// A variable without a type is a temp taking the return value's.
+		// A variable without a type takes the return value's.
 		if (!v.contains("var-type")) {
+			if (findVar(v["var-name"].get<string>())) {
+				cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_UntypedVarRedeclared, v["var-name"].get<string>()) << endl;
+				exit(1);
+			}
 			storage.push_back(VarStorage::Heap);
 			continue;
 		}
@@ -550,10 +554,20 @@ json PlnSemanticAnalyzer::sa_tapple_decl(const json& stmt)
 
 json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector<VarStorage>& storages)
 {
-	json callExpr = tappleCallExpr(stmt);
+	// Temps a chain evaluates first are released after the statement, as for a
+	// chain giving one value; the variables are declared outside their scope.
+	bool chained = stmt["value"].value("expr-type", "") == "chain-call";
+	if (chained) enterScope();
+	json ahead = json::array(), aheadRelease = json::array();
+	json callExpr = tappleCallExpr(stmt, ahead);
 	checkMultiRetCall(stmt, callExpr, stmt["vars"].size());
 	callExpr["multi-ret"] = stmt["vars"].size();
 	json saCall = sa_expr_maybe_void(callExpr);
+	if (chained) {
+		size_t idx = arrayScopeVars_.size() - 1;
+		aheadRelease = collectFreeStmts(idx, idx + 1);
+		leaveScope();
+	}
 	const json rets = saCall["value-types"];
 
 	json vars = json::array();
@@ -572,8 +586,11 @@ json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector
 		// LCOV_EXCL_BR_STOP
 	}; // LCOV_EXCL_BR_LINE
 	// What a returned borrow, or struct holding one, points into.
+	// A chain's call is given the temps released after this statement, as a
+	// temp expression holding it is.
+	json originOf = chained ? json{{"expr-type", "temp"}, {"value", saCall}} : saCall; // LCOV_EXCL_BR_LINE
 	auto noteResult = [&](const string& name, const json& type) {
-		if (safety_.mayHoldBorrow(type)) safety_.setOrigins(name, safety_.resultOrigins(saCall, isOwnedBlock(type)));
+		if (safety_.mayHoldBorrow(type)) safety_.setOrigins(name, safety_.resultOrigins(originOf, isOwnedBlock(type)));
 	};
 	for (size_t i = 0; i < stmt["vars"].size(); i++) {
 		const json& v = stmt["vars"][i];
@@ -619,8 +636,10 @@ json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector
 		vars.push_back({{"var-name", name}, {"var-type", retType}}); // LCOV_EXCL_BR_LINE
 	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 
-	json result = pre;
+	json result = ahead;
+	for (auto& s : pre) result.push_back(move(s));
 	result.push_back({{"stmt-type", "tapple-decl"}, {"vars", vars}, {"value", saCall}}); // LCOV_EXCL_BR_LINE
+	for (auto& s : aheadRelease) result.push_back(move(s));
 	for (size_t i = 0; i < convDecls.size(); i++)
 		for (auto& s : sa_resolved_var_decl(convDecls[i], {convStorage[i]}))
 			result.push_back(s);
@@ -629,36 +648,47 @@ json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector
 
 // All return values are received into temps first, then assigned left to
 // right through the single-target assignment paths, so `f() -> (i, arr[i])`
-// indexes with the new i. The block limits the temps to this statement and
-// releases a returned struct once it has been copied into its target.
+// indexes with the new i. The scope limits the temps to this statement and
+// releases a returned struct once it has been copied into its target. A temp is
+// given to its assignment as analyzed already: reading it to pass its value on
+// is no use of the borrows it holds, as with a call's value assigned directly.
 json PlnSemanticAnalyzer::sa_tapple_assign(const json& stmt)
 {
 	const json& targets = stmt["targets"];
-	json callExpr = tappleCallExpr(stmt);
-	checkMultiRetCall(stmt, callExpr, targets.size());
-
-	json decl = {{"stmt-type", "tapple-decl"}, {"vars", json::array()}, {"value", callExpr},
+	json decl = {{"stmt-type", "tapple-decl"}, {"vars", json::array()}, {"value", stmt["value"]},
 	             {"loc", stmt["loc"]}}; // LCOV_EXCL_BR_LINE
 	vector<string> temps;
 	for (size_t i = 0; i < targets.size(); i++) {
 		temps.push_back("__tap_" + to_string(tempVarCounter_++));
 		decl["vars"].push_back({{"var-name", temps.back()}}); // LCOV_EXCL_BR_LINE
 	}
-	json body = json::array({decl}); // LCOV_EXCL_BR_LINE
+	enterScope();
+	json body = sa_statements(json::array({decl})); // LCOV_EXCL_BR_LINE
 
+	json assigns = json::array();
 	for (size_t i = 0; i < targets.size(); i++) {
 		const json& t = targets[i];
-		json value = {{"expr-type", "id"}, {"name", temps[i]}, {"loc", t["loc"]}}; // LCOV_EXCL_BR_LINE
+		json id = {{"expr-type", "id"}, {"name", temps[i]}, {"loc", t["loc"]}}; // LCOV_EXCL_BR_LINE
+		const json* varType = lookupVar(temps[i], id);
+		BOOST_ASSERT(varType);
+		id["var-type"] = *varType;
+		id["value-type"] = *varType;
+		if (isOwnedVar(temps[i])) id["category"] = "owned";
+		json value = {{"expr-type", "pinned"}, {"sa", move(id)}}; // LCOV_EXCL_BR_LINE
 		string et = t["expr-type"];
 		if (et == "id")
-			body.push_back({{"stmt-type", "assign"}, {"name", t["name"]}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
+			assigns.push_back({{"stmt-type", "assign"}, {"name", t["name"]}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
 		else if (et == "arr-index")
-			body.push_back({{"stmt-type", "arr-assign"}, {"target", t}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
+			assigns.push_back({{"stmt-type", "arr-assign"}, {"target", t}, {"value", value}, {"loc", t["loc"]}}); // LCOV_EXCL_BR_LINE
 		else
-			body.push_back({{"stmt-type", "field-assign"}, {"object", t["object"]}, // LCOV_EXCL_BR_LINE
-			                {"field", t["field"]}, {"value", value}, {"loc", t["loc"]}});
+			assigns.push_back({{"stmt-type", "field-assign"}, {"object", t["object"]}, // LCOV_EXCL_BR_LINE
+			                   {"field", t["field"]}, {"value", value}, {"loc", t["loc"]}});
 	}
-	return sa_block({{"stmt-type", "block"}, {"body", body}}); // LCOV_EXCL_BR_LINE
+	for (auto& s : sa_statements(assigns)) body.push_back(move(s));
+	size_t idx = arrayScopeVars_.size() - 1;
+	for (auto& s : collectFreeStmts(idx, idx + 1)) body.push_back(move(s));
+	leaveScope();
+	return {{"stmt-type", "block"}, {"body", move(body)}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 // A store to a variant makes the union that variant. The value is evaluated

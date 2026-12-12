@@ -24,10 +24,10 @@ static string indexedAddr(ostream& out, const string& base_reg, const string& id
 
 // Emits sign/zero-extend instruction to load index into %r11.
 // For Int64/Uint64/Ptr64/Uint32 in a physical register, returns the register directly (no instruction).
-static string loadIdxR11(ostream& out, VRegType idx_type, const PhysLoc& loc)
+static string loadIdxR11(ostream& out, VRegType idx_type, const PhysLoc& loc, const X86Frame& frame)
 {
     if (loc.isStack()) {
-        string slot = std::to_string(loc.stackOffset) + "(%rbp)";
+        string slot = frame.slot(loc.stackOffset);
         switch (idx_type) {
             case VRegType::Int8:   out << "\tmovsbq " << slot << ", %r11\n"; break;
             case VRegType::Int16:  out << "\tmovswq " << slot << ", %r11\n"; break;
@@ -39,7 +39,7 @@ static string loadIdxR11(ostream& out, VRegType idx_type, const PhysLoc& loc)
         }
         return "%r11";
     }
-    const string& reg = loc.base;
+    const string& reg = x86RegName(loc.reg);
     switch (idx_type) {
         case VRegType::Int8:   out << "\tmovsbq " << sizedRegName(reg, VRegType::Int8)   << ", %r11\n";  break;
         case VRegType::Int16:  out << "\tmovswq " << sizedRegName(reg, VRegType::Int16)  << ", %r11\n";  break;
@@ -55,6 +55,7 @@ static string loadIdxR11(ostream& out, VRegType idx_type, const PhysLoc& loc)
 void PlnX86CodeGen::emitInstrDerefLoadIdx(const DerefLoadIdx& dl, const RegMap& rm)
 {
     if (!rm.count(dl.dst) || !rm.count(dl.base) || !rm.count(dl.idx)) return;
+    if (rm.at(dl.dst).inPlace()) return;  // its reader loads it
     const PhysLoc& base_loc = rm.at(dl.base);
     const PhysLoc& idx_loc  = rm.at(dl.idx);
     const PhysLoc& dst_loc  = rm.at(dl.dst);
@@ -62,23 +63,23 @@ void PlnX86CodeGen::emitInstrDerefLoadIdx(const DerefLoadIdx& dl, const RegMap& 
 
     string base_reg;
     if (!base_loc.isStack()) {
-        base_reg = base_loc.base;
+        base_reg = x86RegName(base_loc.reg);
     } else {
-        out << "\tmovq " << base_loc.stackOffset << "(%rbp), %r10\n";
+        out << "\tmovq " << frame.slot(base_loc.stackOffset) << ", %r10\n";
         base_reg = "%r10";
     }
 
-    string idx_reg = loadIdxR11(out, dl.idx_type, idx_loc);
+    string idx_reg = loadIdxR11(out, dl.idx_type, idx_loc, frame);
 
     string addr = indexedAddr(out, base_reg, idx_reg, dl.scale);
     if (!dst_loc.isStack()) {
         out << "\t" << mov << " " << addr << ", "
-            << sizedRegName(dst_loc.base, dl.type) << "\n";
+            << sizedRegName(dst_loc.reg, dl.type) << "\n";
     } else {
         string scratch = movedViaXmm(dl.type) ? "%xmm8" : sizedRegName("%rax", dl.type);
         out << "\t" << mov << " " << addr << ", " << scratch << "\n";
         out << "\t" << mov << " " << scratch << ", "
-            << dst_loc.stackOffset << "(%rbp)\n";
+            << frame.slot(dst_loc.stackOffset) << "\n";
     }
 }
 
@@ -92,21 +93,21 @@ void PlnX86CodeGen::emitInstrDerefStoreIdx(const DerefStoreIdx& ds, const RegMap
 
     string base_reg;
     if (!base_loc.isStack()) {
-        base_reg = base_loc.base;
+        base_reg = x86RegName(base_loc.reg);
     } else {
-        out << "\tmovq " << base_loc.stackOffset << "(%rbp), %r10\n";
+        out << "\tmovq " << frame.slot(base_loc.stackOffset) << ", %r10\n";
         base_reg = "%r10";
     }
 
-    string idx_reg = loadIdxR11(out, ds.idx_type, idx_loc);
+    string idx_reg = loadIdxR11(out, ds.idx_type, idx_loc, frame);
 
     string addr = indexedAddr(out, base_reg, idx_reg, ds.scale);
-    if (!src_loc.isStack()) {
-        out << "\t" << mov << " " << sizedRegName(src_loc.base, ds.type)
-            << ", " << addr << "\n";
+    if (!src_loc.isStack() || src_loc.isImm) {
+        string src = src_loc.isImm ? srcOperand(src_loc) : sizedRegName(src_loc.reg, ds.type);
+        out << "\t" << mov << " " << src << ", " << addr << "\n";
     } else {
         string scratch = movedViaXmm(ds.type) ? "%xmm8" : sizedRegName("%rax", ds.type);
-        out << "\t" << mov << " " << src_loc.stackOffset << "(%rbp), " << scratch << "\n";
+        out << "\t" << mov << " " << srcOperand(src_loc) << ", " << scratch << "\n";
         out << "\t" << mov << " " << scratch << ", " << addr << "\n";
     }
 }
@@ -120,50 +121,43 @@ void PlnX86CodeGen::emitInstrCalcAddrIdx(const CalcAddrIdx& ca, const RegMap& rm
 
     string base_reg;
     if (!base_loc.isStack()) {
-        base_reg = base_loc.base;
+        base_reg = x86RegName(base_loc.reg);
     } else {
-        out << "\tmovq " << base_loc.stackOffset << "(%rbp), %r10\n";
+        out << "\tmovq " << frame.slot(base_loc.stackOffset) << ", %r10\n";
         base_reg = "%r10";
     }
 
     // Sign/zero-extend index into idx_reg (%r11 or original register for 64-bit types).
-    string idx_reg = loadIdxR11(out, ca.idx_type, idx_loc);
+    string idx_reg = loadIdxR11(out, ca.idx_type, idx_loc, frame);
 
     // SIB byte only allows scale 1/2/4/8; use imulq for arbitrary strides (e.g. 16).
     out << "\timulq $" << ca.scale << ", " << idx_reg << ", %r11\n";
     out << "\taddq " << base_reg << ", %r11\n";
 
     if (!dst_loc.isStack())
-        out << "\tmovq %r11, " << dst_loc.base << "\n";
+        out << "\tmovq %r11, " << x86RegName(dst_loc.reg) << "\n";
     else
-        out << "\tmovq %r11, " << dst_loc.stackOffset << "(%rbp)\n";
+        out << "\tmovq %r11, " << frame.slot(dst_loc.stackOffset) << "\n";
 }
 
 void PlnX86CodeGen::emitInstrDerefLoad(const DerefLoad& dl, const RegMap& rm)
 {
     if (!rm.count(dl.dst) || !rm.count(dl.ptr)) return;
+    if (rm.at(dl.dst).inPlace()) return;  // its reader loads it
     const PhysLoc& ptr_loc = rm.at(dl.ptr);
     const PhysLoc& dst_loc = rm.at(dl.dst);
     const char* mov = movInstrForType(dl.type);
 
-    string ptr_reg;
-    if (!ptr_loc.isStack()) {
-        ptr_reg = ptr_loc.base;
-    } else {
-        out << "\tmovq " << ptr_loc.stackOffset << "(%rbp), %r10\n";
-        ptr_reg = "%r10";
-    }
-
-    string addr = (dl.offset ? std::to_string(dl.offset) : "") + "(" + ptr_reg + ")";
+    string addr = derefAddr(ptr_loc, dl.offset);
 
     if (!dst_loc.isStack()) {
         out << "\t" << mov << " " << addr << ", "
-            << sizedRegName(dst_loc.base, dl.type) << "\n";
+            << sizedRegName(dst_loc.reg, dl.type) << "\n";
     } else {
         string scratch = movedViaXmm(dl.type) ? "%xmm8" : sizedRegName("%rax", dl.type);
         out << "\t" << mov << " " << addr << ", " << scratch << "\n";
         out << "\t" << mov << " " << scratch << ", "
-            << dst_loc.stackOffset << "(%rbp)\n";
+            << frame.slot(dst_loc.stackOffset) << "\n";
     }
 }
 
@@ -173,21 +167,13 @@ void PlnX86CodeGen::emitInstrCalcAddr(const CalcAddr& ca, const RegMap& rm)
     const PhysLoc& ptr_loc = rm.at(ca.ptr);
     const PhysLoc& dst_loc = rm.at(ca.dst);
 
-    string ptr_reg;
-    if (!ptr_loc.isStack()) {
-        ptr_reg = ptr_loc.base;
-    } else {
-        out << "\tmovq " << ptr_loc.stackOffset << "(%rbp), %r10\n";
-        ptr_reg = "%r10";
-    }
-
-    string addr = (ca.offset ? std::to_string(ca.offset) : "") + "(" + ptr_reg + ")";
+    string addr = derefAddr(ptr_loc, ca.offset);
 
     if (!dst_loc.isStack()) {
-        out << "\tleaq " << addr << ", " << dst_loc.base << "\n";
+        out << "\tleaq " << addr << ", " << x86RegName(dst_loc.reg) << "\n";
     } else {
         out << "\tleaq " << addr << ", %r11\n";
-        out << "\tmovq %r11, " << dst_loc.stackOffset << "(%rbp)\n";
+        out << "\tmovq %r11, " << frame.slot(dst_loc.stackOffset) << "\n";
     }
 }
 
@@ -203,25 +189,41 @@ void PlnX86CodeGen::emitInstrLeaLocal(const LeaLocal& ll, const RegMap& rm)
         std::abort();
     }
 
-    string addr = std::to_string(local_loc.stackOffset) + "(%rbp)";
+    string addr = frame.slot(local_loc.stackOffset);
     if (!dst_loc.isStack()) {
-        out << "\tleaq " << addr << ", " << dst_loc.base << "\n";
+        out << "\tleaq " << addr << ", " << x86RegName(dst_loc.reg) << "\n";
     } else {
         out << "\tleaq " << addr << ", %r11\n";
-        out << "\tmovq %r11, " << dst_loc.stackOffset << "(%rbp)\n";
+        out << "\tmovq %r11, " << frame.slot(dst_loc.stackOffset) << "\n";
     }
 }
 
-void PlnX86CodeGen::emitInstrFrameAddr(const FrameAddr& fa, const RegMap& rm, const vector<int>& blockOffsets)
+// The memory `offset` bytes past where `ptr` points; a pointer on the stack is
+// loaded into %r10 first.
+string PlnX86CodeGen::derefAddr(const PhysLoc& ptr, int offset)
+{
+    if (ptr.frameBlock >= 0) return frame.slot(blockOffsets.at(ptr.frameBlock) + offset);
+    string ptr_reg;
+    if (!ptr.isStack()) {
+        ptr_reg = x86RegName(ptr.reg);
+    } else {
+        out << "\tmovq " << frame.slot(ptr.stackOffset) << ", %r10\n";
+        ptr_reg = "%r10";
+    }
+    return (offset ? std::to_string(offset) : "") + "(" + ptr_reg + ")";
+}
+
+void PlnX86CodeGen::emitInstrFrameAddr(const FrameAddr& fa, const RegMap& rm)
 {
     if (!rm.count(fa.dst)) return;
     const PhysLoc& dst_loc = rm.at(fa.dst);
-    string addr = std::to_string(blockOffsets.at(fa.block)) + "(%rbp)";
+    if (dst_loc.inPlace()) return;  // its readers name the frame
+    string addr = frame.slot(blockOffsets.at(fa.block));
     if (!dst_loc.isStack()) {
-        out << "\tleaq " << addr << ", " << dst_loc.base << "\n";
+        out << "\tleaq " << addr << ", " << x86RegName(dst_loc.reg) << "\n";
     } else {
         out << "\tleaq " << addr << ", %r11\n";
-        out << "\tmovq %r11, " << dst_loc.stackOffset << "(%rbp)\n";
+        out << "\tmovq %r11, " << frame.slot(dst_loc.stackOffset) << "\n";
     }
 }
 
@@ -232,22 +234,14 @@ void PlnX86CodeGen::emitInstrDerefStore(const DerefStore& ds, const RegMap& rm)
     const PhysLoc& src_loc = rm.at(ds.src);
     const char* mov = movInstrForType(ds.type);
 
-    string ptr_reg;
-    if (!ptr_loc.isStack()) {
-        ptr_reg = ptr_loc.base;
-    } else {
-        out << "\tmovq " << ptr_loc.stackOffset << "(%rbp), %r10\n";
-        ptr_reg = "%r10";
-    }
+    string addr = derefAddr(ptr_loc, ds.offset);
 
-    string addr = (ds.offset ? std::to_string(ds.offset) : "") + "(" + ptr_reg + ")";
-
-    if (!src_loc.isStack()) {
-        out << "\t" << mov << " " << sizedRegName(src_loc.base, ds.type)
-            << ", " << addr << "\n";
+    if (!src_loc.isStack() || src_loc.isImm) {
+        string src = src_loc.isImm ? srcOperand(src_loc) : sizedRegName(src_loc.reg, ds.type);
+        out << "\t" << mov << " " << src << ", " << addr << "\n";
     } else {
         string scratch = movedViaXmm(ds.type) ? "%xmm8" : sizedRegName("%rax", ds.type);
-        out << "\t" << mov << " " << src_loc.stackOffset << "(%rbp), " << scratch << "\n";
+        out << "\t" << mov << " " << srcOperand(src_loc) << ", " << scratch << "\n";
         out << "\t" << mov << " " << scratch << ", " << addr << "\n";
     }
 }

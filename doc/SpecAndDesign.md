@@ -6,23 +6,21 @@ This document specifies the goals, scope, architecture, and requirements for the
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-05)
-version: 0.3.3 — strict mode and unsafe
+### 2.1 Iteration Goal (2026-12-09)
+version: 0.3.4 — type inference and faster code
 
-- palan-sa's memory safety checks are a component of their own (3.4), so what they check can be
-  chosen in one place.
-- `#strict` makes a module take the checks of C calls that warn in ordinary C use, and `#unsafe`
-  marks code left unchecked; the default keeps every other check (3.13, Modes).
-- What a borrow `@&T` requires is checked for a global used in a function and a C struct's pointer
-  field (doc/Issues.md #4); a read at an index known only at run time, and a `for`, see the elements'
-  borrows (#5); a C function keeping a borrow where no argument shows it (#1) stays unchecked in
-  every mode.
-- Register allocation tracks what each instruction clobbers explicitly, reuses callee-saved
-  registers across live ranges that do not overlap, and puts values no call clobbers in
-  caller-saved registers (3.5).
-- A union is made by a struct literal naming its variant, `U u = {i: 10};` (3.11, Making one).
+- A variable declared without a type, `name = expr`, takes the type of its initializer.
+- A tapple declaration receives a chain whose value is evaluated first
+  (`(int32 a, int32 b) = g() -> acc.two();`), and an element of an array of function pointers is
+  called without parentheses, `tbl[0](3)`.
+- palan-codegen's output runs at least as fast as gcc -O1's for the same program (the ray tracer in
+  samples/raytracer). A function's virtual instructions form a control-flow graph of basic blocks,
+  and liveness is computed on it by data-flow analysis (3.5).
+- What is specific to x86-64 (registers, calling convention, how a struct passed by value is
+  classified) is gathered in a description of the target, so another target can be added; no
+  other target is added.
 
-Out of scope: doc/Issues.md #2, #3.
+Out of scope: doc/Issues.md #1, #2, #3.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -90,7 +88,7 @@ Design:
  which keeps the syntax free of rules made for the parser. The cost is a nesting depth limit
  (`YYMAXDEPTH`), since Bison's `glr2.cc` frees a value twice when it grows its stack.
  The grammar holds the language and the forms reserved for a planned feature, which it parses
- for palan-sa to reject as not implemented (`name = expr`, for type inference). A form without a
+ for palan-sa to reject as not implemented (a parameter without a type). A form without a
  plan is not parsed: a feature is designed with the language of its time, and a parsed form nothing
  uses has let code be silently ignored.
  A file named `.pai` is read as an interface (3.7): it may declare a function without a body and
@@ -173,6 +171,14 @@ Design:
  stored element by element in `..init`, so a table such as std's grapheme properties costs
  its data alone; with any element not constant, every element is stored as before, since storing
  the constant ones first would change what a function called by the initializer sees.
+ A variable declared without a type (`name = expr`, or a name before the first typed one in a
+ comma list or a tapple declaration; one after a typed one still takes that type) has the type of
+ its initializer, and palan-sa writes that type into the declaration, so the safety checks and
+ codegen only see typed declarations. The rules are the Language Reference's (Variables, Type
+ inference). An exported global must have its type written: an importer and the interface
+ (`.pai`) take its type from the exporter's AST, which palan-gen-ast writes without types. Not taken:
+ inferring from later uses, which makes a declaration's meaning depend on code after it; dropping
+ the inheritance in a comma list, which changes the meaning of code written today.
  A C bit-field is a field of its declared type at the unit of that type holding it, with its
  shift and width (SASpec.md), and codegen reads and writes the unit by shifts and masks. Turning
  it into shift and mask expressions in palan-sa was not taken: a write reads, changes and writes
@@ -220,8 +226,9 @@ Design:
  - C and Palan function calls share the x86-64 System V argument assignment: integer/pointer
    arguments take rdi, rsi, rdx, rcx, r8, r9 and float arguments take xmm0-xmm7, each counted
    by its own class index; arguments beyond either sequence go to the stack in order.
- - Before a C call, al is set to the number of XMM argument registers used (required by
-   variadic functions such as printf).
+ - Before a call to a variadic C function (printf), al is set to the number of XMM argument
+   registers used; palan-sa marks such a call. A C function declared without a prototype needs
+   no count: Palan passes it no arguments.
  - A single return value is returned in rax, or xmm0 for a float (System V compatible).
  - Two or more return values take each class's argument register sequence in order
    (integers in rdi/rsi/rdx/..., floats in xmm0/xmm1/...; caller-saved, read immediately after call).
@@ -238,15 +245,106 @@ Design:
    goes (`ret-dest`, SASpec.md); the hidden arguments and the stores are codegen's. An array is
    still returned as a pointer to a heap block.
  - Normal Palan functions use standard frame setup (pushq %rbp / movq %rsp, %rbp / subq $N, %rsp)
-   with frameSize rounded to a multiple of 16, and epilogue `leave; ret`.
+   with frameSize rounded to a multiple of 16, and epilogue `leave; ret`. A function that calls
+   nothing sets up no frame pointer: its slots are addressed from %rsp, below it in the 128-byte
+   red zone when they fit there, else above it after moving it down. A conversion through the
+   x87 unit keeps the frame pointer, for it uses the red zone itself. Only the callee-saved
+   registers given to a value are saved.
  - A module's top-level function returns like any Palan function; `return` statements are
    rejected there by palan-sa.
  - Symbol visibility: `_start`, each module's top-level function and `export func` functions are
    emitted with `.globl`. All other Palan
    functions are local symbols (no `.globl`), equivalent to `static` in C.
 
- Register allocation (PlnRegAlloc, per function, on live ranges in instruction order; a value
- defined before a loop and used in it lives until the loop's backward jump):
+ Stages: sa.json becomes VProg (PlnVCodeGen), VProg is transformed, registers are allocated
+ (PlnRegAlloc), and the emitter (PlnX86CodeGen) writes the assembly. Each stage does only what
+ belongs to it: the transforms change what is computed and know no target but for asking the
+ target description what it has; allocation decides where values live; the emitter alone picks
+ the instructions' forms.
+
+ Target description (`PlnTarget`; x86-64's in `PlnX86Target`): what is specific to a target, in
+ one place codegen is given. It grows as a stage comes to ask it something.
+ - The registers are numbers (x86-64's an enum); only the emitter knows their names. The
+   description lists, as such numbers, the integer and float argument register sequences, the
+   integer return register, the callee-saved registers, the system call argument registers, the
+   emitter's scratch registers, the registers the allocator may give a value, and what each
+   virtual instruction clobbers.
+ - What the target has (instructions for a float's absolute value and square root, its widest
+   move and how large a copy it makes of moves) joins it with the transforms that ask.
+ - The frame's shape (where stack arguments start, the callee-saved save area, the frame's
+   alignment) is the allocator's: it places slots relative to where a frame pointer points
+   (8 below %rsp at entry). Whether they are reached from %rbp or %rsp is the emitter's.
+ - A type's layout (a primitive's size and alignment, how a struct places its fields and
+   bit-fields) and how a struct passed or returned by value is classified (System V eightbytes)
+   are palan-sa's part of the target (`PlnSaTarget`); sa.json carries the results, so codegen
+   does not classify. Not taken: classifying in codegen, which would need the layouts in sa.json
+   and palan-sa's return lowering rebuilt without the classes it decides by.
+ - A pointer is 8 bytes on every target: the run-time structures (an array's slots, a `[+]T`'s
+   header, a dictionary), std's run-time library, the generated allocators and codegen's Ptr64
+   all take it so. Only a 64-bit target can be added.
+
+ Control-flow graph: a VFunc is a sequence of basic blocks, its only form, each block its
+ instructions and its successors. A label begins a block, and a jump or return ends one; a
+ block that does not end in a jump falls through to the next. The emitter writes the blocks in
+ order.
+ - Liveness is computed by backward data-flow analysis over the blocks (live-in and live-out
+   sets, iterated to a fixed point). A value's live range is one interval of the instructions
+   numbered in block order, covering every point where it is live. Not taken: a list of
+   intervals with holes (a value live in a `then` branch is dead in the `else` laid out after
+   it), which would make every overlap check per interval; it is added if measuring shows the
+   need.
+ - A loop is found from a back edge, an edge to a block that dominates its source; its blocks'
+   instructions are weighted by 10 for each loop around them.
+ - What allocation adds to the code (a float's store to its home slot after a write, its reload
+   after a call, a parameter's move off its argument register at entry) is inserted into the
+   blocks as instructions, so the emitter writes the blocks and nothing else. Not taken: tables
+   keyed by instruction number that the emitter consults, which make the emitter and the
+   allocator keep the same numbering.
+
+ Optimizations, by stage:
+ - Generation of VProg: an array element at a literal index is read, written or addressed at a
+   constant offset from the array, with no index register or multiply.
+ - Transforms of VProg: an address made once at a constant offset from a pointer made once
+   (a field's, an element's at a literal index) is folded into the loads, stores and addresses
+   made from it, which then take the pointer with the summed offset; a frame block's address is
+   computed again right before each instruction reading it instead of being kept, so it never
+   lives across a call; a comparison only the conditional jump right after it reads becomes one
+   compare-and-jump instruction (a float's unordered result takes the false branch, as in C); a
+   frame block whose address does not escape keeps a value stored to it and gives it to a later
+   load of the same place and type in the basic block, without the load,
+   and a block nothing loads from any more is not built (a struct returned in registers is not
+   built in memory); a copy of a known size (a struct's `memcpy`) of up to 256 bytes becomes
+   16-byte loads and stores, narrower ones for the rest, as with gcc -O1; a call to the C
+   library's `fabsf`/`fabs` becomes an absolute value, and one to `sqrtf`/`sqrt` a square root
+   followed, when the result is NaN, by the call itself, so errno is set as C sets it. That
+   call is out of line and keeps the registers it may overwrite itself, so the usual path calls
+   nothing and its values stay in caller-saved registers (gcc -O1 keeps them where the call
+   cannot reach instead). `fmaxf`/`fminf` stay calls, as with gcc
+   -O1: the target's maximum and minimum treat NaN and -0 differently.
+ - Register allocation: a value prefers the register a move to or from it would use, and the
+   move goes away: a copy's or a two-operand instruction's result the register of an operand
+   dying there (the right one only for an operation whose operands commute), a call's result
+   its return register, and a call's argument or a returned value the register it is passed
+   in. A preference is taken only where the register is free and nothing in the live range
+   clobbers it; otherwise the value is placed as below. A call's result may also take the
+   register of an argument dying there, as the call reads its arguments first.
+ - Register allocation: a value loaded and read only by the next instruction, as an arithmetic,
+   comparison or conversion operand of the type it was loaded as, takes no register: its place
+   is where it was loaded from, and the instruction reads it there. Its pointer (and a 64-bit
+   index scaled by 1, 2, 4 or 8) lives up to that instruction. When the pointer or the index goes
+   to the stack anyway, the function is allocated again without that load folded, so the value
+   is placed as any other rather than taken to the stack with its pointer; such loads are few.
+   A stack slot is an operand in place as well.
+ - Register allocation: a constant whose every reader takes it as an operand in place takes no
+   register: an integer is an immediate (on 64 bits, one a sign-extended 32 bits holds), a float
+   in an expression is read from its label, and a frame block's address read only by loads,
+   stores and addresses is named by them as the frame slot itself. None of these has a live
+   range, so a reader anywhere, in a loop or far away, reads it there.
+ - palan-sa: a struct literal lent to a call, and a struct value a multi-value store holds until
+   its writes, are built in the frame, not on the heap. A literal the callee owns, and a
+   dictionary literal, stay on the heap.
+
+ Register allocation (PlnRegAlloc, per function, on the live ranges above):
  - Each virtual instruction declares the physical registers it clobbers, from the target's table:
    a call every caller-saved register, a system call rax, rcx, r11 and the argument registers it
    fills, a division rax and rdx, and an instruction the emitter needs scratch registers for,
@@ -262,11 +360,13 @@ Design:
    moves at entry are not ordered against each other. A register is free again once the live
    range holding it ends, so values that do not overlap share it, and only the callee-saved ones
    used are saved and restored. When callee-saved registers run short, the values accessed most
-   (weighted as for floats below) keep them. The rest, and locals initialized by a literal, take
-   stack slots.
- - A float value takes one of xmm10-xmm15 (xmm0-xmm7 carry arguments and return values, xmm8 and
-   xmm9 are the emitter's scratch). Every XMM register is caller-saved, so a value living across
-   a call also gets a home stack slot: it is stored there after each write and reloaded after
+   (weighted as for floats below) keep them. The rest take stack slots. A variable is placed as
+   any value is, however it is initialized; one written once by a literal is read as that
+   constant.
+ - A float value takes, where nothing in its live range clobbers it, one of xmm0-xmm7, else one
+   of xmm10-xmm15 (xmm8 and xmm9 are the emitter's scratch). A parameter keeps only its own
+   argument register of the first ones. Every XMM register is caller-saved, so a value in
+   xmm10-xmm15 living across a call also gets a home stack slot: it is stored there after each write and reloaded after
    each call it lives across. A value goes to a register only when that is estimated to be
    cheaper: on the stack it costs its reads and writes; in a register, those stores and reloads
    (nothing if it crosses no call). Each count is weighted by 10 for every loop around it. When
@@ -671,7 +771,7 @@ and generated modules (the allocators) are exempt.
 
 ### 3.9 std/utf8
 
-PalanStdLibReference.md states what it does; this section keeps why.
+The reference's Standard Library chapter states what it does; this section keeps why.
 
 `utf8` stays an ordinary library type, built only on the features of 3.8. Positions count characters
 and are reached by a scan, since that is what a text type means by a position, rather than bytes.
@@ -781,7 +881,7 @@ was not taken: it depends on `x`, which would be analyzed twice.
 
 ### 3.12 std/json
 
-PalanStdLibReference.md states what it does; this section keeps why.
+The reference's Standard Library chapter states what it does; this section keeps why.
 
 - `json` has no accessor functions, as `is`, `j.i` and `j[k]` are them. `parseJson` returns a union of
   the value and the error rather than two values: a failure has no value to be mistaken for `null`.

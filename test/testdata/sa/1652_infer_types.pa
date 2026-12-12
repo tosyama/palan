@@ -1,0 +1,29 @@
+cinclude <stdio.h>;
+type P { int32 x; int32 y; };
+type Color enum { RED, GREEN };
+func mk(int32 a) -> P { return [a, a + 1]; }
+func pick(@&P p) -> @&P { return p; }
+func two() -> int32 a, P p { 3 -> a; [4, 5] -> p; return; }
+
+i = 10;
+f = 1.5;
+u = 10u;
+k = 3 * 4;
+s = "hello";
+int8 a8 = 3, b8 = 4;
+c = a8 + b8;
+p = mk(5);
+q = p;
+r = @p;
+w = @!q;
+g = pick(@p);
+arr = [1, 2, 3];
+fa = [1.5, i];
+mm = [[1, 2], [3, 4]];
+d = {"a": 1, "b": 2};
+col = Color.GREEN;
+fp = mk;
+x = 1, int32 y = 2, z = 3;
+(t1, P t2) = two();
+h <<= q;
+global gl = 2.5;

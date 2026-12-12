@@ -9,11 +9,15 @@
 #include <variant>
 #include <utility>
 #include <optional>
+#include <map>
 
 using std::string;
 using std::vector;
 
 using VReg = int;
+// A physical register, numbered by its target; only the emitter knows its name.
+using PhysReg = int;
+constexpr PhysReg NoReg = -1;
 
 // Data size / type of a virtual register value
 enum class VRegType {
@@ -29,12 +33,16 @@ enum class VRegType {
     Float32,
     Float64,
     Float80,  // x87 extended precision in a 16-byte stack slot, never in a register
+    Vec128,   // 16 bytes taken as a whole, only loaded, stored and copied
 };
 
 // An SSE float, which travels in an XMM register.
 inline bool isFloat(VRegType t) {
     return t == VRegType::Float32 || t == VRegType::Float64;
 }
+
+// A value that travels in an XMM register.
+inline bool inXmm(VRegType t) { return isFloat(t) || t == VRegType::Vec128; }
 
 inline bool isX87(VRegType t) { return t == VRegType::Float80; }
 
@@ -78,12 +86,19 @@ enum class ShiftOp { Shl, Shr, Sar };  // Sar only lowers division and signed bi
 struct Shift    { VReg dst; VReg lhs; VReg rhs; ShiftOp op; VRegType type; }; // count taken modulo the width
 struct ShiftImm { VReg dst; VReg src; int count; ShiftOp op; VRegType type; }; // 0 < count < width
 struct PackF32x2 { VReg dst; VReg lo; VReg hi; };                               // Float64 dst = lo, hi as its two halves
+// A float's absolute value and square root, for a target with instructions for
+// them. fallback: the C function a square root that is NaN is taken again from,
+// so errno is set as the call would set it. saved: the registers holding a
+// value past the instruction that a call may overwrite, which register
+// allocation fills in.
+struct Abs  { VReg dst; VReg src; VRegType type; };
+struct Sqrt { VReg dst; VReg src; VRegType type; string fallback; vector<PhysReg> saved = {}; };
 struct Cmp      { VReg dst; string op; VReg lhs; VReg rhs; VRegType type; }; // dst (uint8) = (lhs op rhs) ? 1 : 0
 struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (to)src
 // dsts/retTypes hold zero (statement-level, no return used), one (an ordinary
 // scalar/pointer return), or more (a struct-by-value return classified into
-// eightbytes by palan-sa; each dst receives one eightbyte from %rax/%rdx or
-// %xmm0/%xmm1, then a DerefStore writes it into the destination struct) VRegs
+// eightbytes by palan-sa; each dst receives one eightbyte from its return
+// register, then a DerefStore writes it into the destination struct) VRegs
 // -- the same shape as CallPln, so both share PlnRegAlloc's CallPln visitor
 // logic.
 // With callee set, the call goes through that function pointer instead of
@@ -91,10 +106,13 @@ struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (t
 // structArgs marks the runs of args that are the eightbytes of one struct
 // passed by value (in argument order).
 struct StructArgSpan { size_t first; size_t count; bool inMemory; int align = 8; };
+// variadic: the callee takes `...`, so %al carries the count of float
+// arguments in registers.
 struct CallC    { string name; vector<VReg> args; vector<VReg> dsts; vector<VRegType> retTypes;
-                  std::optional<VReg> callee = std::nullopt; vector<StructArgSpan> structArgs = {}; };
+                  std::optional<VReg> callee = std::nullopt; vector<StructArgSpan> structArgs = {};
+                  bool variadic = false; };
 // sysvRet: the dsts are a returned struct's eightbytes, in the System V
-// return registers (%rax/%rdx, %xmm0/%xmm1) instead of Palan's multiple-value ones.
+// return registers instead of Palan's multiple-value ones.
 struct CallPln  { string name; vector<VReg> args; vector<VReg> dsts; vector<VRegType> retTypes; bool sysvRet = false; };
 // Same dsts/retTypes shape as CallC/CallPln, but always 0 or 1 (palan-sa's
 // validateSyscallDecl rejects multi-return syscall declarations) and no
@@ -103,11 +121,18 @@ struct CallSys  { long long num; vector<VReg> args; vector<VReg> dsts; vector<VR
 struct RetPln   { vector<VReg> rets; vector<VRegType> types; bool sysvRet = false; };
 struct BlockEnter {};
 struct BlockLeave { vector<VReg> expiredVars; };
-struct Label      { string name; };                              // name:
 struct Jmp        { string label; };                             // jmp label
 struct CondJmp    { string label; VReg cond; bool jumpIfZero; }; // testl+je/jne
+// Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true.
+struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; };
 struct Mov        { VReg dst; VReg src; VRegType type; };        // dst = src (variable update)
 struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (defines dst)
+// Moves register allocation adds: a float value kept in a register across a
+// call between its register and its home slot, and a parameter off its
+// argument register at entry (to its home slot with toHome).
+struct SaveHome   { VReg v; };
+struct LoadHome   { VReg v; };
+struct ParamIn    { PhysReg src; VReg dst; VRegType type; bool toHome = false; };
 struct DerefLoadIdx  { VReg dst; VReg base; VReg idx; int scale; VRegType type; VRegType idx_type; };  // dst = base[idx*scale]
 struct DerefStoreIdx { VReg base; VReg idx; int scale; VReg src; VRegType type; VRegType idx_type; };  // base[idx*scale] = src
 struct CalcAddrIdx   { VReg dst; VReg base; VReg idx; int scale; VRegType idx_type; };                 // dst = base + idx*scale (no dereference)
@@ -118,11 +143,77 @@ struct LeaLocal      { VReg dst; VReg local; };                                 
 struct FrameAddr     { VReg dst; int block; };                                                         // dst = address of VFunc::frameBlocks[block]
 
 using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, Div, Mod, Neg,
-                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Cmp, Convert,
+                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
-                             Label, Jmp, CondJmp, Mov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
-                             DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr>;
+                             Jmp, CondJmp, CmpJmp, Mov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
+                             DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr,
+                             SaveHome, LoadHome, ParamIn>;
+
+// The VRegs an instruction reads, and those it writes with their types. Mov
+// writes its variable, which it does not define; LeaLocal reads the local whose
+// address it takes. The moves the register allocator inserts are not listed:
+// no pass before it sees them.
+struct VOperands {
+    std::vector<VReg> reads;
+    std::vector<std::pair<VReg, VRegType>> writes;
+};
+
+inline VOperands operandsOf(const VInstr& instr)
+{
+    using O = VOperands;
+    auto bin = [](VReg dst, VReg lhs, VReg rhs, VRegType t) { return O{{lhs, rhs}, {{dst, t}}}; }; // LCOV_EXCL_BR_LINE
+    auto un = [](VReg dst, VReg src, VRegType t) { return O{{src}, {{dst, t}}}; }; // LCOV_EXCL_BR_LINE
+    auto def = [](VReg dst, VRegType t) { return O{{}, {{dst, t}}}; }; // LCOV_EXCL_BR_LINE
+    auto call = [](std::optional<VReg> callee, const std::vector<VReg>& args,
+                   const std::vector<VReg>& dsts, const std::vector<VRegType>& types) {
+        O o;
+        if (callee) o.reads.push_back(*callee);
+        o.reads.insert(o.reads.end(), args.begin(), args.end());
+        for (size_t k = 0; k < dsts.size(); k++) o.writes.push_back({dsts[k], types[k]});
+        return o;
+    };
+    if (auto* i = std::get_if<LeaLabel>(&instr))    return def(i->dst, i->type);
+    if (auto* i = std::get_if<LoadGotAddr>(&instr)) return def(i->dst, VRegType::Ptr64);
+    if (auto* i = std::get_if<MovImm>(&instr))      return def(i->dst, i->type);
+    if (auto* i = std::get_if<InitVar>(&instr))     return def(i->dst, i->type);
+    if (auto* i = std::get_if<InitVarF>(&instr))    return def(i->dst, i->type);
+    if (auto* i = std::get_if<DeclVar>(&instr))     return def(i->dst, i->type);
+    if (auto* i = std::get_if<Add>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Sub>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Mul>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Div>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Mod>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<Neg>(&instr))         return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<BitAnd>(&instr))      return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<BitOr>(&instr))       return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<BitXor>(&instr))      return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<BitNot>(&instr))      return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<Shift>(&instr))       return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<ShiftImm>(&instr))    return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<PackF32x2>(&instr))   return bin(i->dst, i->lo, i->hi, VRegType::Float64);
+    if (auto* i = std::get_if<Abs>(&instr))         return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<Sqrt>(&instr))        return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<Cmp>(&instr))         return bin(i->dst, i->lhs, i->rhs, VRegType::Uint8);
+    if (auto* i = std::get_if<Convert>(&instr))     return un(i->dst, i->src, i->to);
+    if (auto* i = std::get_if<CallC>(&instr))       return call(i->callee, i->args, i->dsts, i->retTypes);
+    if (auto* i = std::get_if<CallPln>(&instr))     return call(std::nullopt, i->args, i->dsts, i->retTypes);
+    if (auto* i = std::get_if<CallSys>(&instr))     return call(std::nullopt, i->args, i->dsts, i->retTypes);
+    if (auto* i = std::get_if<RetPln>(&instr))      return O{i->rets, {}};
+    if (auto* i = std::get_if<CondJmp>(&instr))     return O{{i->cond}, {}};
+    if (auto* i = std::get_if<CmpJmp>(&instr))      return O{{i->lhs, i->rhs}, {}};
+    if (auto* i = std::get_if<Mov>(&instr))         return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<Copy>(&instr))        return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<DerefLoadIdx>(&instr))  return bin(i->dst, i->base, i->idx, i->type);
+    if (auto* i = std::get_if<DerefStoreIdx>(&instr)) return O{{i->base, i->idx, i->src}, {}};
+    if (auto* i = std::get_if<CalcAddrIdx>(&instr))   return bin(i->dst, i->base, i->idx, VRegType::Ptr64);
+    if (auto* i = std::get_if<DerefLoad>(&instr))   return un(i->dst, i->ptr, i->type);
+    if (auto* i = std::get_if<DerefStore>(&instr))  return O{{i->ptr, i->src}, {}};
+    if (auto* i = std::get_if<CalcAddr>(&instr))    return un(i->dst, i->ptr, VRegType::Ptr64);
+    if (auto* i = std::get_if<LeaLocal>(&instr))    return un(i->dst, i->local, VRegType::Ptr64);
+    if (auto* i = std::get_if<FrameAddr>(&instr))   return def(i->dst, VRegType::Ptr64);
+    return {};
+} // LCOV_EXCL_BR_LINE
 
 // SysV argument placement, shared by the register allocator's argument hints
 // and the x86 emitter: each arg's index in its class's register sequence, or
@@ -205,12 +296,61 @@ struct StaticBlock {
     vector<string> data;  // initial element values, emitted in .data; empty for .bss
 };
 
+// A basic block: entered only at its start, left only at its end.
+struct VBlock {
+    string         label;   // empty: reached only by falling into it
+    vector<VInstr> instrs;
+    vector<int>    succs;   // indices into VFunc::blocks
+};
+
+inline bool endsBlock(const VInstr& i)
+{
+    return std::holds_alternative<Jmp>(i) || std::holds_alternative<CondJmp>(i) || std::holds_alternative<CmpJmp>(i)
+        || std::holds_alternative<RetPln>(i);
+}
+
 struct VFunc {
     string         name;
-    vector<VInstr> instrs;
+    vector<VBlock> blocks;  // blocks[0] is the entry, which no jump targets
     vector<FrameBlock> frameBlocks;   // stack-frame storage of `$` variables, indexed by FrameAddr::block
     bool           isExport = false;  // true for export func
     vector<std::pair<VReg, VRegType>> params;  // (vreg, type) in arg order
+
+    // Appends an instruction, in a new block after a jump or a return.
+    void emit(VInstr instr)
+    {
+        if (blocks.empty() || (!blocks.back().instrs.empty() && endsBlock(blocks.back().instrs.back())))
+            blocks.push_back({});
+        blocks.back().instrs.push_back(std::move(instr));
+    } // LCOV_EXCL_BR_LINE
+
+    // Starts the block a jump to `name` reaches.
+    void label(const string& name)
+    {
+        if (blocks.empty()) blocks.push_back({});
+        blocks.push_back({name});
+    } // LCOV_EXCL_BR_LINE
+
+    // Sets each block's successors from its last instruction.
+    void linkBlocks()
+    {
+        std::map<string, int> at;
+        for (int b = 0; b < (int)blocks.size(); b++)
+            if (!blocks[b].label.empty()) at[blocks[b].label] = b;
+        for (int b = 0; b < (int)blocks.size(); b++) {
+            VBlock& blk = blocks[b];
+            blk.succs.clear();
+            const VInstr* last = blk.instrs.empty() ? nullptr : &blk.instrs.back();
+            if (auto* j = last ? std::get_if<Jmp>(last) : nullptr) {
+                blk.succs.push_back(at.at(j->label));
+                continue;
+            }
+            if (last && std::holds_alternative<RetPln>(*last)) continue;
+            if (auto* cj = last ? std::get_if<CondJmp>(last) : nullptr) blk.succs.push_back(at.at(cj->label));
+            if (auto* cj = last ? std::get_if<CmpJmp>(last) : nullptr) blk.succs.push_back(at.at(cj->label));
+            if (b + 1 < (int)blocks.size()) blk.succs.push_back(b + 1);
+        }
+    }
 };
 
 struct VProg {

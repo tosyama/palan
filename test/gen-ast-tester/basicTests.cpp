@@ -1418,6 +1418,42 @@ TEST(gen_ast, give_take) {
 	ASSERT_EQ(stmts[5]["body"]["args"].size(), 0);
 }
 
+// '(..)' after an element or a call's result calls through it; after a name or a
+// field it is a call by name.
+TEST(gen_ast, call_through_term) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/183_call_through_term.pa");
+	json ast = json::parse(output);
+	const auto& stmts = ast["ast"]["statements"];
+	ASSERT_EQ(stmts.size(), 7);
+	for (int i = 0; i < 5; i++) ASSERT_EQ(stmts[i]["body"]["expr-type"], "call-ptr") << i;
+	EXPECT_EQ(stmts[0]["body"]["callee"]["expr-type"], "arr-index");
+	EXPECT_EQ(stmts[1]["body"]["callee"]["array"]["expr-type"], "arr-index");
+	EXPECT_EQ(stmts[2]["body"]["callee"]["array"]["expr-type"], "field-access");
+	const auto& inner = stmts[3]["body"]["callee"];
+	EXPECT_EQ(inner["expr-type"], "call-ptr");
+	EXPECT_EQ(inner["callee"]["expr-type"], "call");
+	EXPECT_EQ(stmts[4]["body"]["callee"]["array"]["object"]["expr-type"], "call");
+	EXPECT_EQ(stmts[5]["body"]["expr-type"], "call");
+	EXPECT_EQ(stmts[6]["body"]["expr-type"], "member-call");
+}
+
+// A value is chained to a call through a function pointer as to a call by name.
+TEST(gen_ast, chain_call_through) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/184_chain_call_through.pa");
+	json ast = json::parse(output);
+	const auto& stmts = ast["ast"]["statements"];
+	ASSERT_EQ(stmts.size(), 5);
+	for (auto& s : stmts) ASSERT_EQ(s["body"]["expr-type"], "chain-call");
+	EXPECT_EQ(stmts[0]["body"]["call"]["callee"]["expr-type"], "arr-index");
+	EXPECT_EQ(stmts[1]["body"]["call"]["callee"]["expr-type"], "call");
+	EXPECT_EQ(stmts[2]["body"]["call"]["callee"]["name"], "e");
+	EXPECT_EQ(stmts[2]["body"]["call"]["args"].size(), 1);
+	EXPECT_EQ(stmts[3]["body"]["call"]["expr-type"], "member-call");
+	EXPECT_EQ(stmts[4]["body"]["call"]["expr-type"], "call");
+}
+
 // 'as' after a '->>' target views that location as the owner it receives; after
 // a chained call it still casts the call's result.
 TEST(gen_ast, owner_view_target) {
@@ -1592,7 +1628,9 @@ TEST(gen_ast, global_decl) {
 	ASSERT_EQ(stmts[4]["stmt-type"], "global-permit");
 	ASSERT_EQ(stmts[4]["name"], "optind");
 	ASSERT_TRUE(stmts[4]["funcs"].empty());
-	ASSERT_EQ(stmts[5]["stmt-type"], "not-impl");
+	ASSERT_EQ(stmts[5]["global"], true);
+	ASSERT_EQ(stmts[5]["vars"][0]["name"], "n");
+	ASSERT_FALSE(stmts[5]["vars"][0].contains("var-type"));
 }
 
 // An exported global is marked as an exported type is; a permit names an
@@ -1603,7 +1641,7 @@ TEST(gen_ast, export_global) {
 	ASSERT_TRUE(checkerr(output));
 	json jout = json::parse(output);
 	const auto& stmts = jout["ast"]["statements"];
-	ASSERT_EQ(stmts.size(), 6);
+	ASSERT_EQ(stmts.size(), 5);
 	ASSERT_EQ(stmts[0]["global"], true);
 	ASSERT_EQ(stmts[0]["export"], true);
 	ASSERT_EQ(stmts[1]["stmt-type"], "global-permit");
@@ -1615,8 +1653,7 @@ TEST(gen_ast, export_global) {
 	ASSERT_EQ(stmts[3]["funcs"][1]["writable"], true);
 	ASSERT_EQ(stmts[4]["name"], "M.count");
 	ASSERT_TRUE(stmts[4]["funcs"].empty());
-	ASSERT_EQ(stmts[5]["stmt-type"], "not-impl");
-	ASSERT_FALSE(stmts[5].contains("export"));
+
 }
 
 TEST(gen_ast, str_lit_bytes) {

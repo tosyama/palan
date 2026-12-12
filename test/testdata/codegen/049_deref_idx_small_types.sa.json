@@ -47,6 +47,14 @@
           ]
         },
         {
+          "stmt-type": "var-decl",
+          "vars": [
+            { "name": "p", "var-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "int8" } },
+              "init": { "expr-type": "addr-of", "name": "i", "mutable": false,
+                        "value-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "int8" } } } }
+          ]
+        },
+        {
           "stmt-type": "return",
           "values": [
             {
@@ -105,6 +113,14 @@
             { "name": "i", "var-type": { "type-kind": "prim", "type-name": "int16" },
               "init": { "expr-type": "lit-int", "value": "0",
                         "value-type": { "type-kind": "prim", "type-name": "int16" } } }
+          ]
+        },
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            { "name": "p", "var-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "int16" } },
+              "init": { "expr-type": "addr-of", "name": "i", "mutable": false,
+                        "value-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "int16" } } } }
           ]
         },
         {
@@ -169,6 +185,14 @@
           ]
         },
         {
+          "stmt-type": "var-decl",
+          "vars": [
+            { "name": "p", "var-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "uint8" } },
+              "init": { "expr-type": "addr-of", "name": "i", "mutable": false,
+                        "value-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "uint8" } } } }
+          ]
+        },
+        {
           "stmt-type": "return",
           "values": [
             {
@@ -230,6 +254,14 @@
           ]
         },
         {
+          "stmt-type": "var-decl",
+          "vars": [
+            { "name": "p", "var-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "uint16" } },
+              "init": { "expr-type": "addr-of", "name": "i", "mutable": false,
+                        "value-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "uint16" } } } }
+          ]
+        },
+        {
           "stmt-type": "return",
           "values": [
             {
@@ -261,6 +293,14 @@
             { "name": "i", "var-type": { "type-kind": "prim", "type-name": "uint32" },
               "init": { "expr-type": "lit-int", "value": "0",
                         "value-type": { "type-kind": "prim", "type-name": "uint32" } } }
+          ]
+        },
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            { "name": "p", "var-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "uint32" } },
+              "init": { "expr-type": "addr-of", "name": "i", "mutable": false,
+                        "value-type": { "type-kind": "pntr", "mutable": false, "base-type": { "type-kind": "prim", "type-name": "uint32" } } } }
           ]
         },
         {

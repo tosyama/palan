@@ -1,10 +1,7 @@
-# Palan Standard Library Reference
-
-**Version:** v0.3.1
+# Standard Library
 
 The standard library is the library `std`, found with the compiler: `import <std/utf8>;` needs no
-`libpath` (see [Using a Library](reference/12-modules.md#using-a-library) in the
-[Palan Language Reference](reference/README.md)). Its modules are ordinary Palan; nothing in it is
+`libpath` (see [Using a Library](12-modules.md#using-a-library)). Its modules are ordinary Palan; nothing in it is
 known to the compiler.
 
 ---
@@ -151,8 +148,8 @@ if r is value { r.value ->> p; }
 printf("%s\n", toUtf8(@p) -> cstr());                    // {"n":[1,2]}
 ```
 
-`json` is a [union](reference/09-structs.md#tagged-unions) of a JSON value's kinds. A declared `json` is `Null`.
-std/json [re-exports](reference/12-modules.md#re-exporting) [std/utf8](#stdutf8), so its text is used without
+`json` is a [union](09-structs.md#tagged-unions) of a JSON value's kinds. A declared `json` is `Null`.
+std/json [re-exports](12-modules.md#re-exporting) [std/utf8](#stdutf8), so its text is used without
 importing that too.
 
 ```palan
@@ -210,3 +207,7 @@ characters; bytes that are not UTF-8 are written as U+FFFD. An `f` is written in
 that read back as the same value, as JavaScript writes numbers, with `.0` when it is whole
 (`100.0`, `1e+21`, `1.5e-7`). An `f` that is NaN or infinite stops the program. Neither parsing nor
 writing depends on the C locale.
+
+---
+
+[← Raw Syscalls](14-syscalls.md) · [Contents](README.md)

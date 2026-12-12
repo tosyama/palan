@@ -610,3 +610,26 @@ TEST(build_mgr, variadic) {
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/406_variadic.pa");
 	ASSERT_EQ(output, "n=3 11\nn=0 10\n0:a 1:bc 2:def \n\nn=2 102\nn=1 15\n1 2\n");
 }
+
+TEST(build_mgr, type_inference_mtrace) {
+	expectMtraceRun("496_type_inference_mtrace", "10 1.5 hello 7\n5 6 5 7 6\n3 10.0 3 2\n1 9\n3 5 1 10 5\n6 10\n", 16);
+}
+
+// '(..)' after an element or a call's result calls the function pointer it gives.
+TEST(build_mgr, call_through_term) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/498_call_through_term.pa");
+	ASSERT_EQ(output, "4 6 4 6 4\n4 4 7\nhi 5\n");
+}
+
+// A value chained to a call through a function pointer is evaluated before the pointer.
+TEST(build_mgr, chain_func_ptr) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/499_chain_func_ptr.pa");
+	ASSERT_EQ(output, "6 4 7 4 6 4 7\n20 1\n2 2\n10\n");
+}
+
+// A chain evaluated first, received by a tapple declaration or assignment.
+TEST(build_mgr, chain_tapple_mtrace) {
+	expectMtraceRun("497_chain_tapple_mtrace", "1 3\n5 3\n9 4\n1 2\n5 3\n", 3);
+}

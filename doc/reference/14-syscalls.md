@@ -37,4 +37,4 @@ syscall sys_write(int32 fd, @void buf, uint64 count) -> int64 = SYS_write;
 
 ---
 
-[← C Library Integration](13-c-libraries.md) · [Contents](README.md)
+[← C Library Integration](13-c-libraries.md) · [Contents](README.md) · [Standard Library →](15-standard-library.md)

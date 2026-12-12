@@ -5,11 +5,34 @@
 
 #pragma once
 #include <ostream>
+#include <sstream>
 #include "PlnCodeGen.h"
 #include "PlnRegAlloc.h"
 
+// The allocator places a frame slot at an offset from where a frame pointer
+// points, 8 below %rsp at entry; a function without one reaches the same
+// address from %rsp, which it has moved down `reserved` bytes.
+struct X86Frame {
+    bool hasFramePointer = true;
+    int reserved = 0;
+    int redZone = 0;  // bytes of the frame below %rsp
+    std::string slot(int offset) const
+    {
+        if (hasFramePointer) return std::to_string(offset) + "(%rbp)";
+        return std::to_string(offset - 8 + reserved) + "(%rsp)";
+    }
+};
+
 class PlnX86CodeGen : public PlnCodeGen {
     std::ostream& out;
+    X86Frame frame;  // the function being emitted
+    vector<int> blockOffsets;  // its frame blocks' frame-base offsets
+    // Code reached only rarely, placed after the function's own.
+    std::ostringstream cold;
+    int coldLabels = 0;
+    bool absMask[2] = {false, false};  // flo32's, flo64's
+
+    string srcOperand(const PhysLoc& loc) const;
 
     // Low-level emit helpers
     void emitSection(const string& name);
@@ -23,13 +46,16 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitConvert(const string& dstBase, const PhysLoc& src, VRegType from, VRegType to);
     void emitX87Convert(const Convert& c, const RegMap& rm);
     void emitX87RetStore(VReg dst, const RegMap& rm);
-    void emitCallC(const string& name, int nFloatArgs = 0, bool indirect = false);
+    void emitCallC(const string& name, int nFloatArgs, bool indirect);
     int  emitCallArgs(const vector<VReg>& args, const RegMap& rm, int& nFloatArgs,
                       const PhysLoc* callee = nullptr, const vector<StructArgSpan>& structArgs = {});
 
     // Per-function prologue
-    void emitFuncPrologue(const VFunc& func, const RegAllocResult& ra, const RegMap& rm);
-    void emitHomeMoves(const map<int, vector<VReg>>& moves, int idx, const RegMap& rm, bool store);
+    void emitFuncPrologue(const VFunc& func, const RegAllocResult& ra);
+    void emitHomeMove(VReg v, const RegMap& rm, bool store);
+    void emitRetMoves(const vector<VReg>& dsts, const vector<VRegType>& types,
+                      const vector<PhysReg>& regs, const RegMap& rm);
+    void emitInstrParamIn(const ParamIn& i, const RegMap& rm);
 
     // Shared helper: emit a binary reg-reg arithmetic instruction (Add/Sub/Mul/BitAnd/BitOr/BitXor)
     void emitBinArith(const string& op, VReg dst, VReg lhs, VReg rhs, VRegType type, const RegMap& rm);
@@ -51,12 +77,16 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrShift(const Shift& i, const RegMap& rm);
     void emitInstrShiftImm(const ShiftImm& i, const RegMap& rm);
     void emitInstrPackF32x2(const PackF32x2& i, const RegMap& rm);
+    void emitInstrAbs(const Abs& i, const RegMap& rm);
+    void emitInstrSqrt(const Sqrt& i, const RegMap& rm);
     void emitInstrCmp(const Cmp& i, const RegMap& rm);
+    void emitInstrCmpJmp(const CmpJmp& i, const RegMap& rm);
+    string emitCompare(const string& op, VReg lhs, VReg rhs, VRegType type, const RegMap& rm);
     void emitInstrConvert(const Convert& i, const RegMap& rm);
     void emitInstrCallC(const CallC& i, const RegMap& rm);
     void emitInstrCallPln(const CallPln& i, const RegMap& rm);
     void emitInstrCallSys(const CallSys& i, const RegMap& rm);
-    void emitInstrRetPln(const RetPln& i, const RegMap& rm, const vector<string>& usedCalleeSaved);
+    void emitInstrRetPln(const RetPln& i, const RegMap& rm, const RegAllocResult& ra);
     void emitInstrCondJmp(const CondJmp& i, const RegMap& rm);
     void emitInstrMov(const Mov& i, const RegMap& rm);
     void emitInstrDerefLoadIdx(const DerefLoadIdx& dl, const RegMap& rm);
@@ -66,10 +96,10 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrDerefStore(const DerefStore& ds, const RegMap& rm);
     void emitInstrCalcAddr  (const CalcAddr&   ca, const RegMap& rm);
     void emitInstrLeaLocal  (const LeaLocal&   ll, const RegMap& rm);
-    void emitInstrFrameAddr (const FrameAddr&  fa, const RegMap& rm, const vector<int>& blockOffsets);
+    void emitInstrFrameAddr (const FrameAddr&  fa, const RegMap& rm);
+    string derefAddr(const PhysLoc& ptr, int offset);
 
 public:
-    static const PhysRegs x86PhysRegs;
 
     explicit PlnX86CodeGen(std::ostream& out) : out(out) {}
 

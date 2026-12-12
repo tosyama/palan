@@ -24,7 +24,7 @@
         {
           "stmt-type": "assign",
           "name": "y",
-          "value": { "expr-type": "id", "name": "x" }
+          "value": { "expr-type": "id", "name": "x", "value-type": { "type-kind": "prim", "type-name": "int32" } }
         },
         {
           "stmt-type": "return",
@@ -40,6 +40,7 @@
       "stmt-type": "expr",
       "body": {
         "expr-type": "call", "func-type": "c", "name": "printf",
+        "variadic": true,
         "args": [
           { "expr-type": "lit-str", "label": ".str0",
             "value-type": { "type-kind": "pntr", "base-type": { "type-kind": "prim", "type-name": "uint8" } } },

@@ -7,75 +7,63 @@
 #include <map>
 #include <string>
 #include <vector>
-#include "PlnVProg.h"
+#include "PlnTarget.h"
 
 using std::map;
 using std::string;
 using std::vector;
 
-// Physical register location: either a physical register or a stack slot.
-//   base non-empty → register (64-bit name, e.g. "%rdi")
-//   base empty     → stack slot; stackOffset is the %rbp-relative offset (e.g. -8)
+// Physical register location: either a physical register or a stack slot,
+// whose stackOffset is relative to the frame base (e.g. -8): where a frame
+// pointer points, 8 below %rsp at entry, whether or not the function has one.
 struct PhysLoc {
-    string   base;           // 64-bit base name; empty if stack slot
+    PhysReg  reg;
     VRegType type;
-    int      stackOffset = 0;  // valid when base is empty
+    int      stackOffset = 0;  // valid when reg is NoReg
     // A float value kept in a (caller-saved) XMM register across a call is
     // also stored here after each write, and reloaded from here after each call.
     int      homeOffset = 0;   // 0: no home slot
-    bool isStack() const { return base.empty(); }
+    // A loaded value read only by the next instruction stays where it was
+    // loaded from, offset(base, index, scale), and that instruction reads it there.
+    PhysReg  memBase  = NoReg;
+    PhysReg  memIndex = NoReg;
+    int      memScale = 1;
+    int      memOffset = 0;
+    // A constant every reader takes in place: an integer immediate, or a float at its label.
+    bool      isImm = false;
+    long long imm = 0;
+    string    memLabel;
+    // A frame block's address its readers, loads and stores, name directly.
+    int       frameBlock = -1;
+    // Not in a register: a stack slot, or where its readers take it in place.
+    bool isStack() const { return reg == NoReg; }
+    bool isLoadedFrom() const { return memBase != NoReg; }
+    bool inPlace() const { return isImm || isLoadedFrom() || !memLabel.empty() || frameBlock >= 0; }
 };
 
 using RegMap = map<VReg, PhysLoc>;
 
 struct RegAllocResult {
-    // Parameter remapped from its argument register to a callee-saved register or stack slot.
-    // X86CodeGen emits a move from srcArgReg to dst at function entry.
-    struct ParamCopy {
-        string   srcArgReg;  // 64-bit argument register base name (e.g. "%rsi")
-        PhysLoc  dst;
-        VRegType type;
-    };
-
     RegMap regMap;
     int    frameSize;          // bytes to reserve on stack (0 if no spills/callee-saves needed)
-    vector<string>    usedCalleeSaved;  // callee-saved regs used, in allocation order
-    vector<ParamCopy> paramCopies;      // params moved from arg regs due to call-crossing
-    vector<int>       frameBlockOffsets;  // %rbp offset of each VFunc::frameBlocks entry
-    map<int, vector<VReg>> storesAfter;   // instr index -> homed VRegs it writes
-    map<int, vector<VReg>> reloadsAfter;  // call index -> homed VRegs living across it
-};
-
-// Physical register lists (architecture-specific, passed in by caller)
-struct PhysRegs {
-    vector<string> intArgs;     // integer/pointer arg regs: "%rdi", "%rsi", ...
-    vector<string> floatArgs;   // floating-point arg regs: "%xmm0", "%xmm1", ...
-    vector<string> calleeSaved; // callee-saved regs: "%rbx", "%r12", ...
-    vector<string> syscallArgs; // Linux raw syscall ABI arg regs (4th differs from intArgs: %r10, not %rcx)
-    // Registers the x86 emitter uses as scratch (e.g. sign-extending an index,
-    // shuffling call args) -- never assigned to a VReg, so a value placed here
-    // by the allocator could be clobbered before its next use.
-    vector<string> scratch;
-    vector<string> floatAlloc;  // XMM regs assignable to float VRegs (none of floatArgs or the emitter's scratch)
-    // The registers an instruction overwrites besides its destination.
-    vector<string> (*clobbers)(const VInstr&);
-    // Caller-saved integer regs a value may take when nothing in its live range
-    // clobbers them; tried before calleeSaved, which costs a save and restore.
-    vector<string> intAlloc = {};
+    vector<PhysReg>   usedCalleeSaved;  // callee-saved regs used, in allocation order
+    vector<int>       frameBlockOffsets;  // frame-base offset of each VFunc::frameBlocks entry
 };
 
 // Live-range-based register allocator.
 // A value keeps a register only if no instruction inside its live range
-// clobbers it (PhysRegs::clobbers). Assigns each VReg to a physical register
+// clobbers it (PlnTarget::clobbers). Assigns each VReg to a physical register
 // or stack slot:
 //   - VRegs used only as one call's argument, with nothing clobbering that
 //     argument register before → assigned directly to it.
-//   - Other integer VRegs → phys.intAlloc where nothing clobbers it, else a
+//   - Other integer VRegs → target.intAlloc where nothing clobbers it, else a
 //     callee-saved register.
 //   - When callee-saved registers are exhausted → spill to stack slot.
-//   - Float VRegs → phys.floatAlloc when estimated cheaper than the stack
+//   - Float VRegs → target.floatAlloc when estimated cheaper than the stack
 //     (a value living across a call is reloaded from its home slot after it).
 //   - InitVar VRegs with no uses → stack slot (preserves the store side-effect).
 //
 // Returns RegAllocResult containing the RegMap and the required frame size.
-RegAllocResult allocateRegisters(const VFunc& func, const PhysRegs& phys);
+// The moves its placements need (a parameter's off its argument register,
+// a homed float's store and reload) are inserted into func's blocks.
+RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target);

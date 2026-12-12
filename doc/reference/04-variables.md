@@ -7,8 +7,33 @@ int32 a = 5, b = 10;   // type inheritance: b is also int32
 
 **Type inheritance:** In a comma-separated declaration, all variables after the first inherit the type of the first variable.
 
-**Type is required:** `x = 10;` is a declaration without a type, reserved for future type inference,
-and is currently a compile error. It is not an assignment — assignment is written `10 -> x;`.
+**Type inference:** A variable declared without a type takes the type of its initializer. It is a
+declaration, not an assignment — assignment is written `10 -> x;` — so the name must be new.
+
+```palan
+x = 10;          // int64
+r = 1.5;         // flo64
+s = "hello";     // @[]uint8
+p = makePoint(); // Point, owned
+q = @p;          // @Point
+a = [1, 2, 3];   // [3]int64
+i = 1, int32 j = 2, k = 3;   // i is int64; k inherits int32
+```
+
+- An expression gives its own type as it is, a borrow's `@`/`@!` and `&` included: `a8 + b8` of
+  two `int8`s is `int8`.
+- A struct or array value is owned and on the heap, as a declaration without `$` is; write the
+  type for a `$` variable.
+- A literal or a constant takes the type a constant expression is computed in: `int64`, `uint64`
+  with a `u`, `flo64`. A string is the `@[]uint8` a parameter takes.
+- An array literal of numbers, of one or two dimensions, is an array of their common type (`[2][2]int64`
+  for `[[1, 2], [3, 4]]`); a dictionary literal of numbers is a `[""]T`.
+- A name after a typed one inherits that type, as in any comma-separated declaration; only names
+  before the first typed one are inferred.
+- Without a type to take — `NULL`, a struct literal `{x: 1}`, an array literal of anything but
+  numbers, a call returning nothing — the type must be written.
+- `x <<= y`, `global x = expr` and a tapple declaration `(a, b) = f()` infer too. A parameter, and
+  an `export global`, must have its type written.
 
 **Stack storage:** A struct or array variable is allocated on the heap; with `$` in front of its
 type (`$Point p;`, `$[4]int32 a;`) it is placed in the function's stack frame instead. A
@@ -59,7 +84,8 @@ printf("%ld\n", MaxLen);   // 256
 
 - Only a top-level const can size a borrowed array parameter (`@[N]T`). Its value may use the
   length of a top-level array declared before it (`[]Light lights = [...]; const LN =
-  lights->len();`) when the array's declaration fixes its size, but not other variables: such a
+  lights->len();`) when the array's declaration fixes its size, but not other variables, nor an
+  array whose type is inferred (its size is known only from its initializer): such a
   const is known only from its own statement on, so it cannot size a parameter or a top-level
   type.
 

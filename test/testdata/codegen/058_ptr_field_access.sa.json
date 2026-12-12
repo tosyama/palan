@@ -86,6 +86,7 @@
                 "expr-type": "call",
                 "func-type": "c",
                 "name": "printf",
+                "variadic": true,
                 "value-type": { "type-kind": "prim", "type-name": "int32" },
                 "args": [
                     { "expr-type": "lit-str", "label": ".Ls0", "value-type": { "type-kind": "pntr", "base-type": { "type-kind": "prim", "type-name": "uint8" } } },

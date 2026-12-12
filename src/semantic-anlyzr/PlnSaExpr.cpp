@@ -1149,7 +1149,11 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		} else {
 			sa_expr["value-type"] = registry_.toJson(registry_.prim(PrimType::Name::Uint64));
 		}
-		checkIntLiteralRange(sa_expr);
+		if (isFloatPrim(expectedType)) {
+			sa_expr["value-type"] = registry_.toJson(expectedType);
+			sa_expr["expr-type"] = "lit-flo";
+		} else
+			checkIntLiteralRange(sa_expr);
 
 	} else if (expr_type == "lit-flo") {
 		if (isFloatPrim(expectedType)) {
@@ -1295,8 +1299,10 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 			exit(1);
 		}
 		const json* named = &expr["callee"];
+		if ((*named)["expr-type"] == "pinned") named = &(*named)["sa"];
 		while ((*named)["expr-type"] == "cast") named = &(*named)["src"];
-		string funcName = (*named)["expr-type"] == "id" ? (*named)["name"].get<string>() : "function pointer";
+		string funcName = expr.contains("func-name") ? expr["func-name"].get<string>()
+			: (*named)["expr-type"] == "id" ? (*named)["name"].get<string>() : "function pointer";
 		return sa_expr_call_ptr(expr, move(callee), funcName);
 
 	} else if (expr_type == "chain-call") {
@@ -1477,7 +1483,7 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 	bool rightFirst = undefinedName(folded[1]) && !undefinedName(folded[0]);
 	for (int i : {rightFirst ? 1 : 0, rightFirst ? 0 : 1}) {
 		const json& operand = folded[i];
-		if (isAggregateLit(operand) || operand.value("expr-type", "") == "lit-int") continue; // LCOV_EXCL_BR_LINE
+		if (isAggregateLit(operand) || operand.value("expr-type", "") == "lit-int" || isUntypedIntLit(operand)) continue; // LCOV_EXCL_BR_LINE
 		// Whether a variable is NULL may be asked after it gave its value away.
 		bool tested = nullOperand && (op == "==" || op == "!=");
 		{
@@ -1489,20 +1495,21 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 	if (structOperand && !nullOperand)
 		return sa_compare_call(expr, probes);
 
-	// A hexadecimal literal is the other operand's bits, if it fits them, so
-	// that comparing with what was assigned to a variable is true.
+	// An integer literal compared with a float is that float's constant. A
+	// hexadecimal literal is also an integer operand's bits, if it fits them,
+	// so that comparing with what was assigned to a variable is true.
 	auto operand = [&](int i, const json& other) {
 		const PlnType* type = nullptr;
-		if (isUntypedHexLit(folded[i])) {
+		if (isUntypedIntLit(folded[i])) {
 			const PlnType* t = registry_.fromJson(promoteOperand(other)["value-type"]);
-			if (isFloatPrim(t) || (isIntegerPrim(t)
+			if (isFloatPrim(t) || (isUntypedHexLit(folded[i]) && isIntegerPrim(t)
 			    && intLiteralFitsBits(folded[i]["value"], intTypeBits(static_cast<const PrimType*>(t)->name), false))) // LCOV_EXCL_BR_LINE
 				type = t;
 		}
 		return sa_expression(expr[i ? "right" : "left"], type);
 	};
 	json left, right;
-	if (isUntypedHexLit(folded[0])) {
+	if (isUntypedIntLit(folded[0])) {
 		right = probes[1].is_null() ? sa_expression(expr["right"]) : move(probes[1]);
 		left  = operand(0, right);
 	} else {

@@ -86,6 +86,9 @@ enum PlnSaMessageCode {
 	E_SyscallTooManyParams,		// arg1: syscall name, arg2: parameter count
 	E_SyscallUnsupportedParamType,	// arg1: syscall name, arg2: unsupported type display name
 	E_VarTypeInferenceNotImpl,	// arg1: variable name
+	E_UntypedVarNoInit,	// arg1: variable name
+	E_VarTypeNotInferred,	// arg1: variable name
+	E_UntypedVarRedeclared,	// arg1: variable name
 	E_StmtNotImplemented,
 	E_ExprNotImplemented,
 	E_ParamNotImplemented,
@@ -159,7 +162,6 @@ enum PlnSaMessageCode {
 	E_BorrowOfTempEscapes,
 	E_UnownedCallResult,
 	E_AssignInExpr,
-	E_ChainMultiToTapple,
 	E_UnsupportedCFieldType,	// arg1: struct name, arg2: field name, arg3: unsupported type display name
 	E_PtrInnerPermissionNarrowing,	// arg1: from type display name, arg2: to type display name
 	E_ConstExprOverflow,

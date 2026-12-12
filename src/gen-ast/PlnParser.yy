@@ -234,12 +234,26 @@ struct BodyList {
 				PlnGenAstMessage::getMessage(E_ForElemNoMode, elem["name"].get<string>())));
 	}
 
-	// Only a single typed variable can be global; anything else stays
+	// A name without a type takes the type of the last typed one before it;
+	// with none, its type is inferred from its initializer.
+	static json inheritType(const PList<json>& prev, json var)
+	{
+		if (var.contains("name") && !var.contains("var-type"))
+			if (auto typed = prev.findLast([](const json& v) { return v.contains("var-type"); }))
+				var["var-type"] = (*typed)["var-type"];
+		return var;
+	}
+
+	// Only a single variable can be global; anything else stays
 	// unimplemented for SA to report.
-	static json globalDecl(const json& var, const palan::PlnParser::location_type& loc, bool exported = false)
+	static json globalDecl(const json& var, const palan::PlnParser::location_type& loc, const string& file,
+	                       bool exported = false)
 	{
 		json j;
-		if (var.contains("var-type") && !var.contains("not-impl")) {
+		if (exported && var.contains("name") && !var.contains("var-type"))
+			throw runtime_error(PlnGenAstMessage::locatedError(file, loc.begin.line, loc.begin.column,
+				PlnGenAstMessage::getMessage(E_UntypedExportGlobal, var["name"].get<string>())));
+		if (var.contains("name")) {
 			j = {{"stmt-type", "var-decl"}, {"global", true}, {"vars", json::array({var})}}; // LCOV_EXCL_BR_LINE
 			if (exported) j["export"] = true; // LCOV_EXCL_BR_LINE
 		} else
@@ -447,15 +461,18 @@ struct BodyList {
 	                     bool cExport = false)
 	{
 		// Parameter entries carry no location of their own, so a misplaced '$'
-		// is reported at the function. A name after only unimplemented entries
-		// has no type to inherit and stays an unimplemented entry for SA.
+		// is reported at the function. A parameter or return is not inferred:
+		// one without a type stays an unimplemented entry for SA.
 		auto rejectUnimplemented = [&](vector<json> vars) {
 			for (auto& v : vars) {
 				if (v.contains("var-type") && v["var-type"].value("type-kind", "") == "embed")
 					frameParamOrRet(file, loc);
-				if (v.value("inherit-type", false)) {
-					v = {{"not-impl", true}}; // LCOV_EXCL_BR_LINE
-					LOC(v, loc); // LCOV_EXCL_BR_LINE
+				if (!v.contains("var-type") && !v.contains("not-impl")) {
+					json ni = {{"not-impl", true}}; // LCOV_EXCL_BR_LINE
+					if (v.contains("init")) ni["untyped-var"] = v["name"]; // LCOV_EXCL_BR_LINE
+					if (v.contains("loc")) ni["loc"] = v["loc"]; // LCOV_EXCL_BR_LINE
+					else LOC(ni, loc); // LCOV_EXCL_BR_LINE
+					v = move(ni);
 				}
 			}
 			return vars;
@@ -560,14 +577,14 @@ struct BodyList {
 %type <bool>	strict_mark
 %type <vector<string>>	link_clause
 %type <string>	field_name import_as func_name op_func_name library_decl library_name
-%type <json>	expression value term store_loc argument
+%type <json>	expression value term callee_term store_loc argument
 %type <PList<json>>	arguments
 %type <json>	array_desc array_row dict_desc empty_braces
 %type <PList<json>>	array_rows array_items dict_items
 %type <json>	type_expr fptr_ret
 %type <PList<json>>	fptr_params fptr_param_list
 %type <json>	variadic_type variadic_param
-%type <json>	var_declaration inherit_var_decl
+%type <json>	var_declaration
 %type <PList<json>>	var_declarations global_funcs
 %type <json>	global_func
 %type <NodeRef>	func_def func_item syscall_decl
@@ -766,28 +783,25 @@ expr_stmt: check_mark expr_stmt
 		} else {
 			bool all_ok = true;
 			for (auto& v : vars) {
-				if (v.count("not-impl") || v.value("stmt-type","") == "tapple-decl"
-					|| v.value("inherit-type", false)) { all_ok = false; break; }
+				if (v.count("not-impl") || v.value("stmt-type","") == "tapple-decl") { all_ok = false; break; }
 			}
 			if (all_ok) {
 				$$ = {{"stmt-type", "var-decl"}, {"vars", move(vars)}}; // LCOV_EXCL_BR_LINE
 				LOC($$, @$); // LCOV_EXCL_BR_LINE
 			} else {
 				$$ = {{"stmt-type", "not-impl"}}; // LCOV_EXCL_BR_LINE
-				for (auto& v : vars)
-					if (v.contains("untyped-var")) { $$["untyped-var"] = v["untyped-var"]; break; }
 				LOC($$, @$); // LCOV_EXCL_BR_LINE
 			}
 		}
 	}
 	| KW_GLOBAL var_declaration
-	{ $$ = globalDecl($2, @$); }
+	{ $$ = globalDecl($2, @$, lexer.inputFile); }
 	| KW_GLOBAL var_declaration KW_FOR global_funcs
-	{ $$ = json::array({globalDecl($2, @$), globalPermit($2.value("name", ""), $4, @$)}); } // LCOV_EXCL_BR_LINE
+	{ $$ = json::array({globalDecl($2, @$, lexer.inputFile), globalPermit($2.value("name", ""), $4, @$)}); } // LCOV_EXCL_BR_LINE
 	| KW_EXPORT KW_GLOBAL var_declaration
-	{ $$ = globalDecl($3, @$, true); }
+	{ $$ = globalDecl($3, @$, lexer.inputFile, true); }
 	| KW_EXPORT KW_GLOBAL var_declaration KW_FOR global_funcs
-	{ $$ = json::array({globalDecl($3, @$, true), globalPermit($3.value("name", ""), $5, @$)}); } // LCOV_EXCL_BR_LINE
+	{ $$ = json::array({globalDecl($3, @$, lexer.inputFile, true), globalPermit($3.value("name", ""), $5, @$)}); } // LCOV_EXCL_BR_LINE
 	| KW_GLOBAL ID
 	{ $$ = globalPermit($2, PList<json>(), @$); }
 	| KW_GLOBAL ID KW_FOR global_funcs
@@ -1064,17 +1078,10 @@ standalone_block: block_obj
 
 var_declarations: var_declaration
 	{ $$ = PList<json>().push($1); }
-	| var_declarations ',' var_declaration   %dprec 1
-	{ $$ = $1.push($3); }
-	| var_declarations ',' inherit_var_decl  %dprec 2
-	{
-		json next = $3;
-		if (auto typed = $1.findLast([](const json& v) { return v.contains("var-type"); })) {
-			next["var-type"] = (*typed)["var-type"];
-			next.erase("inherit-type");
-		}
-		$$ = $1.push(move(next));
-	}
+	| var_declarations ',' var_declaration
+	{ $$ = $1.push(inheritType($1, $3)); }
+	| var_declarations ',' ID
+	{ $$ = $1.push(inheritType($1, {{"name", $3}})); } // LCOV_EXCL_BR_LINE
 	;
 
 global_funcs: global_func
@@ -1087,14 +1094,6 @@ global_func: func_name
 	{ $$ = {{"name", $1}, {"writable", false}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| func_name '!'
 	{ $$ = {{"name", $1}, {"writable", true}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
-	;
-
-inherit_var_decl: ID
-	{ $$ = {{"name", $1}, {"inherit-type", true}}; } // LCOV_EXCL_BR_LINE
-	| ID '=' value
-	{ $$ = {{"name", $1}, {"inherit-type", true}, {"init", $3}}; } // LCOV_EXCL_BR_LINE
-	| ID OPE_TAKE value
-	{ $$ = {{"name", $1}, {"inherit-type", true}, {"init", $3}, {"ownership-transfer", true}}; } // LCOV_EXCL_BR_LINE
 	;
 
 var_declaration: type_expr ID
@@ -1124,8 +1123,10 @@ var_declaration: type_expr ID
 			LOC($$, @$); // LCOV_EXCL_BR_LINE
 		}
 	}
-	| ID '=' expression
-	{ $$ = {{"not-impl", true}, {"untyped-var", $1}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	| ID '=' value
+	{ $$ = {{"name", $1}, {"init", move($3)}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	| ID OPE_TAKE value
+	{ $$ = {{"name", $1}, {"init", move($3)}, {"ownership-transfer", true}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| tapple_decl '=' expression
 	{
 		requireCallValue(lexer.inputFile, $3, @3);
@@ -1140,6 +1141,8 @@ tapple_decl: '(' tapple_decl_inner ')'
 
 tapple_decl_inner: type_expr ID
 	{ $$ = PList<json>().push({{"var-name", $2}, {"var-type", $1}}); } // LCOV_EXCL_BR_LINE
+	| ID
+	{ $$ = PList<json>().push({{"var-name", $1}}); } // LCOV_EXCL_BR_LINE
 	| KW_VOID
 	{ }
 	| tapple_decl_inner ',' type_expr ID
@@ -1151,7 +1154,7 @@ tapple_decl_inner: type_expr ID
 	  if (auto typed = $1.findLast([](const json& v) { return v.contains("var-type"); }))
 	      $$ = $1.push({{"var-name", $3}, {"var-type", (*typed)["var-type"]}}); // LCOV_EXCL_BR_LINE
 	  else
-	      $$ = $1;
+	      $$ = $1.push({{"var-name", $3}}); // LCOV_EXCL_BR_LINE
 	}
 	;
 
@@ -1416,12 +1419,18 @@ term: INT
 	}
 	| ID
 	{ $$ = {{"expr-type", "id"}, {"name", move($1)}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
-	| '(' expression ')'
-	{ $$ = $2; }
-	| '(' expression ')' '(' arguments ')'
-	{ $$ = {{"expr-type", "call-ptr"}, {"callee", move($2)}, {"args", $5.toVector()}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	| callee_term
+	{ $$ = move($1); }
 	| term '.' field_name
 	{ $$ = {{"expr-type", "field-access"}, {"object", move($1)}, {"field", move($3)}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	;
+
+// A term a following '(..)' calls through as a function pointer. A bare name
+// and a field are left out: 'f(x)' and 's.f(x)' are calls by name.
+callee_term: '(' expression ')'
+	{ $$ = $2; }
+	| callee_term '(' arguments ')'
+	{ $$ = {{"expr-type", "call-ptr"}, {"callee", move($1)}, {"args", $3.toVector()}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| term '[' expression ']'
 	{
 		$$ = {{"expr-type", "arr-index"}, {"array", move($1)}, {"index", move($3)}}; // LCOV_EXCL_BR_LINE
@@ -1552,23 +1561,25 @@ store_loc
 	{ $$ = {{"kind", "expr"}, {"expr", move($2)}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	// Not term's call rules: a term-rooted member call would let every `-> x[i]`
 	// also parse as the object of a pending `.f()` and split the GLR parse
-	// exponentially along an assignment chain.
-	| ID '(' arguments ')'
+	// exponentially along an assignment chain. One rule for every call keeps a
+	// name or a field from parsing both as itself and as a callee.
+	| store_loc '(' arguments ')'
 	{
-		if (typeNames.count($1))
-			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @1.begin.line, @1.begin.column,
-				PlnGenAstMessage::getMessage(E_ConversionAsStoreLoc, $1)));
-		$$ = {{"kind", "call"},
-		      {"call", {{"expr-type", "call"}, {"name", move($1)}, {"args", $3.toVector()}}}}; // LCOV_EXCL_BR_LINE
-		LOC($$["call"], @$); // LCOV_EXCL_BR_LINE
-		LOC($$, @$); // LCOV_EXCL_BR_LINE
-	}
-	| store_loc '.' ID '(' arguments ')'
-	{
-		$$ = {{"kind", "call"},
-		      {"call", {{"expr-type", "member-call"}, {"object", storeLocToExpr($1)},
-		                {"method", move($3)}, {"args", $5.toVector()}}}}; // LCOV_EXCL_BR_LINE
-		LOC($$["call"], @$); // LCOV_EXCL_BR_LINE
+		string kind = $1.value("kind", "");
+		json call;
+		if (kind == "var") {
+			if (typeNames.count($1["name"].get<string>()))
+				throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @1.begin.line, @1.begin.column,
+					PlnGenAstMessage::getMessage(E_ConversionAsStoreLoc, $1["name"].get<string>())));
+			call = {{"expr-type", "call"}, {"name", move($1["name"])}, {"args", $3.toVector()}}; // LCOV_EXCL_BR_LINE
+		} else if (kind == "field") {
+			call = {{"expr-type", "member-call"}, {"object", storeLocToExpr($1["base"])},
+			        {"method", move($1["field"])}, {"args", $3.toVector()}}; // LCOV_EXCL_BR_LINE
+		} else {
+			call = {{"expr-type", "call-ptr"}, {"callee", storeLocToExpr($1)}, {"args", $3.toVector()}}; // LCOV_EXCL_BR_LINE
+		}
+		LOC(call, @$); // LCOV_EXCL_BR_LINE
+		$$ = {{"kind", "call"}, {"call", move(call)}}; // LCOV_EXCL_BR_LINE
 		LOC($$, @$); // LCOV_EXCL_BR_LINE
 	}
 	;

@@ -398,7 +398,7 @@ TEST(build_mgr, chain_lit_mtrace)
 		if (!fromSharedLib && line.find(" - ") != string::npos) frees++;
 		pos = (eol == string::npos) ? string::npos : eol + 1;
 	}
-	EXPECT_EQ(allocs, 4) << "expected 4 allocs, got " << allocs;
+	EXPECT_EQ(allocs, 1) << "expected 1 allocs, got " << allocs;
 	EXPECT_EQ(allocs, frees)
 		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
 }

@@ -1,0 +1,3 @@
+cinclude <stdio.h>;
+puts("a");
+printf("%d\n", 1);

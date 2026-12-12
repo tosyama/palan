@@ -642,11 +642,13 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	size_t chainRetCount(const json& value) const;
 	json chainTarget(const json& call, size_t& at);
 	json chainInto(json call, size_t at, const vector<json>& values);
+	json chainedFuncPtrCall(const json& call);
+	void pinFuncPtrCallee(json& call);
 	json chainValueAhead(const json& value, const json* paramVT, json& body);
 	json normalizeChainCall(const json& expr);
 	json chainAheadCall(const json& chain, json& body);
 	json sa_expr_chain_call(const json& expr);
-	json tappleCallExpr(const json& stmt);
+	json tappleCallExpr(const json& stmt, json& ahead);
 	// Analyze a call's argument list against the callee's parameter list.
 	json saCallArgs(const json& locNode, const json& args, const json& funcParams,
 	                bool isCFunc, const string& funcName, const json* writtenParams,
@@ -739,6 +741,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_expression_stmt(const json& stmt);
 	json discardedValueStmt(const json& stmt, json body);
 	json sa_var_decl(const json& stmt);           // returns array of statements
+	void inferVarType(const json& stmt, json& var);
+	json numberLitType(const json& items, const json& stmt, const string& name);
 	// sa_var_decl for var-types already resolved (absent storage = heap).
 	json sa_resolved_var_decl(const json& stmt, vector<VarStorage> storage = {});
 	// all vars share one var-type; returns array of statements

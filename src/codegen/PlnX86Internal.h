@@ -11,38 +11,10 @@
 #include <boost/assert.hpp>
 #include "PlnVProg.h"
 #include "PlnRegAlloc.h"
+#include "PlnX86Target.h"
+#include "PlnX86CodeGen.h"
 
 using namespace std;
-
-inline const vector<string> sysvSyscallArgs = { "%rdi", "%rsi", "%rdx", "%r10", "%r8", "%r9" };
-
-// The registers each instruction overwrites, as the emitters here write it.
-inline vector<string> x86Clobbers(const VInstr& instr)
-{
-    static const vector<string> callerSaved = {
-        "%rax", "%rcx", "%rdx", "%rsi", "%rdi", "%r8", "%r9", "%r10", "%r11",
-        "%xmm0", "%xmm1", "%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7",
-        "%xmm8", "%xmm9", "%xmm10", "%xmm11", "%xmm12", "%xmm13", "%xmm14", "%xmm15" };
-    if (holds_alternative<CallC>(instr) || holds_alternative<CallPln>(instr)) return callerSaved;
-    // A return moves its values into the return registers one by one.
-    if (holds_alternative<RetPln>(instr))
-        return { "%rax", "%rcx", "%rdx", "%rsi", "%rdi", "%r8", "%r9",
-                 "%xmm0", "%xmm1", "%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7" };
-    // The kernel keeps all but %rax, %rcx and %r11; the arguments are moved into theirs first.
-    if (auto* s = get_if<CallSys>(&instr)) {
-        vector<string> regs = { "%rax", "%rcx", "%r11" };
-        regs.insert(regs.end(), sysvSyscallArgs.begin(), sysvSyscallArgs.begin() + s->args.size());
-        return regs;
-    }
-    if (holds_alternative<Div>(instr) || holds_alternative<Mod>(instr)) return { "%rax", "%rdx" };
-    if (holds_alternative<PackF32x2>(instr)) return { "%xmm8", "%xmm9" };
-    if (holds_alternative<Label>(instr) || holds_alternative<BlockEnter>(instr)
-            || holds_alternative<BlockLeave>(instr) || holds_alternative<Jmp>(instr)
-            || holds_alternative<DeclVar>(instr))
-        return {};
-    // Most emitters go through %rax for a stack operand or a conversion.
-    return { "%rax" };
-}
 
 inline const char* movInstrForType(VRegType type) {
     switch (type) {
@@ -54,13 +26,14 @@ inline const char* movInstrForType(VRegType type) {
         case VRegType::Uint32:  return "movl";
         case VRegType::Float32: return "movss";
         case VRegType::Float64: return "movsd";
-        case VRegType::Float80: return "movdqu";
+        case VRegType::Float80:
+        case VRegType::Vec128:  return "movdqu";
         default:                return "movq";
     }
 }
 
 // A value moved through an XMM register: an SSE float, or a flo80's 16 bytes.
-inline bool movedViaXmm(VRegType t) { return isFloat(t) || isX87(t); }
+inline bool movedViaXmm(VRegType t) { return inXmm(t) || isX87(t); }
 
 inline const char* widthSuffix(int width) {
     switch (width) {
@@ -85,6 +58,14 @@ inline string intMnemonic(const char* base, VRegType type) {
 
 // The x87 forms pop %st (the right operand) into %st(1) (the left); AT&T's
 // fsubrp/fdivrp are what Intel calls fsubp/fdivp, so they compute left op right.
+// Whether a two-operand instruction's operands can swap.
+inline bool isCommutative(const string& op)
+{
+    for (const char* c : {"add", "imul", "mul", "and", "or", "xor"})
+        if (op.rfind(c, 0) == 0) return true;
+    return false;
+}
+
 inline string addInstrForType(VRegType type) {
     if (type == VRegType::Float80) return "faddp";
     if (type == VRegType::Float32) return "addss";
@@ -199,12 +180,22 @@ inline string sizedRegName(const string& base, VRegType type)
     return base;  // fallback
 } // LCOV_EXCL_BR_LINE
 
+inline string sizedRegName(PhysReg reg, VRegType type) { return sizedRegName(x86RegName(reg), type); }
+
 // Return the AT&T source operand string for a PhysLoc:
 //   stack  → "-8(%rbp)"  (memory reference)
 //   reg    → "%rsi"      (sized register name)
-inline string srcOperand(const PhysLoc& loc)
+inline string srcOperand(const PhysLoc& loc, const X86Frame& frame)
 {
+    if (loc.isImm) return "$" + std::to_string(loc.imm);
+    if (!loc.memLabel.empty()) return loc.memLabel + "(%rip)";
+    if (loc.isLoadedFrom()) {
+        string addr = (loc.memOffset ? std::to_string(loc.memOffset) : "") + "(" + x86RegName(loc.memBase);
+        if (loc.memIndex != NoReg)
+            addr += ", " + x86RegName(loc.memIndex) + ", " + std::to_string(loc.memScale);
+        return addr + ")";
+    }
     if (loc.isStack())
-        return std::to_string(loc.stackOffset) + "(%rbp)";
-    return sizedRegName(loc.base, loc.type);
+        return frame.slot(loc.stackOffset);
+    return sizedRegName(x86RegName(loc.reg), loc.type);
 }

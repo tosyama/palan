@@ -10,27 +10,14 @@
 
 using namespace std;
 
-// x86-64 System V ABI physical register lists
-const PhysRegs PlnX86CodeGen::x86PhysRegs = {
-    { "%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9" },
-    { "%xmm0", "%xmm1", "%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7" },
-    { "%rbx", "%r12", "%r13", "%r14", "%r15" },
-    sysvSyscallArgs,
-    { "%r10", "%r11" },
-    { "%xmm10", "%xmm11", "%xmm12", "%xmm13", "%xmm14", "%xmm15" },
-    x86Clobbers,
-    // Not %rax (most emitters' scratch) nor %rdx (a C call's second return
-    // register, copied out after the first).
-    { "%rsi", "%rdi", "%r8", "%r9", "%rcx" }
-};
-
 // Whether some function negates a float of `type`, which takes a sign mask (emitInstrNeg).
 static bool negatesFloat(const VProg& prog, VRegType type)
 {
     for (auto& f : prog.funcs)
-        for (auto& instr : f.instrs)
-            if (auto* n = std::get_if<Neg>(&instr); n && n->type == type)
-                return true;
+        for (auto& b : f.blocks)
+            for (auto& instr : b.instrs)
+                if (auto* n = std::get_if<Neg>(&instr); n && n->type == type)
+                    return true;
     return false;
 }
 
@@ -85,85 +72,121 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
             emitGlobal(func.name);
         emitLabel(func.name);
 
-        emitFuncPrologue(func, ra, rm);
+        emitFuncPrologue(func, ra);
 
-        for (size_t ii = 0; ii < func.instrs.size(); ++ii) {
-            auto& instr = func.instrs[ii];
-            if      (auto* i  = std::get_if<LeaLabel> (&instr)) emitInstrLeaLabel(*i, rm);
-            else if (auto* i  = std::get_if<LoadGotAddr>(&instr)) emitInstrLoadGotAddr(*i, rm);
-            else if (auto* i  = std::get_if<MovImm>   (&instr)) emitInstrMovImm(*i, rm);
-            else if (auto* i  = std::get_if<InitVar>  (&instr)) emitInstrInitVar(*i, rm);
-            else if (auto* i  = std::get_if<InitVarF> (&instr)) emitInstrInitVarF(*i, rm);
-            else if (auto* a  = std::get_if<Add>      (&instr)) emitBinArith(addInstrForType(a->type), a->dst, a->lhs, a->rhs, a->type, rm);
-            else if (auto* s  = std::get_if<Sub>      (&instr)) emitBinArith(subInstrForType(s->type), s->dst, s->lhs, s->rhs, s->type, rm);
-            else if (auto* m  = std::get_if<Mul>      (&instr)) emitInstrMul(*m, rm);
-            else if (auto* i  = std::get_if<Div>      (&instr)) emitInstrDiv(*i, rm);
-            else if (auto* i  = std::get_if<Mod>      (&instr)) emitInstrMod(*i, rm);
-            else if (auto* i  = std::get_if<Neg>      (&instr)) emitInstrNeg(*i, rm);
-            else if (auto* a  = std::get_if<BitAnd>   (&instr)) emitBinArith(andInstrForType(a->type), a->dst, a->lhs, a->rhs, a->type, rm);
-            else if (auto* o  = std::get_if<BitOr>    (&instr)) emitBinArith(orInstrForType(o->type),  o->dst, o->lhs, o->rhs, o->type, rm);
-            else if (auto* x  = std::get_if<BitXor>   (&instr)) emitBinArith(xorInstrForType(x->type), x->dst, x->lhs, x->rhs, x->type, rm);
-            else if (auto* i  = std::get_if<BitNot>   (&instr)) emitInstrBitNot(*i, rm);
-            else if (auto* i  = std::get_if<Shift>    (&instr)) emitInstrShift(*i, rm);
-            else if (auto* i  = std::get_if<ShiftImm> (&instr)) emitInstrShiftImm(*i, rm);
-            else if (auto* i  = std::get_if<PackF32x2>(&instr)) emitInstrPackF32x2(*i, rm);
-            else if (auto* i  = std::get_if<Cmp>      (&instr)) emitInstrCmp(*i, rm);
-            else if (auto* i  = std::get_if<Convert>  (&instr)) emitInstrConvert(*i, rm);
-            else if (auto* i  = std::get_if<CallC>    (&instr)) emitInstrCallC(*i, rm);
-            else if (auto* i  = std::get_if<CallPln>  (&instr)) emitInstrCallPln(*i, rm);
-            else if (auto* i  = std::get_if<CallSys>  (&instr)) emitInstrCallSys(*i, rm);
-            else if (auto* i  = std::get_if<RetPln>   (&instr)) emitInstrRetPln(*i, rm, ra.usedCalleeSaved);
-            else if (auto* l  = std::get_if<Label>    (&instr)) out << l->name << ":\n";
-            else if (auto* j  = std::get_if<Jmp>      (&instr)) out << "\tjmp " << j->label << "\n";
-            else if (auto* i  = std::get_if<CondJmp>  (&instr)) emitInstrCondJmp(*i, rm);
-            else if (auto* i  = std::get_if<Mov>      (&instr)) emitInstrMov(*i, rm);
-            else if (auto* i  = std::get_if<Copy>     (&instr)) emitInstrMov(Mov{i->dst, i->src, i->type}, rm);
-            else if (auto* i  = std::get_if<DerefLoadIdx> (&instr)) emitInstrDerefLoadIdx(*i, rm);
-            else if (auto* i  = std::get_if<DerefStoreIdx>(&instr)) emitInstrDerefStoreIdx(*i, rm);
-            else if (auto* c  = std::get_if<CalcAddrIdx>  (&instr)) emitInstrCalcAddrIdx(*c, rm);
-            else if (auto* i  = std::get_if<DerefLoad>    (&instr)) emitInstrDerefLoad(*i,  rm);
-            else if (auto* i  = std::get_if<DerefStore>   (&instr)) emitInstrDerefStore(*i, rm);
-            else if (auto* i  = std::get_if<CalcAddr>     (&instr)) emitInstrCalcAddr(*i, rm);
-            else if (auto* i  = std::get_if<LeaLocal>     (&instr)) emitInstrLeaLocal(*i, rm);
-            else if (auto* i  = std::get_if<FrameAddr>    (&instr)) emitInstrFrameAddr(*i, rm, ra.frameBlockOffsets);
-            // DeclVar, BlockEnter and BlockLeave are no-ops
-            emitHomeMoves(ra.storesAfter, ii, rm, true);
-            emitHomeMoves(ra.reloadsAfter, ii, rm, false);
+        for (auto& block : func.blocks) {
+            if (!block.label.empty()) out << block.label << ":\n";
+            for (auto& instr : block.instrs) {
+                if      (auto* i  = std::get_if<LeaLabel> (&instr)) emitInstrLeaLabel(*i, rm);
+                else if (auto* i  = std::get_if<LoadGotAddr>(&instr)) emitInstrLoadGotAddr(*i, rm);
+                else if (auto* i  = std::get_if<MovImm>   (&instr)) emitInstrMovImm(*i, rm);
+                else if (auto* i  = std::get_if<InitVar>  (&instr)) emitInstrInitVar(*i, rm);
+                else if (auto* i  = std::get_if<InitVarF> (&instr)) emitInstrInitVarF(*i, rm);
+                else if (auto* a  = std::get_if<Add>      (&instr)) emitBinArith(addInstrForType(a->type), a->dst, a->lhs, a->rhs, a->type, rm);
+                else if (auto* s  = std::get_if<Sub>      (&instr)) emitBinArith(subInstrForType(s->type), s->dst, s->lhs, s->rhs, s->type, rm);
+                else if (auto* m  = std::get_if<Mul>      (&instr)) emitInstrMul(*m, rm);
+                else if (auto* i  = std::get_if<Div>      (&instr)) emitInstrDiv(*i, rm);
+                else if (auto* i  = std::get_if<Mod>      (&instr)) emitInstrMod(*i, rm);
+                else if (auto* i  = std::get_if<Neg>      (&instr)) emitInstrNeg(*i, rm);
+                else if (auto* a  = std::get_if<BitAnd>   (&instr)) emitBinArith(andInstrForType(a->type), a->dst, a->lhs, a->rhs, a->type, rm);
+                else if (auto* o  = std::get_if<BitOr>    (&instr)) emitBinArith(orInstrForType(o->type),  o->dst, o->lhs, o->rhs, o->type, rm);
+                else if (auto* x  = std::get_if<BitXor>   (&instr)) emitBinArith(xorInstrForType(x->type), x->dst, x->lhs, x->rhs, x->type, rm);
+                else if (auto* i  = std::get_if<BitNot>   (&instr)) emitInstrBitNot(*i, rm);
+                else if (auto* i  = std::get_if<Shift>    (&instr)) emitInstrShift(*i, rm);
+                else if (auto* i  = std::get_if<ShiftImm> (&instr)) emitInstrShiftImm(*i, rm);
+                else if (auto* i  = std::get_if<PackF32x2>(&instr)) emitInstrPackF32x2(*i, rm);
+                else if (auto* i  = std::get_if<Abs>      (&instr)) emitInstrAbs(*i, rm);
+                else if (auto* i  = std::get_if<Sqrt>     (&instr)) emitInstrSqrt(*i, rm);
+                else if (auto* i  = std::get_if<Cmp>      (&instr)) emitInstrCmp(*i, rm);
+                else if (auto* i  = std::get_if<Convert>  (&instr)) emitInstrConvert(*i, rm);
+                else if (auto* i  = std::get_if<CallC>    (&instr)) emitInstrCallC(*i, rm);
+                else if (auto* i  = std::get_if<CallPln>  (&instr)) emitInstrCallPln(*i, rm);
+                else if (auto* i  = std::get_if<CallSys>  (&instr)) emitInstrCallSys(*i, rm);
+                else if (auto* i  = std::get_if<RetPln>   (&instr)) emitInstrRetPln(*i, rm, ra);
+                else if (auto* j  = std::get_if<Jmp>      (&instr)) out << "\tjmp " << j->label << "\n";
+                else if (auto* i  = std::get_if<CondJmp>  (&instr)) emitInstrCondJmp(*i, rm);
+                else if (auto* i  = std::get_if<CmpJmp>   (&instr)) emitInstrCmpJmp(*i, rm);
+                else if (auto* i  = std::get_if<Mov>      (&instr)) emitInstrMov(*i, rm);
+                else if (auto* i  = std::get_if<Copy>     (&instr)) emitInstrMov(Mov{i->dst, i->src, i->type}, rm);
+                else if (auto* i  = std::get_if<DerefLoadIdx> (&instr)) emitInstrDerefLoadIdx(*i, rm);
+                else if (auto* i  = std::get_if<DerefStoreIdx>(&instr)) emitInstrDerefStoreIdx(*i, rm);
+                else if (auto* c  = std::get_if<CalcAddrIdx>  (&instr)) emitInstrCalcAddrIdx(*c, rm);
+                else if (auto* i  = std::get_if<DerefLoad>    (&instr)) emitInstrDerefLoad(*i,  rm);
+                else if (auto* i  = std::get_if<DerefStore>   (&instr)) emitInstrDerefStore(*i, rm);
+                else if (auto* i  = std::get_if<CalcAddr>     (&instr)) emitInstrCalcAddr(*i, rm);
+                else if (auto* i  = std::get_if<LeaLocal>     (&instr)) emitInstrLeaLocal(*i, rm);
+                else if (auto* i  = std::get_if<FrameAddr>    (&instr)) emitInstrFrameAddr(*i, rm);
+                else if (auto* i  = std::get_if<SaveHome>     (&instr)) emitHomeMove(i->v, rm, true);
+                else if (auto* i  = std::get_if<LoadHome>     (&instr)) emitHomeMove(i->v, rm, false);
+                else if (auto* i  = std::get_if<ParamIn>      (&instr)) emitInstrParamIn(*i, rm);
+                // DeclVar, BlockEnter and BlockLeave are no-ops
+            }
         }
+        out << cold.str();
+        cold.str("");
     }
 
+    // andps/andpd read a 16-byte aligned operand.
+    if (absMask[0] || absMask[1]) {
+        emitSection(".rodata");
+        out << "\t.p2align 4\n";
+        if (absMask[0]) out << ".LCabs32:\n\t.long 0x7fffffff, 0, 0, 0\n";
+        if (absMask[1]) out << ".LCabs64:\n\t.quad 0x7fffffffffffffff, 0\n";
+    }
     emitNoteGnuStack();
 }
 
-void PlnX86CodeGen::emitHomeMoves(const map<int, vector<VReg>>& moves, int idx, const RegMap& rm, bool store)
+void PlnX86CodeGen::emitHomeMove(VReg v, const RegMap& rm, bool store)
 {
-    auto it = moves.find(idx);
-    if (it == moves.end()) return;
-    for (VReg vr : it->second) {
-        const PhysLoc& loc = rm.at(vr);
-        string home = to_string(loc.homeOffset) + "(%rbp)";
-        out << "\t" << movInstrForType(loc.type) << " "
-            << (store ? loc.base : home) << ", " << (store ? home : loc.base) << "\n";
-    }
+    const PhysLoc& loc = rm.at(v);
+    string home = frame.slot(loc.homeOffset);
+    out << "\t" << movInstrForType(loc.type) << " "
+        << (store ? x86RegName(loc.reg) : home) << ", " << (store ? home : x86RegName(loc.reg)) << "\n";
 }
 
-void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra, const RegMap& rm)
+void PlnX86CodeGen::emitInstrParamIn(const ParamIn& i, const RegMap& rm)
 {
-    // Always save %rbp for leave/ret
-    out << "\tpushq %rbp\n";
-    out << "\tmovq %rsp, %rbp\n";
-    if (ra.frameSize > 0)
-        out << "\tsubq $" << ra.frameSize << ", %rsp\n";
+    const PhysLoc& loc = rm.at(i.dst);
+    string src = sizedRegName(i.src, i.type);
+    string dst = srcOperand(i.toHome ? PhysLoc{NoReg, i.type, loc.homeOffset} : PhysLoc{loc.reg, i.type, loc.stackOffset});
+    if (src != dst)
+        out << "\t" << movInstrForType(i.type) << " " << src << ", " << dst << "\n";
+}
+
+string PlnX86CodeGen::srcOperand(const PhysLoc& loc) const { return ::srcOperand(loc, frame); }
+
+// A function that calls nothing keeps %rsp where it is, and its frame in the
+// 128-byte red zone below it when it fits. The x87 conversions use the red
+// zone themselves.
+static bool needsFramePointer(const VFunc& func)
+{
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            if (holds_alternative<CallC>(instr) || holds_alternative<CallPln>(instr)) return true;
+            if (auto* c = get_if<Convert>(&instr); c && (isX87(c->from) || isX87(c->to))) return true;
+        }
+    return false;
+}
+
+void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra)
+{
+    frame = {needsFramePointer(func), 0};
+    blockOffsets = ra.frameBlockOffsets;
+    if (frame.hasFramePointer) {
+        out << "\tpushq %rbp\n";
+        out << "\tmovq %rsp, %rbp\n";
+        if (ra.frameSize > 0)
+            out << "\tsubq $" << ra.frameSize << ", %rsp\n";
+    } else if (ra.frameSize + 8 <= 128) {
+        frame.redZone = ra.frameSize + 8;
+    } else {
+        // The frame starts 8 below %rsp, where a frame pointer would be pushed.
+        frame.reserved = ra.frameSize + 8;
+        out << "\tsubq $" << frame.reserved << ", %rsp\n";
+    }
     // Save callee-saved registers into reserved frame slots (top of frame)
     for (int i = 0; i < (int)ra.usedCalleeSaved.size(); i++)
-        out << "\tmovq " << ra.usedCalleeSaved[i] << ", " << -(i + 1) * 8 << "(%rbp)\n";
-    // Copy parameters remapped from argument registers to their allocated locations
-    for (auto& pc : ra.paramCopies) {
-        string src = sizedRegName(pc.srcArgReg, pc.type);
-        string dst = srcOperand(pc.dst);
-        if (src != dst)
-            out << "\t" << movInstrForType(pc.type) << " " << src << ", " << dst << "\n";
-    }
+        out << "\tmovq " << x86RegName(ra.usedCalleeSaved[i]) << ", " << frame.slot(-(i + 1) * 8) << "\n";
 }
 
 void PlnX86CodeGen::emitInstrLeaLabel(const LeaLabel& i, const RegMap& rm)
@@ -171,7 +194,7 @@ void PlnX86CodeGen::emitInstrLeaLabel(const LeaLabel& i, const RegMap& rm)
     if (!rm.count(i.dst)) return;  // dead: result never used
     const PhysLoc& loc = rm.at(i.dst);
     if (!loc.isStack()) {
-        emitLeaLabel(sizedRegName(loc.base, loc.type), i.label);
+        emitLeaLabel(sizedRegName(loc.reg, loc.type), i.label);
     } else {
         // Spilled dst: load address into scratch %rax then store to stack.
         out << "\tleaq " << i.label << "(%rip), %rax\n";
@@ -185,7 +208,7 @@ void PlnX86CodeGen::emitInstrLoadGotAddr(const LoadGotAddr& i, const RegMap& rm)
     const PhysLoc& loc = rm.at(i.dst);
     string src = i.label + "@GOTPCREL(%rip)";
     if (!loc.isStack()) {
-        out << "\tmovq " << src << ", " << sizedRegName(loc.base, VRegType::Ptr64) << "\n";
+        out << "\tmovq " << src << ", " << sizedRegName(loc.reg, VRegType::Ptr64) << "\n";
     } else {
         out << "\tmovq " << src << ", %rax\n";
         out << "\tmovq %rax, " << srcOperand(loc) << "\n";
@@ -194,28 +217,32 @@ void PlnX86CodeGen::emitInstrLoadGotAddr(const LoadGotAddr& i, const RegMap& rm)
 
 void PlnX86CodeGen::emitInstrMovImm(const MovImm& i, const RegMap& rm)
 {
+    if (!rm.count(i.dst)) return;  // dead: result never used
     const PhysLoc& loc = rm.at(i.dst);
-    string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.base, i.type);
+    if (loc.inPlace()) return;  // its readers take the immediate
+    string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.reg, i.type);
     emitMovImm(dst, loc.isStack(), i.type, i.value);
 }
 
 void PlnX86CodeGen::emitInstrInitVar(const InitVar& i, const RegMap& rm)
 {
+    if (!rm.count(i.dst)) return;  // dead: never read
     const PhysLoc& loc = rm.at(i.dst);
-    string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.base, i.type);
+    if (loc.inPlace()) return;  // its readers take the immediate
+    string dst = loc.isStack() ? srcOperand(loc) : sizedRegName(loc.reg, i.type);
     emitMovImm(dst, loc.isStack(), i.type, i.imm);
 }
 
 void PlnX86CodeGen::emitInstrInitVarF(const InitVarF& i, const RegMap& rm)
 {
     const PhysLoc& loc = rm.at(i.dst);
+    if (loc.inPlace()) return;  // its readers read the label
     const char* mov = movInstrForType(i.type);
     if (loc.isStack()) {
-        // Load float constant into %xmm0 scratch, then store to stack slot.
-        out << "\t" << mov << " " << i.label << "(%rip), %xmm0\n";
-        out << "\t" << mov << " %xmm0, " << loc.stackOffset << "(%rbp)\n";
+        out << "\t" << mov << " " << i.label << "(%rip), %xmm8\n";
+        out << "\t" << mov << " %xmm8, " << frame.slot(loc.stackOffset) << "\n";
     } else {
-        out << "\t" << mov << " " << i.label << "(%rip), " << loc.base << "\n";
+        out << "\t" << mov << " " << i.label << "(%rip), " << x86RegName(loc.reg) << "\n";
     }
 }
 
@@ -244,9 +271,9 @@ void PlnX86CodeGen::emitInstrMov(const Mov& mv, const RegMap& rm)
     string d = srcOperand(dst_loc);
     if (s == d) return;  // same location: no-op
     if (!dst_loc.isStack()) {
-        string dst_reg = sizedRegName(dst_loc.base, mv.type);
+        string dst_reg = sizedRegName(dst_loc.reg, mv.type);
         out << "\t" << movInstrForType(mv.type) << " " << s << ", " << dst_reg << "\n";
-    } else if (!src_loc.isStack()) {
+    } else if (!src_loc.isStack() || src_loc.isImm) {
         out << "\t" << movInstrForType(mv.type) << " " << s << ", " << d << "\n";
     } else {
         // Both on stack: route through scratch register.

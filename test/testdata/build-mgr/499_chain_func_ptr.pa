@@ -1,0 +1,31 @@
+cinclude <stdio.h>;
+type V { int32 x; };
+func inc(int32 x) -> int32 { return x + 1; }
+func dbl(int32 x) -> int32 { return x * 2; }
+func add(int32 a, int32 b) -> int32 { return a + b; }
+func vx(@V v) -> int32 { return v.x; }
+func divmod(int32 a, int32 b) -> int32 q, int32 r { a / b -> q; a % b -> r; }
+func pick(bool b) -> @func(int32) -> int32 { if b { return inc; } return dbl; }
+type C { int32 i; };
+func bump(@!C c) -> @func(int32) -> int32 { c.i + 1 -> c.i; return dbl; }
+func next(@!C c) -> int32 { c.i + 1 -> c.i; return 10; }
+type S { @func(int32) -> int32 f; [2]@func(int32) -> int32 fs; };
+[2]@func(int32) -> int32 tbl = [inc, dbl];
+@func(int32, int32) -> int32 ap = add;
+@func(@V) -> int32 vp = vx;
+S s = [inc, [dbl, inc]];
+V v = [7];
+C c = [0];
+int32 r1 = 3 -> tbl[1]();
+int32 r2 = 3 -> pick(true)();
+int32 r3 = 3 -> (ap)(4);
+int32 r4 = 3 -> s.f();
+int32 r5 = 3 -> s.fs[0]();
+int32 r6 = divmod(7, 2) -> ap();
+int32 r7 = v -> vp();
+printf("%d %d %d %d %d %d %d\n", r1, r2, r3, r4, r5, r6, r7);
+int32 r8 = next(@!c) -> tbl[c.i]();
+printf("%d %d\n", r8, c.i);
+int32 r9 = c.i -> bump(@!c)();
+printf("%d %d\n", r9, c.i);
+printf("%d\n", 4 -> tbl[0]() -> tbl[1]());

@@ -215,11 +215,15 @@ divmod(17, 5) -> add3(100);                    // add3(q, r, 100)
   and `divmod(7, 2) -> acc.add3(9)` is `add3(@!acc, q, r, 9)`. `v` is evaluated before `x`, so in
   `next(@!i) -> a[i].f()` `a[i]` uses the `i` `next` changed, and in `n -> a[bump(@!n)].f()` the
   `n` passed is the one before `bump`.
+- A call through a function pointer takes chained values as a call by name does: `3 -> tbl[1]()`,
+  `3 -> pick(true)()`, `3 -> s.f()` for a function pointer field `f`, `3 -> (e)(4)`. `v` is
+  evaluated before the function pointer, so in `next(@!i) -> tbl[i]()` `tbl[i]` uses the `i`
+  `next` changed.
 - `v ->> f()` gives `v` away to `f`, as `f(v>>)` does (see
   [Giving Values Away](11-ownership.md#giving-values-away--and-taking-them-over-)).
-- Not supported in this version: receiving with `(a, b) = ...` the return
-  values of a chain whose value is evaluated first: a call given several chained values, or a
-  method-form call where the value or `x` has a call (`(a, b) = g() -> acc.two()`).
+- A chain's return values are received with `(a, b) = ...` or `-> (a, b)` as a call's are:
+  `(a, b) = g() -> acc.two();`. A temporary the chain makes is released at the end of the
+  statement, so a received borrow may point into it.
 
 ## Receiving Multiple Return Values
 
@@ -235,6 +239,9 @@ printf("%ld %ld\n", ab, bc);
 ```palan
 (int64 ab, bc) = sumsOf(1, 2, 3);   // bc is also int64
 ```
+
+Variables before the first typed one take their return value's type
+([Type inference](04-variables.md)): `(ab, bc) = sumsOf(1, 2, 3);`.
 
 Each variable is initialized from its return value with the same type rules as a single declaration `int64 ab = ...;` (widening is implicit, narrowing is an error). A returned struct is owned by the variable that receives it; a `$T` variable receives it into the stack frame as `$T p = f();` does (see [Stack Structs](09-structs.md#stack-structs-t)).
 
@@ -300,8 +307,9 @@ printf("%d\n", o.op(4));           // 8
 - `f(x)` when both a function pointer `f` and a function `f` are visible is an error, and so is
   `s.f(x)` when `s` has a function pointer field `f` and a function `f` could take `s` as a method
   (its first parameter is `@!`).
-- A parenthesized expression is called through: `(tbl[0])(3)`, `(pick(true))(3)`,
-  `(f as @func(@!int8))(p)`. Without the parentheses (`tbl[0](3)`) it is not supported.
+- An element or a call's result is called through: `tbl[0](3)`, `t[i][j](3)`, `s.fs[0](3)`,
+  `pick(true)(3)`. Any other expression is called through in parentheses:
+  `(f as @func(@!int8))(p)`.
 
 ## Overloading
 

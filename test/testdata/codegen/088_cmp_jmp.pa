@@ -1,0 +1,6 @@
+func ieq(int32 a, int32 b) -> int32 { if a == b { return 1; } return 0; }
+func inot(int32 a, int32 b) -> int32 { if !(a < b) { return 1; } return 0; }
+func ior(int32 a, int32 b) -> int32 { if a < 0 || b < 0 { return 1; } return 0; }
+func feq(flo64 x, flo64 y) -> int32 { if x == y { return 1; } return 0; }
+func fne(flo64 x, flo64 y) -> int32 { if x != y { return 1; } return 0; }
+func flt(flo64 x, flo64 y) -> int32 { if x < y { return 1; } return 0; }

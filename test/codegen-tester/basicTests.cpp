@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <fstream>
+#include <regex>
 #include <sstream>
 #include "../test-base/testBase.h"
 #include "../../src/codegen/PlnVProg.h"
@@ -13,9 +14,12 @@
 
 using namespace std;
 
+// Generates the assembly and, when that succeeds, assembles it.
 static string run_codegen(const string& sa_file, const string& asm_out)
 {
-    return execTestCommand("palan-codegen " + sa_file + " -o " + asm_out);
+    string err = execTestCommand("palan-codegen " + sa_file + " -o " + asm_out);
+    if (!err.empty()) return err;
+    return execTestCommand("as " + asm_out + " -o " + asm_out + ".o");
 }
 
 static string readFile(const string& path)
@@ -61,8 +65,9 @@ TEST(codegen, two_calls_arg_registers) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // puts call: only %rdi
-    ASSERT_NE(asm_text.find("call puts"),    string::npos);
+    // puts call: only %rdi, and no %al, which only a variadic callee reads
+    ASSERT_NE(asm_text.find("%rdi\n\tcall puts"), string::npos);
+    ASSERT_NE(asm_text.find("xorl %eax, %eax\n\tcall printf"), string::npos);
     // printf call: %rdi (format) and %rsi (integer 99)
     ASSERT_NE(asm_text.find("movq $99,"),    string::npos);
     ASSERT_NE(asm_text.find("%rsi"),         string::npos);
@@ -202,29 +207,32 @@ TEST(codegen, cast_narrowing_int64_to_int32) {
 }
 
 TEST(codegen, callpln_retpln_regalloc) {
-    static const PhysRegs testPhysRegs = {
-        {"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"},  // intArgs
-        {},                                                // floatArgs
-        {"%rbx", "%r12", "%r13", "%r14", "%r15"},         // calleeSaved
-        {}, {}, {}, x86Clobbers
+    static const PlnTarget testPhysRegs = {
+        {X86Reg::RDI, X86Reg::RSI, X86Reg::RDX, X86Reg::RCX, X86Reg::R8, X86Reg::R9},  // intArgs
+        {},                                                                            // floatArgs
+        {X86Reg::RBX, X86Reg::R12, X86Reg::R13, X86Reg::R14, X86Reg::R15},             // calleeSaved
+        {}, {}, {}, x86RetRegs, x86Clobbers
     };
 
     // Simulate: caller calls add(v0=1, v1=2) -> v2, then returns v2
     VFunc f;
     f.name    = "caller";
-    f.instrs.push_back(MovImm{0, VRegType::Int32, 1});
-    f.instrs.push_back(MovImm{1, VRegType::Int32, 2});
-    f.instrs.push_back(CallPln{"add", {0, 1}, {2}, {VRegType::Int32}});
-    f.instrs.push_back(RetPln{{2}, {VRegType::Int32}});
+    f.emit(MovImm{0, VRegType::Int32, 1});
+    f.emit(MovImm{1, VRegType::Int32, 2});
+    f.emit(CallPln{"add", {0, 1}, {2}, {VRegType::Int32}});
+    f.emit(RetPln{{2}, {VRegType::Int32}});
 
+    f.linkBlocks();
     RegAllocResult ra = allocateRegisters(f, testPhysRegs);
     const RegMap& rm  = ra.regMap;
 
-    // v0 and v1 should be assigned to arg registers (rdi, rsi)
+    // The constants are passed as immediates.
     ASSERT_TRUE(rm.count(0));
-    EXPECT_EQ(rm.at(0).base, "%rdi");
+    EXPECT_TRUE(rm.at(0).isImm);
+    EXPECT_EQ(rm.at(0).imm, 1);
     ASSERT_TRUE(rm.count(1));
-    EXPECT_EQ(rm.at(1).base, "%rsi");
+    EXPECT_TRUE(rm.at(1).isImm);
+    EXPECT_EQ(rm.at(1).imm, 2);
 
     // v2 is defined by CallPln and used by RetPln — must be allocated
     ASSERT_TRUE(rm.count(2));
@@ -296,10 +304,10 @@ TEST(codegen, named_ret_double_assign) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("test:"),        string::npos);
     ASSERT_NE(asm_text.find("call test"),    string::npos);
-    size_t first = asm_text.find("movl %esi, -4(%rbp)");
-    ASSERT_NE(first, string::npos);
-    ASSERT_NE(asm_text.find("movl %esi, -4(%rbp)", first + 1), string::npos);
-    ASSERT_NE(asm_text.find("movl -4(%rbp), %eax"), string::npos);
+    // The named return lives in a register, written by each assignment.
+    static const regex store("movl %r8d, %esi");
+    ASSERT_EQ(distance(sregex_iterator(asm_text.begin(), asm_text.end(), store), sregex_iterator()), 2);
+    ASSERT_NE(asm_text.find("movl %esi, %eax\n\tret"), string::npos);
     ASSERT_NE(asm_text.find("ret"),          string::npos);
 }
 
@@ -363,9 +371,8 @@ TEST(codegen, if_stmt) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // condition: testb + je to end label
-    ASSERT_NE(asm_text.find("testb"),       string::npos);
-    ASSERT_NE(asm_text.find("je "),         string::npos);
+    // condition: the comparison jumps to the end label when false
+    ASSERT_NE(asm_text.find("\tcmpq $5, %rax\n\tjge .Lif0_end\n"), string::npos);
     ASSERT_NE(asm_text.find(".Lif0_end:"),  string::npos);
     ASSERT_NE(asm_text.find("call printf"), string::npos);
     // no else: no jmp instruction
@@ -382,8 +389,7 @@ TEST(codegen, if_else_stmt) {
 
     string asm_text = readFile(asmf);
     // conditional jump to else label
-    ASSERT_NE(asm_text.find("testb"),            string::npos);
-    ASSERT_NE(asm_text.find("je "),              string::npos);
+    ASSERT_NE(asm_text.find("\tcmpq $5, %rax\n\tjge .Lif0_else\n"), string::npos);
     ASSERT_NE(asm_text.find(".Lif0_else:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lif0_end:"),       string::npos);
     // unconditional jmp to end after then-block
@@ -484,9 +490,8 @@ TEST(codegen, while_loop) {
     // while loop: start/end labels
     ASSERT_NE(asm_text.find(".Lwhile0_start:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lwhile0_end:"),        string::npos);
-    // condition test and conditional jump to end
-    ASSERT_NE(asm_text.find("testb"),                string::npos);
-    ASSERT_NE(asm_text.find("je "),                  string::npos);
+    // condition: the comparison jumps to the end when false
+    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjge .Lwhile0_end\n"), string::npos);
     // unconditional back-jump to start
     ASSERT_NE(asm_text.find("\tjmp .Lwhile0_start"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
@@ -501,8 +506,8 @@ TEST(codegen, int8_var) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // Int8 variable → 1-byte stack slot: movb instruction and -1(%rbp) offset
-    ASSERT_NE(asm_text.find("movb $5, -1(%rbp)"), string::npos);
+    // Int8 variable → 1-byte stack slot: movb instruction and a 1-byte offset
+    ASSERT_NE(asm_text.find("movb $5, -9(%rsp)"), string::npos);
 }
 
 TEST(codegen, void_func) {
@@ -700,8 +705,9 @@ TEST(codegen, float_cmp) {
 
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("ucomisd"), string::npos);
-    ASSERT_NE(asm_text.find("setb"),    string::npos);  // <
-    ASSERT_NE(asm_text.find("sete"),    string::npos);  // ==
+    // A NaN sets CF, so '<' is '>' with the operands swapped, and '==' needs PF clear.
+    ASSERT_NE(asm_text.find("\tmovsd .LF1(%rip), %xmm8\n\tucomisd .LF0(%rip), %xmm8\n\tseta"), string::npos);
+    ASSERT_NE(asm_text.find("\tsete %sil\n\tsetnp %al\n\tandb %al, %sil\n"), string::npos);
 }
 
 TEST(codegen, float_neg) {
@@ -900,8 +906,9 @@ TEST(codegen, if_or_complex) {
 }
 
 TEST(codegen, deref_idx_small_types) {
-    // Both register- and stack-slot-held index operands, for every small
-    // integer type, sign/zero-extend correctly before use as an array index.
+    // Both register- and stack-slot-held index operands (a variable whose
+    // address is taken), for every small integer type, sign/zero-extend
+    // correctly before use as an array index.
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/049_deref_idx_small_types.sa.json";
     string asmf = "out/049_deref_idx_small_types.s";
@@ -912,16 +919,16 @@ TEST(codegen, deref_idx_small_types) {
     string asm_text = readFile(asmf);
 
     ASSERT_NE(asm_text.find("movsbq %sil, %r11"),     string::npos);
-    ASSERT_NE(asm_text.find("movsbq -1(%rbp), %r11"), string::npos);
+    ASSERT_NE(asm_text.find("movsbq -9(%rsp), %r11"), string::npos);
     ASSERT_NE(asm_text.find("movswq %si, %r11"),      string::npos);
-    ASSERT_NE(asm_text.find("movswq -2(%rbp), %r11"), string::npos);
+    ASSERT_NE(asm_text.find("movswq -10(%rsp), %r11"), string::npos);
     ASSERT_NE(asm_text.find("movzbl %sil, %r11d"),    string::npos);
-    ASSERT_NE(asm_text.find("movzbl -8(%rbp), %r11d"), string::npos);
+    ASSERT_NE(asm_text.find("movzbl -16(%rsp), %r11d"), string::npos);
     ASSERT_NE(asm_text.find("movzwl %si, %r11d"),     string::npos);
-    ASSERT_NE(asm_text.find("movzwl -8(%rbp), %r11d"), string::npos);
+    ASSERT_NE(asm_text.find("movzwl -16(%rsp), %r11d"), string::npos);
     // Uint32 needs no dedicated zero-extend mnemonic: x86-64 movl already
     // clears the upper 32 bits of the destination register.
-    ASSERT_NE(asm_text.find("movl -8(%rbp), %r11d"),  string::npos);
+    ASSERT_NE(asm_text.find("movl -16(%rsp), %r11d"), string::npos);
 }
 
 TEST(codegen, embed_arr) {
@@ -1081,8 +1088,8 @@ TEST(codegen, deref_stack_spill) {
 }
 
 // Six Widget struct pointers living across a call exhaust the callee-saved
-// registers; the spilled one takes w.tris[0].x through the address-only
-// CalcAddr path (not DerefLoad/DerefStore).
+// registers; for the spilled one, w.tris[0].x's address folds into the load
+// through the reloaded pointer.
 TEST(codegen, calcaddr_stack_spill) {
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/059_calcaddr_stack_spill.sa.json";
@@ -1092,9 +1099,8 @@ TEST(codegen, calcaddr_stack_spill) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // Spilled ptr reload immediately followed by an address-only leaq (no
-    // dereference), matching emitInstrCalcAddr's stack branch.
-    ASSERT_NE(asm_text.find("(%rbp), %r10\n\tleaq (%r10),"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovq -48(%rbp), %r10\n\tmovq (%r10), %rsi\n"), string::npos);
+    ASSERT_EQ(asm_text.find("leaq (%r10)"), string::npos);
 }
 
 // Regression: an address-taken CallC result (`x`, then `@x`) must be forced
@@ -1282,8 +1288,6 @@ TEST(codegen, struct_ret_sse) {
     ASSERT_NE(asm_text.find("call get_flo"),  string::npos);
     ASSERT_NE(asm_text.find("movsd %xmm0,"),  string::npos);
     ASSERT_EQ(asm_text.find("%rdx"),          string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/070_struct_ret_sse.o"), "");
 }
 
 TEST(codegen, struct_ret_mixed) {
@@ -1303,13 +1307,11 @@ TEST(codegen, struct_ret_mixed) {
     ASSERT_NE(asm_text.find(", 8(%r"),         string::npos);
     ASSERT_EQ(asm_text.find("%xmm1,"),         string::npos);
     ASSERT_EQ(asm_text.find("%xmm1\n"),        string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/071_struct_ret_mixed.o"), "");
 }
 
 TEST(codegen, struct_ret_flo64) {
-    // {flo64 a; flo32 b; flo32 c;} returned from a ret-slot: the eightbyte
-    // marked flo64 is read whole, the two flo32 halves are read and packed.
+    // {flo64 a; flo32 b; flo32 c;}: the flo64 eightbyte goes back as it is
+    // and the two flo32 halves are packed, the struct never built in memory.
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/079_struct_ret_flo64.sa.json";
     string asmf = "out/079_struct_ret_flo64.s";
@@ -1318,14 +1320,14 @@ TEST(codegen, struct_ret_flo64) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("\tmovsd ("), string::npos);
+    ASSERT_EQ(asm_text.find("\tmovsd ("), string::npos);
     ASSERT_EQ(asm_text.find("\tmovss ("), string::npos);
     ASSERT_EQ(asm_text.find("\tmovss 4("), string::npos);
     size_t pack = asm_text.find("unpcklps");
     ASSERT_NE(pack, string::npos);
     ASSERT_EQ(asm_text.find("unpcklps", pack + 1), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/079_struct_ret_flo64.o"), "");
+    // Packed in the result's own register, not through the scratch ones.
+    ASSERT_TRUE(regex_search(asm_text, regex("unpcklps %xmm[0-7], %xmm[0-7]\n")));
 }
 
 // Another module links to an exported global's slot, never to a private one.
@@ -1338,7 +1340,6 @@ TEST(codegen, export_global) {
     ASSERT_NE(asm_text.find("\t.globl _080_export_global.n\n_080_export_global.n:"), string::npos);
     ASSERT_NE(asm_text.find("\t.globl _080_export_global.a\n_080_export_global.a:"), string::npos);
     ASSERT_EQ(asm_text.find(".globl _080_export_global.m"), string::npos);
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/080_export_global.o"), "");
 }
 
 TEST(codegen, struct_ret_memory) {
@@ -1356,8 +1357,6 @@ TEST(codegen, struct_ret_memory) {
     ASSERT_NE(asm_text.find("call get_big"),    string::npos);
     ASSERT_EQ(asm_text.find("%xmm"),            string::npos);
     ASSERT_NE(asm_text.find("call get_big\n\tleave\n"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/072_struct_ret_memory.o"), "");
 }
 
 TEST(codegen, struct_ret_int_tail_widths) {
@@ -1377,8 +1376,6 @@ TEST(codegen, struct_ret_int_tail_widths) {
     ASSERT_NE(asm_text.find("movw %ax,"),      string::npos);
     ASSERT_NE(asm_text.find("call get_tinyc"), string::npos);
     ASSERT_NE(asm_text.find("movl %eax,"),     string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/073_struct_ret_int_tail_widths.o"), "");
 }
 
 TEST(codegen, func_ref) {
@@ -1394,8 +1391,6 @@ TEST(codegen, func_ref) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("leaq cmp(%rip)"), string::npos);
     ASSERT_NE(asm_text.find("call qsort"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/074_func_ref.o"), "");
 }
 
 TEST(codegen, func_ref_c) {
@@ -1411,8 +1406,6 @@ TEST(codegen, func_ref_c) {
     ASSERT_EQ(countOccurrences(asm_text, "\tmovq puts@GOTPCREL(%rip), "), 6u);
     ASSERT_NE(asm_text.find("\tmovq puts@GOTPCREL(%rip), %rax\n\tmovq %rax, -"), string::npos);  // spilled
     ASSERT_EQ(asm_text.find("leaq puts"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/084_func_ref_c.o"), "");
 }
 
 TEST(codegen, syscall) {
@@ -1431,8 +1424,8 @@ TEST(codegen, syscall) {
     ASSERT_NE(asm_text.find("movl $39, %eax\n\tsyscall\n\tmovl %eax, %"), string::npos);
     // getpid inside get_pid_wrap, whose sole statement returns it directly:
     // the result stays in %eax across both the CallSys result copy and
-    // RetPln, eliding both (no "movl %eax, %eax").
-    ASSERT_NE(asm_text.find("movl $39, %eax\n\tsyscall\n\tleave\n\tret\n"), string::npos);
+    // RetPln, eliding both (no "movl %eax, %eax"); it calls nothing, so has no frame.
+    ASSERT_NE(asm_text.find("movl $39, %eax\n\tsyscall\n\tret\n"), string::npos);
     // pwrite64: 4 arguments, the 4th in %r10; its result is never read, so
     // no copy is emitted (the dead-dst guard elides it entirely).
     ASSERT_NE(asm_text.find("movl $18, %eax\n\tsyscall\n"), string::npos);
@@ -1443,8 +1436,6 @@ TEST(codegen, syscall) {
     ASSERT_NE(asm_text.find("movl $231, %eax\n\tsyscall\n"), string::npos);
     ASSERT_EQ(countOccurrences(asm_text, "\tsyscall\n"),    4u);
     ASSERT_EQ(countOccurrences(asm_text, "\tcall "),        1u);  // get_pid_wrap
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/075_syscall.o"), "");
 }
 
 TEST(codegen, entry) {
@@ -1520,8 +1511,6 @@ TEST(codegen, uint64_float_convert) {
     ASSERT_NE(asm_text.find("cvttss2siq"), string::npos);
     ASSERT_NE(asm_text.find("movabsq $-9223372036854775808"), string::npos);
     ASSERT_NE(asm_text.find("xorq"),       string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/076_uint64_float_convert.o"), "");
 }
 
 TEST(codegen, frame_alloc)
@@ -1533,14 +1522,18 @@ TEST(codegen, frame_alloc)
     string err = run_codegen(sa, asmf);
     ASSERT_EQ(err, "");
 
-    // Each `$` variable is the address of its own block in the frame.
+    // Each `$` variable is its own block in the frame, named directly by its
+    // stores and loads, and its address taken where a call needs it.
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("leaq -40(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("leaq -48(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("leaq -24(%rbp)"), string::npos);  // below the top level's callee-saved slot
+    ASSERT_NE(asm_text.find("\tleaq -24(%rbp), %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovl %ebx, -24(%rbp)\n\tmovl -24(%rbp), %esi\n"), string::npos);
+    // The array written and read at a literal index is not built: its value
+    // is forwarded from the store to the load.
+    ASSERT_EQ(asm_text.find("leaq -40(%rbp)"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovw $7, %di\n\tmovswl %di, %r8d\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tleaq -16(%rbp), %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovq $5, -8(%rbp)\n"), string::npos);
     ASSERT_NE(asm_text.find("call memset"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/077_frame_alloc.o"), "");
 }
 
 TEST(codegen, global_var)
@@ -1561,8 +1554,6 @@ TEST(codegen, global_var)
     ASSERT_NE(asm_text.find("leaq _078_global.n(%rip)"), string::npos);
     ASSERT_NE(asm_text.find("leaq _078_global.p(%rip)"), string::npos);
     ASSERT_NE(asm_text.find("leaq optind(%rip)"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/078_global.o"), "");
 }
 
 TEST(codegen, bit_field)
@@ -1582,8 +1573,6 @@ TEST(codegen, bit_field)
     ASSERT_NE(asm_text.find("orq"),      string::npos);
     ASSERT_NE(asm_text.find("sarq $59"), string::npos);
     ASSERT_NE(asm_text.find("shrq $61"), string::npos);
-
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/081_bit_field.o"), "");
 }
 
 // A flo80 stays in memory: the x87 unit loads and stores it around each
@@ -1597,7 +1586,7 @@ TEST(codegen, flo80)
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("\t.tfloat 2.5\n"), string::npos);
     // The parameter after seven integers is at the next 16-byte boundary.
-    ASSERT_NE(asm_text.find("\tfldt 32(%rbp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tfldt 24(%rsp)\n"), string::npos);
     ASSERT_NE(asm_text.find("\tmovdqu %xmm8, 16(%rsp)\n"), string::npos);
     ASSERT_NE(asm_text.find("\tfdivrp %st, %st(1)\n"), string::npos);
     ASSERT_NE(asm_text.find("\tfucomip %st(1), %st\n\tfstp %st(0)\n"), string::npos);
@@ -1605,7 +1594,6 @@ TEST(codegen, flo80)
     ASSERT_NE(asm_text.find("\tfstpl -16(%rsp)\n"), string::npos);
     // The returned value is taken off the x87 stack.
     ASSERT_NE(asm_text.find("flo80\n\taddq $32, %rsp\n\tfstpt "), string::npos);
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/082_flo80.o"), "");
 }
 
 TEST(codegen, static_data)
@@ -1624,5 +1612,87 @@ TEST(codegen, static_data)
     ASSERT_NE(asm_text.find(".f.data:\n\t.double 1.5\n"), string::npos);
     ASSERT_NE(asm_text.find(".g.data:\n\t.tfloat 1.25\n\t.zero 6\n\t.tfloat 2\n\t.zero 6\n"), string::npos);
     ASSERT_NE(asm_text.find(".z.data:\n\t.zero 8\n"), string::npos);
-    ASSERT_EQ(execTestCommand("as " + asmf + " -o out/083_static_data.o"), "");
+}
+
+// A function that calls nothing has no frame pointer: its slots are below %rsp
+// in the red zone, or above it when they do not fit there. The x87 conversion
+// keeps one, for it uses the red zone itself.
+TEST(codegen, leaf_frame) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/085_leaf_frame.sa.json";
+    string asmf = "out/085_leaf_frame.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("sum.int64:\n\tsubq $136, %rsp\n\tmovq %rbx, 120(%rsp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\taddq $136, %rsp\n\tret\n"), string::npos);
+    ASSERT_NE(asm_text.find("widen.int64:\n\tpushq %rbp\n"), string::npos);
+}
+
+// fabs and sqrt become instructions. Only a square root that is NaN calls the
+// function, out of line, keeping a value that lives past it.
+TEST(codegen, math_instructions) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/086_math_instructions.sa.json";
+    string asmf = "out/086_math_instructions.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("len.flo32.flo32:\n\tmulss"), string::npos);
+    ASSERT_NE(asm_text.find("\tsqrtss %xmm0, %xmm1\n\tucomiss %xmm1, %xmm1\n\tjp .Lsqrt0\n.Lsqrt0_back:\n"), string::npos);
+    ASSERT_NE(asm_text.find(".Lsqrt0:\n\tsubq $24, %rsp\n\tcall sqrtf\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovsd %xmm2, 0(%rsp)\n\tmovsd %xmm1, %xmm0\n\tcall sqrt\n\tmovsd 0(%rsp), %xmm2\n"), string::npos);
+    // Below a frame pointer %rsp is on a 16-byte boundary already.
+    ASSERT_NE(asm_text.find(".Lsqrt2:\n\tsubq $16, %rsp\n\tmovsd %xmm0, 0(%rsp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tandpd .LCabs64(%rip), %xmm2\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tandps .LCabs32(%rip), %xmm3\n"), string::npos);
+    ASSERT_NE(asm_text.find("\t.p2align 4\n.LCabs32:\n"), string::npos);
+    ASSERT_EQ(asm_text.find("call fabs"), string::npos);
+}
+
+// A comparison only a branch reads jumps on its flags. Unordered floats take
+// the false branch: '<' is '>' swapped, and equality also needs PF clear.
+TEST(codegen, cmp_jmp) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/088_cmp_jmp.sa.json";
+    string asmf = "out/088_cmp_jmp.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    EXPECT_EQ(asm_text.find("set"), string::npos);
+    EXPECT_NE(asm_text.find("\tcmpl %esi, %edi\n\tjne .Lif0_end\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tcmpl %esi, %edi\n\tjl .Lif1_end\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tjl .Llor3_skip\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tjge .Lif2_end\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tucomisd %xmm1, %xmm0\n\tjne .Lif4_end\n\tjp .Lif4_end\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tucomisd %xmm1, %xmm0\n\tjp 1f\n\tje .Lif5_end\n1:\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tucomisd %xmm0, %xmm1\n\tjbe .Lif6_end\n"), string::npos);
+}
+
+// An element at a literal index is at a constant offset: no index register,
+// no multiply, and the offset folds into the access with the field's.
+TEST(codegen, literal_index) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/089_literal_index.sa.json";
+    string asmf = "out/089_literal_index.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    EXPECT_EQ(asm_text.find("imulq"), string::npos);
+    EXPECT_FALSE(regex_search(asm_text, regex("\\(%r\\w+, %r")));  // no indexed address
+    EXPECT_NE(asm_text.find("\tmovl $9, 8(%rdi)\n"), string::npos);
+    EXPECT_EQ(asm_text.find("leaq"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovss %xmm8, 16(%rsi)\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovss %xmm8, 12(%rsi)\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovl 4(%rdi), %eax\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovss 28(%rdi), %xmm0\n"), string::npos);
+}
+
+// A struct copy of up to 256 bytes is made of 16-byte moves; a larger one
+// stays a call.
+TEST(codegen, struct_copy) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/087_struct_copy.sa.json";
+    string asmf = "out/087_struct_copy.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("\tmovdqu (%rdi), %xmm0\n\tmovdqu %xmm0, -40(%rsp)\n\tmovdqu 16(%rdi), %xmm0\n\tmovdqu %xmm0, -24(%rsp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tleaq -264(%rbp), %rsi\n\tmovq $264, %rdx\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tcall memcpy\n\tmovq -8(%rbp), %rax\n"), string::npos);
 }

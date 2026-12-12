@@ -353,6 +353,7 @@
                 "expr-type": "call",
                 "func-type": "c",
                 "name": "printf",
+                "variadic": true,
                 "value-type": {
                     "type-kind": "prim",
                     "type-name": "int32"

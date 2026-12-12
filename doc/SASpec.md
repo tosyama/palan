@@ -1,7 +1,7 @@
 Palan Semantic Analyzer JSON Specification
 ==========================================
 
-ver. 0.3.3
+ver. 0.3.4
 
 Output of palan-sa. Extends the AST JSON format (see ASTSpec.md) with resolved
 type information and pre-collected literal tables.
@@ -496,13 +496,17 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   a level with neither (`[]T` parameter) it is E_ArrLenNotConst; without `@`, E_ArrLenNeedsAddrOf
   unless a user function named `len` exists. A value that is neither an array nor a `[+]T` is
   E_LenNotArray unless a user function named `len` exists
-- not-impl statements (ASTSpec.md) are rejected, never emitted: `E_VarTypeInferenceNotImpl` when
-  the statement carries `untyped-var`, `E_StmtNotImplemented` otherwise; a not-impl expression in
-  value position is rejected as `E_ExprNotImplemented`
+- not-impl statements (ASTSpec.md) are rejected, never emitted, as `E_StmtNotImplemented`; a
+  not-impl expression in value position is rejected as `E_ExprNotImplemented`
+- a variable declared without a type is given its initializer's type (SpecAndDesign 3.4), so
+  every emitted `var-decl` and `tapple-decl` variable has its `var-type`: `E_UntypedVarRedeclared`
+  when the name is already declared, `E_UntypedVarNoInit` without an initializer,
+  `E_VarTypeNotInferred` when the initializer gives no type
 - a function signature holding a not-impl parameter or return (ASTSpec.md's Palan Parameter) is
   rejected where the function is registered, whether called or not, local or imported:
-  `E_ParamDefaultNotImpl` for a parameter with a default value, `E_ParamNotImplemented` for any
-  other parameter, `E_RetNotImplemented` for a return
+  `E_ParamDefaultNotImpl` for a parameter with a default value, `E_VarTypeInferenceNotImpl` for
+  one written without a type (`name = expr`), `E_ParamNotImplemented` for any other parameter,
+  `E_RetNotImplemented` for a return
 - var-type resolved on id expressions (see Expression model below)
 - assign and return statements are emitted as-is with SA-annotated expressions
 
@@ -1013,6 +1017,10 @@ Same structure as AST expressions (see ASTSpec.md) with the following additions:
     declaration, not by where the expression appears
   - lit-uint: adopts the expected uint type when in a uint-typed context (e.g. `uint32 x = 1u;` → uint32);
     defaults to uint64 when no expected uint type is available
+  - An integer literal (`lit-int` without its own `value-type`, or `lit-uint`) where a float type
+    is expected, or compared with a float operand, is emitted as a `lit-flo` of that type with the
+    same `value` text, so a float constant has one form and no `convert` of a literal reaches
+    codegen
   - sizeof: replaced by a `lit-uint` of the type's byte size, typed as above; it never reaches
     sa.json. A struct is its C ABI layout size (incomplete → `E_IncompleteStructType`), an enum its
     base type's, a pointer 8. An array is `n * element size`, where a `$` element is stored in
@@ -1186,7 +1194,9 @@ Same structure as AST expressions (see ASTSpec.md) with the following additions:
     - a literal (`[..]`/`{..}` for a struct parameter `T`, `@[..]`/`@![..]`/`@{..}`/`@!{..}` for
       a `@T`/`@!T` or a borrowed array `@[n]T`/`@![n]T` parameter): `body` declares `__lit_N` of
       the parameter's struct or (owned) array type and initializes it as a variable's initializer
-      would; `release` is that variable's scope-end free. `value` is `__lit_N` analyzed as
+      would, borrowed (`@`/`@!`) as a `frame-alloc` like a `$` variable and otherwise (the callee
+      owns it) on the heap; `release` is that variable's scope-end release. A dictionary literal is
+      always on the heap. `value` is `__lit_N` analyzed as
       written in the literal's place (`@__lit_N`), so the argument is checked as that variable would
       be: a missing `@` is E_StructBorrowNeedsAddrOf / E_ArrBorrowNeedsAddrOf, and `@` for `@!` is a
       permission error. A literal for any other parameter (numeric, a non-struct `@T`/`@!T`,
@@ -1372,6 +1382,8 @@ Additional fields per expression kind:
   - name: for func-type "c", the symbol the function links to (its `symbol` in ast.json, else
     the written name); for func-type "palan", its symbol name (see "Symbol names"); likewise for
     a func-ref
+  - variadic added (`true`) when func-type is "c" and the function takes C's `...`: only such a
+    call sets the count of float arguments in registers that a variadic callee reads
   - syscall-number added (integer) when func-type is "syscall" -- the declaration's number,
     folded to a literal by SA; the declaration itself never reaches this or any other module's
     sa.json (see "Function model" above), so this is the only place the number survives
@@ -1632,7 +1644,10 @@ of a multiple-return declaration/assignment) by `normalizeChainCall`, after its 
 `chain-call` first):
 
 - A module-alias call is kept. A method-form call is rewritten first (see Method-form calls), and
-  the chained values go in after its receiver instead of first.
+  the chained values go in after its receiver instead of first. A `member-call` naming a function
+  pointer field becomes a `call-ptr` through the field. The parameters of a `call-ptr`, or of a
+  `call` naming a function pointer variable, are those of the pointer's type; a `call-ptr`'s
+  callee is analyzed after the chained values.
 - If `value` is not a call returning several values, the result is `call` with `value` inserted as
   its first argument, analyzed as any other call. For a read-only borrow parameter (`@T`, `@[n]T`,
   a C const pointer) a struct, numeric value or (for a Palan function) owned array is wrapped in
@@ -1641,7 +1656,8 @@ of a multiple-return declaration/assignment) by `normalizeChainCall`, after its 
   depends on the one chosen (see Overloaded calls).
 - Otherwise the return values are received into temps `__tap_N` by a `tapple-decl` and placed in
   the arguments the same way; a chain of such calls adds one `tapple-decl` per call.
-- A single value given to a method-form call where the value or the receiver has a call is
+- A single value given to a method-form call where the value or the receiver has a call, or to a
+  `call-ptr` where the value or the callee has a call, is
   evaluated into a temp `__pin_N` by a `var-decl` first, so it comes before the receiver, and the
   temp is placed instead. A constant, an aggregate literal, an overloaded function name and a
   struct or array variable are left in place. `@f()`/`@!f()` is received into an owned temp and
@@ -1649,7 +1665,8 @@ of a multiple-return declaration/assignment) by `normalizeChainCall`, after its 
   struct is owned by the temp. A temp that owns a struct is freed after the call.
 - A chain with such temps becomes a `temp` whose `body` is their declarations, `value` the last
   `call`, and `release` the frees of returned structs. As a multiple-return
-  declaration/assignment's value this is E_ChainMultiToTapple.
+  declaration's value, the declarations come before the `tapple-decl` and the frees after it; a
+  multiple-return assignment receives into temps through such a declaration.
 
 sa.json never carries `chain-call`.
 

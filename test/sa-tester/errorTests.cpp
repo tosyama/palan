@@ -461,30 +461,40 @@ TEST(sa_error, assign_narrowing)
 	ASSERT_NE(sa.find("Implicit conversion from 'int64' to 'int32'"), string::npos);
 }
 
-TEST(sa_error, untyped_var_decl)
-{
-	// `v = 7;` is a declaration with the type omitted (reserved for future type
-	// inference), not an assignment; gen-ast keeps parsing it, so SA must reject it.
-	// Covers: sa_statements "not-impl" branch with untyped-var, E_VarTypeInferenceNotImpl
-	cleanTestEnv();
-	string ast_out = "out/test.ast.json";
-	ASSERT_EQ(execTestCommand(
-		"palan-gen-ast ../test/testdata/sa/error_190_untyped_var_decl.pa -o " + ast_out), "");
-	string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
-	ASSERT_NE(sa, "");
-	ASSERT_NE(sa.find(":1:1: error: variable 'v' is declared without a type"), string::npos);
-}
-
 TEST(sa_error, stmt_not_implemented)
 {
-	// Covers: sa_statements "not-impl" branch without untyped-var, E_StmtNotImplemented
 	cleanTestEnv();
 	string ast_out = "out/test.ast.json";
 	ASSERT_EQ(execTestCommand(
 		"palan-gen-ast ../test/testdata/sa/error_191_stmt_not_implemented.pa -o " + ast_out), "");
 	string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
-	ASSERT_NE(sa, "");
-	ASSERT_NE(sa.find(":1:1: error: this statement is not supported"), string::npos);
+	ASSERT_NE(sa.find(":1:1: error: this statement is not supported"), string::npos) << sa;
+}
+
+TEST(sa_error, infer_type)
+{
+	const string notInferred = "cannot be taken from its initializer; write the type.";
+	const pair<string, string> cases[] = {
+		{"error_1653_infer_redeclared.pa", ":2:1: error: Variable 'x' is already declared; 'name = expr' declares a new variable, and an assignment is written 'expr -> x'."},
+		{"error_1654_infer_no_init.pa", ":1:1: error: Variable 'b' is declared without a type and without an initializer to take one from."},
+		{"error_1655_infer_null.pa", ":2:1: error: The type of variable 'n' " + notInferred},
+		{"error_1656_infer_struct_lit.pa", ":2:1: error: The type of variable 'p' " + notInferred},
+		{"error_1657_infer_bool_arr.pa", ":1:1: error: The type of variable 'b' " + notInferred},
+		{"error_1658_infer_empty_arr.pa", ":1:1: error: The type of variable 'a' " + notInferred},
+		{"error_1659_infer_tapple_redeclared.pa", ":3:1: error: Variable 'a' is already declared;"},
+		{"error_1660_infer_shadow.pa", ":3:2: error: Variable 'x' is already declared;"},
+		{"error_1661_infer_keeps_guaranteed.pa", ":6:1: error: NULL is given where '@&P' requires a value."},
+		{"error_1667_infer_row_not_number.pa", ":1:1: error: The type of variable 'x' " + notInferred},
+		{"error_1668_infer_str_items.pa", ":1:1: error: The type of variable 'x' " + notInferred},
+		{"error_1669_infer_empty_row.pa", ":1:1: error: The type of variable 'x' " + notInferred},
+		{"error_1672_infer_take_undefined.pa", ":1:7: error: Undefined variable 'y'."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "") << file;
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(file + expected), string::npos) << sa;
+	}
 }
 
 TEST(sa_error, int_literal_out_of_range)
@@ -887,11 +897,11 @@ TEST(sa_error, expr_not_implemented)
 // None of these functions is called: the signature alone must be rejected.
 TEST(sa_error, sig_not_implemented)
 {
-	const string untyped = "is declared without a type; type inference is not supported yet";
+	const string untyped = "is declared without a type; a parameter's type is not inferred";
 	const pair<string, string> cases[] = {
-		{"error_544_param_untyped_default.pa", ":1:8: error: variable 'x' " + untyped},
+		{"error_544_param_untyped_default.pa", ":1:8: error: parameter 'x' " + untyped},
 		{"error_547_param_undeclarable.pa", ":1:8: error: this parameter is not supported in this version."},
-		{"error_549_syscall_param_default.pa", ":1:11: error: variable 'x' " + untyped},
+		{"error_549_syscall_param_default.pa", ":1:11: error: parameter 'x' " + untyped},
 		{"error_550_inner_func_param.pa", ":2:13: error: this parameter is not supported in this version."},
 		{"error_552_ret_untyped.pa", ":1:13: error: this return value is not supported in this version."},
 		{"error_941_take_undeclarable.pa", ":2:1: error: this statement is not supported in this version."},
@@ -1197,11 +1207,9 @@ TEST(sa_error, chain_call)
 		{"error_515_chain_multi_to_mut.pa", ":3:17: error: cannot convert 'int32' to '@!int32'."},
 		{"error_516_chain_void_value.pa", ":3:1: error: Void function call cannot be used as a value."},
 		{"error_518_chain_method_ro_recv.pa", ":4:7: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
-		{"error_519_chain_multi_to_tapple.pa", ":3:1: error: the return values of a '->' chain whose value is evaluated first"},
 		{"error_719_chain_method_not_mutable.pa", ":5:6: error: 'getx' cannot be called as a method: its first parameter must be a writable borrow ('@!')."},
 		{"error_720_chain_method_too_many.pa", ":4:6: error: function 'set' takes 2 argument(s), but 3 given."},
 		{"error_721_chain_method_type.pa", ":4:6: error: cannot convert 'V' to 'int32'."},
-		{"error_722_chain_method_ahead_to_tapple.pa", ":5:1: error: the return values of a '->' chain whose value is evaluated first"},
 		{"error_723_chain_method_borrow_escapes.pa", ":6:10: error: a borrow returned by a call given a temporary struct may point to that struct"},
 	};
 	for (auto& [file, expected] : cases) {
@@ -1432,8 +1440,12 @@ TEST(sa_error, for_struct)
 TEST(sa_error, const_used_before_known)
 {
 	const pair<string, string> cases[] = {
-		{"error_878_top_const_before_var.pa", ":3:10: error: const 'N' cannot be used here: its value uses 'a', which is not a top-level variable declared before the const."},
-		{"error_880_top_const_cglobal.pa", ":3:11: error: const 'N' cannot be used here: its value uses 'stdin', which is not a top-level variable declared before the const."},
+		{"error_878_top_const_before_var.pa", ":3:10: error: const 'N' cannot be used here: its value uses 'a', which is not a top-level array declared with its type before the const."},
+		{"error_880_top_const_cglobal.pa", ":3:11: error: const 'N' cannot be used here: its value uses 'stdin', which is not a top-level array declared with its type before the const."},
+		{"error_1665_top_const_inferred_arr.pa", ":3:10: error: const 'LN' cannot be used here: its value uses 'lights', which is not a top-level array declared with its type before the const."},
+		{"error_1666_global_tapple_decl.pa", ":2:1: error: this statement is not supported in this version."},
+		{"error_1670_export_global_tapple.pa", ":2:1: error: this statement is not supported in this version."},
+		{"error_1671_decl_list_not_impl.pa", ":1:1: error: this statement is not supported in this version."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1537,6 +1549,7 @@ TEST(sa_error, give_and_take)
 		{"error_908_take_from_prim.pa", ":3:1: error: '<<='" + nonOwner},
 		{"error_940_owner_view_from_non_owner.pa", ":3:1: error: '->>'" + nonOwner},
 		{"error_909_call_non_func_ptr.pa", ":2:1: error: 'int32' is not a function pointer and cannot be called."},
+		{"error_1664_chain_non_func_ptr.pa", ":2:16: error: 'int32' is not a function pointer and cannot be called."},
 		{"error_910_keep_param_count.pa",
 		 ":2:13: error: the cast's function type has 2 parameters, but '@func(uint64) -> @!void' has 1."},
 		{"error_911_keep_from_non_func.pa",

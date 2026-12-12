@@ -1,0 +1,13 @@
+cinclude <stdio.h>;
+cinclude <math.h> link "m";
+type S { int64 a; int64 b; flo32 x; flo64 y; };
+func ops(@S s, int64 v) -> int64
+{
+	return (v % s.a) + (v & s.b) * 1000 + (v | s.a) * 100000 + (v ^ s.b) * 10000000;
+}
+func fl(@S s) -> flo64
+{
+	return fabsf(s.x) + sqrt(s.y);
+}
+$S s = {a: 7, b: 12, x: -2.5, y: 16.0};
+printf("%ld %.2f\n", ops(@s, 45), fl(@s));

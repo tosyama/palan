@@ -393,8 +393,20 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_VarTypeInferenceNotImpl:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "variable '" + arg1 + "' is declared without a type; type inference is not "
-			       "supported yet, so write the type explicitly.";
+			return "parameter '" + arg1 + "' is declared without a type; a parameter's type is not "
+			       "inferred, so write the type explicitly.";
+
+		case E_UntypedVarNoInit:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "Variable '" + arg1 + "' is declared without a type and without an initializer to take one from.";
+
+		case E_VarTypeNotInferred:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "The type of variable '" + arg1 + "' cannot be taken from its initializer; write the type.";
+
+		case E_UntypedVarRedeclared:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "Variable '" + arg1 + "' is already declared; 'name = expr' declares a new variable, and an assignment is written 'expr -> " + arg1 + "'.";
 
 		case E_StmtNotImplemented:
 			return "this statement is not supported in this version.";
@@ -501,7 +513,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			BOOST_ASSERT(arg2 != "\x01");
 			return "const '" + arg1 + "' cannot be used here: its value uses '" + arg2
-				+ "', which is not a top-level variable declared before the const.";
+				+ "', which is not a top-level array declared with its type before the const.";
 
 		case E_SigArrSizeNotConst:
 			return "every size in an array parameter or return type must be a compile-time constant.";
@@ -709,11 +721,6 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_AssignInExpr:
 			return "an assignment cannot be used inside an expression; write it as its own statement.";
-
-		case E_ChainMultiToTapple:
-			return "the return values of a '->' chain whose value is evaluated first (a multiple-return call, "
-			       "or a value given to a method-form call where it or the receiver has a call) cannot be received with '(..)' "
-			       "in this version.";
 
 		case E_TransferFromNonOwner:
 			BOOST_ASSERT(arg1 != "\x01");

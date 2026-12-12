@@ -1348,7 +1348,13 @@ const json* PlnSemanticAnalyzer::topVarType(const string& name)
 	v.state = TopDecl::Resolving;
 	program_->resolving.push_back({this, name, v.stmt});
 	const json& var = (*v.stmt)["vars"][v.idx];
-	json vt = var["var-type"];
+	// An inferred type is known only once its initializer is analyzed.
+	json vt = var.value("var-type", json());
+	if (vt.is_null()) {
+		program_->resolving.pop_back();
+		v.state = TopDecl::Done;
+		return nullptr;
+	}
 	takeVarStorage(vt);
 	// Only an array's length can make a const; any other variable is left to
 	// its statement.

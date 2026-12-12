@@ -975,7 +975,7 @@ TEST(build_mgr, struct_lit_struct_expr_mtrace)
 		if (!fromSharedLib && line.find(" - ") != string::npos) frees++;
 		pos = (eol == string::npos) ? string::npos : eol + 1;
 	}
-	EXPECT_EQ(allocs, 38) << "expected 38 allocs, got " << allocs;
+	EXPECT_EQ(allocs, 29) << "expected 29 allocs, got " << allocs;
 	EXPECT_EQ(allocs, frees)
 		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
 }
@@ -1052,7 +1052,7 @@ TEST(build_mgr, embed_field_value_mtrace)
 		if (!fromSharedLib && line.find(" - ") != string::npos) frees++;
 		pos = (eol == string::npos) ? string::npos : eol + 1;
 	}
-	EXPECT_EQ(allocs, 8) << "expected 8 allocs, got " << allocs;
+	EXPECT_EQ(allocs, 6) << "expected 6 allocs, got " << allocs;
 	EXPECT_EQ(allocs, frees)
 		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
 }
@@ -1095,8 +1095,8 @@ TEST(build_mgr, call_temp_borrow_mtrace)
 		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
 }
 
-// A literal argument is a temp of the parameter's type, released like a
-// returned struct given as an argument.
+// A literal argument is a temp of the parameter's type, in the frame when
+// borrowed, released like a returned struct given as an argument.
 TEST(build_mgr, lit_arg_mtrace)
 {
 	cleanTestEnv();
@@ -1126,7 +1126,7 @@ TEST(build_mgr, lit_arg_mtrace)
 		if (!fromSharedLib && line.find(" - ") != string::npos) frees++;
 		pos = (eol == string::npos) ? string::npos : eol + 1;
 	}
-	EXPECT_EQ(allocs, 16) << "expected 16 allocs, got " << allocs;
+	EXPECT_EQ(allocs, 6) << "expected 6 allocs, got " << allocs;
 	EXPECT_EQ(allocs, frees)
 		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
 }
@@ -1158,9 +1158,15 @@ TEST(build_mgr, lit_arg_struct_arr_mtrace)
 		if (!fromSharedLib && line.find(" - ") != string::npos) frees++;
 		pos = (eol == string::npos) ? string::npos : eol + 1;
 	}
-	EXPECT_EQ(allocs, 4) << "expected 4 allocs, got " << allocs;
+	EXPECT_EQ(allocs, 2) << "expected 2 allocs, got " << allocs;
 	EXPECT_EQ(allocs, frees)
 		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
+}
+
+// A store whose target has a call holds its temps in a block, which releases
+// what a borrowed literal owns.
+TEST(build_mgr, store_pin_lit_mtrace) {
+	expectMtraceRun("508_store_pin_lit_mtrace", "3\n", 2);
 }
 
 TEST(build_mgr, frame_mtrace) {
@@ -1383,7 +1389,7 @@ TEST(build_mgr, layout_share_mtrace) {
 // caller's own return slot; in registers or through a hidden pointer.
 TEST(build_mgr, struct_ret_dest_mtrace) {
 	expectMtraceRun("378_struct_ret_dest_mtrace",
-		"42 9\n10 28\n3 1.5 7 15\n5 6 4 3\n3 8 9\n9 10\n11 12\n", 33);
+		"42 9\n10 28\n3 1.5 7 15\n5 6 4 3\n3 8 9\n9 10\n11 12\n", 31);
 }
 
 // A C function's struct return is received wherever a Palan one is.
@@ -1498,7 +1504,7 @@ TEST(build_mgr, field_init_values_mtrace) {
 // A struct literal naming a variant makes the union, wherever a literal is taken
 // for one: a declaration, '->', a borrowed argument, a field, an element, a return.
 TEST(build_mgr, union_struct_lit_mtrace) {
-	expectMtraceRun("493_union_struct_lit_mtrace", "s i s s s s \n", 30);
+	expectMtraceRun("493_union_struct_lit_mtrace", "s i s s s s \n", 29);
 }
 
 // A union lives as a struct does, its first variant when declared.
@@ -1535,7 +1541,7 @@ TEST(build_mgr, union_if_is_mtrace) {
 // An aggregate literal fits only the struct parameters that take it: a borrowed
 // one as '@[..]', and as many values as fields.
 TEST(build_mgr, lit_arg_struct_overload_mtrace) {
-	expectMtraceRun("479_lit_arg_struct_overload_mtrace", "1 items 3 1 items \n", 10);
+	expectMtraceRun("479_lit_arg_struct_overload_mtrace", "1 items 3 1 items \n", 9);
 }
 
 // Literals converted to a union along every path a value takes, nested

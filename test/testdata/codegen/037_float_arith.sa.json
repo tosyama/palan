@@ -93,6 +93,7 @@
                 "expr-type": "call",
                 "func-type": "c",
                 "name": "printf",
+                "variadic": true,
                 "args": [
                     {
                         "expr-type": "lit-str",
@@ -192,6 +193,7 @@
                 "expr-type": "call",
                 "func-type": "c",
                 "name": "printf",
+                "variadic": true,
                 "args": [
                     {
                         "expr-type": "lit-str",

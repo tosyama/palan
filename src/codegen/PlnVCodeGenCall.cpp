@@ -33,29 +33,29 @@ VReg PlnVCodeGen::loadEightbyte(VReg ptr, int offset, const Eightbyte& eb, VFunc
     // which an 8-byte load spanning both would wait for (no store forwarding).
     if (eb.type == VRegType::Float64 && eb.size == 8 && !eb.flo64) {
         VReg lo = allocVReg(), hi = allocVReg(), packed = allocVReg();
-        func.instrs.push_back(DerefLoad{lo, ptr, offset, VRegType::Float32});
-        func.instrs.push_back(DerefLoad{hi, ptr, offset + 4, VRegType::Float32});
-        func.instrs.push_back(PackF32x2{packed, lo, hi});
+        func.emit(DerefLoad{lo, ptr, offset, VRegType::Float32});
+        func.emit(DerefLoad{hi, ptr, offset + 4, VRegType::Float32});
+        func.emit(PackF32x2{packed, lo, hi});
         return packed;
     }
     VReg acc = allocVReg();
     if (isWholeEightbyte(eb)) {
-        func.instrs.push_back(DerefLoad{acc, ptr, offset, eb.type});
+        func.emit(DerefLoad{acc, ptr, offset, eb.type});
         return acc;
     }
     bool first = true;
     for (auto [pos, t] : eightbytePieces(eb.size)) {
         VReg piece = allocVReg(), wide = allocVReg();
-        func.instrs.push_back(DerefLoad{piece, ptr, offset + pos, t});
-        func.instrs.push_back(Convert{wide, piece, t, eb.type});
+        func.emit(DerefLoad{piece, ptr, offset + pos, t});
+        func.emit(Convert{wide, piece, t, eb.type});
         if (first) {
             acc = wide;
             first = false;
             continue;
         }
         VReg shifted = allocVReg(), merged = allocVReg();
-        func.instrs.push_back(ShiftImm{shifted, wide, 8 * pos, ShiftOp::Shl, eb.type});
-        func.instrs.push_back(BitOr{merged, acc, shifted, eb.type});
+        func.emit(ShiftImm{shifted, wide, 8 * pos, ShiftOp::Shl, eb.type});
+        func.emit(BitOr{merged, acc, shifted, eb.type});
         acc = merged;
     }
     return acc;
@@ -64,16 +64,16 @@ VReg PlnVCodeGen::loadEightbyte(VReg ptr, int offset, const Eightbyte& eb, VFunc
 void PlnVCodeGen::storeEightbyte(VReg ptr, int offset, VReg src, const Eightbyte& eb, VFunc& func)
 {
     if (isWholeEightbyte(eb)) {
-        func.instrs.push_back(DerefStore{ptr, offset, src, eb.type});
+        func.emit(DerefStore{ptr, offset, src, eb.type});
         return;
     }
     for (auto [pos, t] : eightbytePieces(eb.size)) {
         VReg val = src;
         if (pos > 0) {
             val = allocVReg();
-            func.instrs.push_back(ShiftImm{val, src, 8 * pos, ShiftOp::Shr, eb.type});
+            func.emit(ShiftImm{val, src, 8 * pos, ShiftOp::Shr, eb.type});
         }
-        func.instrs.push_back(DerefStore{ptr, offset + pos, val, t});
+        func.emit(DerefStore{ptr, offset + pos, val, t});
     }
 }
 
@@ -155,7 +155,7 @@ VReg PlnVCodeGen::lowerCCCall(const CCCallExpr& expr, bool valueUsed, VFunc& fun
     vector<StructArgSpan> spans;
     vector<VReg> args = lowerCCallArgs(expr, spans, func, move(prefix));
     auto [dsts, types] = callDsts(expr.structRet, expr.hasRet, expr.retType, valueUsed);
-    func.instrs.push_back(CallC{expr.name, args, dsts, types, std::nullopt, spans}); // LCOV_EXCL_BR_LINE
+    func.emit(CallC{expr.name, args, dsts, types, std::nullopt, spans, expr.variadic}); // LCOV_EXCL_BR_LINE
     storeStructRet(dest, expr.structRet, dsts, func);
     return callValue(dsts, valueUsed);
 }
@@ -166,7 +166,7 @@ VReg PlnVCodeGen::lowerPlnCall(const PlnCallExpr& expr, bool valueUsed, VFunc& f
     VReg dest = lowerStructRetDest(expr.structRet, args, func);
     for (VReg a : lowerArgs(expr.args, func)) args.push_back(a);
     auto [dsts, types] = callDsts(expr.structRet, expr.hasRet, expr.retType, valueUsed);
-    func.instrs.push_back(CallPln{expr.name, args, dsts, types, expr.structRet.has_value()}); // LCOV_EXCL_BR_LINE
+    func.emit(CallPln{expr.name, args, dsts, types, expr.structRet.has_value()}); // LCOV_EXCL_BR_LINE
     storeStructRet(dest, expr.structRet, dsts, func);
     return callValue(dsts, valueUsed);
 }
@@ -178,7 +178,7 @@ VReg PlnVCodeGen::lowerPtrCall(const PtrCallExpr& expr, bool valueUsed, VFunc& f
     VReg callee = lowerExpr(*expr.callee, func);
     for (VReg a : lowerArgs(expr.args, func)) args.push_back(a);
     auto [dsts, types] = callDsts(expr.structRet, expr.hasRet, expr.retType, valueUsed);
-    func.instrs.push_back(CallC{"", args, dsts, types, callee}); // LCOV_EXCL_BR_LINE
+    func.emit(CallC{"", args, dsts, types, callee}); // LCOV_EXCL_BR_LINE
     storeStructRet(dest, expr.structRet, dsts, func);
     return callValue(dsts, valueUsed);
 }
@@ -187,7 +187,7 @@ VReg PlnVCodeGen::lowerSysCall(const SysCallExpr& expr, bool valueUsed, VFunc& f
 {
     vector<VReg> args = lowerArgs(expr.args, func);
     auto [dsts, types] = callDsts(std::nullopt, expr.hasRet, expr.retType, valueUsed);
-    func.instrs.push_back(CallSys{expr.sysNum, args, dsts, types}); // LCOV_EXCL_BR_LINE
+    func.emit(CallSys{expr.sysNum, args, dsts, types}); // LCOV_EXCL_BR_LINE
     return callValue(dsts, valueUsed);
 }
 
@@ -207,7 +207,7 @@ vector<VReg> PlnVCodeGen::lowerArgs(const vector<unique_ptr<Expr>>& args, VFunc&
         for (VReg& r : regs) {
             if (r != b.reg) continue;
             VReg c = allocVReg();
-            func.instrs.push_back(Copy{c, r, VRegType::Ptr64}); // LCOV_EXCL_BR_LINE
+            func.emit(Copy{c, r, VRegType::Ptr64}); // LCOV_EXCL_BR_LINE
             r = c;
         }
     }
@@ -253,7 +253,7 @@ void PlnVCodeGen::lowerSlotReturn(VFunc& func)
         rets.push_back(loadEightbyte(slot, 8 * (int)i, eb, func));
         types.push_back(eb.type);
     }
-    func.instrs.push_back(RetPln{rets, types, true}); // LCOV_EXCL_BR_LINE
+    func.emit(RetPln{rets, types, true}); // LCOV_EXCL_BR_LINE
 }
 
 void PlnVCodeGen::lowerReturnStmt(const ReturnStmt& stmt, VFunc& func)
@@ -266,7 +266,7 @@ void PlnVCodeGen::lowerReturnStmt(const ReturnStmt& stmt, VFunc& func)
                  && currentPlnFunc_->retSlot.empty() && currentPlnFunc_->retVars.empty());
     VReg r = lowerExpr(*stmt.values[0], func);
     flushReleases(func);
-    func.instrs.push_back(RetPln{{r}, {currentPlnFunc_->retType}}); // LCOV_EXCL_BR_LINE
+    func.emit(RetPln{{r}, {currentPlnFunc_->retType}}); // LCOV_EXCL_BR_LINE
 }
 
 // A return without a value, written or implicit at the end of a function,
@@ -290,7 +290,7 @@ void PlnVCodeGen::lowerBareReturn(VFunc& func)
         rets.push_back(findVar(pf->retVarName, func));
         types.push_back(pf->retType);
     }
-    func.instrs.push_back(RetPln{rets, types}); // LCOV_EXCL_BR_LINE
+    func.emit(RetPln{rets, types}); // LCOV_EXCL_BR_LINE
 }
 
 void PlnVCodeGen::lowerTappleDeclStmt(const TappleDeclStmt& stmt, VFunc& func)
@@ -307,5 +307,5 @@ void PlnVCodeGen::lowerTappleDeclStmt(const TappleDeclStmt& stmt, VFunc& func)
         types.push_back(stmt.retTypes[j]);
         declareVar(stmt.vars[j].name, r);
     }
-    func.instrs.push_back(CallPln{stmt.funcName, args, move(dsts), move(types)}); // LCOV_EXCL_BR_LINE
+    func.emit(CallPln{stmt.funcName, args, move(dsts), move(types)}); // LCOV_EXCL_BR_LINE
 }

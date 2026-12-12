@@ -262,7 +262,8 @@ TEST(sa, lit_arg)
 	const auto& stmts = jout["statements"];
 	ASSERT_EQ(stmts.size(), 5);
 
-	// '@[1, 2]': a temp initialized like a struct variable, passed as '@temp'.
+	// '@[1, 2]': a temp in the frame initialized like a struct variable, passed
+	// as '@temp'; it owns nothing, so nothing releases it.
 	const auto& ro = stmts[0]["body"]["args"][0];
 	ASSERT_EQ(ro["expr-type"], "temp");
 	string temp = ro["body"][0]["vars"][0]["name"];
@@ -271,8 +272,8 @@ TEST(sa, lit_arg)
 	ASSERT_EQ(ro["body"][2]["var"], temp);
 	ASSERT_EQ(ro["value"]["name"], temp);
 	ASSERT_EQ(ro["value"]["value-type"]["mutable"], false);
-	ASSERT_EQ(tempRelease(ro), "free");
-	ASSERT_EQ(ro["release"][0]["body"]["args"][0]["name"], temp);
+	ASSERT_EQ(ro["body"][0]["vars"][0]["init"]["expr-type"], "frame-alloc");
+	ASSERT_TRUE(ro["release"].empty());
 
 	const auto& inner = stmts[1]["body"]["args"][0]["args"][0];
 	ASSERT_EQ(inner["expr-type"], "temp");
@@ -283,12 +284,14 @@ TEST(sa, lit_arg)
 	ASSERT_EQ(byVal["expr-type"], "temp");
 	ASSERT_FALSE(byVal["value"]["value-type"].contains("mutable"));
 
-	ASSERT_EQ(tempRelease(stmts[3]["body"]["args"][0]), "__pln_free_Q");
+	// What the struct owns is released, not the struct.
+	ASSERT_EQ(tempRelease(stmts[3]["body"]["args"][0]), "__pln_fini_Q");
 
-	// A borrowed array is released with its sizes, as at a variable's scope end.
+	// A borrowed array's rows are released with its sizes, as at a frame
+	// variable's scope end.
 	const auto& arr = stmts[4]["body"]["args"][0];
 	ASSERT_EQ(arr["value"]["value-type"]["mutable"], true);
-	ASSERT_EQ(tempRelease(arr), "__pln_free_arr_Pint32");
+	ASSERT_EQ(tempRelease(arr), "__pln_fini_arr_Pint32");
 	ASSERT_EQ(arr["release"][0]["body"]["args"].size(), 3);
 }
 
