@@ -221,3 +221,53 @@ TEST(inline_, called_once_from_top_level) {
     EXPECT_EQ(find(p, "t"), nullptr);
     EXPECT_EQ(count<CallPln>(*find(p, "m..main")), 2);
 }
+
+// Another module's function is expanded with its literals copied under labels
+// of their own, unless it names a function or static variable that module
+// does not export.
+TEST(inline_, other_module) {
+    VProg m;
+    m.floatData.push_back({".LF0", "0.5", VRegType::Float64});
+    m.bss.push_back({"m.hidden", 8, 8, false});
+    VFunc lit;
+    lit.name = "m..lit";
+    lit.isExport = true;
+    lit.emit(InitVarF{0, VRegType::Float64, ".LF0"});
+    lit.emit(RetPln{{0}, {VRegType::Float64}});
+    m.funcs.push_back(lit);
+    VFunc hid;
+    hid.name = "m..hid";
+    hid.isExport = true;
+    hid.emit(LeaLabel{0, VRegType::Ptr64, "m.hidden"});
+    hid.emit(DerefLoad{1, 0, 0, I64});
+    hid.emit(RetPln{{1}, {I64}});
+    m.funcs.push_back(hid);
+
+    VProg p;
+    p.floatData.push_back({".LF0", "1.0", VRegType::Float64});
+    VFunc f;
+    f.name = "f";
+    f.isExport = true;
+    f.emit(CallPln{"m..lit", {}, {10}, {VRegType::Float64}});
+    f.emit(CallPln{"m..lit", {}, {11}, {VRegType::Float64}});
+    f.emit(CallPln{"m..hid", {}, {12}, {I64}});
+    f.emit(CallPln{"other..g", {}, {13}, {I64}});
+    f.emit(RetPln{{12}, {I64}});
+    p.funcs.push_back(f);
+
+    int asked = 0;
+    inlineCalls(p, [&](const string& id) -> const VProg* { asked++; return id == "m" ? &m : nullptr; });
+    EXPECT_EQ(asked, 2);
+    vector<string> calls, floats;
+    for (auto& i : code(p.funcs[0])) {
+        if (auto* c = std::get_if<CallPln>(&i)) calls.push_back(c->name);
+        if (auto* x = std::get_if<InitVarF>(&i)) floats.push_back(x->label);
+    }
+    EXPECT_EQ(calls, (vector<string>{"m..hid", "other..g"}));
+    ASSERT_EQ(floats.size(), 2u);
+    EXPECT_EQ(floats[0], floats[1]);
+    ASSERT_EQ(p.floatData.size(), 2u);
+    EXPECT_EQ(p.floatData[1].label, floats[0]);
+    EXPECT_NE(floats[0], ".LF0");
+    EXPECT_EQ(p.floatData[1].value, "0.5");
+}

@@ -76,7 +76,9 @@ public:
 
     // Replaces the call ending f.blocks[b] at instrs[k] with a copy of g's body;
     // returns the index of the block holding what followed the call.
-    size_t expand(VFunc& f, size_t b, size_t k, const VFunc& g)
+    // literal: the label in this module of a literal g's module holds.
+    size_t expand(VFunc& f, size_t b, size_t k, const VFunc& g,
+                  const function<string(const string&)>& literal = {})
     {
         CallPln call = get<CallPln>(f.blocks[b].instrs[k]);
         assert(call.args.size() == g.params.size());
@@ -131,6 +133,10 @@ public:
                 VInstr copy = instr;
                 rename(copy, reg, label);
                 if (auto* fa = get_if<FrameAddr>(&copy)) fa->block += frameBase;
+                if (literal) {
+                    if (auto* l = get_if<LeaLabel>(&copy)) l->label = literal(l->label);
+                    if (auto* l = get_if<InitVarF>(&copy)) l->label = literal(l->label);
+                }
                 nb.instrs.push_back(move(copy));
             }
             blocks.push_back(move(nb));
@@ -181,9 +187,102 @@ struct CallGraph {
     }
 };
 
+// A function of another module, expanded only when its body names nothing
+// that module keeps to itself; the literals it names are copied.
+class Foreign {
+    VProg& prog_;
+    const InlineSource& source_;
+    int maxSize_;
+    struct Module {
+        const VProg* prog = nullptr;
+        int id = 0;
+        map<string, int> byName;
+        set<string> hidden;  // functions and static variables it does not export
+        vector<bool> recursive;
+        map<string, string> literals;  // label there -> label here
+    };
+    map<string, Module> modules_;
+    map<string, bool> eligible_;
+
+    Module* module(const string& name)
+    {
+        size_t at = name.find("..");
+        if (!source_ || at == string::npos) return nullptr;
+        string id = name.substr(0, at);
+        auto it = modules_.find(id);
+        if (it == modules_.end()) {
+            Module m;
+            m.prog = source_(id);
+            m.id = modules_.size();
+            if (m.prog) {
+                const VProg& p = *m.prog;
+                vector<set<int>> edges(p.funcs.size());
+                for (int i = 0; i < (int)p.funcs.size(); i++) {
+                    m.byName[p.funcs[i].name] = i;
+                    if (!p.funcs[i].isExport) m.hidden.insert(p.funcs[i].name);
+                }
+                for (auto& s : p.bss)
+                    if (!s.isExport) m.hidden.insert(s.label);
+                for (int i = 0; i < (int)p.funcs.size(); i++)
+                    for (auto& b : p.funcs[i].blocks)
+                        for (auto& instr : b.instrs)
+                            if (auto* c = get_if<CallPln>(&instr); c && m.byName.count(c->name))
+                                edges[i].insert(m.byName[c->name]);
+                m.recursive = CallGraph(move(edges)).recursive;
+            }
+            it = modules_.emplace(id, move(m)).first;
+        }
+        return it->second.prog ? &it->second : nullptr;
+    }
+
+    bool reachable(const Module& m, const VFunc& g)
+    {
+        for (auto& b : g.blocks)
+            for (auto& instr : b.instrs) {
+                if (auto* c = get_if<CallPln>(&instr); c && m.hidden.count(c->name)) return false;
+                if (auto* l = get_if<LeaLabel>(&instr); l && m.hidden.count(l->label)) return false;
+            }
+        return true;
+    }
+
+public:
+    Foreign(VProg& prog, const InlineSource& source, int maxSize)
+        : prog_(prog), source_(source), maxSize_(maxSize) {}
+
+    // The function to expand for a call to `name`, or null.
+    const VFunc* callee(const string& name)
+    {
+        Module* m = module(name);
+        if (!m) return nullptr;
+        auto it = m->byName.find(name);
+        if (it == m->byName.end()) return nullptr;
+        const VFunc& g = m->prog->funcs[it->second];
+        auto [e, added] = eligible_.try_emplace(name, false);
+        if (added)
+            e->second = g.isExport && !m->recursive[it->second] && inlineSize(g) <= maxSize_ && reachable(*m, g);
+        return e->second ? &g : nullptr;
+    }
+
+    // The label here of what `label` names in the module of the function `name`.
+    string literal(const string& name, const string& label)
+    {
+        Module& m = *module(name);
+        if (auto it = m.literals.find(label); it != m.literals.end()) return it->second;
+        string here = ".Lm" + to_string(m.id) + "_" + label.substr(label.rfind('.') + 1);
+        bool copied = false;
+        for (auto& d : m.prog->data)
+            if (d.label == label) { prog_.data.push_back({here, d.value}); copied = true; }
+        for (auto& d : m.prog->floatData)
+            if (d.label == label) { prog_.floatData.push_back({here, d.value, d.type}); copied = true; }
+        if (!copied) here = label;
+        m.literals[label] = here;
+        return here;
+    }
+};
+
 } // namespace
 
-void inlineCalls(VProg& prog, int maxSize)
+void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
 {
     int n = prog.funcs.size();
     map<string, int> byName;
@@ -221,6 +320,7 @@ void inlineCalls(VProg& prog, int maxSize)
     for (int f = 0; f < n; f++) once[f] = runsOnce(f);
 
     Inliner inliner(prog);
+    Foreign foreign(prog, source, maxSize);
     vector<bool> absorbed(n);
     for (auto& scc : graph.sccs)
         for (int i : scc) {
@@ -229,7 +329,16 @@ void inlineCalls(VProg& prog, int maxSize)
             for (size_t b = 0; b < f.blocks.size(); b++)
                 for (size_t k = 0; k < f.blocks[b].instrs.size(); k++) {
                     auto* c = get_if<CallPln>(&f.blocks[b].instrs[k]);
-                    if (!c || !byName.count(c->name)) continue;
+                    if (!c) continue;
+                    if (!byName.count(c->name)) {
+                        const VFunc* g = once[i] ? nullptr : foreign.callee(c->name);
+                        if (!g) continue;
+                        string name = c->name;
+                        b = inliner.expand(f, b, k, *g, [&](const string& l) { return foreign.literal(name, l); });
+                        k = -1;
+                        changed = true;
+                        continue;
+                    }
                     int j = byName[c->name];
                     if (graph.recursive[j]) continue;
                     bool absorb = onlyCallSite(j);

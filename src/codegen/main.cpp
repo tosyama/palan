@@ -7,6 +7,8 @@
 #include <iostream>
 #include <fstream>
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <getopt.h>
 #include <nlohmann/json.hpp>
 #include "PlnDeserialize.h"
@@ -32,6 +34,7 @@ int main(int argc, char* argv[])
 		{ "entry",    required_argument, NULL, 'e' },
 		{ "target",   required_argument, NULL, 't' },
 		{ "inline",   no_argument,       NULL, 'i' },
+		{ "inline-from", required_argument, NULL, 'f' },
 		{ 0 }
 	};
 
@@ -40,6 +43,7 @@ int main(int argc, char* argv[])
 	vector<string> entry_symbols;
 	string entry_target = PALAN_TARGET;
 	bool inline_calls = false;
+	map<string, string> inline_from;  // module -> its sa.json
 
 	while (0 < (opt = getopt_long(argc, argv, "hvo:e:", long_options, NULL))) {
 		switch (opt) {
@@ -61,6 +65,16 @@ int main(int argc, char* argv[])
 			case 'i':
 				inline_calls = true;
 				break;
+			case 'f': {
+				string arg = optarg;
+				size_t eq = arg.find('=');
+				if (eq == string::npos) {
+					cerr << "Usage: palan-codegen --inline-from <module>=<SA file>" << endl;
+					return 1;
+				}
+				inline_from[arg.substr(0, eq)] = arg.substr(eq + 1);
+				break;
+			}
 			default:
 				break;
 		}
@@ -127,8 +141,28 @@ int main(int argc, char* argv[])
 
 	PlnVCodeGen vgen;
 	VProg vprog = vgen.generate(module);
-	if (inline_calls)
-		inlineCalls(vprog);
+	if (inline_calls) {
+		// Another module's VProg is made only when a call reaches it, and expanded
+		// as its own compilation expands it. One being made is not at hand, so
+		// modules importing each other end.
+		map<string, unique_ptr<VProg>> others;
+		InlineSource source = [&](const string& id) -> const VProg* {
+			if (auto it = others.find(id); it != others.end()) return it->second.get();
+			auto path = inline_from.find(id);
+			if (path == inline_from.end()) return nullptr;
+			others[id] = nullptr;
+			ifstream f(path->second);
+			if (!f) {
+				cerr << "palan-codegen: Could not open file '" << path->second << "'." << endl;
+				exit(1);
+			}
+			Module other = deserialize(json::parse(f));
+			auto p = make_unique<VProg>(PlnVCodeGen().generate(other));
+			inlineCalls(*p, source);
+			return (others[id] = move(p)).get();
+		};
+		inlineCalls(vprog, source);
+	}
 
 	vector<RegAllocResult> allocs;
 	allocs.reserve(vprog.funcs.size());

@@ -126,22 +126,39 @@ static int generateAst(const string& source, const string& ast_path, const strin
 } // LCOV_EXCL_BR_LINE -- closing brace of a function with local strings/paths; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals
 
 // `source` is the source's path in the working directory; deps are the ASTs the result comes from.
-static int compileModule(const string& source, const string& mode, const string& exec_path, fs::file_time_type tools_time,
+static int analyzeModule(const string& source, const string& mode, const string& exec_path, fs::file_time_type tools_time,
                          const vector<string>& deps, const vector<string>& library_args = {})
 {
-	string base = source + "." + mode;
-	string sa_file = base + ".sa.json";
-	string asm_file = base + ".s";
-	string obj_file = base + ".o";
-	if (fs::exists(sa_file) && isUpToDate(obj_file, tools_time, deps))
+	string sa_file = source + "." + mode + ".sa.json";
+	if (isUpToDate(sa_file, tools_time, deps))
 		return 0;
 	vector<string> sa_argv{exec_path + "/palan-sa", source + ".ast.json"}; // LCOV_EXCL_BR_LINE
 	if (mode == "release") sa_argv.push_back("--release");
 	sa_argv.insert(sa_argv.end(), library_args.begin(), library_args.end());
-	if (int ret = runToolTo(sa_argv, sa_file)) // LCOV_EXCL_BR_LINE
-		return ret;
-	vector<string> codegen_argv{exec_path + "/palan-codegen", sa_file}; // LCOV_EXCL_BR_LINE
-	if (mode == "release") codegen_argv.push_back("--inline");
+	return runToolTo(sa_argv, sa_file); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE -- closing brace of a function with local strings/paths; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals
+
+// inline_from: <module>=<sa.json> of each module whose functions a release build may expand here.
+static int generateModule(const string& source, const string& mode, const string& exec_path, fs::file_time_type tools_time,
+                          const vector<string>& inline_from)
+{
+	string base = source + "." + mode;
+	string asm_file = base + ".s";
+	string obj_file = base + ".o";
+	vector<string> deps{base + ".sa.json"};
+	vector<string> inline_args;
+	if (mode == "release")
+		for (auto& f : inline_from) {
+			deps.push_back(f.substr(f.find('=') + 1));
+			inline_args.push_back("--inline-from=" + f);
+		}
+	if (isUpToDate(obj_file, tools_time, deps))
+		return 0;
+	vector<string> codegen_argv{exec_path + "/palan-codegen", base + ".sa.json"}; // LCOV_EXCL_BR_LINE
+	if (mode == "release") {
+		codegen_argv.push_back("--inline");
+		codegen_argv.insert(codegen_argv.end(), inline_args.begin(), inline_args.end());
+	}
 	if (int ret = runToolTo(codegen_argv, asm_file)) // LCOV_EXCL_BR_LINE
 		return ret;
 	return runToolTo({"as", asm_file}, obj_file); // LCOV_EXCL_BR_LINE
@@ -194,7 +211,9 @@ static int buildAllocators(const PlnAllocShapes& shapes, const string& dir, cons
 	json alloc_ast_json;
 	if (int ret = generateAst(alloc_pa, alloc_ast, exec_path, target, tools_time, alloc_ast_json)) // LCOV_EXCL_BR_LINE
 		return ret;
-	if (int ret = compileModule(alloc_pa, mode, exec_path, tools_time, {alloc_ast})) // LCOV_EXCL_BR_LINE
+	if (int ret = analyzeModule(alloc_pa, mode, exec_path, tools_time, {alloc_ast})) // LCOV_EXCL_BR_LINE
+		return ret;
+	if (int ret = generateModule(alloc_pa, mode, exec_path, tools_time, {})) // LCOV_EXCL_BR_LINE
 		return ret;
 	obj_file = alloc_pa + "." + mode + ".o";
 	return 0;
@@ -517,25 +536,38 @@ int main(int argc, char* argv[])
 
 	vector<string> obj_files;
 
+	// Every module is analyzed before any is generated: generating one reads the
+	// sa.json of the modules its imports reach, to expand their functions.
+	vector<vector<string>> inline_from;
 	for (int i=0; i<ast_files.size(); i++) {
 		string ast_file = ast_files[i];
 		string base = ast_file.substr(0, ast_file.size() - 9);  // remove ".ast.json"
 
 		// palan-sa reads through an imported module's own imports, so all of them count.
 		vector<string> deps{ast_file};
+		vector<string> inlines;
 		set<string> reached;
 		function<void(const string&)> reach = [&](const string& source) {
 			for (auto& import_path : module_imports[source])
 				if (reached.insert(import_path).second) {
 					deps.push_back(palan_work_path + import_path + ".ast.json");
+					auto it = find(target_files.begin(), target_files.end(), import_path);
+					if (it != target_files.end() && import_path != target_files[i])
+						inlines.push_back(asts[it - target_files.begin()]["module"].get<string>()
+							+ "=" + palan_work_path + import_path + "." + mode + ".sa.json");
 					reach(import_path);
 				}
 		};
 		reach(target_files[i]);
 
-		if (int ret = compileModule(base, mode, exec_path, tools_time, deps, library_args))
+		if (int ret = analyzeModule(base, mode, exec_path, tools_time, deps, library_args))
 			return ret;
-
+		inline_from.push_back(move(inlines));
+	}
+	for (int i=0; i<ast_files.size(); i++) {
+		string base = ast_files[i].substr(0, ast_files[i].size() - 9);
+		if (int ret = generateModule(base, mode, exec_path, tools_time, inline_from[i]))
+			return ret;
 		obj_files.push_back(base + "." + mode + ".o");
 	}
 

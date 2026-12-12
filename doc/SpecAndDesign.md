@@ -211,8 +211,9 @@ alone, with no written request and no run-time weight (loop depth, call counts).
   whatever its size, as the code does not grow.
 - Another source module's functions: the build manager gives codegen the sa.json of every source
   module the imports reach (`--inline-from <module>=<path>`); codegen opens one only when a call
-  reaches it, and builds only the candidates' VProg. Reuse needs nothing more, as the object already
-  depends on those modules' ASTs (5.1). Not taken: the callee's codegen writing its VProg for
+  reaches it, and expands its VProg as its own compilation does before choosing, so what a function
+  calls in its module counts. Of modules importing each other, one being opened is not at hand.
+  The object depends on those sa.json (5.1). Not taken: the callee's codegen writing its VProg for
   importers, which needs a format of its own and codegen run in import order, which a cycle breaks.
 - A library's functions are not expanded.
 
@@ -548,7 +549,9 @@ A module's files mirror its source's absolute path and do not depend on the entr
 than everything it depends on (an equal time counts as older):
 
 - the AST: the source or `.pai`, the C headers it read, the tools;
-- the object: its AST, the ASTs of every module and `.pai` its imports reach, the tools.
+- the sa.json: its AST, the ASTs of every module and `.pai` its imports reach, the tools;
+- the object: its sa.json and, in a release build, those of the source modules its imports reach
+  (3.5), the tools.
 
 Any change to an imported source compiles its importers again. A step that fails leaves its result
 older, so the error is reported on every run. The generated allocators are written only when their

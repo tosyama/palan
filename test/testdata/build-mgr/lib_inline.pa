@@ -1,0 +1,16 @@
+cinclude <stdio.h>;
+import "lib_inline_b.pa";
+global int32 calls = 0 for counted!;
+func half(flo64 x) -> flo64 { return x * 0.5; }
+func fact(int32 n) -> int32 {
+	if n <= 1 { return 1; }
+	return n * fact(n - 1);
+}
+export func scaled(flo64 x) -> flo64 { return half(x) + 0.25; }
+export func say(int32 n) { printf("n=%d\n", n); }
+export func next2(int32 n) -> int32 { return inc(inc(n)); }
+export func counted(int32 n) -> int32 {
+	calls + 1 -> calls;
+	return n + calls;
+}
+export func factPlus(int32 n) -> int32 { return fact(n) + 1; }
