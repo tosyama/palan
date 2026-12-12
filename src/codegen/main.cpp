@@ -14,6 +14,7 @@
 #include "PlnX86CodeGen.h"
 #include "PlnRegAlloc.h"
 #include "PlnVTransform.h"
+#include "PlnVInline.h"
 #include "PlnX86Target.h"
 #include "PlnCodegenMessage.h"
 #include "../common/PlnDefs.h"
@@ -30,6 +31,7 @@ int main(int argc, char* argv[])
 		{ "output",   required_argument, NULL, 'o' },
 		{ "entry",    required_argument, NULL, 'e' },
 		{ "target",   required_argument, NULL, 't' },
+		{ "inline",   no_argument,       NULL, 'i' },
 		{ 0 }
 	};
 
@@ -37,6 +39,7 @@ int main(int argc, char* argv[])
 	char *output_file = NULL;
 	vector<string> entry_symbols;
 	string entry_target = PALAN_TARGET;
+	bool inline_calls = false;
 
 	while (0 < (opt = getopt_long(argc, argv, "hvo:e:", long_options, NULL))) {
 		switch (opt) {
@@ -54,6 +57,9 @@ int main(int argc, char* argv[])
 				break;
 			case 't':
 				entry_target = optarg;
+				break;
+			case 'i':
+				inline_calls = true;
 				break;
 			default:
 				break;
@@ -121,6 +127,8 @@ int main(int argc, char* argv[])
 
 	PlnVCodeGen vgen;
 	VProg vprog = vgen.generate(module);
+	if (inline_calls)
+		inlineCalls(vprog);
 
 	vector<RegAllocResult> allocs;
 	allocs.reserve(vprog.funcs.size());

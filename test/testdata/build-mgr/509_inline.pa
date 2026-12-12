@@ -1,0 +1,28 @@
+cinclude <stdio.h>;
+type V { flo32 x; flo32 y; };
+func add(@V a, @V b) -> V { return [a.x + b.x, a.y + b.y]; }
+func divmod(int32 a) -> int32 q, int32 r { a / 3 -> q; a % 3 -> r; }
+func clamp(int32 n) -> int32 {
+	if n < 0 { return 0; }
+	if n > 9 { return 9; }
+	return n;
+}
+func fact(int32 n) -> int32 {
+	if n <= 1 { return 1; }
+	return n * fact(n - 1);
+}
+func run(int32 n) {
+	$V v = [0.5, 1.5];
+	$V acc = [0, 0];
+	int32 i = -3;
+	int32 total = 0;
+	while i < n {
+		add(@acc, @v) -> acc;
+		int32 q, r;
+		divmod(i + 20) -> (q, r);
+		total + clamp(i) * q + r -> total;
+		i + 1 -> i;
+	}
+	printf("%.1f %.1f %d %d\n", acc.x, acc.y, total, fact(5));
+}
+run(12);

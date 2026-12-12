@@ -633,3 +633,12 @@ TEST(build_mgr, chain_func_ptr) {
 TEST(build_mgr, chain_tapple_mtrace) {
 	expectMtraceRun("497_chain_tapple_mtrace", "1 3\n5 3\n9 4\n1 2\n5 3\n", 3);
 }
+
+// A release build expands calls; the program prints what a debug build does.
+TEST(build_mgr, inline_release) {
+	cleanTestEnv();
+	string expected = "7.5 22.5 573 120\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/509_inline.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/509_inline ../test/testdata/build-mgr/509_inline.pa"), "");
+	ASSERT_EQ(execTestCommand("out/509_inline"), expected);
+}

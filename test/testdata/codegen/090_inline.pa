@@ -1,0 +1,17 @@
+type V { flo32 x; flo32 y; };
+export func add(@V a, @V b) -> V { return [a.x + b.x, a.y + b.y]; }
+export func twice(int32 n) -> int32 { return n + n; }
+func sign(int32 n) -> int32 {
+    if n < 0 { return -1; }
+    if n > 0 { return 1; }
+    return 0;
+}
+func fact(int32 n) -> int32 {
+    if n <= 1 { return 1; }
+    return n * fact(n - 1);
+}
+export func f(int32 n) -> int32 { return twice(n) + twice(sign(n)) + fact(n); }
+export func g(@V v) -> flo32 {
+    w = add(v, v);
+    return w.y;
+}

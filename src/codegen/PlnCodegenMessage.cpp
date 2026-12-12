@@ -24,6 +24,8 @@ string PlnCodegenMessage::getMessage(PlnCodegenMessageCode msg_code, string arg1
 				"                       module's ..init, then its ..main), instead of\n"
 				"                       compiling an SA file.\n"
 				" --target <name>       With -e, specify the target.\n"
+				" --inline              Expand calls to small functions and to functions\n"
+				"                       called once (a release build).\n"
 				" -v, --version         Display version.\n"
 				" -h, --help            Display help.\n";
 

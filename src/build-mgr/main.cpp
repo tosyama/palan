@@ -140,7 +140,9 @@ static int compileModule(const string& source, const string& mode, const string&
 	sa_argv.insert(sa_argv.end(), library_args.begin(), library_args.end());
 	if (int ret = runToolTo(sa_argv, sa_file)) // LCOV_EXCL_BR_LINE
 		return ret;
-	if (int ret = runToolTo({exec_path + "/palan-codegen", sa_file}, asm_file)) // LCOV_EXCL_BR_LINE
+	vector<string> codegen_argv{exec_path + "/palan-codegen", sa_file}; // LCOV_EXCL_BR_LINE
+	if (mode == "release") codegen_argv.push_back("--inline");
+	if (int ret = runToolTo(codegen_argv, asm_file)) // LCOV_EXCL_BR_LINE
 		return ret;
 	return runToolTo({"as", asm_file}, obj_file); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE -- closing brace of a function with local strings/paths; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals

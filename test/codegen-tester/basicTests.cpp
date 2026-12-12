@@ -1696,3 +1696,23 @@ TEST(codegen, struct_copy) {
     ASSERT_NE(asm_text.find("\tleaq -264(%rbp), %rsi\n\tmovq $264, %rdx\n"), string::npos);
     ASSERT_NE(asm_text.find("\tcall memcpy\n\tmovq -8(%rbp), %rax\n"), string::npos);
 }
+
+// With --inline, small functions and those called once are expanded; a
+// recursive one stays a call.
+TEST(codegen, inline_calls) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/090_inline.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/090_plain.s"), "");
+    string plain = readFile("out/090_plain.s");
+    EXPECT_NE(plain.find("call _090_inline..twice.int32"), string::npos);
+
+    string err = execTestCommand("palan-codegen --inline " + sa + " -o out/090_inline.s");
+    ASSERT_EQ(err, "");
+    ASSERT_EQ(execTestCommand("as out/090_inline.s -o out/090_inline.o"), "");
+    string asm_text = readFile("out/090_inline.s");
+    EXPECT_EQ(asm_text.find("call _090_inline..twice"), string::npos);
+    EXPECT_EQ(asm_text.find("call _090_inline..add"), string::npos);
+    EXPECT_EQ(asm_text.find("_090_inline..sign.int32:"), string::npos);
+    EXPECT_NE(asm_text.find("_090_inline..twice.int32:"), string::npos);
+    EXPECT_EQ(countOccurrences(asm_text, "call _090_inline..fact.int32"), 2u);
+}
