@@ -484,6 +484,7 @@ TEST(sa_error, infer_type)
 		{"error_1659_infer_tapple_redeclared.pa", ":3:1: error: Variable 'a' is already declared;"},
 		{"error_1660_infer_shadow.pa", ":3:2: error: Variable 'x' is already declared;"},
 		{"error_1661_infer_keeps_guaranteed.pa", ":6:1: error: NULL is given where '@&P' requires a value."},
+		{"error_1672_infer_take_undefined.pa", ":1:7: error: Undefined variable 'y'."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

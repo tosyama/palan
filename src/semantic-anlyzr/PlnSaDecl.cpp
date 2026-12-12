@@ -434,6 +434,7 @@ void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
 	} else if (var.value("ownership-transfer", false)) {
 		json vt = knownValueType(init);
 		if (vt.is_object()) type = astTypeOf(vt);
+		else sa_expression(init);  // reports what makes it untypable, such as an undefined name
 	} else if (takesExpectedType(init) && literalDefaultType(init).is_object()) {
 		type = astTypeOf(literalDefaultType(init));
 	} else if (!isNullPtrLit(folded)) {
