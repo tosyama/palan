@@ -1,0 +1,16 @@
+cinclude <stdio.h>;
+cinclude "507_c_array_union_layout.h" link "507_c_array_union_layout.o";
+
+// A struct by value classifies its array field element by element.
+$FA s = {v: [1.5, 2.5], k: 7};
+r = fa_add(s, 1.0);
+printf("%.1f %.1f %d\n", r.v[0], r.v[1], r.k);
+$G g;
+2.0 -> g.a[0].v[1];
+h = g_add(g, 0.5);
+printf("%.1f\n", h.a[0].v[1]);
+
+// Bit-fields of a union all start at its first bit.
+$UB u;
+0xABC -> u.wide;
+printf("%d %d %ld\n", u.lo, ub_get(u), sizeof(UB));

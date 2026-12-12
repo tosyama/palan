@@ -1,0 +1,3 @@
+lights = [1, 2, 3];
+const LN = len(@lights) * 2;
+func f(@[LN]int64 a) -> int64 { return a[0]; }

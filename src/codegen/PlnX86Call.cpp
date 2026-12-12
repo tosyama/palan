@@ -284,15 +284,13 @@ void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const Reg
 
 // nFloatArgs: for a variadic callee, the count of float arguments in
 // registers, which %al carries; -1 for any other. indirect: the callee
-// pointer is in %rax (see emitCallArgs), and moves to %r11 to free %al.
+// pointer is in %rax (see emitCallArgs).
 void PlnX86CodeGen::emitCallC(const string& name, int nFloatArgs, bool indirect)
 {
     string target = indirect ? "*%rax" : name;
     if (nFloatArgs >= 0) {
-        if (indirect) {
-            out << "\tmovq %rax, %r11\n";
-            target = "*%r11";
-        }
+        // A variadic function cannot be a function pointer, so %al is free.
+        BOOST_ASSERT(!indirect);
         if (nFloatArgs == 0)
             out << "\txorl %eax, %eax\n";
         else

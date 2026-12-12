@@ -88,7 +88,7 @@ Design:
  which keeps the syntax free of rules made for the parser. The cost is a nesting depth limit
  (`YYMAXDEPTH`), since Bison's `glr2.cc` frees a value twice when it grows its stack.
  The grammar holds the language and the forms reserved for a planned feature, which it parses
- for palan-sa to reject as not implemented. A form without a
+ for palan-sa to reject as not implemented (a parameter without a type). A form without a
  plan is not parsed: a feature is designed with the language of its time, and a parsed form nothing
  uses has let code be silently ignored.
  A file named `.pai` is read as an interface (3.7): it may declare a function without a body and
@@ -174,15 +174,9 @@ Design:
  A variable declared without a type (`name = expr`, or a name before the first typed one in a
  comma list or a tapple declaration; one after a typed one still takes that type) has the type of
  its initializer, and palan-sa writes that type into the declaration, so the safety checks and
- codegen only see typed declarations. The type is the initializer's as it is, a borrow's
- permission and `&` included; a struct or array value is owned on the heap, as a declaration
- without `$`. What has no type of its own takes the one a constant expression is computed in:
- `int64`, `uint64` with a `u`, `flo64`; a string is the `@[]uint8` an argument takes; an array
- literal of numbers, of one or two dimensions, is an array of their common type, its rows owned
- (`[m][n]T`). An initializer without a type to give (`NULL`, a struct literal, an array literal
- of anything but numbers, a call returning none or several values) is an error, as is an
- exported global without a type: an importer and the interface (`.pai`) take its type from the
- exporter's AST, which palan-gen-ast writes without types. Not taken:
+ codegen only see typed declarations. The rules are the Language Reference's (Variables, Type
+ inference). An exported global must have its type written: an importer and the interface
+ (`.pai`) take its type from the exporter's AST, which palan-gen-ast writes without types. Not taken:
  inferring from later uses, which makes a declaration's meaning depend on code after it; dropping
  the inheritance in a comma list, which changes the meaning of code written today.
  A C bit-field is a field of its declared type at the unit of that type holding it, with its
@@ -339,12 +333,13 @@ Design:
    is where it was loaded from, and the instruction reads it there. Its pointer (and a 64-bit
    index scaled by 1, 2, 4 or 8) lives up to that instruction. When the pointer or the index goes
    to the stack anyway, the function is allocated again without that load folded, so the value
-   is placed as any other rather than taken to the stack with its pointer; such loads are few. A stack slot is an operand in place as well.
+   is placed as any other rather than taken to the stack with its pointer; such loads are few.
+   A stack slot is an operand in place as well.
  - Register allocation: a constant whose every reader takes it as an operand in place takes no
    register: an integer is an immediate (on 64 bits, one a sign-extended 32 bits holds), a float
    in an expression is read from its label, and a frame block's address read only by loads,
-   stores and addresses is named by them as the frame slot itself. Neither has a live range, so a reader anywhere,
-   in a loop or far away, reads it there.
+   stores and addresses is named by them as the frame slot itself. None of these has a live
+   range, so a reader anywhere, in a loop or far away, reads it there.
  - palan-sa: a struct literal lent to a call, and a struct value a multi-value store holds until
    its writes, are built in the frame, not on the heap. A literal the callee owns, and a
    dictionary literal, stay on the heap.

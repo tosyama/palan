@@ -513,7 +513,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			BOOST_ASSERT(arg2 != "\x01");
 			return "const '" + arg1 + "' cannot be used here: its value uses '" + arg2
-				+ "', which is not a top-level variable declared before the const.";
+				+ "', which is not a top-level array declared with its type before the const.";
 
 		case E_SigArrSizeNotConst:
 			return "every size in an array parameter or return type must be a compile-time constant.";

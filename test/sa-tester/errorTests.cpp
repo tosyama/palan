@@ -1436,8 +1436,9 @@ TEST(sa_error, for_struct)
 TEST(sa_error, const_used_before_known)
 {
 	const pair<string, string> cases[] = {
-		{"error_878_top_const_before_var.pa", ":3:10: error: const 'N' cannot be used here: its value uses 'a', which is not a top-level variable declared before the const."},
-		{"error_880_top_const_cglobal.pa", ":3:11: error: const 'N' cannot be used here: its value uses 'stdin', which is not a top-level variable declared before the const."},
+		{"error_878_top_const_before_var.pa", ":3:10: error: const 'N' cannot be used here: its value uses 'a', which is not a top-level array declared with its type before the const."},
+		{"error_880_top_const_cglobal.pa", ":3:11: error: const 'N' cannot be used here: its value uses 'stdin', which is not a top-level array declared with its type before the const."},
+		{"error_1665_top_const_inferred_arr.pa", ":3:10: error: const 'LN' cannot be used here: its value uses 'lights', which is not a top-level array declared with its type before the const."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

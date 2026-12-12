@@ -288,10 +288,9 @@ VReg PlnVCodeGen::lowerArrIndexExpr(const ArrIndexExpr& e, VFunc& func)
             func.emit(Convert{idx64, idx, e.idx_type, VRegType::Int64});
         }
         func.emit(Mul{offset, idx64, stride, VRegType::Uint64});
-        if (e.addrOnly)
-            func.emit(Add{dst, base, offset, VRegType::Ptr64});
-        else
-            func.emit(DerefLoadIdx{dst, base, offset, 1, e.type, VRegType::Uint64});
+        // A size known only at run time is a row's, laid out in place: an address.
+        BOOST_ASSERT(e.addrOnly);
+        func.emit(Add{dst, base, offset, VRegType::Ptr64});
     } else if (e.addrOnly) {
         // Constant-stride row access on embedded 2D array: compute address without dereference.
         func.emit(CalcAddrIdx{dst, base, idx, e.scale, e.idx_type});

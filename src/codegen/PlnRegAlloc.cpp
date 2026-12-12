@@ -348,8 +348,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         int i = meta[v].first_def;
         if (i < 0) return NoReg;
         auto pick = [&](const vector<VReg>& dsts, const vector<PhysReg>& regs) {
-            for (size_t k = 0; k < dsts.size(); k++) if (dsts[k] == v) return regs[k];
-            return NoReg;
+            size_t k = find(dsts.begin(), dsts.end(), v) - dsts.begin();
+            assert(k < dsts.size());  // a call defines only its results
+            return regs[k];
         };
         if (auto* c = get_if<CallC>(code[i])) return pick(c->dsts, target.retRegs(c->retTypes, true));
         if (auto* c = get_if<CallPln>(code[i])) return pick(c->dsts, target.retRegs(c->retTypes, c->sysvRet));
@@ -361,8 +362,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         if (e < 0) return NoReg;
         if (auto* r = get_if<RetPln>(code[e])) {
             vector<PhysReg> regs = target.retRegs(r->types, r->sysvRet);
-            for (size_t j = 0; j < r->rets.size(); j++) if (r->rets[j] == v) return regs[j];
-            return NoReg;
+            size_t j = find(r->rets.begin(), r->rets.end(), v) - r->rets.begin();
+            assert(j < r->rets.size());  // a return reads only its values
+            return regs[j];
         }
         const vector<VReg>* args = nullptr;
         vector<StructArgSpan> spans;
@@ -805,6 +807,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 bound[loc.reg].push_back(vr);
                 assigned[vr] = loc.reg;
             }
+        // Only argument and return registers are bound so far, and no calling
+        // convention passes or returns a value in a callee-saved register.
+        for (PhysReg r : target.calleeSaved) assert(!bound.count(r));
         vector<Cand> cands;
         for (VReg vr : intCands) {
             const VRegMeta& m = meta[vr];
@@ -842,12 +847,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         auto callerFree = [&](int r, const Cand& c) {
             return freeFor(callerOwner, r, c) && callerFits(target.intAlloc[r], c);
         };
-        auto calleeFree = [&](int r, const Cand& c) {
-            if (!freeFor(owner, r, c)) return false;
-            for (VReg b : bound[target.calleeSaved[r]])
-                if (!apart(b, c.vr)) return false;
-            return true;
-        };
+        auto calleeFree = [&](int r, const Cand& c) { return freeFor(owner, r, c); };
         for (int k = 0; k < (int)cands.size(); k++) {
             Cand& c = cands[k];
             int pick = -1;
@@ -864,8 +864,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 if (calleeFree(r, c)) { pick = r; callee = true; }
             if (pick < 0) {
                 for (int r = 0; r < (int)owner.size(); r++)
-                    if (bound[target.calleeSaved[r]].empty()
-                            && (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain)) pick = r;
+                    if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
                 if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
                 assigned.erase(cands[owner[pick]].vr);
                 cands[owner[pick]].reg = -1;

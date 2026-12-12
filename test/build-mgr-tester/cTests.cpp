@@ -629,6 +629,38 @@ TEST(build_mgr, nan_compare) {
 		"000001 !\n110001 <l!\n010110 l=\n");
 }
 
+// A field read only by the next operation is its memory operand.
+TEST(build_mgr, load_operands) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/502_load_operands.pa"), "334712003 6.50\n");
+}
+
+TEST(build_mgr, float_spill) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/503_float_spill.pa"),
+		"24.00 61.22 81.98\n6.00 8.00 10.00\n8.00 10.00 2.00\n");
+}
+
+TEST(build_mgr, pointer_spill) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/504_pointer_spill.pa"), "39\n7\n8\n");
+}
+
+TEST(build_mgr, c_arg_spill) {
+	cleanTestEnv();
+	ASSERT_EQ(runWithCObj("505_c_arg_spill"), "43.0\n2310.0\n403210\n");
+}
+
+TEST(build_mgr, c_array_union_layout) {
+	cleanTestEnv();
+	ASSERT_EQ(runWithCObj("507_c_array_union_layout"), "2.5 3.5 8\n2.5\n4 42748 4\n");
+}
+
+TEST(build_mgr, float_evict) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/506_float_evict.pa"), "11949.230\n");
+}
+
 TEST(build_mgr, syscall_write) {
 	// Also exercises calling a return-declaring syscall as a bare statement.
 	cleanTestEnv();
