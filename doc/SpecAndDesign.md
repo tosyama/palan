@@ -24,8 +24,9 @@ Out of scope: doc/Issues.md #1, #3.
 
 Orchestrates the pipeline. It generates the AST of the given source with palan-gen-ast, follows its
 `import`s of Palan sources, unions every module's `libpath`s and finds each `import <...>`'s
-interface (3.7). For each source module it runs palan-sa and palan-codegen and `as`, skipping every
-step whose result is still valid (5.1); the allocators the modules need are one more module (3.6).
+interface (3.7). It runs palan-sa for every source module, then palan-codegen and `as` for each, as
+inlining reads the imports' sa.json (3.5), skipping every step whose result is still valid (5.1); the
+allocators the modules need are one more module (3.6).
 
 - A module compiles the same whichever module is the entry. The entry is chosen only at link time:
   `palan-codegen --entry` emits a `_start` calling its initialization and top-level functions, and
@@ -192,6 +193,27 @@ a stage comes to ask it something.
   A constant every reader takes in place (an immediate, a float label, a frame slot) takes no register.
 - palan-sa: a struct literal lent to a call, and a struct a multi-value store holds, are built in the
   frame, not on the heap.
+
+**Inlining** (release builds only, so a debug build reads no other module and keeps every function for
+gdb). A call to a Palan function is replaced by a copy of the callee's VProg, before the other
+transforms: registers and labels renamed, parameters bound to the arguments, each return becoming
+moves and a jump, frame blocks added to the caller's. Which calls are expanded is decided by rules
+alone, with no written request and no run-time weight (loop depth, call counts).
+
+- Never expanded: a recursive function, directly or through others; one with a frame block sized at
+  run time; in another module, one naming what that module cannot reach (a function or static
+  variable it does not export). A literal is copied with the body.
+- Expanded at every call: a function of at most N virtual instructions, measured after expanding what
+  it calls (bottom-up in the call graph). N is about a call's own cost, as growing code costs
+  instruction cache.
+- Expanded and not emitted: a function neither exported nor address-taken, called once in its module,
+  whatever its size, as the code does not grow.
+- Another source module's functions: the build manager gives codegen the sa.json of every source
+  module the imports reach (`--inline-from <module>=<path>`); codegen opens one only when a call
+  reaches it, and builds only the candidates' VProg. Reuse needs nothing more, as the object already
+  depends on those modules' ASTs (5.1). Not taken: the callee's codegen writing its VProg for
+  importers, which needs a format of its own and codegen run in import order, which a cycle breaks.
+- A library's functions are not expanded.
 
 **Register allocation** (per function, on the live ranges):
 
