@@ -7,7 +7,9 @@
 #include <iostream>
 #include <fstream>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <getopt.h>
 #include <nlohmann/json.hpp>
@@ -25,6 +27,44 @@ using namespace std;
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
+// The part of sa.json another module needs to expand `candidates`: them, the
+// functions they call in the module and the literals any of these name.
+static json inlineExtract(const json& sa, const set<string>& candidates)
+{
+	map<string, const json*> funcs;
+	for (auto& f : sa["functions"]) funcs[f["name"].get<string>()] = &f;
+	set<string> literals;
+	for (auto& l : sa.value("str-literals", json::array())) literals.insert(l["label"].get<string>());
+
+	set<string> needed, used;
+	vector<string> todo(candidates.begin(), candidates.end());
+	function<void(const json&)> scan = [&](const json& j) {
+		if (j.is_string()) {
+			string v = j.get<string>();
+			if (funcs.count(v) && !needed.count(v)) todo.push_back(v);
+			if (literals.count(v)) used.insert(v);
+		} else if (j.is_structured()) {
+			for (auto& e : j) scan(e);
+		}
+	};
+	while (!todo.empty()) {
+		string name = todo.back();
+		todo.pop_back();
+		if (!needed.insert(name).second) continue;
+		scan(*funcs[name]);
+	}
+
+	json out = sa;
+	out.erase("statements");
+	out["functions"] = json::array();
+	for (auto& f : sa["functions"])
+		if (needed.count(f["name"].get<string>())) out["functions"].push_back(f);
+	out["str-literals"] = json::array();
+	for (auto& l : sa.value("str-literals", json::array()))
+		if (used.count(l["label"].get<string>())) out["str-literals"].push_back(l);
+	return out;
+}
+
 int main(int argc, char* argv[])
 {
 	struct option long_options[] = {
@@ -35,6 +75,7 @@ int main(int argc, char* argv[])
 		{ "target",   required_argument, NULL, 't' },
 		{ "inline",   no_argument,       NULL, 'i' },
 		{ "inline-from", required_argument, NULL, 'f' },
+		{ "inline-out", required_argument, NULL, 'x' },
 		{ 0 }
 	};
 
@@ -44,6 +85,7 @@ int main(int argc, char* argv[])
 	string entry_target = PALAN_TARGET;
 	bool inline_calls = false;
 	map<string, string> inline_from;  // module -> its sa.json
+	char* inline_out = NULL;
 
 	while (0 < (opt = getopt_long(argc, argv, "hvo:e:", long_options, NULL))) {
 		switch (opt) {
@@ -64,6 +106,9 @@ int main(int argc, char* argv[])
 				break;
 			case 'i':
 				inline_calls = true;
+				break;
+			case 'x':
+				inline_out = optarg;
 				break;
 			case 'f': {
 				string arg = optarg;
@@ -162,6 +207,14 @@ int main(int argc, char* argv[])
 			return (others[id] = move(p)).get();
 		};
 		inlineCalls(vprog, source);
+		if (inline_out) {
+			ofstream out(inline_out);
+			if (!out) {
+				cerr << "palan-codegen: Could not open output file '" << inline_out << "'." << endl;
+				return 1;
+			}
+			out << inlineExtract(sa, inlineCandidates(vprog));
+		}
 	}
 
 	vector<RegAllocResult> allocs;

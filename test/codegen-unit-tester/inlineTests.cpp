@@ -271,3 +271,16 @@ TEST(inline_, other_module) {
     EXPECT_NE(floats[0], ".LF0");
     EXPECT_EQ(p.floatData[1].value, "0.5");
 }
+
+// A top level is called only by the program's entry, so is no candidate.
+TEST(inline_, candidates) {
+    VProg p;
+    p.funcs.push_back(adder("m..small", 0, true));
+    p.funcs.push_back(adder("m..hidden", 10, false));
+    p.funcs.push_back(adder("m..big", 20, true, InlineMaxSize));
+    p.funcs.push_back(caller("m..main", {}));
+    p.funcs.push_back(caller("m..self", {"m..self"}));
+    VFunc uses = caller("m..uses", {"m..hidden", "m..hidden"});
+    p.funcs.push_back(uses);
+    EXPECT_EQ(inlineCandidates(p), (std::set<string>{"m..small"}));
+}

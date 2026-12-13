@@ -16,10 +16,6 @@
 using namespace std;
 namespace fs = std::filesystem;
 
-static string targetWorkDir() {
-	return string(getenv("HOME")) + "/.palan/work/" PALAN_TARGET;
-}
-
 // execTestCommand gives up after 5 seconds and has one err file, so the builds
 // are started directly and each writes its own output.
 static void expectConcurrentRuns(const vector<pair<string, string>>& programs) {

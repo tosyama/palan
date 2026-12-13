@@ -187,8 +187,7 @@ struct CallGraph {
     }
 };
 
-// A function of another module, expanded only when its body names nothing
-// that module keeps to itself; the literals it names are copied.
+// Another module's functions, and the literals the copies of them name.
 class Foreign {
     VProg& prog_;
     const InlineSource& source_;
@@ -197,12 +196,10 @@ class Foreign {
         const VProg* prog = nullptr;
         int id = 0;
         map<string, int> byName;
-        set<string> hidden;  // functions and static variables it does not export
-        vector<bool> recursive;
+        set<string> candidates;
         map<string, string> literals;  // label there -> label here
     };
     map<string, Module> modules_;
-    map<string, bool> eligible_;
 
     Module* module(const string& name)
     {
@@ -215,34 +212,12 @@ class Foreign {
             m.prog = source_(id);
             m.id = modules_.size();
             if (m.prog) {
-                const VProg& p = *m.prog;
-                vector<set<int>> edges(p.funcs.size());
-                for (int i = 0; i < (int)p.funcs.size(); i++) {
-                    m.byName[p.funcs[i].name] = i;
-                    if (!p.funcs[i].isExport) m.hidden.insert(p.funcs[i].name);
-                }
-                for (auto& s : p.bss)
-                    if (!s.isExport) m.hidden.insert(s.label);
-                for (int i = 0; i < (int)p.funcs.size(); i++)
-                    for (auto& b : p.funcs[i].blocks)
-                        for (auto& instr : b.instrs)
-                            if (auto* c = get_if<CallPln>(&instr); c && m.byName.count(c->name))
-                                edges[i].insert(m.byName[c->name]);
-                m.recursive = CallGraph(move(edges)).recursive;
+                for (int i = 0; i < (int)m.prog->funcs.size(); i++) m.byName[m.prog->funcs[i].name] = i;
+                m.candidates = inlineCandidates(*m.prog, maxSize_);
             }
             it = modules_.emplace(id, move(m)).first;
         }
         return it->second.prog ? &it->second : nullptr;
-    }
-
-    bool reachable(const Module& m, const VFunc& g)
-    {
-        for (auto& b : g.blocks)
-            for (auto& instr : b.instrs) {
-                if (auto* c = get_if<CallPln>(&instr); c && m.hidden.count(c->name)) return false;
-                if (auto* l = get_if<LeaLabel>(&instr); l && m.hidden.count(l->label)) return false;
-            }
-        return true;
     }
 
 public:
@@ -253,14 +228,8 @@ public:
     const VFunc* callee(const string& name)
     {
         Module* m = module(name);
-        if (!m) return nullptr;
-        auto it = m->byName.find(name);
-        if (it == m->byName.end()) return nullptr;
-        const VFunc& g = m->prog->funcs[it->second];
-        auto [e, added] = eligible_.try_emplace(name, false);
-        if (added)
-            e->second = g.isExport && !m->recursive[it->second] && inlineSize(g) <= maxSize_ && reachable(*m, g);
-        return e->second ? &g : nullptr;
+        if (!m || !m->candidates.count(name)) return nullptr;
+        return &m->prog->funcs[m->byName[name]];
     }
 
     // The label here of what `label` names in the module of the function `name`.
@@ -281,6 +250,40 @@ public:
 };
 
 } // namespace
+
+set<string> inlineCandidates(const VProg& prog, int maxSize)
+{
+    map<string, int> byName;
+    set<string> hidden;  // what another module cannot name
+    for (int i = 0; i < (int)prog.funcs.size(); i++) {
+        byName[prog.funcs[i].name] = i;
+        if (!prog.funcs[i].isExport) hidden.insert(prog.funcs[i].name);
+    }
+    for (auto& s : prog.bss)
+        if (!s.isExport) hidden.insert(s.label);
+    vector<set<int>> edges(prog.funcs.size());
+    for (int i = 0; i < (int)prog.funcs.size(); i++)
+        for (auto& b : prog.funcs[i].blocks)
+            for (auto& instr : b.instrs)
+                if (auto* c = get_if<CallPln>(&instr); c && byName.count(c->name))
+                    edges[i].insert(byName[c->name]);
+    vector<bool> recursive = CallGraph(move(edges)).recursive;
+
+    set<string> candidates;
+    for (int i = 0; i < (int)prog.funcs.size(); i++) {
+        const VFunc& g = prog.funcs[i];
+        // A top level is called only by the program's entry.
+        if (!g.isExport || g.name.ends_with("..main") || recursive[i] || inlineSize(g) > maxSize) continue;
+        bool reachable = true;
+        for (auto& b : g.blocks)
+            for (auto& instr : b.instrs) {
+                if (auto* c = get_if<CallPln>(&instr); c && hidden.count(c->name)) reachable = false;
+                if (auto* l = get_if<LeaLabel>(&instr); l && hidden.count(l->label)) reachable = false;
+            }
+        if (reachable) candidates.insert(g.name);
+    }
+    return candidates;
+}
 
 void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
 {

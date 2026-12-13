@@ -138,7 +138,8 @@ static int analyzeModule(const string& source, const string& mode, const string&
 	return runToolTo(sa_argv, sa_file); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE -- closing brace of a function with local strings/paths; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals
 
-// inline_from: <module>=<sa.json> of each module whose functions a release build may expand here.
+// inline_from: <module>=<sa.json> of each module whose functions a release build may expand here,
+// a library's being the part its build wrote for that.
 static int generateModule(const string& source, const string& mode, const string& exec_path, fs::file_time_type tools_time,
                           const vector<string>& inline_from)
 {
@@ -156,7 +157,7 @@ static int generateModule(const string& source, const string& mode, const string
 		return 0;
 	vector<string> codegen_argv{exec_path + "/palan-codegen", base + ".sa.json"}; // LCOV_EXCL_BR_LINE
 	if (mode == "release") {
-		codegen_argv.push_back("--inline");
+		codegen_argv.insert(codegen_argv.end(), {"--inline", "--inline-out", base + ".inline.json"});
 		codegen_argv.insert(codegen_argv.end(), inline_args.begin(), inline_args.end());
 	}
 	if (int ret = runToolTo(codegen_argv, asm_file)) // LCOV_EXCL_BR_LINE
@@ -340,6 +341,19 @@ static int buildLibrary(const vector<json>& asts, const string& base, const vect
 			return ret;
 		}
 		fs::rename(archive_tmp, archive);
+
+		// What its users need to expand the functions of each module, one file a module.
+		string inline_dir = out_base.string() + ".inline";
+		string inline_tmp = tempNameOf(inline_dir);
+		fs::remove_all(inline_tmp);
+		fs::create_directories(inline_tmp);
+		for (int i = 0; i < asts.size(); i++) {
+			string obj = obj_files[i];
+			fs::copy_file(obj.substr(0, obj.size() - 2) + ".inline.json",
+				inline_tmp + "/" + asts[i]["module"].get<string>() + ".json");
+		}
+		fs::remove_all(inline_dir);
+		fs::rename(inline_tmp, inline_dir);
 		installFile(pai, out_base.string() + ".pai");
 	} // LCOV_EXCL_BR_LINE -- closing brace of a block with local strings/paths; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals
 	return 0;
@@ -555,6 +569,10 @@ int main(int argc, char* argv[])
 					if (it != target_files.end() && import_path != target_files[i])
 						inlines.push_back(asts[it - target_files.begin()]["module"].get<string>()
 							+ "=" + palan_work_path + import_path + "." + mode + ".sa.json");
+					fs::path inline_dir = fs::path(import_path).replace_extension(".inline");
+					if (import_path.ends_with(".pai") && fs::is_directory(inline_dir))
+						for (auto& e : fs::directory_iterator(inline_dir))
+							inlines.push_back(e.path().stem().string() + "=" + e.path().string());
 					reach(import_path);
 				}
 		};

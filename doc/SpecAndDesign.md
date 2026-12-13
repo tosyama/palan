@@ -215,7 +215,11 @@ alone, with no written request and no run-time weight (loop depth, call counts).
   calls in its module counts. Of modules importing each other, one being opened is not at hand.
   The object depends on those sa.json (5.1). Not taken: the callee's codegen writing its VProg for
   importers, which needs a format of its own and codegen run in import order, which a cycle breaks.
-- A library's functions are not expanded.
+- A library's functions: a release build's codegen also writes the part of sa.json its candidates
+  need (them, what they call in the module, the literals these name; `--inline-out`), which `--lib`
+  ships per module in `<identity>.inline/<module>.json`, given to its users as a source module's
+  sa.json is. Not taken: shipping whole sa.json, read by every user's build (std/json's 1.3 MB
+  added 0.07 s to each importing module; its part is 38 KB).
 
 **Register allocation** (per function, on the live ranges):
 
@@ -326,7 +330,8 @@ the `.pai` cannot state.
 **C-named functions.** `cexport` gives the function one symbol, used by Palan too. A C declaration of
 the same name is not checked against it, as a library reading its own header is the expected use.
 
-**Building a library.** `--lib` builds one main into `<dir>/<identity>.pai` and `.a`. A module two
+**Building a library.** `--lib` builds one main into `<dir>/<identity>.pai`, `.a` and `.inline/`
+(3.5). A module two
 mains reach is in both archives under one symbol, so every main reaching it must be rebuilt after it
 changes. `--lib` then reads the interface back and compares its symbols with the objects', so an
 interface that lacks something fails here, not at the first user; nothing is written until it passes.
@@ -535,7 +540,7 @@ The work directory is `<work>/<target>/`, `<work>` being `$PALAN_WORK` or `~/.pa
 ```
 ~/.palan/work/<target>/
   home/user/proj/util.pa.ast.json                            a module's AST, for both modes
-  home/user/proj/util.pa.<mode>.{sa.json,s,o}                a module's, reused by every entry
+  home/user/proj/util.pa.<mode>.{sa.json,s,o,inline.json}    a module's, reused by every entry
   home/user/proj/main.pa.<mode>.d/{__allocators.*,entry.*,out}  an entry's own
   home/user/proj/utf8.pa.<mode>.alloc/__allocators.*         a library module's allocators (3.6)
   home/user/proj/utf8.pa.<mode>.lib/{utf8.pai*,*.o}          what `--lib` builds from a main source
@@ -551,7 +556,7 @@ than everything it depends on (an equal time counts as older):
 - the AST: the source or `.pai`, the C headers it read, the tools;
 - the sa.json: its AST, the ASTs of every module and `.pai` its imports reach, the tools;
 - the object: its sa.json and, in a release build, those of the source modules its imports reach
-  (3.5), the tools.
+  and the `.inline/` files of the libraries they reach (3.5), the tools.
 
 Any change to an imported source compiles its importers again. A step that fails leaves its result
 older, so the error is reported on every run. The generated allocators are written only when their
@@ -583,7 +588,7 @@ All tools write errors to **stderr** and exit with **1**. palan-sa writes a warn
   lib/palan/<version>/
     tools/palan, palan-gen-ast, palan-c2ast, palan-sa, palan-codegen
     <target>/c2ast/predefined.h
-    <target>/std/utf8.pai, utf8.a
+    <target>/std/utf8.pai, utf8.a, utf8.inline/
     <target>/std/rt.pai, rt.a         linked into every program (3.1)
     src/std/*.pa, LICENSE-Unicode.txt  for reference; not read when compiling
     uninstall

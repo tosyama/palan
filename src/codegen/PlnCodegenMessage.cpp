@@ -28,6 +28,8 @@ string PlnCodegenMessage::getMessage(PlnCodegenMessageCode msg_code, string arg1
 				"                       called once (a release build).\n"
 				" --inline-from <module>=<SA file>\n"
 				"                       With --inline, also expand <module>'s functions.\n"
+				" --inline-out <file>   With --inline, write the part of the SA file another\n"
+				"                       module needs to expand this one's functions.\n"
 				" -v, --version         Display version.\n"
 				" -h, --help            Display help.\n";
 
