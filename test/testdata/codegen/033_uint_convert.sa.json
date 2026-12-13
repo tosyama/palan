@@ -37,6 +37,7 @@
                      "value-type": { "type-kind": "prim", "type-name": "uint8" } }
           }
         },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "c", "value-type": {"type-kind": "prim", "type-name": "uint32"}}]}},
         { "stmt-type": "assign", "name": "f",
           "value": {
             "expr-type": "convert",
@@ -46,6 +47,7 @@
                      "value-type": { "type-kind": "prim", "type-name": "uint8" } }
           }
         },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "f", "value-type": {"type-kind": "prim", "type-name": "flo64"}}]}},
         { "stmt-type": "assign", "name": "f",
           "value": {
             "expr-type": "convert",
@@ -55,6 +57,7 @@
                      "value-type": { "type-kind": "prim", "type-name": "uint16" } }
           }
         },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "f", "value-type": {"type-kind": "prim", "type-name": "flo64"}}]}},
         { "stmt-type": "assign", "name": "f",
           "value": {
             "expr-type": "convert",
@@ -63,7 +66,8 @@
             "src": { "expr-type": "id", "name": "c",
                      "value-type": { "type-kind": "prim", "type-name": "uint32" } }
           }
-        }
+        },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "f", "value-type": {"type-kind": "prim", "type-name": "flo64"}}]}}
     ],
     "str-literals": []
 }

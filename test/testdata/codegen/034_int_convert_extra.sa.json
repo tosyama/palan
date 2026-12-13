@@ -48,6 +48,7 @@
                      "value-type": { "type-kind": "prim", "type-name": "int8" } }
           }
         },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "b", "value-type": {"type-kind": "prim", "type-name": "int16"}}]}},
         { "stmt-type": "assign", "name": "c",
           "value": { "expr-type": "convert",
             "from-type": { "type-kind": "prim", "type-name": "int8" },
@@ -56,6 +57,7 @@
                      "value-type": { "type-kind": "prim", "type-name": "int8" } }
           }
         },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "c", "value-type": {"type-kind": "prim", "type-name": "int64"}}]}},
         { "stmt-type": "assign", "name": "c",
           "value": { "expr-type": "convert",
             "from-type": { "type-kind": "prim", "type-name": "int16" },
@@ -64,6 +66,7 @@
                      "value-type": { "type-kind": "prim", "type-name": "int16" } }
           }
         },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "c", "value-type": {"type-kind": "prim", "type-name": "int64"}}]}},
         { "stmt-type": "assign", "name": "e",
           "value": { "expr-type": "convert",
             "from-type": { "type-kind": "prim", "type-name": "int32" },
@@ -72,6 +75,7 @@
                      "value-type": { "type-kind": "prim", "type-name": "int32" } }
           }
         },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "e", "value-type": {"type-kind": "prim", "type-name": "int8"}}]}},
         { "stmt-type": "assign", "name": "e",
           "value": { "expr-type": "convert",
             "from-type": { "type-kind": "prim", "type-name": "int16" },
@@ -79,7 +83,8 @@
             "src": { "expr-type": "id", "name": "f",
                      "value-type": { "type-kind": "prim", "type-name": "int16" } }
           }
-        }
+        },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "e", "value-type": {"type-kind": "prim", "type-name": "int8"}}]}}
     ],
     "str-literals": []
 }

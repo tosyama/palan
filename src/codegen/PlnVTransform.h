@@ -14,7 +14,13 @@ void transformFunc(VFunc& func, const PlnTarget& target);
 // nothing loads from any more is not built at all.
 // Two floats packed and stored there are read back as the halves.
 void forwardFrameStores(VFunc& func);
-// A copy or a packing of two floats whose result nothing reads is dropped.
+// A jump to a block that starts with a conditional jump on a value known on
+// the way there (set in the block, or in those it is reached only by falling
+// from) goes straight to where that one leads.
+void threadJumps(VFunc& func);
+// A copy, a packing of two floats or a setting to a constant whose value
+// nothing reads on any path after it is dropped; a variable's initialization
+// keeps the variable declared.
 void removeDeadDefs(VFunc& func);
 
 // A call to C's fabsf, fabs, sqrtf or sqrt becomes the target's instruction

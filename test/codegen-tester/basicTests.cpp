@@ -267,7 +267,7 @@ TEST(codegen, assign_stmt) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("passthrough:"),  string::npos);  // function label emitted
     ASSERT_NE(asm_text.find("call passthrough"), string::npos);  // caller invokes passthrough
-    ASSERT_NE(asm_text.find("movl $0,"),      string::npos);  // dead InitVar for y still emitted
+    ASSERT_EQ(asm_text.find("movl $0,"),      string::npos);  // y's initialization, overwritten unread, is dropped
     ASSERT_NE(asm_text.find("ret"),           string::npos);
     ASSERT_NE(asm_text.find("call printf"),   string::npos);
 }
@@ -506,8 +506,8 @@ TEST(codegen, int8_var) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // Int8 variable → 1-byte stack slot: movb instruction and a 1-byte offset
-    ASSERT_NE(asm_text.find("movb $5, -9(%rsp)"), string::npos);
+    // Int8 variable whose address is taken → 1-byte stack slot: movb and a 1-byte offset
+    ASSERT_NE(asm_text.find("movb $5, -1(%rbp)"), string::npos);
 }
 
 TEST(codegen, void_func) {

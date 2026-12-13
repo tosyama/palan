@@ -79,6 +79,7 @@
                 },
                 "elem-size": { "expr-type": "lit-uint", "value": "4", "value-type": { "type-kind": "prim", "type-name": "uint64" } }
             }
-        }
+        },
+        {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "v", "value-type": {"type-kind": "prim", "type-name": "int32"}}]}}
     ]
 }

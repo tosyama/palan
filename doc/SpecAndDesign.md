@@ -184,7 +184,10 @@ a stage comes to ask it something.
   comparison read only by the next conditional jump becomes compare-and-jump; a frame block whose
   address does not escape forwards a stored value to a later load in the basic block (two floats
   stored packed, as a struct's eightbyte, to loads of each half), and a block nothing loads from is
-  not built; a copy or a packing nothing reads is dropped; a copy of a known size up to 256 bytes becomes 16-byte moves;
+  not built; a jump to a conditional jump on a value known on the way (within the basic blocks
+  reached only by falling) goes on to where that one leads; a copy, a packing or a setting to a
+  constant that no path reads afterwards is dropped (a variable's initialization stays its
+  declaration, which places its home); a copy of a known size up to 256 bytes becomes 16-byte moves;
   `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call
   on NaN, so errno is set as C sets it. `fmaxf`/`fminf` stay calls: the target's max and min treat NaN
   and -0 differently.
