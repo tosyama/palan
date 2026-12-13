@@ -16,6 +16,7 @@ void transformFunc(VFunc& func, const PlnTarget& target)
     expandCopies(func, target);
     foldAddrOffsets(func);
     forwardFrameStores(func);
+    removeDeadDefs(func);
     fuseCmpJmps(func);
     rematFrameAddrs(func);
 }
@@ -246,6 +247,31 @@ void forwardFrameStores(VFunc& func)
         return true;
     };
 
+    // The VRegs holding two floats packed, with the halves; none assigned
+    // again, so a half still holds what was packed. An inlined call's result
+    // is a copy of one.
+    set<VReg> params;
+    for (auto& [v, t] : func.params) params.insert(v);
+    auto fixed = [&](VReg v) { return defs[v] == (params.count(v) ? 0 : 1); };
+    map<VReg, PackF32x2> packs;
+    for (bool changed = true; changed; ) {
+        changed = false;
+        for (auto& b : func.blocks)
+            for (auto& instr : b.instrs) {
+                VReg dst;
+                PackF32x2 pk;
+                if (auto* p = get_if<PackF32x2>(&instr); p && fixed(p->lo) && fixed(p->hi)) {
+                    dst = p->dst;
+                    pk = *p;
+                }
+                else if (auto* c = get_if<Copy>(&instr); c && packs.count(c->src)) { dst = c->dst; pk = packs[c->src]; }
+                else continue;
+                if (defs[dst] != 1 || packs.count(dst)) continue;
+                packs[dst] = pk;
+                changed = true;
+            }
+    }
+
     // Within a basic block: the value stored at each place, while neither an
     // overlapping store nor a write to that value's VReg intervenes.
     struct Stored { VReg src; VRegType type; };
@@ -265,12 +291,29 @@ void forwardFrameStores(VFunc& func)
             }
             if (auto* l = get_if<DerefLoad>(&instr); l && placeOf(l->ptr, l->offset, p)) {
                 auto it = known.find({p.block, p.offset});
-                if (it != known.end() && it->second.type == l->type)
+                if (it != known.end() && it->second.type == l->type) {
                     instr = Copy{l->dst, it->second.src, l->type};
+                } else if (l->type == VRegType::Float32) {
+                    // Two floats stored packed, as a struct's eightbyte is, are
+                    // read back one at a time.
+                    for (int half : {0, 4}) {
+                        auto pk = known.find({p.block, p.offset - half});
+                        if (pk == known.end() || pk->second.type != VRegType::Float64) continue;
+                        auto src = packs.find(pk->second.src);
+                        if (src == packs.end()) continue;
+                        instr = Copy{l->dst, half ? src->second.hi : src->second.lo, VRegType::Float32};
+                        break;
+                    }
+                }
             }
+            auto holds = [&](const Stored& st, VReg v) {
+                if (st.src == v) return true;
+                auto pk = packs.find(st.src);
+                return pk != packs.end() && (pk->second.lo == v || pk->second.hi == v);
+            };
             for (auto& [v, t] : operandsOf(instr).writes)
                 for (auto it = known.begin(); it != known.end(); )
-                    it = it->second.src == v ? known.erase(it) : next(it);
+                    it = holds(it->second, v) ? known.erase(it) : next(it);
         }
     }
 
@@ -301,4 +344,24 @@ void forwardFrameStores(VFunc& func)
     for (auto& b : func.blocks)
         for (auto& instr : b.instrs)
             if (auto* fa = get_if<FrameAddr>(&instr)) fa->block = renumber[fa->block];
+}
+
+void removeDeadDefs(VFunc& func)
+{
+    for (bool changed = true; changed; ) {
+        changed = false;
+        set<VReg> read;
+        for (auto& b : func.blocks)
+            for (auto& instr : b.instrs)
+                for (VReg v : operandsOf(instr).reads) read.insert(v);
+        for (auto& b : func.blocks) {
+            size_t before = b.instrs.size();
+            b.instrs.erase(remove_if(b.instrs.begin(), b.instrs.end(), [&](const VInstr& instr) {
+                if (auto* c = get_if<Copy>(&instr)) return !read.count(c->dst);
+                if (auto* p = get_if<PackF32x2>(&instr)) return !read.count(p->dst);
+                return false;
+            }), b.instrs.end());
+            changed |= b.instrs.size() != before;
+        }
+    }
 }

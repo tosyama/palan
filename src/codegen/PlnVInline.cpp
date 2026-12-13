@@ -74,10 +74,10 @@ class Inliner {
 public:
     Inliner(VProg& prog) : prog_(prog), next_(nextVReg(prog)) {}
 
-    // Replaces the call ending f.blocks[b] at instrs[k] with a copy of g's body;
-    // returns the index of the block holding what followed the call.
+    // Replaces the call at f.blocks[b].instrs[k] with a copy of g's body;
+    // returns the block and the index in it of what followed the call.
     // literal: the label in this module of a literal g's module holds.
-    size_t expand(VFunc& f, size_t b, size_t k, const VFunc& g,
+    pair<size_t, size_t> expand(VFunc& f, size_t b, size_t k, const VFunc& g,
                   const function<string(const string&)>& literal = {})
     {
         CallPln call = get<CallPln>(f.blocks[b].instrs[k]);
@@ -117,9 +117,15 @@ public:
         int frameBase = f.frameBlocks.size();
         f.frameBlocks.insert(f.frameBlocks.end(), g.frameBlocks.begin(), g.frameBlocks.end());
 
+        // A block starts only at a label or after a jump or a return: g's
+        // entry goes on from the call, and what followed the call goes on from
+        // a return that ends g's last block.
+        bool joinCont = returns == 1 && !g.blocks.back().instrs.empty()
+                     && holds_alternative<RetPln>(g.blocks.back().instrs.back());
         for (size_t gi = 0; gi < g.blocks.size(); gi++) {
             const VBlock& gb = g.blocks[gi];
-            VBlock nb{gb.label.empty() ? "" : label(gb.label), {}};
+            if (gi > 0) blocks.push_back({gb.label.empty() ? "" : label(gb.label), {}});
+            VBlock& nb = blocks.back();
             for (auto& instr : gb.instrs) {
                 if (auto* r = get_if<RetPln>(&instr)) {
                     assert(r->rets.size() >= nDsts);
@@ -139,14 +145,20 @@ public:
                 }
                 nb.instrs.push_back(move(copy));
             }
-            blocks.push_back(move(nb));
         }
-        blocks.push_back(move(cont));
+        size_t at_k = 0;
+        if (joinCont) {
+            at_k = blocks.back().instrs.size();
+            blocks.back().instrs.insert(blocks.back().instrs.end(), make_move_iterator(cont.instrs.begin()),
+                                        make_move_iterator(cont.instrs.end()));
+        } else {
+            blocks.push_back(move(cont));
+        }
 
         size_t n = blocks.size();
         f.blocks.erase(f.blocks.begin() + b);
         f.blocks.insert(f.blocks.begin() + b, make_move_iterator(blocks.begin()), make_move_iterator(blocks.end()));
-        return b + n - 1;
+        return {b + n - 1, at_k};
     }
 };
 
@@ -337,8 +349,8 @@ void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
                         const VFunc* g = once[i] ? nullptr : foreign.callee(c->name);
                         if (!g) continue;
                         string name = c->name;
-                        b = inliner.expand(f, b, k, *g, [&](const string& l) { return foreign.literal(name, l); });
-                        k = -1;
+                        tie(b, k) = inliner.expand(f, b, k, *g, [&](const string& l) { return foreign.literal(name, l); });
+                        k--;
                         changed = true;
                         continue;
                     }
@@ -346,8 +358,8 @@ void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
                     if (graph.recursive[j]) continue;
                     bool absorb = onlyCallSite(j);
                     if (!absorb && (once[i] || inlineSize(prog.funcs[j]) > maxSize)) continue;
-                    b = inliner.expand(f, b, k, prog.funcs[j]);
-                    k = -1;
+                    tie(b, k) = inliner.expand(f, b, k, prog.funcs[j]);
+                    k--;
                     changed = true;
                     if (absorb) absorbed[j] = true;
                 }

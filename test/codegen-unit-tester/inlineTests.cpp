@@ -98,6 +98,16 @@ TEST(inline_, small_callee_expanded) {
             EXPECT_TRUE(x->src == sums[0] || x->src == sums[1]);
 }
 
+// A body without branches goes on from the call, and what followed the call
+// from its return, so a block holds them all.
+TEST(inline_, straight_callee_joined) {
+    VProg p;
+    p.funcs.push_back(adder("g", 0, true));
+    p.funcs.push_back(caller("f", {"g", "g"}));
+    inlineCalls(p);
+    EXPECT_EQ(find(p, "f")->blocks.size(), 1u);
+}
+
 TEST(inline_, large_callee_kept) {
     VProg p;
     p.funcs.push_back(adder("g", 0, true, InlineMaxSize));

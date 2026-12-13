@@ -1195,6 +1195,49 @@ TEST(transform, store_kept) {
     }
 }
 
+// Two floats packed as a returned struct's eightbyte, through an inlined
+// call's copy, are read back as the halves; the packing then goes.
+static VFunc packedStore()
+{
+    VFunc func;
+    func.params = {{0, F32}, {1, F32}};
+    func.frameBlocks = {{8, 4}};
+    func.emit(PackF32x2{2, 0, 1});
+    func.emit(Copy{3, 2, VRegType::Float64});
+    func.emit(FrameAddr{4, 0});
+    func.emit(DerefStore{4, 0, 3, VRegType::Float64});
+    func.emit(DerefLoad{5, 4, 0, F32});
+    func.emit(DerefLoad{6, 4, 4, F32});
+    func.emit(Sub{7, 5, 6, F32});
+    func.emit(RetPln{{7}, {F32}});
+    func.linkBlocks();
+    return func;
+}
+
+TEST(transform, packed_halves_forwarded) {
+    VFunc func = packedStore();
+    forwardFrameStores(func);
+    removeDeadDefs(func);
+
+    EXPECT_TRUE(func.frameBlocks.empty());
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(c.size(), 4u);
+    auto* lo = std::get_if<Copy>(&c[0]);
+    auto* hi = std::get_if<Copy>(&c[1]);
+    ASSERT_NE(lo, nullptr);
+    ASSERT_NE(hi, nullptr);
+    EXPECT_EQ(lo->src, 0);
+    EXPECT_EQ(hi->src, 1);
+}
+
+TEST(transform, packed_half_changed) {
+    VFunc func = packedStore();
+    func.blocks[0].instrs.insert(func.blocks[0].instrs.begin() + 4, Mov{1, 0, F32});
+    forwardFrameStores(func);
+    EXPECT_EQ(func.frameBlocks.size(), 1u);
+    EXPECT_TRUE(std::holds_alternative<DerefLoad>(code(func)[6]));
+}
+
 // A load of another width stays, and keeps its block; a block emptied of
 // loads goes, and the blocks after it move down.
 TEST(transform, frame_blocks_renumbered) {

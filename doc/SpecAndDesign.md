@@ -182,8 +182,9 @@ a stage comes to ask it something.
 - Transforms: a constant offset from a pointer made once is folded into its loads, stores and
   addresses; a frame block's address is recomputed before each use rather than kept across calls; a
   comparison read only by the next conditional jump becomes compare-and-jump; a frame block whose
-  address does not escape forwards a stored value to a later load in the basic block, and a block
-  nothing loads from is not built; a copy of a known size up to 256 bytes becomes 16-byte moves;
+  address does not escape forwards a stored value to a later load in the basic block (two floats
+  stored packed, as a struct's eightbyte, to loads of each half), and a block nothing loads from is
+  not built; a copy or a packing nothing reads is dropped; a copy of a known size up to 256 bytes becomes 16-byte moves;
   `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call
   on NaN, so errno is set as C sets it. `fmaxf`/`fminf` stay calls: the target's max and min treat NaN
   and -0 differently.
@@ -197,7 +198,9 @@ a stage comes to ask it something.
 **Inlining** (release builds only, so a debug build reads no other module and keeps every function for
 gdb). A call to a Palan function is replaced by a copy of the callee's VProg, before the other
 transforms: registers and labels renamed, parameters bound to the arguments, each return becoming
-moves and a jump, frame blocks added to the caller's. Which calls are expanded is decided by rules
+moves and a jump, frame blocks added to the caller's. The callee's entry goes on from the call, and
+what follows the call from a return ending the callee, so a body without branches stays in the
+caller's basic block, where the stores of its result reach the loads. Which calls are expanded is decided by rules
 alone, with no written request and no run-time weight (loop depth, call counts).
 
 - Never expanded: a recursive function, directly or through others; one with a frame block sized at
