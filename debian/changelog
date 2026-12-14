@@ -1,3 +1,13 @@
+palan (0.3.5-1) noble; urgency=medium
+
+  * Faster code: release builds expand small functions where they are called, those of imported
+    files and libraries too. The ray tracer sample runs in 0.67 s, against 0.54 s for gcc -O2.
+  * A program holds only the functions and data it reaches.
+  * std/utf8: toUpper, toLower and foldCase map case fully, with the Greek final sigma, and
+    normalize gives NFC, NFD, NFKC or NFKD.
+
+ -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Mon, 14 Dec 2026 12:18:03 +0000
+
 palan (0.3.4-1) noble; urgency=medium
 
   * Infer a variable's type from its initializer: 'name = expr'.
