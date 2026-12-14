@@ -102,6 +102,9 @@ or `@[]uint8` operand as its bytes.
 | `insert(@!utf8 s, int64 pos, @utf8 x) -> @!utf8` | inserts `x` before the character at `pos` |
 | `remove(@!utf8 s, int64 start, int64 end) -> @!utf8` | removes the characters from `start` up to `end` |
 | `trim(@!utf8 s) -> @!utf8` | removes the 25 characters of Unicode's White_Space at both ends |
+| `toUpper(@!utf8 s) -> @!utf8`, `toLower` | maps `s` to upper or lower case (see [Case and normalization](#case-and-normalization)) |
+| `foldCase(@!utf8 s) -> @!utf8` | folds `s`'s case, to compare without case: `a.foldCase() == b.foldCase()` |
+| `normalize(@!utf8 s, normForm f = normForm.NFC) -> @!utf8` | puts `s` in the normalization form `f` |
 | `slice(@utf8 s, int64 start, int64 end) -> utf8` | the characters from `start` up to `end` |
 | `split(@utf8 s, @utf8 sep) -> [+]utf8` | the parts between each `sep`, empty ones included (`"a,,b"` gives `"a"`, `""`, `"b"`); an empty `sep` gives each character (none for an empty text), and an empty text with a non-empty `sep` one empty part |
 | `join(@[+]utf8 parts, @utf8 sep) -> utf8` | the parts with `sep` between them (`parts -> join(", ")`); no parts give empty text |
@@ -123,6 +126,36 @@ The clusters are the extended grapheme clusters of UAX #29 in Unicode 18.0.0. Ea
 its own, with `s`'s mode and `hadInvalid` as `slice` gives; `i` counts the clusters from 0. An invalid
 part is a cluster of its own. `graphemes` borrows `s`, so what it returns must not outlive `s` or be
 used after `s` is changed. Positions (`find`, `slice` and the others) count code points, not clusters.
+
+### Case and normalization
+
+```palan
+utf8 s = "Straße ΟΔΟΣ";
+s.toUpper();                                  // STRASSE ΟΔΟΣ
+s.toLower();                                  // strasse οδος
+utf8 a = "Straße", b = "STRASSE";
+if a.foldCase() == b.foldCase() { puts("same"); }   // same: both are "strasse"
+utf8 e = "e\u{301}";
+e.normalize();                                // "\u{E9}" (é as one code point)
+utf8 w = "Ａ１ﬁ";
+w.normalize(normForm.NFKC);                   // A1fi
+```
+
+Case mapping follows Unicode 18.0.0 in full, so one character may become several (`ß` to `SS`), and
+`Σ` becomes `ς` at the end of a word: after a cased letter and before none, ignoring characters such as
+an apostrophe between. Rules of one language (Turkish and Azeri `i`, Lithuanian) are not applied.
+`foldCase` is Unicode's full case folding: it makes texts that differ only in case the same, which
+`toLower` does not always do (`ß` stays `ß`).
+
+| `normForm` | Result |
+|------------|--------|
+| `NFC` (the default) | canonical equivalents composed: `e` with U+0301 becomes `é` |
+| `NFD` | canonical equivalents decomposed: `é` becomes `e` and U+0301 |
+| `NFKC` | compatibility equivalents too, then composed: `Ａ` becomes `A`, `ﬁ` `fi`, `①` `1` |
+| `NFKD` | compatibility equivalents too, decomposed |
+
+An invalid part is left as it is, and nothing is reordered or composed across it. The mode and
+`hadInvalid` are kept. Title case is not provided.
 
 ---
 
