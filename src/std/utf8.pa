@@ -1,6 +1,8 @@
 library std;
 
+import "caseprops.pa";
 import "graphemeprops.pa";
+import "normprops.pa";
 import "utf8scan.pa";
 cinclude <string.h>;
 
@@ -19,6 +21,14 @@ export type utf8 {
 	private $[+]uint8 bytes = [0];
 	readonly bool hadInvalid = false;
 	readonly utf8mode mode = utf8mode.REPLACE_INVALID;
+};
+
+// The normalization forms of Unicode (UAX #15).
+export type normForm enum {
+	NFC,    // canonical equivalents composed
+	NFD,    // canonical equivalents decomposed
+	NFKC,   // compatibility equivalents too, composed
+	NFKD    // compatibility equivalents too, decomposed
 };
 
 export type utf8iter {
@@ -542,6 +552,234 @@ export func join(@[+]utf8 parts, @utf8 sep) -> utf8 r
 	}
 }
 
+// What c maps to, added to r: upper case for kind 0, lower case for 1, folded for 2.
+func appendMapped(@!utf8 r, int32 c, int32 kind)
+{
+	if c < 128 {
+		if kind == 0 && c >= 'a' && c <= 'z' { appendChar(r, c - 32); }
+		else if kind != 0 && c >= 'A' && c <= 'Z' { appendChar(r, c + 32); }
+		else { appendChar(r, c); }
+		return;
+	}
+	int64 i = -1;
+	if kind == 0 { upperFull(c) -> i; } else if kind == 1 { lowerFull(c) -> i; } else { foldFull(c) -> i; }
+	if i < 0 {
+		int32 d = 0;
+		if kind == 0 { upperDelta(c) -> d; } else if kind == 1 { lowerDelta(c) -> d; } else { foldDelta(c) -> d; }
+		appendChar(r, c + d);
+		return;
+	}
+	int64 n = 0;
+	if kind == 0 { upperFullLen(i) -> n; } else if kind == 1 { lowerFullLen(i) -> n; } else { foldFullLen(i) -> n; }
+	int64 k = 0;
+	while k < n {
+		int32 m = 0;
+		if kind == 0 { upperFullAt(i, k) -> m; } else if kind == 1 { lowerFullAt(i, k) -> m; } else { foldFullAt(i, k) -> m; }
+		appendChar(r, m);
+		k + 1 -> k;
+	}
+}
+
+// Whether a cased letter follows the byte position pos, with only case-ignorable characters before it.
+func casedFollows(@utf8 s, int64 from) -> bool
+{
+	int64 pos = from;
+	while pos < byteLen(s) {
+		int32 c = nextChar(s, @!pos);
+		if c < 0 { return false; }
+		uint8 p = caseProps(c);
+		if isCased(p) { return true; }
+		if !isCaseIgnorable(p) { return false; }
+	}
+	return false;
+}
+
+func mapCase(@!utf8 s, int32 kind) -> @!utf8
+{
+	utf8 r;
+	s.mode -> r.mode;
+	s.hadInvalid -> r.hadInvalid;
+	// A cased letter came before, with only case-ignorable characters after it.
+	bool cased = false;
+	int64 pos = 0;
+	while pos < byteLen(s) {
+		int64 i = pos;
+		int32 c = nextChar(s, @!pos);
+		if c < 0 {
+			takeIn(@!r, cstr(s), i, pos);
+			false -> cased;
+			continue;
+		}
+		// The Greek final sigma: capital sigma at the end of a word.
+		if kind == 1 && c == 931 && cased && !casedFollows(s, pos) { appendChar(@!r, 962); }
+		else { appendMapped(@!r, c, kind); }
+		uint8 p = caseProps(c);
+		if isCased(p) { true -> cased; } else if !isCaseIgnorable(p) { false -> cased; }
+	}
+	r -> s[0];
+	return s;
+}
+
+export func toUpper(@!utf8 s) -> @!utf8 { return mapCase(s, 0); }
+export func toLower(@!utf8 s) -> @!utf8 { return mapCase(s, 1); }
+// Unicode's full case folding, to compare texts without case.
+export func foldCase(@!utf8 s) -> @!utf8 { return mapCase(s, 2); }
+
+// Below U+00A0 nothing decomposes or combines.
+func cccOf(int32 c) -> int32
+{
+	if c < 160 { return 0; }
+	return int32(normProps(c) & 255);
+}
+
+// Whether s is in form f already by the quick check of UAX #15: Maybe counts as not.
+func quickYes(@utf8 s, normForm f) -> bool
+{
+	uint16 mask = 256;
+	if f == normForm.NFC { 1536 -> mask; }
+	else if f == normForm.NFKC { 12288 -> mask; }
+	else if f == normForm.NFKD { 2048 -> mask; }
+	int32 last = 0;
+	int64 pos = 0;
+	while pos < byteLen(s) {
+		int32 c = nextChar(s, @!pos);
+		if c < 160 {
+			0 -> last;
+			continue;
+		}
+		uint16 p = normProps(c);
+		int32 k = int32(p & 255);
+		if (p & mask) != 0 || (k != 0 && last > k) { return false; }
+		k -> last;
+	}
+	return true;
+}
+
+// Adds the full decomposition of c to buf.
+func decompose(@![+]int32 buf, int32 c, bool compat)
+{
+	if c < 160 {
+		buf.push(c);
+		return;
+	}
+	// A Hangul syllable is its leading consonant, vowel and, but for an LV syllable, trailing consonant.
+	if c >= 44032 && c < 55204 {
+		int32 si = c - 44032;
+		buf.push(4352 + si / 588);
+		buf.push(4449 + si % 588 / 28);
+		if si % 28 != 0 { buf.push(4519 + si % 28); }
+		return;
+	}
+	if compat {
+		int64 i = compatDecomp(c);
+		if i >= 0 {
+			int64 k = 0;
+			while k < compatDecompLen(i) {
+				buf.push(compatDecompAt(i, k));
+				k + 1 -> k;
+			}
+			return;
+		}
+	}
+	int64 i = canonDecomp(c);
+	if i < 0 {
+		buf.push(c);
+		return;
+	}
+	int64 k = 0;
+	while k < canonDecompLen(i) {
+		buf.push(canonDecompAt(i, k));
+		k + 1 -> k;
+	}
+}
+
+// Sorts each run of combining marks by their combining class, keeping the order of equal ones.
+func reorder(@![+]int32 buf)
+{
+	int64 i = 1;
+	while i < len(buf) {
+		int32 c = buf[i];
+		int32 k = cccOf(c);
+		int64 j = i;
+		while k != 0 && j > 0 && cccOf(buf[j - 1]) > k {
+			buf[j - 1] -> buf[j];
+			j - 1 -> j;
+		}
+		c -> buf[j];
+		i + 1 -> i;
+	}
+}
+
+// The primary composite of a and b; -1 if none.
+func composePair(int32 a, int32 b) -> int32
+{
+	if a >= 4352 && a < 4371 && b >= 4449 && b < 4470 { return 44032 + ((a - 4352) * 21 + b - 4449) * 28; }
+	if a >= 44032 && a < 55204 && (a - 44032) % 28 == 0 && b > 4519 && b < 4547 { return a + b - 4519; }
+	int64 i = composite(int64(a) * 2097152 + b);
+	if i < 0 { return -1; }
+	return compositeAt(i);
+}
+
+// Composes each character with the last starter before it, where no character between blocks it.
+func compose(@![+]int32 buf)
+{
+	int64 starter = -1;
+	int32 last = 0;   // the combining class of the last character kept
+	int64 w = 0;
+	int64 i = 0;
+	while i < len(buf) {
+		int32 c = buf[i];
+		int32 k = cccOf(c);
+		i + 1 -> i;
+		if starter >= 0 && (last == 0 || last < k) {
+			int32 m = composePair(buf[starter], c);
+			if m >= 0 {
+				m -> buf[starter];
+				continue;
+			}
+		}
+		if k == 0 { w -> starter; }
+		k -> last;
+		c -> buf[w];
+		w + 1 -> w;
+	}
+	buf.resize(w);
+}
+
+// Puts s in the normalization form f. An invalid part is a boundary nothing crosses.
+export func normalize(@!utf8 s, normForm f = normForm.NFC) -> @!utf8
+{
+	if quickYes(s, f) { return s; }
+	bool compat = f == normForm.NFKC || f == normForm.NFKD;
+	bool composed = f == normForm.NFC || f == normForm.NFKC;
+	utf8 r;
+	s.mode -> r.mode;
+	s.hadInvalid -> r.hadInvalid;
+	[+]int32 buf;
+	int64 pos = 0;
+	while true {
+		int64 i = pos;
+		int32 c = -1;
+		if pos < byteLen(s) { nextChar(s, @!pos) -> c; }
+		if c >= 0 {
+			decompose(@!buf, c, compat);
+			continue;
+		}
+		reorder(@!buf);
+		if composed { compose(@!buf); }
+		int64 k = 0;
+		while k < len(@buf) {
+			appendChar(@!r, buf[k]);
+			k + 1 -> k;
+		}
+		buf.resize(0);
+		if i >= byteLen(s) { break; }
+		takeIn(@!r, cstr(s), i, pos);
+	}
+	r -> s[0];
+	return s;
+}
+
 cinclude <stdio.h>;
 cinclude <stdlib.h>;
 
@@ -837,6 +1075,53 @@ func testGraphemes()
 	if n != 9 { fail("graphemes of a temporary"); }
 }
 
+func testCase()
+{
+	utf8 s = "Stra\u{DF}e \u{39F}\u{394}\u{39F}\u{3A3}";
+	s.toUpper();
+	expectText(@s, "STRASSE \u{39F}\u{394}\u{39F}\u{3A3}", false, "upper");
+	s.toLower();
+	expectText(@s, "strasse \u{3BF}\u{3B4}\u{3BF}\u{3C2}", false, "lower, final sigma");
+	utf8 a = "Stra\u{DF}e", b = "STRASSE";
+	if a.foldCase() != b.foldCase() { fail("fold"); }
+	// Sigma is final only after a cased letter and before none, case-ignorable ones skipped.
+	utf8 g = "\u{3A3} A\u{3A3}'S A\u{3A3}' \u{130}";
+	g.toLower();
+	expectText(@g, "\u{3C3} a\u{3C3}'s a\u{3C2}' i\u{307}", false, "sigma in context");
+	utf8 k = utf8("a\xFF\u{3A3}b", utf8mode.KEEP_INVALID);
+	k.toUpper();
+	expectText(@k, "A\xFF\u{3A3}B", true, "invalid kept");
+	k.toLower();
+	expectText(@k, "a\xFF\u{3C3}b", true, "invalid is no letter");
+	if k.mode != utf8mode.KEEP_INVALID { fail("case mode"); }
+}
+
+func testNormalize()
+{
+	utf8 e = "e\u{301}";
+	e.normalize();
+	expectText(@e, "\u{E9}", false, "NFC");
+	e.normalize(normForm.NFD);
+	expectText(@e, "e\u{301}", false, "NFD");
+	utf8 w = "\u{FF21}\u{FF11}\u{FB01}\u{2460}";
+	w.normalize(normForm.NFKC);
+	expectText(@w, "A1fi1", false, "NFKC");
+	utf8 h = "\u{D55C}\u{1100}\u{1161}\u{11A8}";
+	h.normalize(normForm.NFD);
+	expectText(@h, "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1161}\u{11A8}", false, "Hangul NFD");
+	h.normalize();
+	expectText(@h, "\u{D55C}\u{AC01}", false, "Hangul NFC");
+	// Marks reordered by class: dot below (220) before acute (230).
+	utf8 m = "a\u{301}\u{323}";
+	m.normalize(normForm.NFD);
+	expectText(@m, "a\u{323}\u{301}", false, "reordered");
+	m.normalize();
+	expectText(@m, "\u{1EA1}\u{301}", false, "composed after reordering");
+	utf8 k = utf8("e\xFF\u{301}", utf8mode.KEEP_INVALID);
+	k.normalize();
+	expectText(@k, "e\xFF\u{301}", true, "nothing composed across an invalid part");
+}
+
 // next is called as any function too, the arguments choosing which.
 func testNext()
 {
@@ -866,3 +1151,5 @@ testChange();
 testMakeFrom();
 testGraphemes();
 testNext();
+testCase();
+testNormalize();

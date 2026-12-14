@@ -19,11 +19,35 @@ TEST(std_graphemeprops, top_level_tests) {
 	ASSERT_EQ(execTestCommand("bin/palan ../src/std/graphemeprops.pa"), "");
 }
 
+TEST(std_caseprops, top_level_tests) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../src/std/caseprops.pa"), "");
+}
+
+TEST(std_normprops, top_level_tests) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../src/std/normprops.pa"), "");
+}
+
 // Every case of Unicode's own test data, of the version the property table is made from.
 TEST(std_utf8, grapheme_break_conformance) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/std/grapheme_break.pa"
 		" ../test/testdata/std/GraphemeBreakTest.txt"), "853 cases, 0 failed\n");
+}
+
+// Every case of Unicode's normalization test data, and every code point it does not list.
+TEST(std_utf8, normalization_conformance) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/std/normalization.pa"
+		" ../test/testdata/std/NormalizationTest.txt"), "20171 cases, 0 failed; 1094909 unlisted, 0 changed\n");
+}
+
+// Each code point a case mapping changes, as Unicode's data gives it, read apart from std's tables.
+TEST(std_utf8, case_mapping_conformance) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/std/case_mapping.pa"
+		" ../test/testdata/std/CaseMappingTest.txt"), "3078 cases, 0 failed\n");
 }
 
 TEST(std_utf8, imported_from_the_build_tree) {
