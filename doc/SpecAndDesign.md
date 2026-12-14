@@ -191,6 +191,9 @@ a stage comes to ask it something.
   `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call
   on NaN, so errno is set as C sets it. `fmaxf`/`fminf` stay calls: the target's max and min treat NaN
   and -0 differently.
+- Not taken: hoisting loads through a pointer out of a loop (a function's return storage is not
+  where its arguments point, SASpec `ret-dest`, so a loop storing only there leaves them): it cut
+  the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic.
 - Allocation: a value prefers the register a move to or from it would use, where free and not
   clobbered, and the move goes away. A value loaded and read only by the next instruction is read in
   place; when its pointer goes to the stack anyway, the function is allocated again without that fold.
@@ -240,6 +243,9 @@ alone, with no written request and no run-time weight (loop depth, call counts).
 - A float takes xmm0-xmm7 where not clobbered, else xmm10-xmm15 (xmm8/9 are scratch) with a home slot
   stored after each write and reloaded after each call, only when estimated cheaper than the stack.
 - A local whose address is taken stays on the stack. A flo80 always takes a 16-byte slot.
+- A float copied between registers is copied whole (`movaps`): `movss`/`movsd` there write the low
+  part only and wait for the register's last value, a dependence a loop carries across iterations
+  (the raytracer: 0.78 s to 0.67 s).
 
 **Other.**
 

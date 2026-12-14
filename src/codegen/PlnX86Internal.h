@@ -32,6 +32,15 @@ inline const char* movInstrForType(VRegType type) {
     }
 }
 
+// A float copied between registers takes the whole register: movss/movsd
+// there write its low part only, so they wait for the register's last value,
+// a dependence a loop carries from one iteration to the next.
+inline const char* movInstr(VRegType type, const string& src, const string& dst) {
+    bool regs = src.rfind("%xmm", 0) == 0 && dst.rfind("%xmm", 0) == 0;
+    if (regs && (type == VRegType::Float32 || type == VRegType::Float64)) return "movaps";
+    return movInstrForType(type);
+}
+
 // A value moved through an XMM register: an SSE float, or a flo80's 16 bytes.
 inline bool movedViaXmm(VRegType t) { return inXmm(t) || isX87(t); }
 

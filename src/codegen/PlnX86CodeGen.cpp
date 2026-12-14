@@ -150,7 +150,7 @@ void PlnX86CodeGen::emitInstrParamIn(const ParamIn& i, const RegMap& rm)
     string src = sizedRegName(i.src, i.type);
     string dst = srcOperand(i.toHome ? PhysLoc{NoReg, i.type, loc.homeOffset} : PhysLoc{loc.reg, i.type, loc.stackOffset});
     if (src != dst)
-        out << "\t" << movInstrForType(i.type) << " " << src << ", " << dst << "\n";
+        out << "\t" << movInstr(i.type, src, dst) << " " << src << ", " << dst << "\n";
 }
 
 string PlnX86CodeGen::srcOperand(const PhysLoc& loc) const { return ::srcOperand(loc, frame); }
@@ -272,7 +272,7 @@ void PlnX86CodeGen::emitInstrMov(const Mov& mv, const RegMap& rm)
     if (s == d) return;  // same location: no-op
     if (!dst_loc.isStack()) {
         string dst_reg = sizedRegName(dst_loc.reg, mv.type);
-        out << "\t" << movInstrForType(mv.type) << " " << s << ", " << dst_reg << "\n";
+        out << "\t" << movInstr(mv.type, s, dst_reg) << " " << s << ", " << dst_reg << "\n";
     } else if (!src_loc.isStack() || src_loc.isImm) {
         out << "\t" << movInstrForType(mv.type) << " " << s << ", " << d << "\n";
     } else {

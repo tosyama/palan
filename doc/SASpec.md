@@ -1408,7 +1408,10 @@ Additional fields per expression kind:
     statement; where its value is used, SA emits a `temp` whose `body` declares the storage and
     makes the call, and whose `value` names the storage with `"category":"expiring"`. Where the
     receiver provides storage of its own (see Struct variable declaration and SpecAndDesign.md
-    §4), that storage is the `ret-dest`. A C function's by-value struct return type is normalized to `pntr(struct)` when it is registered, as a Palan `-> T` is.
+    §4), that storage is the `ret-dest`. A `ret-dest` is storage nothing else the call is given or
+    can reach points into: a temporary, a variable the statement declares (its arguments cannot
+    name it), or, for `return` of a call, the caller's own unnamed `ret-slot` (`__ret`, which its
+    code cannot name); codegen relies on this. A C function's by-value struct return type is normalized to `pntr(struct)` when it is registered, as a Palan `-> T` is.
   - struct-arg added on an argument (in `args`) given to a C function's by-value struct
     parameter: `{"size":<total struct size in bytes>,"align":<its alignment>,"eightbytes":[...]}`,
     with `eightbytes` as in `struct-ret` (`[]` for MEMORY class, which a `flo80` always makes it

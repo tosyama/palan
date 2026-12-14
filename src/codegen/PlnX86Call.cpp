@@ -85,8 +85,11 @@ static void emitSafeRegMoves(ostream& out, vector<RegMove> moves)
                 if (!moves[j].srcBase.empty() && moves[j].srcBase == moves[i].dstBase) { needed = true; break; }
             }
             if (!needed) {
-                if (moves[i].srcOperand != moves[i].dstSized)
-                    out << "\t" << moves[i].movInstr << " " << moves[i].srcOperand << ", " << moves[i].dstSized << "\n";
+                if (moves[i].srcOperand != moves[i].dstSized) {
+                    const RegMove& m = moves[i];
+                    string mov = isFloat(m.type) ? movInstr(m.type, m.srcOperand, m.dstSized) : m.movInstr;
+                    out << "\t" << mov << " " << m.srcOperand << ", " << m.dstSized << "\n";
+                }
                 done[i] = true;
                 remaining--;
                 progress = true;
@@ -253,7 +256,7 @@ void PlnX86CodeGen::emitInstrCallSys(const CallSys& c, const RegMap& rm)
         string rax = sizedRegName("%rax", c.retTypes[0]);
         string d   = srcOperand(dst);
         if (rax != d)
-            out << "\t" << movInstrForType(c.retTypes[0]) << " " << rax << ", " << d << "\n";
+            out << "\t" << movInstr(c.retTypes[0], rax, d) << " " << rax << ", " << d << "\n";
     }
 }
 

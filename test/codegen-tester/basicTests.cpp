@@ -1639,7 +1639,9 @@ TEST(codegen, math_instructions) {
     ASSERT_NE(asm_text.find("len.flo32.flo32:\n\tmulss"), string::npos);
     ASSERT_NE(asm_text.find("\tsqrtss %xmm0, %xmm1\n\tucomiss %xmm1, %xmm1\n\tjp .Lsqrt0\n.Lsqrt0_back:\n"), string::npos);
     ASSERT_NE(asm_text.find(".Lsqrt0:\n\tsubq $24, %rsp\n\tcall sqrtf\n"), string::npos);
-    ASSERT_NE(asm_text.find("\tmovsd %xmm2, 0(%rsp)\n\tmovsd %xmm1, %xmm0\n\tcall sqrt\n\tmovsd 0(%rsp), %xmm2\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovsd %xmm2, 0(%rsp)\n\tmovaps %xmm1, %xmm0\n\tcall sqrt\n\tmovsd 0(%rsp), %xmm2\n"), string::npos);
+    // A float copied between registers writes the whole register, not waiting for its last value.
+    ASSERT_FALSE(std::regex_search(asm_text, std::regex("\tmovs[sd] %xmm[0-9]+, %xmm")));
     // Below a frame pointer %rsp is on a 16-byte boundary already.
     ASSERT_NE(asm_text.find(".Lsqrt2:\n\tsubq $16, %rsp\n\tmovsd %xmm0, 0(%rsp)\n"), string::npos);
     ASSERT_NE(asm_text.find("\tandpd .LCabs64(%rip), %xmm2\n"), string::npos);
