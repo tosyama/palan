@@ -80,6 +80,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 		const json*       decl;
 		json              view[2];  // an array or struct as a function sees it: [writable]; else null
 		map<string, bool> funcs;    // permitted top-level function name -> writable
+		bool              storage = false;  // see bindStatic
 	};
 	map<string, GlobalVar> globals_;
 	// Set once an alias import brings a global, so `M.count` may appear.
@@ -693,14 +694,15 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	const json* lookupVar(const string& name, const json& locNode, bool use = true);
 	const json* heldGuaranteedBorrow(const json& written, set<string>& seen) const;
 	void        requireNoGuaranteedBorrow(const json& locNode, const string& name, const json& written) const;
-	void        bindStatic(const string& name, const string& label, const json& type);
+	// `storage`: the label is the variable's storage itself, whose address is its value.
+	void        bindStatic(const string& name, const string& label, const json& type, bool storage = false);
 	void        requireAssignable(const string& name, const json& locNode) const;
 	bool        isStaticBound(const string& name) const;
 	void        sa_global_decl(const json& stmt);
 	// Declares a global in the current scope and binds it to its label.
 	// `maybe`: whether it may be empty where it is bound.
 	void        bindGlobal(const string& name, const string& label, const json& type, const json& written, bool maybe,
-	                       const optional<ScopeVar>& scopeVar, const json* locNode);
+	                       bool storage, const optional<ScopeVar>& scopeVar, const json* locNode);
 	// Lets `global` statements name a global bound at the top level.
 	void        registerGlobal(const string& name, const string& label, const json& type, const json& written,
 	                           const json* decl);

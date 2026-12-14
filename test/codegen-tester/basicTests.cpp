@@ -1546,10 +1546,11 @@ TEST(codegen, global_var)
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // A slot per global, and the `$P` global's storage, in .bss.
-    ASSERT_NE(asm_text.find(".section .bss"), string::npos);
+    // A slot for the scalar global; the `$P` global is its storage.
+    ASSERT_NE(asm_text.find(".section .bss._078_global.n,"), string::npos);
     ASSERT_NE(asm_text.find("_078_global.n:\n\t.zero 8"), string::npos);
-    ASSERT_NE(asm_text.find("_078_global.p.data:\n\t.zero 16"), string::npos);
+    ASSERT_NE(asm_text.find("_078_global.p:\n\t.zero 16"), string::npos);
+    ASSERT_NE(asm_text.find("\t.section .text._078_global..main,\"ax\",@progbits\n"), string::npos);
     // Every access goes through the label, a C global's as well.
     ASSERT_NE(asm_text.find("leaq _078_global.n(%rip)"), string::npos);
     ASSERT_NE(asm_text.find("leaq _078_global.p(%rip)"), string::npos);
@@ -1603,15 +1604,18 @@ TEST(codegen, static_data)
     string asmf = "out/083_static_data.s";
     ASSERT_EQ(run_codegen(sa, asmf), "");
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("\t.section .data\n\t.align 4\n"), string::npos);
-    ASSERT_NE(asm_text.find(".a.data:\n\t.long 1, -2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16\n\t.long 17\n"), string::npos);
-    ASSERT_NE(asm_text.find(".b.data:\n\t.short 1, -2\n"), string::npos);
-    ASSERT_NE(asm_text.find(".c.data:\n\t.byte 1, 255\n"), string::npos);
-    ASSERT_NE(asm_text.find(".d.data:\n\t.quad 18446744073709551615\n"), string::npos);
-    ASSERT_NE(asm_text.find(".e.data:\n\t.float 0.25, -3\n"), string::npos);
-    ASSERT_NE(asm_text.find(".f.data:\n\t.double 1.5\n"), string::npos);
-    ASSERT_NE(asm_text.find(".g.data:\n\t.tfloat 1.25\n\t.zero 6\n\t.tfloat 2\n\t.zero 6\n"), string::npos);
-    ASSERT_NE(asm_text.find(".z.data:\n\t.zero 8\n"), string::npos);
+    // Each in a section of its own, which the linker drops when nothing refers to it.
+    ASSERT_NE(asm_text.find("\t.section .data.static_5fdata.a,\"aw\",@progbits\n\t.align 4\n"), string::npos);
+    ASSERT_NE(asm_text.find(".a:\n\t.long 1, -2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16\n\t.long 17\n"), string::npos);
+    ASSERT_NE(asm_text.find(".b:\n\t.short 1, -2\n"), string::npos);
+    ASSERT_NE(asm_text.find(".c:\n\t.byte 1, 255\n"), string::npos);
+    ASSERT_NE(asm_text.find(".d:\n\t.quad 18446744073709551615\n"), string::npos);
+    ASSERT_NE(asm_text.find(".e:\n\t.float 0.25, -3\n"), string::npos);
+    ASSERT_NE(asm_text.find(".f:\n\t.double 1.5\n"), string::npos);
+    ASSERT_NE(asm_text.find(".g:\n\t.tfloat 1.25\n\t.zero 6\n\t.tfloat 2\n\t.zero 6\n"), string::npos);
+    ASSERT_NE(asm_text.find("\t.section .bss.static_5fdata.z,\"aw\",@nobits\n\t.align 4\nstatic_5fdata.z:\n\t.zero 8\n"), string::npos);
+    // A `$` global is its storage: ..init stores no address of it.
+    ASSERT_EQ(asm_text.find("static_5fdata.a(%rip), %rdi\n\tmovq"), string::npos);
 }
 
 // A function that calls nothing has no frame pointer: its slots are below %rsp

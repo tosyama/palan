@@ -386,6 +386,20 @@ TEST(build_mgr, non_executable_stack) {
 	ASSERT_EQ(segs.find("RWE"),       string::npos);
 }
 
+TEST(build_mgr, unreferenced_sections_dropped) {
+	// A module is one object, so what a program does not reach -- std/utf8's
+	// grapheme table and functions here -- is left out only per section.
+	cleanTestEnv();
+	ofstream("/tmp/palan_gc_sections.pa") << "import <std/utf8>;\ncinclude <stdio.h>;\n"
+		"utf8 s = \"abc\";\nprintf(\"%ld\\n\", s -> byteLen());\n";
+	ASSERT_EQ(execTestCommand("bin/palan -o /tmp/palan_gc_sections_bin /tmp/palan_gc_sections.pa"), "");
+	ASSERT_EQ(execTestCommand("/tmp/palan_gc_sections_bin"), "3\n");
+	string syms = execTestCommand("nm /tmp/palan_gc_sections_bin");
+	ASSERT_EQ(syms.find("std.graphemeprops.starts"), string::npos);
+	ASSERT_EQ(syms.find("graphemeCount"), string::npos);
+	ASSERT_NE(syms.find("std.utf8..init"), string::npos);
+}
+
 TEST(build_mgr, qsort_callback) {
 	// glibc's qsort calls a Palan function through the func-ref/LeaLabel
 	// address. Comparator uses a typed pointee (@int32); bsearch_callback

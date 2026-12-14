@@ -351,6 +351,7 @@ static unique_ptr<Stmt> deserializeStmt(const json& j)
             ve.varName  = jv["name"];
             ve.type     = toVRegType(jv["var-type"]);
             ve.label    = jv.value("label", "");
+            ve.storage  = jv.value("storage", false);
             if (jv.contains("init")) {
                 ve.init = deserializeExpr(jv["init"]);
             }
@@ -478,7 +479,7 @@ static PlnFunc deserializeSig(const json& jf)
     for (auto& jp : jf["parameters"])
         pf.params.push_back({jp["name"], toVRegType(jp["var-type"])});
     for (auto& jg : jf.value("globals", json::array()))
-        pf.globals.push_back({jg["name"], jg["label"], toVRegType(jg["var-type"])});
+        pf.globals.push_back({jg["name"], jg["label"], toVRegType(jg["var-type"]), jg.value("storage", false)});
     return pf;
 } // LCOV_EXCL_BR_LINE
 
@@ -494,7 +495,7 @@ Module deserialize(const json& sa)
     }
 
     for (auto& g : sa.value("globals", json::array()))
-        mod.globals.push_back({g["label"], g.value("export", false)});
+        mod.globals.push_back({g["label"], g.value("export", false), g.value("storage", false)});
 
     if (sa.contains("functions")) {
         for (auto& jf : sa["functions"]) {

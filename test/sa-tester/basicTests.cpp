@@ -1137,11 +1137,13 @@ TEST(sa, global_var)
 	ASSERT_EQ(body[0]["stmt-type"], "if");
 	ASSERT_EQ(body[1]["name"], "__init_done");
 	ASSERT_EQ(body[2]["vars"][0]["label"], "_329_global.hits");
-	// A `$T` global's storage is static too, so it outlives the initialization.
+	// A `$T` global is its static storage, so it outlives the initialization and no slot holds its address.
 	const auto& origin = body[6]["vars"][0];
 	ASSERT_EQ(origin["label"], "_329_global.origin");
+	ASSERT_EQ(origin["storage"], true);
 	ASSERT_EQ(origin["init"]["expr-type"], "static-alloc");
-	ASSERT_EQ(origin["init"]["label"], "_329_global.origin.data");
+	ASSERT_EQ(origin["init"]["label"], "_329_global.origin");
+	ASSERT_EQ(jout["globals"][2]["storage"], true);
 	ASSERT_EQ(body.size(), 9);
 
 	const auto& fs = jout["functions"];
@@ -1152,6 +1154,7 @@ TEST(sa, global_var)
 	ASSERT_EQ(fs[0]["body"][1]["name"], "optind");
 	// move: a struct global seen as a '@!' borrow.
 	ASSERT_EQ(fs[1]["globals"][0]["var-type"]["mutable"], true);
+	ASSERT_EQ(fs[1]["globals"][0]["storage"], true);
 	// report: an array global seen as a '@' borrow.
 	ASSERT_EQ(fs[2]["globals"][0]["name"], "arr");
 	ASSERT_EQ(fs[2]["globals"][0]["var-type"]["mutable"], false);

@@ -26,8 +26,9 @@ Root
   defines (see Module initialization below).
 - globals - The module's static slots, each emitted by codegen in `.bss`: its `global` variables
   (`label` `<module>.<name>`) and `init`'s flag (`<module>..init.done`), with `var-type`, and
-  `export: true` for an `export global`, whose label codegen makes global. Omitted when there are
-  none. An imported global's slot is its own module's.
+  `export: true` for an `export global`, whose label codegen makes global. A `$` global has
+  `storage: true` and no slot: its label is its `static-alloc` (see Static variables). Omitted when
+  there are none. An imported global's slot is its own module's.
 - str-literals\* - String literal table (collected by SA, used by codegen for .rodata)
 - functions\* - Processed Palan function list (empty array when no functions defined)
 - statements\* - Top-level statement list. When a top-level statement names the implicit
@@ -1271,7 +1272,7 @@ SA-only expression kinds (not present in AST JSON):
 
 - static-alloc - The storage of a `$T` or fixed-size array `global` variable, in place of its
   `frame-alloc`: a block in `.bss`, so it outlives the top level. Its value is the block's
-  address. Same fields as `frame-alloc`, plus `label` (the variable's label + `.data`), and
+  address. Same fields as `frame-alloc`, plus `label` (the variable's label), and
   `data` when the variable's array literal is all constants of a `prim` leaf: `type` (the leaf)
   and `values` (each element's `value` text, as its `lit-int`/`lit-uint`/`lit-flo` gives it, rows
   in order). The block then holds those values from the start, in `.data`, and the var-decl is
@@ -2015,6 +2016,12 @@ an assembly label. Expressions and statements refer to one by `name`, as to any 
 binds the name is a function's (`main`'s, `..init`'s) `globals` entry, made at its entry, or, in
 `..init`, a `global` variable's `var-decl`, whose variable carries `label`. The slot holds what a
 frame variable's value would be, a pointer for an array or struct.
+
+A global declared with `$` (`$T`, `$[n]T`) is its storage instead: its binding and its `var-decl`'s
+variable carry `storage: true`, and its value is the address of its label, which the `var-decl`'s
+`static-alloc` defines; nothing stores it. So `..init`, which every program runs, refers to the
+storage only to fill it, and an unused one can be left out by the linker. The declaration alone
+decides it, so an importer binds the global as its module does. Such a variable is never assigned.
 
 - A Palan global's `label` is `<module>.<name>`; its `var-decl` lowers as a top-level variable's
   does, except that a `frame-alloc` becomes a `static-alloc` and what it owns is never freed (a

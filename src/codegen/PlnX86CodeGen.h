@@ -36,6 +36,8 @@ class PlnX86CodeGen : public PlnCodeGen {
 
     // Low-level emit helpers
     void emitSection(const string& name);
+    // A section of its own for one symbol, so the linker drops it when nothing refers to it.
+    void emitSectionOf(const string& kind, const string& label);
     void emitGlobal(const string& name);
     void emitLabel(const string& name);
     void emitStringLiteral(const string& label, const string& value);

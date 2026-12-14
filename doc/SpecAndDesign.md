@@ -250,7 +250,8 @@ alone, with no written request and no run-time weight (loop depth, call counts).
 **Other.**
 
 - Static variables are local `.bss`/`.data`; a C global is the C library's symbol. Every access goes
-  to memory, since a call may change it.
+  to memory, since a call may change it. A `$` global is its storage, not a slot holding its
+  address (SASpec Static variables), so `..init`, run by every program, does not keep its table.
 - The code is position-independent as `gcc -fPIE`'s: C functions through the PLT, a C function's
   address from the GOT, C globals in place (copied by `ld`). Not taken: C globals through the GOT,
   which adds a load to every access.

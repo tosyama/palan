@@ -25,16 +25,22 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
 {
     bool needsF32Neg = negatesFloat(prog, VRegType::Float32);
     bool needsF64Neg = negatesFloat(prog, VRegType::Float64);
-    if (!prog.data.empty() || !prog.floatData.empty() || needsF32Neg || needsF64Neg) {
-        emitSection(".rodata");
+    {
         // xorps/xorpd read a 16-byte operand, which must be 16-byte aligned.
-        if (needsF32Neg)
+        if (needsF32Neg) {
+            emitSectionOf(".rodata", ".neg_mask_f32");
             out << "\t.p2align 4\n.neg_mask_f32:\n\t.long 0x80000000, 0, 0, 0\n";
-        if (needsF64Neg)
+        }
+        if (needsF64Neg) {
+            emitSectionOf(".rodata", ".neg_mask_f64");
             out << "\t.p2align 4\n.neg_mask_f64:\n\t.quad 0x8000000000000000, 0\n";
-        for (auto& d : prog.data)
+        }
+        for (auto& d : prog.data) {
+            emitSectionOf(".rodata", d.label);
             emitStringLiteral(d.label, d.value);
+        }
         for (auto& f : prog.floatData) {
+            emitSectionOf(".rodata", f.label);
             // A flo80 is read as 16 bytes like any other copy of it.
             if (f.type == VRegType::Float80)
                 out << "\t.p2align 4\n";
@@ -48,26 +54,22 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         }
     }
 
-    for (bool initialized : {true, false}) {
-        bool opened = false;
-        for (auto& b : prog.bss) {
-            if (b.data.empty() == initialized) continue;
-            if (!opened) emitSection(initialized ? ".data" : ".bss");
-            opened = true;
-            out << "\t.align " << b.align << "\n";
-            if (b.isExport) emitGlobal(b.label);
-            emitLabel(b.label);
-            if (initialized) emitStaticData(b);
-            else out << "\t.zero " << b.size << "\n";
-        }
+    for (auto& b : prog.bss) {
+        bool initialized = !b.data.empty();
+        emitSectionOf(initialized ? ".data" : ".bss", b.label);
+        out << "\t.align " << b.align << "\n";
+        if (b.isExport) emitGlobal(b.label);
+        emitLabel(b.label);
+        if (initialized) emitStaticData(b);
+        else out << "\t.zero " << b.size << "\n";
     }
 
-    emitSection(".text");
     for (size_t idx = 0; idx < prog.funcs.size(); ++idx) {
         const VFunc& func = prog.funcs[idx];
         const RegAllocResult& ra = allocs[idx];
         const RegMap& rm  = ra.regMap;
 
+        emitSectionOf(".text", func.name);
         if (func.isExport)
             emitGlobal(func.name);
         emitLabel(func.name);
@@ -127,11 +129,13 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
     }
 
     // andps/andpd read a 16-byte aligned operand.
-    if (absMask[0] || absMask[1]) {
-        emitSection(".rodata");
-        out << "\t.p2align 4\n";
-        if (absMask[0]) out << ".LCabs32:\n\t.long 0x7fffffff, 0, 0, 0\n";
-        if (absMask[1]) out << ".LCabs64:\n\t.quad 0x7fffffffffffffff, 0\n";
+    if (absMask[0]) {
+        emitSectionOf(".rodata", ".LCabs32");
+        out << "\t.p2align 4\n.LCabs32:\n\t.long 0x7fffffff, 0, 0, 0\n";
+    }
+    if (absMask[1]) {
+        emitSectionOf(".rodata", ".LCabs64");
+        out << "\t.p2align 4\n.LCabs64:\n\t.quad 0x7fffffffffffffff, 0\n";
     }
     emitNoteGnuStack();
 }
@@ -286,6 +290,14 @@ void PlnX86CodeGen::emitInstrMov(const Mov& mv, const RegMap& rm)
 void PlnX86CodeGen::emitSection(const string& name)
 {
     out << "\t.section " << name << "\n";
+}
+
+void PlnX86CodeGen::emitSectionOf(const string& kind, const string& label)
+{
+    const char* flags = kind == ".text" ? ",\"ax\",@progbits"
+                      : kind == ".rodata" ? ",\"a\",@progbits"
+                      : kind == ".bss" ? ",\"aw\",@nobits" : ",\"aw\",@progbits";
+    out << "\t.section " << kind << "." << label << flags << "\n";
 }
 
 void PlnX86CodeGen::emitGlobal(const string& name)
