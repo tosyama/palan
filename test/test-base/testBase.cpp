@@ -77,9 +77,15 @@ string execTestCommand(const string& cmd)
 {
 	string result_str;
 
+	// Only a hung command takes this long: the slowest, std's tests compiling its Unicode tables, takes
+	// about 4 s, and about 8 times that in a coverage build.
+#ifdef PLN_COVERAGE_BUILD
+	const int timeout = 160;
+#else
+	const int timeout = 20;
+#endif
 	auto f = async(launch::async, exec_worker, cmd);
-	// Long enough for std in a coverage build.
-	auto result = f.wait_for(chrono::seconds(20));
+	auto result = f.wait_for(chrono::seconds(timeout));
 
 	if (result == future_status::timeout) {
 		// time out and try killing process.
@@ -92,7 +98,7 @@ string execTestCommand(const string& cmd)
 			pid_t pid = strtoul(pid_str, NULL, 10);
 			kill(pid, SIGKILL);
 		}
-		return "killed by timeout(20sec):" + cmd + ":" + f.get();
+		return "killed by timeout(" + to_string(timeout) + "sec):" + cmd + ":" + f.get();
 	}
 
 	return f.get();

@@ -209,13 +209,14 @@ static int buildAllocators(const PlnAllocShapes& shapes, const string& dir, cons
 	renameIfChanged(tempNameOf(alloc_h), alloc_h);
 	renameIfChanged(tempNameOf(alloc_pa), alloc_pa);
 
+	// The allocators are generated, so they fail to compile only through a fault of the compiler.
 	json alloc_ast_json;
 	if (int ret = generateAst(alloc_pa, alloc_ast, exec_path, target, tools_time, alloc_ast_json)) // LCOV_EXCL_BR_LINE
-		return ret;
+		return ret; // LCOV_EXCL_LINE
 	if (int ret = analyzeModule(alloc_pa, mode, exec_path, tools_time, {alloc_ast})) // LCOV_EXCL_BR_LINE
-		return ret;
+		return ret; // LCOV_EXCL_LINE
 	if (int ret = generateModule(alloc_pa, mode, exec_path, tools_time, {})) // LCOV_EXCL_BR_LINE
-		return ret;
+		return ret; // LCOV_EXCL_LINE
 	obj_file = alloc_pa + "." + mode + ".o";
 	return 0;
 } // LCOV_EXCL_BR_LINE -- closing brace of a function with local strings/paths/json; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals

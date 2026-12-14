@@ -1722,3 +1722,24 @@ TEST(codegen, inline_calls) {
     EXPECT_NE(asm_text.find("_090_inline..twice.int32:"), string::npos);
     EXPECT_EQ(countOccurrences(asm_text, "call _090_inline..fact.int32"), 2u);
 }
+
+// --inline-from gives another module's sa.json, opened only when a call reaches that module.
+TEST(codegen, inline_from) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/091_inline_from.sa.json";
+    string from = " --inline-from _090_inline=../test/testdata/codegen/090_inline.sa.json";
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/091_inline_from.s"), "");
+    EXPECT_NE(readFile("out/091_inline_from.s").find("call _090_inline..twice"), string::npos);
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + from + " -o out/091_inline_from.s"
+                              " --inline-out out/091_inline_from.inline.json"), "");
+    EXPECT_EQ(readFile("out/091_inline_from.s").find("call _090_inline..twice"), string::npos);
+
+    EXPECT_EQ(execTestCommand("palan-codegen --inline " + sa + " --inline-from _099_unreached=none.sa.json"
+                              " -o out/091_inline_from.s"), "");
+    EXPECT_NE(execTestCommand("palan-codegen --inline " + sa + " --inline-from _090_inline=none.sa.json"
+                              " -o out/091_inline_from.s").find("Could not open file 'none.sa.json'"), string::npos);
+    EXPECT_NE(execTestCommand("palan-codegen --inline " + sa + " --inline-from _090_inline"
+                              " -o out/091_inline_from.s").find("Usage: palan-codegen --inline-from"), string::npos);
+    EXPECT_NE(execTestCommand("palan-codegen --inline " + sa + " -o out/091_inline_from.s"
+                              " --inline-out out/no-such-dir/x.json").find("Could not open output file"), string::npos);
+}

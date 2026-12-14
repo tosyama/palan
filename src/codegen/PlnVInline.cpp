@@ -36,8 +36,12 @@ static void rename(VInstr& instr, const function<VReg(VReg)>& reg, const functio
 {
     visit([&](auto& i) {
         using T = decay_t<decltype(i)>;
-        // Register allocation's moves, which name physical registers, come after inlining.
-        if constexpr (is_same_v<T, ParamIn>) { assert(false); return; }
+        // Register allocation's moves and home slots come after inlining, and a
+        // return is replaced before an instruction is renamed.
+        if constexpr (is_same_v<T, ParamIn> || is_same_v<T, SaveHome> || is_same_v<T, LoadHome>
+                      || is_same_v<T, RetPln>) {
+            assert(false); return; // LCOV_EXCL_LINE
+        }
         if constexpr (is_same_v<T, Jmp> || is_same_v<T, CondJmp> || is_same_v<T, CmpJmp>) i.label = label(i.label);
         if constexpr (requires { i.dst = 0; }) i.dst = reg(i.dst);
         if constexpr (requires { i.src = 0; }) i.src = reg(i.src);
@@ -48,10 +52,8 @@ static void rename(VInstr& instr, const function<VReg(VReg)>& reg, const functio
         if constexpr (requires { i.ptr; }) i.ptr = reg(i.ptr);
         if constexpr (requires { i.local; }) i.local = reg(i.local);
         if constexpr (requires { i.cond; }) i.cond = reg(i.cond);
-        if constexpr (requires { i.v; }) i.v = reg(i.v);
         if constexpr (requires { i.args; }) for (VReg& a : i.args) a = reg(a);
         if constexpr (requires { i.dsts; }) for (VReg& d : i.dsts) d = reg(d);
-        if constexpr (requires { i.rets; }) for (VReg& r : i.rets) r = reg(r);
         if constexpr (requires { i.expiredVars; }) for (VReg& v : i.expiredVars) v = reg(v);
         if constexpr (requires { i.callee; }) { if (i.callee) i.callee = reg(*i.callee); }
     }, instr);
@@ -182,7 +184,7 @@ struct CallGraph {
         vector<int> index(n, -1), low(n, 0);
         vector<bool> onStack(n);
         vector<int> stack;
-        function<void(int)> visit = [&](int v) {
+        function<void(int)> visit = [&](int v) { // LCOV_EXCL_LINE -- only exception cleanup is attributed here
             index[v] = low[v] = counter++;
             stack.push_back(v);
             onStack[v] = true;

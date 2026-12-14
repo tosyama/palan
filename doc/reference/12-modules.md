@@ -279,8 +279,9 @@ library std;
 export func length([]uint8 s) -> int64 { ... }
 ```
 
-This writes `<dir>/std/utf8.pai`, the interface a person reads to learn the library, and
-`<dir>/std/utf8.a`, the code, for the target being built for.
+This writes `<dir>/std/utf8.pai`, the interface a person reads to learn the library,
+`<dir>/std/utf8.a`, the code, for the target being built for, and `<dir>/std/utf8.inline/`, the
+small functions a release build of a program may expand where it calls them.
 
 - The interface holds the main file's `export`s and whatever private types and constants those
   need, including the constants and type aliases of other files. Any `export` of an imported file
@@ -308,7 +309,8 @@ import <geo/vec>;          // reads ../libs/geo/vec.pai, links ../libs/geo/vec.a
 Vec a = vec(3.0, 4.0);
 ```
 
-- The library's sources are not needed, only its `.pai` and `.a`.
+- The library's sources are not needed, only its `.pai` and `.a`. Its `.inline/`, when found next
+  to them, lets a release build expand its small functions.
 - A `libpath` may be written in any file and adds a place to look for the whole program.
 - `std` is found with the compiler, and a `libpath` cannot replace it. Its modules are described
   in [Standard Library](15-standard-library.md).

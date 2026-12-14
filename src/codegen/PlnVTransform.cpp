@@ -356,7 +356,7 @@ static set<VReg> addrTakenLocals(const VFunc& func)
         for (auto& instr : b.instrs)
             if (auto* ll = get_if<LeaLocal>(&instr)) taken.insert(ll->local);
     return taken;
-}
+} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 
 static bool isIntType(VRegType t)
 {
@@ -424,7 +424,7 @@ void removeDeadDefs(VFunc& func)
         set<VReg> live;
         for (int s : func.blocks[b].succs) live.insert(liveIn[s].begin(), liveIn[s].end());
         return live;
-    };
+    }; // LCOV_EXCL_LINE -- only exception cleanup is attributed here
     auto step = [](set<VReg>& live, const VOperands& ops) {
         for (auto& [v, t] : ops.writes) live.erase(v);
         live.insert(ops.reads.begin(), ops.reads.end());
