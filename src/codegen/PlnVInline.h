@@ -12,7 +12,9 @@
 // The most virtual instructions a function may have to be expanded at every call.
 constexpr int InlineMaxSize = 20;
 
-// The instructions counted against InlineMaxSize: those that emit code.
+// The instructions counted against InlineMaxSize: those that emit code once
+// the transforms that follow have dropped what they make unneeded, copies
+// aside.
 int inlineSize(const VFunc& func);
 
 // The functions of a VProg, its calls expanded, that another module may

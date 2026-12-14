@@ -4,6 +4,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #include "PlnVInline.h"
+#include "PlnVTransform.h"
 #include <algorithm>
 #include <cassert>
 #include <functional>
@@ -14,11 +15,18 @@ using namespace std;
 
 int inlineSize(const VFunc& func)
 {
+    // A struct returned through a frame block goes once the function is
+    // transformed, and a copy mostly goes where register allocation gives
+    // both values one register.
+    VFunc g = func;
+    foldAddrOffsets(g);
+    forwardFrameStores(g);
+    removeDeadDefs(g);
     int n = 0;
-    for (auto& b : func.blocks)
+    for (auto& b : g.blocks)
         for (auto& instr : b.instrs)
             if (!holds_alternative<DeclVar>(instr) && !holds_alternative<BlockEnter>(instr)
-                    && !holds_alternative<BlockLeave>(instr))
+                    && !holds_alternative<BlockLeave>(instr) && !holds_alternative<Copy>(instr))
                 n++;
     return n;
 }
@@ -334,6 +342,9 @@ void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
     vector<bool> once(n);
     for (int f = 0; f < n; f++) once[f] = runsOnce(f);
 
+    vector<int> size(n, -1);
+    auto sizeOf = [&](int j) { return size[j] < 0 ? (size[j] = inlineSize(prog.funcs[j])) : size[j]; };
+
     Inliner inliner(prog);
     Foreign foreign(prog, source, maxSize);
     vector<bool> absorbed(n);
@@ -357,7 +368,7 @@ void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
                     int j = byName[c->name];
                     if (graph.recursive[j]) continue;
                     bool absorb = onlyCallSite(j);
-                    if (!absorb && (once[i] || inlineSize(prog.funcs[j]) > maxSize)) continue;
+                    if (!absorb && (once[i] || sizeOf(j) > maxSize)) continue;
                     tie(b, k) = inliner.expand(f, b, k, prog.funcs[j]);
                     k--;
                     changed = true;

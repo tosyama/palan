@@ -108,6 +108,27 @@ TEST(inline_, straight_callee_joined) {
     EXPECT_EQ(find(p, "f")->blocks.size(), 1u);
 }
 
+// Values passed through a frame block, and the copies left of them, do not
+// count: only the addition and the return do.
+TEST(inline_, size_after_transforms) {
+    const VRegType F32 = VRegType::Float32;
+    VFunc f;
+    f.name = "g";
+    f.params = {{0, F32}, {1, F32}};
+    f.frameBlocks = {{8, 4}};
+    f.emit(Copy{2, 0, F32});
+    f.emit(FrameAddr{3, 0});
+    f.emit(DerefStore{3, 0, 2, F32});
+    f.emit(DerefStore{3, 4, 1, F32});
+    f.emit(DerefLoad{4, 3, 0, F32});
+    f.emit(DerefLoad{5, 3, 4, F32});
+    f.emit(Add{6, 4, 5, F32});
+    f.emit(RetPln{{6}, {F32}});
+    f.linkBlocks();
+    EXPECT_EQ(inlineSize(f), 2);
+    EXPECT_EQ(f.blocks[0].instrs.size(), 8u);
+}
+
 TEST(inline_, large_callee_kept) {
     VProg p;
     p.funcs.push_back(adder("g", 0, true, InlineMaxSize));

@@ -210,9 +210,10 @@ alone, with no written request and no run-time weight (loop depth, call counts).
   run time; in another module, one naming what that module cannot reach (a function or static
   variable it does not export). A literal is copied with the body.
 - Expanded at every call: a function of at most 20 virtual instructions, measured after expanding
-  what it calls (bottom-up in the call graph). Not in what runs once (a module's top level, and a
-  function only that calls, once), which holds the module's tests: expanding there grew std and the
-  samples' code by a third.
+  what it calls (bottom-up in the call graph) and after the transforms that follow, copies not
+  counted (a struct returned through a frame block goes there, a copy mostly in allocation). Not in
+  what runs once (a module's top level, and a function only that calls, once), which holds the
+  module's tests: expanding there grew std and the samples' code by a third.
 - Expanded and not emitted: a function neither exported nor address-taken, called once in its module,
   whatever its size, as the code does not grow.
 - Another source module's functions: the build manager gives codegen the sa.json of every source
