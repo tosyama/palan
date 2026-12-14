@@ -6,6 +6,7 @@
 #include "PlnVTransform.h"
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 
 using namespace std;
@@ -16,6 +17,8 @@ void transformFunc(VFunc& func, const PlnTarget& target)
     expandCopies(func, target);
     foldAddrOffsets(func);
     forwardFrameStores(func);
+    threadJumps(func);
+    removeDeadDefs(func);
     fuseCmpJmps(func);
     rematFrameAddrs(func);
 }
@@ -246,6 +249,31 @@ void forwardFrameStores(VFunc& func)
         return true;
     };
 
+    // The VRegs holding two floats packed, with the halves; none assigned
+    // again, so a half still holds what was packed. An inlined call's result
+    // is a copy of one.
+    set<VReg> params;
+    for (auto& [v, t] : func.params) params.insert(v);
+    auto fixed = [&](VReg v) { return defs[v] == (params.count(v) ? 0 : 1); };
+    map<VReg, PackF32x2> packs;
+    for (bool changed = true; changed; ) {
+        changed = false;
+        for (auto& b : func.blocks)
+            for (auto& instr : b.instrs) {
+                VReg dst;
+                PackF32x2 pk;
+                if (auto* p = get_if<PackF32x2>(&instr); p && fixed(p->lo) && fixed(p->hi)) {
+                    dst = p->dst;
+                    pk = *p;
+                }
+                else if (auto* c = get_if<Copy>(&instr); c && packs.count(c->src)) { dst = c->dst; pk = packs[c->src]; }
+                else continue;
+                if (defs[dst] != 1 || packs.count(dst)) continue;
+                packs[dst] = pk;
+                changed = true;
+            }
+    }
+
     // Within a basic block: the value stored at each place, while neither an
     // overlapping store nor a write to that value's VReg intervenes.
     struct Stored { VReg src; VRegType type; };
@@ -265,12 +293,29 @@ void forwardFrameStores(VFunc& func)
             }
             if (auto* l = get_if<DerefLoad>(&instr); l && placeOf(l->ptr, l->offset, p)) {
                 auto it = known.find({p.block, p.offset});
-                if (it != known.end() && it->second.type == l->type)
+                if (it != known.end() && it->second.type == l->type) {
                     instr = Copy{l->dst, it->second.src, l->type};
+                } else if (l->type == VRegType::Float32) {
+                    // Two floats stored packed, as a struct's eightbyte is, are
+                    // read back one at a time.
+                    for (int half : {0, 4}) {
+                        auto pk = known.find({p.block, p.offset - half});
+                        if (pk == known.end() || pk->second.type != VRegType::Float64) continue;
+                        auto src = packs.find(pk->second.src);
+                        if (src == packs.end()) continue;
+                        instr = Copy{l->dst, half ? src->second.hi : src->second.lo, VRegType::Float32};
+                        break;
+                    }
+                }
             }
+            auto holds = [&](const Stored& st, VReg v) {
+                if (st.src == v) return true;
+                auto pk = packs.find(st.src);
+                return pk != packs.end() && (pk->second.lo == v || pk->second.hi == v);
+            };
             for (auto& [v, t] : operandsOf(instr).writes)
                 for (auto it = known.begin(); it != known.end(); )
-                    it = it->second.src == v ? known.erase(it) : next(it);
+                    it = holds(it->second, v) ? known.erase(it) : next(it);
         }
     }
 
@@ -301,4 +346,126 @@ void forwardFrameStores(VFunc& func)
     for (auto& b : func.blocks)
         for (auto& instr : b.instrs)
             if (auto* fa = get_if<FrameAddr>(&instr)) fa->block = renumber[fa->block];
+}
+
+// A local whose address is taken is read and written through the address too.
+static set<VReg> addrTakenLocals(const VFunc& func)
+{
+    set<VReg> taken;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* ll = get_if<LeaLocal>(&instr)) taken.insert(ll->local);
+    return taken;
+} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+
+static bool isIntType(VRegType t)
+{
+    return !isFloat(t) && !isX87(t) && t != VRegType::Vec128;
+}
+
+void threadJumps(VFunc& func)
+{
+    set<VReg> taken = addrTakenLocals(func);
+    map<string, size_t> at;
+    for (size_t b = 0; b < func.blocks.size(); b++)
+        if (!func.blocks[b].label.empty()) at[func.blocks[b].label] = b;
+
+    // The integers known at the end of each block: set in it, or in the
+    // blocks before it that it is reached only by falling from.
+    map<VReg, unsigned long long> known;
+    int added = 0;
+    for (size_t b = 0; b < func.blocks.size(); b++) {
+        VBlock& blk = func.blocks[b];
+        bool fallsIn = b > 0 && blk.label.empty() && !func.blocks[b - 1].instrs.empty()
+                    && !holds_alternative<Jmp>(func.blocks[b - 1].instrs.back())
+                    && !holds_alternative<RetPln>(func.blocks[b - 1].instrs.back());
+        if (!fallsIn) known.clear();
+        for (auto& instr : blk.instrs) {
+            optional<pair<VReg, unsigned long long>> value;
+            auto mask = [](unsigned long long v, VRegType t) {
+                int w = intWidth(t);
+                return w >= 8 ? v : v & ((1ULL << (8 * w)) - 1);
+            };
+            if (auto* i = get_if<InitVar>(&instr); i && isIntType(i->type)) value = {{i->dst, mask(i->imm, i->type)}};
+            else if (auto* m = get_if<MovImm>(&instr); m && isIntType(m->type)) value = {{m->dst, mask(m->value, m->type)}};
+            else if (auto* c = get_if<Copy>(&instr); c && known.count(c->src)) value = {{c->dst, known[c->src]}};
+            else if (auto* m = get_if<Mov>(&instr); m && known.count(m->src)) value = {{m->dst, known[m->src]}};
+            for (auto& [v, t] : operandsOf(instr).writes) known.erase(v);
+            if (value && !taken.count(value->first)) known.insert(*value);
+        }
+
+        auto* j = blk.instrs.empty() ? nullptr : get_if<Jmp>(&blk.instrs.back());
+        if (!j) continue;
+        size_t t = at.at(j->label);
+        auto* cj = func.blocks[t].instrs.empty() ? nullptr : get_if<CondJmp>(&func.blocks[t].instrs.front());
+        if (!cj || !known.count(cj->cond)) continue;
+        if ((known[cj->cond] == 0) == cj->jumpIfZero) {
+            j->label = cj->label;
+            continue;
+        }
+        if (t + 1 >= func.blocks.size()) continue;
+        string& next = func.blocks[t + 1].label;
+        if (next.empty()) {
+            next = ".Lthr." + func.name + "." + to_string(added++);
+            at[next] = t + 1;
+        }
+        j->label = next;
+    }
+    func.linkBlocks();
+}
+
+void removeDeadDefs(VFunc& func)
+{
+    set<VReg> taken = addrTakenLocals(func);
+    func.linkBlocks();
+    size_t n = func.blocks.size();
+    vector<set<VReg>> liveIn(n);
+    auto liveOut = [&](size_t b) {
+        set<VReg> live;
+        for (int s : func.blocks[b].succs) live.insert(liveIn[s].begin(), liveIn[s].end());
+        return live;
+    }; // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+    auto step = [](set<VReg>& live, const VOperands& ops) {
+        for (auto& [v, t] : ops.writes) live.erase(v);
+        live.insert(ops.reads.begin(), ops.reads.end());
+    };
+
+    for (bool removed = true; removed; ) {
+        removed = false;
+        for (bool changed = true; changed; ) {
+            changed = false;
+            for (size_t b = n; b-- > 0; ) {
+                set<VReg> live = liveOut(b);
+                for (auto it = func.blocks[b].instrs.rbegin(); it != func.blocks[b].instrs.rend(); ++it)
+                    step(live, operandsOf(*it));
+                if (live != liveIn[b]) {
+                    liveIn[b] = move(live);
+                    changed = true;
+                }
+            }
+        }
+
+        for (size_t b = 0; b < n; b++) {
+            set<VReg> live = liveOut(b);
+            vector<VInstr>& instrs = func.blocks[b].instrs;
+            for (size_t k = instrs.size(); k-- > 0; ) {
+                VInstr& instr = instrs[k];
+                VOperands ops = operandsOf(instr);
+                bool pure = holds_alternative<Copy>(instr) || holds_alternative<Mov>(instr)
+                         || holds_alternative<PackF32x2>(instr) || holds_alternative<MovImm>(instr)
+                         || holds_alternative<InitVar>(instr) || holds_alternative<InitVarF>(instr);
+                VReg dst = pure ? ops.writes[0].first : -1;
+                if (!pure || live.count(dst) || taken.count(dst)) {
+                    step(live, ops);
+                    continue;
+                }
+                // A variable keeps its declaration, which places its home.
+                if (auto* i = get_if<InitVar>(&instr)) instr = DeclVar{i->dst, i->type};
+                else if (auto* f = get_if<InitVarF>(&instr)) instr = DeclVar{f->dst, f->type};
+                else instrs.erase(instrs.begin() + k);
+                live.erase(dst);
+                removed = true;
+            }
+        }
+    }
 }

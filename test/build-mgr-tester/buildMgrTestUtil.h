@@ -7,6 +7,8 @@
 #include <utility>
 
 std::pair<int,int> parseMtraceLog(const std::string& traceFile);
+// The tests' work directory for the target (SpecAndDesign 5.1).
+std::string targetWorkDir();
 std::string runWithCObj(const std::string& base);
 void expectFrameMtrace(const std::string& base, const std::string& expected);
 void expectBalancedMtrace(const std::string& traceFile, int expectedAllocs);

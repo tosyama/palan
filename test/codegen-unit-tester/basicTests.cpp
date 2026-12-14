@@ -1195,6 +1195,119 @@ TEST(transform, store_kept) {
     }
 }
 
+// Two floats packed as a returned struct's eightbyte, through an inlined
+// call's copy, are read back as the halves; the packing then goes.
+static VFunc packedStore()
+{
+    VFunc func;
+    func.params = {{0, F32}, {1, F32}};
+    func.frameBlocks = {{8, 4}};
+    func.emit(PackF32x2{2, 0, 1});
+    func.emit(Copy{3, 2, VRegType::Float64});
+    func.emit(FrameAddr{4, 0});
+    func.emit(DerefStore{4, 0, 3, VRegType::Float64});
+    func.emit(DerefLoad{5, 4, 0, F32});
+    func.emit(DerefLoad{6, 4, 4, F32});
+    func.emit(Sub{7, 5, 6, F32});
+    func.emit(RetPln{{7}, {F32}});
+    func.linkBlocks();
+    return func;
+}
+
+TEST(transform, packed_halves_forwarded) {
+    VFunc func = packedStore();
+    forwardFrameStores(func);
+    removeDeadDefs(func);
+
+    EXPECT_TRUE(func.frameBlocks.empty());
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(c.size(), 4u);
+    auto* lo = std::get_if<Copy>(&c[0]);
+    auto* hi = std::get_if<Copy>(&c[1]);
+    ASSERT_NE(lo, nullptr);
+    ASSERT_NE(hi, nullptr);
+    EXPECT_EQ(lo->src, 0);
+    EXPECT_EQ(hi->src, 1);
+}
+
+TEST(transform, packed_half_changed) {
+    VFunc func = packedStore();
+    func.blocks[0].instrs.insert(func.blocks[0].instrs.begin() + 4, Mov{1, 0, F32});
+    forwardFrameStores(func);
+    EXPECT_EQ(func.frameBlocks.size(), 1u);
+    EXPECT_TRUE(std::holds_alternative<DerefLoad>(code(func)[6]));
+}
+
+// The shape of an inlined call's early return: a flag still at its initial
+// value is copied to the result, which the block jumped to tests first.
+static VFunc earlyReturn(long long init)
+{
+    const VRegType U8 = VRegType::Uint8, I32 = VRegType::Int32;
+    VFunc func;
+    func.name = "f";
+    func.params = {{0, I32}};
+    func.emit(InitVar{1, U8, init});
+    func.emit(Cmp{2, "<", 0, 0, I32});
+    func.emit(CondJmp{"else", 2, true});
+    func.emit(Mov{3, 1, U8});
+    func.emit(Jmp{"end"});
+    func.label("else");
+    func.emit(MovImm{4, U8, 1});
+    func.emit(Mov{3, 4, U8});
+    func.label("end");
+    func.emit(CondJmp{"skip", 3, true});
+    func.emit(RetPln{{0}, {I32}});
+    func.label("skip");
+    func.emit(RetPln{{0}, {I32}});
+    func.linkBlocks();
+    return func;
+}
+
+TEST(transform, jump_threaded_to_taken) {
+    VFunc func = earlyReturn(0);
+    threadJumps(func);
+    EXPECT_EQ(std::get<Jmp>(func.blocks[1].instrs.back()).label, "skip");
+    EXPECT_EQ(func.blocks[1].succs, vector<int>{5});
+}
+
+TEST(transform, jump_threaded_to_fallthrough) {
+    VFunc func = earlyReturn(256 + 1);  // the low byte only
+    threadJumps(func);
+    string label = std::get<Jmp>(func.blocks[1].instrs.back()).label;
+    EXPECT_EQ(label, func.blocks[4].label);
+    EXPECT_FALSE(label.empty());
+}
+
+TEST(transform, jump_kept_when_unknown) {
+    VFunc func = earlyReturn(0);
+    func.blocks[1].instrs.insert(func.blocks[1].instrs.begin(), CallPln{"g", {}, {1}, {VRegType::Uint8}});
+    threadJumps(func);
+    EXPECT_EQ(std::get<Jmp>(func.blocks[1].instrs.back()).label, "end");
+}
+
+// After the jump is threaded, the copy to the result is read on no path; the
+// flag's initialization, overwritten unread, stays a declaration.
+TEST(transform, dead_defs_across_blocks) {
+    VFunc func = earlyReturn(0);
+    func.blocks[0].instrs.insert(func.blocks[0].instrs.begin(), InitVar{1, VRegType::Uint8, 0});
+    threadJumps(func);
+    removeDeadDefs(func);
+    EXPECT_TRUE(std::holds_alternative<DeclVar>(func.blocks[0].instrs[0]));
+    EXPECT_TRUE(std::holds_alternative<DeclVar>(func.blocks[0].instrs[1]));
+    ASSERT_EQ(func.blocks[1].instrs.size(), 1u);
+    EXPECT_TRUE(std::holds_alternative<Mov>(func.blocks[2].instrs[1]));  // read at "end"
+}
+
+TEST(transform, address_taken_def_kept) {
+    VFunc func = earlyReturn(0);
+    func.blocks[0].instrs.insert(func.blocks[0].instrs.begin(), InitVar{1, VRegType::Uint8, 0});
+    func.blocks[0].instrs.insert(func.blocks[0].instrs.begin() + 1, LeaLocal{5, 1});
+    threadJumps(func);
+    removeDeadDefs(func);
+    EXPECT_TRUE(std::holds_alternative<InitVar>(func.blocks[0].instrs[0]));
+    EXPECT_EQ(std::get<Jmp>(func.blocks[1].instrs.back()).label, "end");
+}
+
 // A load of another width stays, and keeps its block; a block emptied of
 // loads goes, and the blocks after it move down.
 TEST(transform, frame_blocks_renumbered) {

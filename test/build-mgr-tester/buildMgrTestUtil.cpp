@@ -6,8 +6,14 @@
 #include <gtest/gtest.h>
 #include "../test-base/testBase.h"
 #include "buildMgrTestUtil.h"
+#include "../../src/common/PlnDefs.h"
 
 using namespace std;
+
+string targetWorkDir()
+{
+	return string(getenv("HOME")) + "/.palan/work/" PALAN_TARGET;
+}
 
 pair<int,int> parseMtraceLog(const string& traceFile) {
 	string log = execTestCommand("cat " + traceFile);

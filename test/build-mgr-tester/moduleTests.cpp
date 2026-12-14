@@ -16,10 +16,6 @@
 using namespace std;
 namespace fs = std::filesystem;
 
-static string targetWorkDir() {
-	return string(getenv("HOME")) + "/.palan/work/" PALAN_TARGET;
-}
-
 // execTestCommand gives up after 5 seconds and has one err file, so the builds
 // are started directly and each writes its own output.
 static void expectConcurrentRuns(const vector<pair<string, string>>& programs) {
@@ -1069,4 +1065,23 @@ TEST(build_mgr, lib_errors) {
 		"return1::" + lib_build + "err_reexport_internal.pa:2:1: error: a library cannot re-export its internal module '"
 		+ lib_build + "kept.pa': import another main of the library as '<...>'.\n");
 	EXPECT_FALSE(fs::exists("out/lib"));
+}
+
+// A release build expands an imported module's small functions, copying their
+// literals, unless they name what their module keeps to itself or recurse.
+// The modules import each other.
+TEST(build_mgr, inline_imported) {
+	cleanTestEnv();
+	string expected = "n=3\n1.75 1.50 6 25\nn=3\n1.75 1.50 7 25\n";
+	string src = "../test/testdata/build-mgr/510_inline_import.pa";
+	ASSERT_EQ(execTestCommand("bin/palan " + src), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/510_inline " + src), "");
+	ASSERT_EQ(execTestCommand("out/510_inline"), expected);
+
+	ifstream f(targetWorkDir() + fs::weakly_canonical(src).string() + ".release.s");
+	string asm_text((istreambuf_iterator<char>(f)), istreambuf_iterator<char>());
+	for (string kept : {"lib_inline..counted", "lib_inline..factPlus"})
+		EXPECT_NE(asm_text.find("call " + kept), string::npos) << kept;
+	for (string gone : {"lib_inline..say", "lib_inline..next2", "lib_inline_b..inc", "lib_inline_b..twiceScaled"})
+		EXPECT_EQ(asm_text.find("call " + gone), string::npos) << gone;
 }

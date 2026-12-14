@@ -158,7 +158,8 @@
             },
             "mutable": true,
             "type-kind": "pntr"
-          }
+          },
+          "storage": true
         },
         {
           "label": "optind",
@@ -195,7 +196,8 @@
           "type-name": "__pln_Lee9f1c06db263887_P"
         },
         "type-kind": "pntr"
-      }
+      },
+      "storage": true
     }
   ],
   "libs": [],
@@ -261,7 +263,7 @@
           "init": {
             "align": 8,
             "expr-type": "static-alloc",
-            "label": "_078_global.p.data",
+            "label": "_078_global.p",
             "size": 16,
             "value-type": {
               "base-type": {
@@ -279,7 +281,8 @@
               "type-name": "__pln_Lee9f1c06db263887_P"
             },
             "type-kind": "pntr"
-          }
+          },
+          "storage": true
         }
       ]
     },

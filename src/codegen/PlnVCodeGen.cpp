@@ -38,6 +38,7 @@ VReg PlnVCodeGen::findVar(const string& name, VFunc& func)
     if (b.label.empty()) return b.reg;
     VReg addr = allocVReg();
     func.emit(LeaLabel{addr, VRegType::Ptr64, b.label});
+    if (b.storage) return addr;
     VReg dst = allocVReg();
     func.emit(DerefLoad{dst, addr, 0, b.type});
     return dst;
@@ -48,9 +49,9 @@ void PlnVCodeGen::declareVar(const string& name, VReg r)
     varScopes.back()[name] = VarBinding{r, "", VRegType::Int64}; // LCOV_EXCL_BR_LINE
 }
 
-void PlnVCodeGen::bindStatic(const string& name, const string& label, VRegType type)
+void PlnVCodeGen::bindStatic(const string& name, const string& label, VRegType type, bool storage)
 {
-    varScopes.back()[name] = VarBinding{-1, label, type}; // LCOV_EXCL_BR_LINE
+    varScopes.back()[name] = VarBinding{-1, label, type, storage}; // LCOV_EXCL_BR_LINE
 }
 
 // -------- Utilities --------
@@ -92,6 +93,7 @@ void PlnVCodeGen::lowerAssignStmt(const AssignStmt& stmt, VFunc& func)
 {
     VReg src = lowerExpr(*stmt.value, func);
     const VarBinding& b = findBinding(stmt.name);
+    BOOST_ASSERT(!b.storage);
     if (!b.label.empty()) {
         VReg addr = allocVReg();
         func.emit(LeaLabel{addr, VRegType::Ptr64, b.label});
@@ -109,6 +111,12 @@ void PlnVCodeGen::lowerAssignStmt(const AssignStmt& stmt, VFunc& func)
 void PlnVCodeGen::lowerVarDeclStmt(const VarDeclStmt& stmt, VFunc& func)
 {
     for (auto& ve : stmt.vars) {
+        if (ve.storage) {
+            auto& e = static_cast<const StaticAllocExpr&>(*ve.init);
+            prog_->bss.push_back({e.label, e.size, e.align, exportedStorage_.count(e.label) > 0, e.dataType, e.data}); // LCOV_EXCL_BR_LINE
+            bindStatic(ve.varName, ve.label, ve.type, true);
+            continue;
+        }
         if (!ve.label.empty()) {
             if (ve.init) {
                 VReg v = lowerExpr(*ve.init, func);
@@ -343,8 +351,13 @@ VProg PlnVCodeGen::generate(const Module& module)
     // Populate .rodata entries
     for (auto& d : module.strLiterals)
         prog.data.push_back(VStringLiteral{d.label, d.value}); // LCOV_EXCL_BR_LINE
-    for (auto& g : module.globals)
+    for (auto& g : module.globals) {
+        if (g.storage) {
+            if (g.isExport) exportedStorage_.insert(g.label); // LCOV_EXCL_BR_LINE
+            continue;
+        }
         prog.bss.push_back({g.label, 8, 8, g.isExport}); // LCOV_EXCL_BR_LINE
+    }
 
     for (auto& pf : module.functions) {
         VFunc vf;
@@ -357,7 +370,7 @@ VProg PlnVCodeGen::generate(const Module& module)
             declareVar(p.name, r);
         }
         for (auto& g : pf.globals)
-            bindStatic(g.name, g.label, g.type);
+            bindStatic(g.name, g.label, g.type, g.storage);
         // Pre-declare single named return variable
         auto zeroInit = [&](VReg r, VRegType t) {
             if (isFloat(t) || isX87(t))

@@ -1927,13 +1927,14 @@ void PlnSemanticAnalyzer::importGlobals(const json& stmt, PlnSemanticAnalyzer& s
 			// Only `->>` into the global releases what it held.
 			scopeVar = ScopeVar{written, heap ? makeOwnedFreeStmt(written, type) : json(), heap, true};
 		}
-		bindGlobal(written, label, type, writtenType, maybe, scopeVar, &stmt);
+		bool storage = isStorageGlobal(d);
+		bindGlobal(written, label, type, writtenType, maybe, storage, scopeVar, &stmt);
 		if (topLevel) {
 			// The module's own globals initialized after the import may read it.
 			swap(varScopes, initVarScopes_);
 			swap(arrayScopeVars_, initScopeVars_);
 			swap(staticBindings_, initBindings_);
-			bindGlobal(written, label, type, writtenType, maybe, scopeVar, &stmt);
+			bindGlobal(written, label, type, writtenType, maybe, storage, scopeVar, &stmt);
 			swap(varScopes, initVarScopes_);
 			swap(arrayScopeVars_, initScopeVars_);
 			swap(staticBindings_, initBindings_);

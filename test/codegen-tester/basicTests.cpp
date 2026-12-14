@@ -267,7 +267,7 @@ TEST(codegen, assign_stmt) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("passthrough:"),  string::npos);  // function label emitted
     ASSERT_NE(asm_text.find("call passthrough"), string::npos);  // caller invokes passthrough
-    ASSERT_NE(asm_text.find("movl $0,"),      string::npos);  // dead InitVar for y still emitted
+    ASSERT_EQ(asm_text.find("movl $0,"),      string::npos);  // y's initialization, overwritten unread, is dropped
     ASSERT_NE(asm_text.find("ret"),           string::npos);
     ASSERT_NE(asm_text.find("call printf"),   string::npos);
 }
@@ -506,8 +506,8 @@ TEST(codegen, int8_var) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // Int8 variable → 1-byte stack slot: movb instruction and a 1-byte offset
-    ASSERT_NE(asm_text.find("movb $5, -9(%rsp)"), string::npos);
+    // Int8 variable whose address is taken → 1-byte stack slot: movb and a 1-byte offset
+    ASSERT_NE(asm_text.find("movb $5, -1(%rbp)"), string::npos);
 }
 
 TEST(codegen, void_func) {
@@ -1546,10 +1546,11 @@ TEST(codegen, global_var)
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // A slot per global, and the `$P` global's storage, in .bss.
-    ASSERT_NE(asm_text.find(".section .bss"), string::npos);
+    // A slot for the scalar global; the `$P` global is its storage.
+    ASSERT_NE(asm_text.find(".section .bss._078_global.n,"), string::npos);
     ASSERT_NE(asm_text.find("_078_global.n:\n\t.zero 8"), string::npos);
-    ASSERT_NE(asm_text.find("_078_global.p.data:\n\t.zero 16"), string::npos);
+    ASSERT_NE(asm_text.find("_078_global.p:\n\t.zero 16"), string::npos);
+    ASSERT_NE(asm_text.find("\t.section .text._078_global..main,\"ax\",@progbits\n"), string::npos);
     // Every access goes through the label, a C global's as well.
     ASSERT_NE(asm_text.find("leaq _078_global.n(%rip)"), string::npos);
     ASSERT_NE(asm_text.find("leaq _078_global.p(%rip)"), string::npos);
@@ -1603,15 +1604,18 @@ TEST(codegen, static_data)
     string asmf = "out/083_static_data.s";
     ASSERT_EQ(run_codegen(sa, asmf), "");
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("\t.section .data\n\t.align 4\n"), string::npos);
-    ASSERT_NE(asm_text.find(".a.data:\n\t.long 1, -2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16\n\t.long 17\n"), string::npos);
-    ASSERT_NE(asm_text.find(".b.data:\n\t.short 1, -2\n"), string::npos);
-    ASSERT_NE(asm_text.find(".c.data:\n\t.byte 1, 255\n"), string::npos);
-    ASSERT_NE(asm_text.find(".d.data:\n\t.quad 18446744073709551615\n"), string::npos);
-    ASSERT_NE(asm_text.find(".e.data:\n\t.float 0.25, -3\n"), string::npos);
-    ASSERT_NE(asm_text.find(".f.data:\n\t.double 1.5\n"), string::npos);
-    ASSERT_NE(asm_text.find(".g.data:\n\t.tfloat 1.25\n\t.zero 6\n\t.tfloat 2\n\t.zero 6\n"), string::npos);
-    ASSERT_NE(asm_text.find(".z.data:\n\t.zero 8\n"), string::npos);
+    // Each in a section of its own, which the linker drops when nothing refers to it.
+    ASSERT_NE(asm_text.find("\t.section .data.static_5fdata.a,\"aw\",@progbits\n\t.align 4\n"), string::npos);
+    ASSERT_NE(asm_text.find(".a:\n\t.long 1, -2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16\n\t.long 17\n"), string::npos);
+    ASSERT_NE(asm_text.find(".b:\n\t.short 1, -2\n"), string::npos);
+    ASSERT_NE(asm_text.find(".c:\n\t.byte 1, 255\n"), string::npos);
+    ASSERT_NE(asm_text.find(".d:\n\t.quad 18446744073709551615\n"), string::npos);
+    ASSERT_NE(asm_text.find(".e:\n\t.float 0.25, -3\n"), string::npos);
+    ASSERT_NE(asm_text.find(".f:\n\t.double 1.5\n"), string::npos);
+    ASSERT_NE(asm_text.find(".g:\n\t.tfloat 1.25\n\t.zero 6\n\t.tfloat 2\n\t.zero 6\n"), string::npos);
+    ASSERT_NE(asm_text.find("\t.section .bss.static_5fdata.z,\"aw\",@nobits\n\t.align 4\nstatic_5fdata.z:\n\t.zero 8\n"), string::npos);
+    // A `$` global is its storage: ..init stores no address of it.
+    ASSERT_EQ(asm_text.find("static_5fdata.a(%rip), %rdi\n\tmovq"), string::npos);
 }
 
 // A function that calls nothing has no frame pointer: its slots are below %rsp
@@ -1639,7 +1643,9 @@ TEST(codegen, math_instructions) {
     ASSERT_NE(asm_text.find("len.flo32.flo32:\n\tmulss"), string::npos);
     ASSERT_NE(asm_text.find("\tsqrtss %xmm0, %xmm1\n\tucomiss %xmm1, %xmm1\n\tjp .Lsqrt0\n.Lsqrt0_back:\n"), string::npos);
     ASSERT_NE(asm_text.find(".Lsqrt0:\n\tsubq $24, %rsp\n\tcall sqrtf\n"), string::npos);
-    ASSERT_NE(asm_text.find("\tmovsd %xmm2, 0(%rsp)\n\tmovsd %xmm1, %xmm0\n\tcall sqrt\n\tmovsd 0(%rsp), %xmm2\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovsd %xmm2, 0(%rsp)\n\tmovaps %xmm1, %xmm0\n\tcall sqrt\n\tmovsd 0(%rsp), %xmm2\n"), string::npos);
+    // A float copied between registers writes the whole register, not waiting for its last value.
+    ASSERT_FALSE(std::regex_search(asm_text, std::regex("\tmovs[sd] %xmm[0-9]+, %xmm")));
     // Below a frame pointer %rsp is on a 16-byte boundary already.
     ASSERT_NE(asm_text.find(".Lsqrt2:\n\tsubq $16, %rsp\n\tmovsd %xmm0, 0(%rsp)\n"), string::npos);
     ASSERT_NE(asm_text.find("\tandpd .LCabs64(%rip), %xmm2\n"), string::npos);
@@ -1695,4 +1701,45 @@ TEST(codegen, struct_copy) {
     ASSERT_NE(asm_text.find("\tmovdqu (%rdi), %xmm0\n\tmovdqu %xmm0, -40(%rsp)\n\tmovdqu 16(%rdi), %xmm0\n\tmovdqu %xmm0, -24(%rsp)\n"), string::npos);
     ASSERT_NE(asm_text.find("\tleaq -264(%rbp), %rsi\n\tmovq $264, %rdx\n"), string::npos);
     ASSERT_NE(asm_text.find("\tcall memcpy\n\tmovq -8(%rbp), %rax\n"), string::npos);
+}
+
+// With --inline, small functions and those called once are expanded; a
+// recursive one stays a call.
+TEST(codegen, inline_calls) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/090_inline.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/090_plain.s"), "");
+    string plain = readFile("out/090_plain.s");
+    EXPECT_NE(plain.find("call _090_inline..twice.int32"), string::npos);
+
+    string err = execTestCommand("palan-codegen --inline " + sa + " -o out/090_inline.s");
+    ASSERT_EQ(err, "");
+    ASSERT_EQ(execTestCommand("as out/090_inline.s -o out/090_inline.o"), "");
+    string asm_text = readFile("out/090_inline.s");
+    EXPECT_EQ(asm_text.find("call _090_inline..twice"), string::npos);
+    EXPECT_EQ(asm_text.find("call _090_inline..add"), string::npos);
+    EXPECT_EQ(asm_text.find("_090_inline..sign.int32:"), string::npos);
+    EXPECT_NE(asm_text.find("_090_inline..twice.int32:"), string::npos);
+    EXPECT_EQ(countOccurrences(asm_text, "call _090_inline..fact.int32"), 2u);
+}
+
+// --inline-from gives another module's sa.json, opened only when a call reaches that module.
+TEST(codegen, inline_from) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/091_inline_from.sa.json";
+    string from = " --inline-from _090_inline=../test/testdata/codegen/090_inline.sa.json";
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/091_inline_from.s"), "");
+    EXPECT_NE(readFile("out/091_inline_from.s").find("call _090_inline..twice"), string::npos);
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + from + " -o out/091_inline_from.s"
+                              " --inline-out out/091_inline_from.inline.json"), "");
+    EXPECT_EQ(readFile("out/091_inline_from.s").find("call _090_inline..twice"), string::npos);
+
+    EXPECT_EQ(execTestCommand("palan-codegen --inline " + sa + " --inline-from _099_unreached=none.sa.json"
+                              " -o out/091_inline_from.s"), "");
+    EXPECT_NE(execTestCommand("palan-codegen --inline " + sa + " --inline-from _090_inline=none.sa.json"
+                              " -o out/091_inline_from.s").find("Could not open file 'none.sa.json'"), string::npos);
+    EXPECT_NE(execTestCommand("palan-codegen --inline " + sa + " --inline-from _090_inline"
+                              " -o out/091_inline_from.s").find("Usage: palan-codegen --inline-from"), string::npos);
+    EXPECT_NE(execTestCommand("palan-codegen --inline " + sa + " -o out/091_inline_from.s"
+                              " --inline-out out/no-such-dir/x.json").find("Could not open output file"), string::npos);
 }

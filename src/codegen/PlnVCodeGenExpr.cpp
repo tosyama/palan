@@ -42,13 +42,6 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
             func.emit(LeaLabel{r, VRegType::Ptr64, e.label});
             return r;
         }
-        case ExprKind::StaticAlloc: {
-            auto& e = static_cast<const StaticAllocExpr&>(expr);
-            prog_->bss.push_back({e.label, e.size, e.align, false, e.dataType, e.data}); // LCOV_EXCL_BR_LINE
-            VReg dst = allocVReg();
-            func.emit(LeaLabel{dst, VRegType::Ptr64, e.label});
-            return dst;
-        }
         case ExprKind::FuncRef: {
             auto& e = static_cast<const FuncRefExpr&>(expr);
             VReg r = allocVReg();
@@ -93,6 +86,7 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         case ExprKind::AddrOf: {
             auto& e = static_cast<const AddrOfExpr&>(expr);
             const VarBinding& b = findBinding(e.name);
+            BOOST_ASSERT(!b.storage);
             VReg dst = allocVReg();
             if (b.label.empty())
                 func.emit(LeaLocal{dst, b.reg});

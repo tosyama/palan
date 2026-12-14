@@ -35,12 +35,12 @@ void PlnX86CodeGen::emitBinArith(const string& op, VReg dst, VReg lhs, VReg rhs,
             swap(first, second);
         }
         if (first->isStack() || first->reg != dst_loc.reg)
-            out << "\t" << mov << " " << srcOperand(*first) << ", " << dst_reg << "\n";
+            out << "\t" << movInstr(type, srcOperand(*first), dst_reg) << " " << srcOperand(*first) << ", " << dst_reg << "\n";
         out << "\t" << op  << " " << srcOperand(*second) << ", " << dst_reg << "\n";
     } else {
         // Spilled dst: route through scratch to avoid mem-mem.
         string scratch = isFloat(type) ? "%xmm8" : sizedRegName("%rax", type);
-        out << "\t" << mov << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
+        out << "\t" << movInstr(type, srcOperand(lhs_loc), scratch) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
         out << "\t" << op  << " " << srcOperand(rhs_loc) << ", " << scratch << "\n";
         out << "\t" << mov << " " << scratch << ", " << srcOperand(dst_loc) << "\n";
     }
@@ -157,7 +157,7 @@ void PlnX86CodeGen::emitInstrNeg(const Neg& n, const RegMap& rm)
         const char* mask = (n.type == VRegType::Float32) ? ".neg_mask_f32" : ".neg_mask_f64";
         string reg = dst_loc.isStack() ? "%xmm8" : x86RegName(dst_loc.reg); // LCOV_EXCL_BR_LINE
         if (srcOperand(src_loc) != reg)
-            out << "\t" << mov  << " " << srcOperand(src_loc) << ", " << reg << "\n";
+            out << "\t" << movInstr(n.type, srcOperand(src_loc), reg) << " " << srcOperand(src_loc) << ", " << reg << "\n";
         out << "\t" << xorI << " " << mask << "(%rip), " << reg << "\n";
         if (dst_loc.isStack())
             out << "\t" << mov  << " %xmm8, " << srcOperand(dst_loc) << "\n";
@@ -215,11 +215,11 @@ void PlnX86CodeGen::emitInstrPackF32x2(const PackF32x2& p, const RegMap& rm)
         out << "\tmovss " << srcOperand(hi) << ", %xmm9\n";
     if (!dst.isStack() && (hi.isStack() || hi.reg != dst.reg)) {
         if (lo.isStack() || lo.reg != dst.reg)
-            out << "\tmovss " << srcOperand(lo) << ", " << x86RegName(dst.reg) << "\n";
+            out << "\t" << movInstr(VRegType::Float32, srcOperand(lo), x86RegName(dst.reg)) << " " << srcOperand(lo) << ", " << x86RegName(dst.reg) << "\n";
         out << "\tunpcklps " << hiReg << ", " << x86RegName(dst.reg) << "\n";
         return;
     }
-    out << "\tmovss " << srcOperand(lo) << ", %xmm8\n";
+    out << "\t" << movInstr(VRegType::Float32, srcOperand(lo), "%xmm8") << " " << srcOperand(lo) << ", %xmm8\n";
     out << "\tunpcklps " << hiReg << ", %xmm8\n";
     out << "\tmovsd %xmm8, " << srcOperand(dst) << "\n";
 }
@@ -233,7 +233,7 @@ void PlnX86CodeGen::emitInstrAbs(const Abs& a, const RegMap& rm)
     string d = dst.isStack() ? "%xmm8" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
     string s = srcOperand(rm.at(a.src));
     if (s != d)
-        out << "\t" << mov << " " << s << ", " << d << "\n";
+        out << "\t" << movInstr(a.type, s, d) << " " << s << ", " << d << "\n";
     absMask[f32 ? 0 : 1] = true;
     out << (f32 ? "\tandps .LCabs32(%rip), " : "\tandpd .LCabs64(%rip), ") << d << "\n";
     if (dst.isStack())
@@ -275,10 +275,10 @@ void PlnX86CodeGen::emitInstrSqrt(const Sqrt& sq, const RegMap& rm)
     for (size_t k = 0; k < sq.saved.size(); k++)
         cold << (sq.saved[k] >= XMM0 ? "\tmovsd " : "\tmovq ") << x86RegName(sq.saved[k]) << ", " << k * 8 << "(%rsp)\n";
     if (srcOperand(src) != "%xmm0")
-        cold << "\t" << mov << " " << srcOperand(src) << ", %xmm0\n";
+        cold << "\t" << movInstr(sq.type, srcOperand(src), "%xmm0") << " " << srcOperand(src) << ", %xmm0\n";
     cold << "\tcall " << sq.fallback << "\n";
     if (d != "%xmm0")
-        cold << "\t" << mov << " %xmm0, " << d << "\n";
+        cold << "\t" << movInstr(sq.type, "%xmm0", d) << " %xmm0, " << d << "\n";
     for (size_t k = 0; k < sq.saved.size(); k++)
         cold << (sq.saved[k] >= XMM0 ? "\tmovsd " : "\tmovq ") << k * 8 << "(%rsp), " << x86RegName(sq.saved[k]) << "\n";
     if (moved)
@@ -308,7 +308,7 @@ string PlnX86CodeGen::emitCompare(const string& op, VReg lhs, VReg rhs, VRegType
         string lhs_operand;
         if (lhs_loc.isStack()) {
             string scratch = isFloat(type) ? "%xmm8" : sizedRegName("%rax", type); // LCOV_EXCL_BR_LINE
-            out << "\t" << movInstrForType(type) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
+            out << "\t" << movInstr(type, srcOperand(lhs_loc), scratch) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
             lhs_operand = scratch;
         } else {
             lhs_operand = srcOperand(lhs_loc);

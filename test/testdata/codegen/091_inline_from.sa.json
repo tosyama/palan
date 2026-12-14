@@ -1,0 +1,230 @@
+{
+  "alloc-shapes": [],
+  "functions": [
+    {
+      "body": [
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "args": [
+                {
+                  "expr-type": "id",
+                  "loc": [
+                    2,
+                    48,
+                    2,
+                    49
+                  ],
+                  "name": "n",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int32"
+                  },
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "int32"
+                  }
+                }
+              ],
+              "expr-type": "call",
+              "func-type": "palan",
+              "loc": [
+                2,
+                42,
+                2,
+                50
+              ],
+              "name": "_090_inline..twice.int32",
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "int32"
+              }
+            }
+          ]
+        }
+      ],
+      "export": true,
+      "func-type": "palan",
+      "loc": [
+        2,
+        1,
+        2,
+        53
+      ],
+      "name": "_091_inline_from..h.int32",
+      "parameters": [
+        {
+          "name": "n",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "int32"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "int32"
+      }
+    },
+    {
+      "body": [
+        {
+          "cond": {
+            "expr-type": "cmp",
+            "left": {
+              "expr-type": "id",
+              "name": "__init_done",
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "uint8"
+              },
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "uint8"
+              }
+            },
+            "op": "!=",
+            "right": {
+              "expr-type": "lit-int",
+              "value": "0",
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "uint8"
+              }
+            },
+            "value-type": {
+              "type-kind": "prim",
+              "type-name": "bool"
+            }
+          },
+          "stmt-type": "if",
+          "then": {
+            "body": [
+              {
+                "stmt-type": "return"
+              }
+            ],
+            "stmt-type": "block"
+          }
+        },
+        {
+          "name": "__init_done",
+          "stmt-type": "assign",
+          "value": {
+            "expr-type": "lit-int",
+            "value": "1",
+            "value-type": {
+              "type-kind": "prim",
+              "type-name": "uint8"
+            }
+          }
+        },
+        {
+          "body": {
+            "args": [],
+            "expr-type": "call",
+            "func-type": "palan",
+            "name": "_090_inline..init"
+          },
+          "stmt-type": "expr"
+        }
+      ],
+      "export": true,
+      "func-type": "palan",
+      "globals": [
+        {
+          "label": "_091_inline_from..init.done",
+          "name": "__init_done",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "uint8"
+          }
+        }
+      ],
+      "name": "_091_inline_from..init",
+      "parameters": []
+    }
+  ],
+  "globals": [
+    {
+      "label": "_091_inline_from..init.done",
+      "var-type": {
+        "type-kind": "prim",
+        "type-name": "uint8"
+      }
+    }
+  ],
+  "init": "_091_inline_from..init",
+  "libs": [],
+  "main": {
+    "name": "_091_inline_from..main",
+    "parameters": [
+      {
+        "name": "__argc",
+        "var-type": {
+          "type-kind": "prim",
+          "type-name": "int64"
+        }
+      },
+      {
+        "name": "__argv",
+        "var-type": {
+          "base-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "uint8"
+            },
+            "type-kind": "pntr"
+          },
+          "type-kind": "pntr"
+        }
+      }
+    ]
+  },
+  "objs": [],
+  "original": "/home/ubuntu/dev/palanx/test/testdata/codegen/091_inline_from.pa",
+  "statements": [
+    {
+      "body": [
+        {
+          "body": {
+            "args": [
+              {
+                "expr-type": "lit-int",
+                "loc": [
+                  3,
+                  5,
+                  3,
+                  6
+                ],
+                "value": "3",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "int32"
+                }
+              }
+            ],
+            "expr-type": "call",
+            "func-type": "palan",
+            "loc": [
+              3,
+              3,
+              3,
+              7
+            ],
+            "name": "_091_inline_from..h.int32",
+            "value-type": {
+              "type-kind": "prim",
+              "type-name": "int32"
+            }
+          },
+          "stmt-type": "expr"
+        }
+      ],
+      "stmt-type": "block"
+    }
+  ],
+  "str-literals": [],
+  "target": "x86_64-linux-gnu"
+}

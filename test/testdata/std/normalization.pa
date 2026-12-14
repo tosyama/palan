@@ -1,0 +1,99 @@
+import <std/utf8>;
+cinclude <stdio.h>;
+cinclude <stdlib.h>;
+
+// Checks normalize() against NormalizationTest.txt, given as args[1]: each line's five columns,
+// and every code point Part 1 does not list, which no form changes.
+
+// Reads the code points of a column up to its ';', moving i past it, into s; marks them in listed.
+func readColumn(@[]uint8 line, @!int64 i, @!utf8 s, @![+]bool listed, bool part1)
+{
+	int32 c = 0;
+	bool inHex = false;
+	while true {
+		uint8 b = line[i[0]];
+		i[0] + 1 -> i[0];
+		if b >= '0' && b <= '9' { c * 16 + (b - '0') -> c; true -> inHex; continue; }
+		if b >= 'A' && b <= 'F' { c * 16 + (b - 'A' + 10) -> c; true -> inHex; continue; }
+		if inHex {
+			s.appendChar(c);
+			if part1 { true -> listed[c]; }
+			0 -> c;
+			false -> inHex;
+		}
+		if b == ';' || b == 0 { return; }
+	}
+}
+
+func normalized(@utf8 x, normForm f) -> utf8 r
+{
+	x -> r;
+	r.normalize(f);
+}
+
+func gives(@utf8 expected, @utf8 x, normForm f) -> bool { return normalized(x, f) == expected; }
+
+func check(@[]uint8 line, @![+]bool listed, bool part1) -> bool
+{
+	utf8 c1, c2, c3, c4, c5;
+	int64 i = 0;
+	readColumn(line, @!i, @!c1, listed, part1);
+	readColumn(line, @!i, @!c2, listed, false);
+	readColumn(line, @!i, @!c3, listed, false);
+	readColumn(line, @!i, @!c4, listed, false);
+	readColumn(line, @!i, @!c5, listed, false);
+	return gives(@c2, @c1, normForm.NFC) && gives(@c2, @c2, normForm.NFC) && gives(@c2, @c3, normForm.NFC)
+		&& gives(@c4, @c4, normForm.NFC) && gives(@c4, @c5, normForm.NFC)
+		&& gives(@c3, @c1, normForm.NFD) && gives(@c3, @c2, normForm.NFD) && gives(@c3, @c3, normForm.NFD)
+		&& gives(@c5, @c4, normForm.NFD) && gives(@c5, @c5, normForm.NFD)
+		&& gives(@c4, @c1, normForm.NFKC) && gives(@c4, @c2, normForm.NFKC) && gives(@c4, @c3, normForm.NFKC)
+		&& gives(@c4, @c4, normForm.NFKC) && gives(@c4, @c5, normForm.NFKC)
+		&& gives(@c5, @c1, normForm.NFKD) && gives(@c5, @c2, normForm.NFKD) && gives(@c5, @c3, normForm.NFKD)
+		&& gives(@c5, @c4, normForm.NFKD) && gives(@c5, @c5, normForm.NFKD);
+}
+
+func checkFile(@[]uint8 path)
+{
+	@!FILE f = fopen(path, "r");
+	if f == NULL {
+		printf("cannot open %s\n", path);
+		exit(1);
+	}
+	[+]bool listed;
+	listed.resize(1114112);
+	int32 c = 0;
+	while c < 1114112 { false -> listed[c]; c + 1 -> c; }
+	$[4096]uint8 line;
+	int64 no = 0, cases = 0, failed = 0;
+	bool part1 = false;
+	while fgets(@!line, 4096, f) != NULL {
+		no + 1 -> no;
+		if line[0] == '#' { continue; }
+		if line[0] == '@' {
+			(line[5] == '1') -> part1;
+			continue;
+		}
+		cases + 1 -> cases;
+		if !check(@line, @!listed, part1) {
+			printf("line %ld: %s", no, line);
+			failed + 1 -> failed;
+		}
+	}
+	fclose(f);
+	int64 unlisted = 0, unchanged = 0;
+	1 -> c;
+	while c < 1114112 {
+		if !listed[c] && (c < 55296 || c > 57343) {
+			unlisted + 1 -> unlisted;
+			utf8 x;
+			x.appendChar(c);
+			if gives(@x, @x, normForm.NFC) && gives(@x, @x, normForm.NFD) && gives(@x, @x, normForm.NFKC)
+				&& gives(@x, @x, normForm.NFKD) { unchanged + 1 -> unchanged; }
+			else if unlisted - unchanged <= 10 { printf("U+%04X changed\n", c); }
+		}
+		c + 1 -> c;
+	}
+	printf("%ld cases, %ld failed; %ld unlisted, %ld changed\n", cases, failed, unlisted, unlisted - unchanged);
+}
+
+checkFile(args[1]);

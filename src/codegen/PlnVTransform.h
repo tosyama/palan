@@ -12,7 +12,16 @@ void transformFunc(VFunc& func, const PlnTarget& target);
 // A frame block whose address does not escape gives a value stored to it to
 // a later load of the same place and type in the same basic block; a block
 // nothing loads from any more is not built at all.
+// Two floats packed and stored there are read back as the halves.
 void forwardFrameStores(VFunc& func);
+// A jump to a block that starts with a conditional jump on a value known on
+// the way there (set in the block, or in those it is reached only by falling
+// from) goes straight to where that one leads.
+void threadJumps(VFunc& func);
+// A copy, a packing of two floats or a setting to a constant whose value
+// nothing reads on any path after it is dropped; a variable's initialization
+// keeps the variable declared.
+void removeDeadDefs(VFunc& func);
 
 // A call to C's fabsf, fabs, sqrtf or sqrt becomes the target's instruction
 // when it has one. C reserves these names for the standard library, whose

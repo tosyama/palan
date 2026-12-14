@@ -17,6 +17,7 @@
           }
         }
       ]
-    }
+    },
+    {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "addr-of", "name": "x", "value-type": {"type-kind": "pntr", "base-type": {"type-kind": "prim", "type-name": "int8"}}}]}}
   ]
 }

@@ -32,6 +32,7 @@
         }
       ]
     },
+    {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "u", "value-type": {"type-kind": "prim", "type-name": "uint64"}}]}},
     {
       "stmt-type": "var-decl",
       "vars": [
@@ -73,6 +74,7 @@
         }
       ]
     },
+    {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "d", "value-type": {"type-kind": "prim", "type-name": "flo64"}}]}},
     {
       "stmt-type": "var-decl",
       "vars": [
@@ -114,6 +116,7 @@
         }
       ]
     },
+    {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "s", "value-type": {"type-kind": "prim", "type-name": "flo32"}}]}},
     {
       "stmt-type": "var-decl",
       "vars": [
@@ -155,6 +158,7 @@
         }
       ]
     },
+    {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "ud", "value-type": {"type-kind": "prim", "type-name": "uint64"}}]}},
     {
       "stmt-type": "var-decl",
       "vars": [
@@ -195,7 +199,8 @@
           }
         }
       ]
-    }
+    },
+    {"stmt-type": "expr", "body": {"expr-type": "call", "func-type": "c", "name": "keep", "args": [{"expr-type": "id", "name": "us", "value-type": {"type-kind": "prim", "type-name": "uint64"}}]}}
   ],
   "str-literals": []
 }

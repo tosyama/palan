@@ -151,7 +151,7 @@ src/
 ├── common/          Shared utilities (PlnProcess — argv-based child process spawning; PlnInterface — writes a module's interface; PlnStrLit — the text a string literal's value travels as)
 └── std/             The standard library, in Palan (CMakeLists.txt lists its public mains)
 tools/
-└── gen-grapheme-data.py  Generates std's grapheme property table and its conformance test data from the Unicode data
+└── gen-unicode-data.py  Generates std's Unicode property tables (grapheme clusters, case mapping, normalization) and their conformance test data
 test/
 ├── testdata/        Test input files (numbered sequentially per tool)
 ├── test-base/       Shared test helpers (execTestCommand, cleanTestEnv)

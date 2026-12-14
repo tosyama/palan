@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 add_executable(codegen-unit-tester
     basicTests.cpp
     deserializeLowerTests.cpp
+    inlineTests.cpp
     ../../src/codegen/PlnRegAlloc.cpp
     ../../src/codegen/PlnX86Target.cpp
     ../../src/codegen/PlnDeserialize.cpp
@@ -10,6 +11,7 @@ add_executable(codegen-unit-tester
     ../../src/codegen/PlnVCodeGenExpr.cpp
     ../../src/codegen/PlnVCodeGenCall.cpp
     ../../src/codegen/PlnVTransform.cpp
+    ../../src/codegen/PlnVInline.cpp
     ../../src/codegen/PlnCodegenMessage.cpp
 )
 target_include_directories(codegen-unit-tester PRIVATE ../../src/codegen)

@@ -413,6 +413,15 @@ inline VarStorage takeVarStorage(json& varType)
 	varType = move(base);
 	return VarStorage::Frame;
 }
+// A `$` global is laid out in static storage, so its address never changes and is
+// its label: no slot holds it, and `..init`, which every program runs, does not
+// refer to storage nobody reads. Decided from the declaration alone, so an
+// importer decides as the module does.
+inline bool isStorageGlobal(const json& decl)
+{
+	const json& v = decl["vars"][0];
+	return v.contains("var-type") && v["var-type"].value("type-kind", "") == "embed";
+}
 inline bool isArrLevel(const json& t);
 // A struct's, a `[+]T`'s or a constant-size array's own block: what a variable or a Palan
 // parameter owns and frees, and what a copy into it fills.

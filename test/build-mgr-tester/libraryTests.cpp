@@ -621,3 +621,30 @@ TEST(build_mgr, library_identity_met_by_a_source_module) {
 	EXPECT_EQ(execTestCommand("bin/palan out/app/main.pa"),
 		"return1::palan: '" + outAbsolute("libs/geo/vec.pai") + "' has the same module identity 'geo.vec' as '" + source + "'\n");
 }
+
+// A library ships what its users need to expand its small functions; a user's
+// object is generated again when that changes, though the interface does not.
+TEST(build_mgr, library_inline) {
+	cleanTestEnv();
+	auto build = [](const string& body) {
+		writeFile("out/src/arith.pa", "library calc;\nexport func twice(int32 n) -> int32 { return " + body + "; }\n");
+		return execTestCommand("bin/palan --lib -o out/libs out/src/arith.pa");
+	};
+	ASSERT_EQ(build("n + n"), "");
+	EXPECT_TRUE(fs::exists("out/libs/calc/arith.inline/calc.arith.json"));
+	writeFile("out/app/main.pa", R"(libpath "../libs";
+import <calc/arith>;
+cinclude <stdio.h>;
+func f(int32 n) -> int32 { return twice(n) + 1; }
+printf("%d %d\n", f(1), f(2));
+)");
+	ASSERT_EQ(execTestCommand("bin/palan -o out/app/main out/app/main.pa"), "");
+	EXPECT_EQ(execTestCommand("out/app/main"), "3 5\n");
+	ifstream f(targetWorkDir() + fs::weakly_canonical("out/app/main.pa").string() + ".release.s");
+	string asm_text((istreambuf_iterator<char>(f)), istreambuf_iterator<char>());
+	EXPECT_EQ(asm_text.find("call calc.arith..twice"), string::npos);
+
+	ASSERT_EQ(build("n * 3"), "");
+	ASSERT_EQ(execTestCommand("bin/palan -o out/app/main out/app/main.pa"), "");
+	EXPECT_EQ(execTestCommand("out/app/main"), "4 7\n");
+}

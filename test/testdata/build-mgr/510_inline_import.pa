@@ -1,0 +1,9 @@
+cinclude <stdio.h>;
+import "lib_inline.pa";
+import "lib_inline_b.pa";
+func run() {
+	say(next2(1));
+	printf("%.2f %.2f %d %d\n", scaled(3.0), twiceScaled(1.0), counted(5), factPlus(4));
+}
+run();
+run();

@@ -320,6 +320,7 @@ struct ExprStmt : Stmt {
 struct VarEntry {
     string           varName;
     string           label;      // a global's static slot; empty for a frame variable
+    bool             storage = false;  // the label is the global's storage, not a slot holding its address
     VRegType         type = VRegType::Int64;
     unique_ptr<Expr> init;       // nullable
 };
@@ -444,7 +445,7 @@ struct StrLiteralDef {
 };
 
 // A name a function binds to a static slot at its entry.
-struct StaticBinding { string name; string label; VRegType type; };
+struct StaticBinding { string name; string label; VRegType type; bool storage = false; };
 
 struct PlnFunc {
     string             name;
@@ -466,7 +467,7 @@ struct PlnFunc {
 struct Module {
     string original;
     vector<StrLiteralDef>    strLiterals;
-    struct GlobalSlot { string label; bool isExport; };
+    struct GlobalSlot { string label; bool isExport; bool storage = false; };
     vector<GlobalSlot>       globals;  // this module's global slots
     vector<PlnFunc>          functions;
 };

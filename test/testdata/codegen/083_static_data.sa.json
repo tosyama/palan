@@ -86,7 +86,7 @@
                                     ]
                                 },
                                 "expr-type": "static-alloc",
-                                "label": "static_5fdata.a.data",
+                                "label": "static_5fdata.a",
                                 "size": 68,
                                 "value-type": {
                                     "arr-size": 17,
@@ -99,6 +99,7 @@
                             },
                             "label": "static_5fdata.a",
                             "name": "a",
+                            "storage": true,
                             "var-type": {
                                 "arr-size": 17,
                                 "base-type": {
@@ -127,7 +128,7 @@
                                     ]
                                 },
                                 "expr-type": "static-alloc",
-                                "label": "static_5fdata.b.data",
+                                "label": "static_5fdata.b",
                                 "size": 4,
                                 "value-type": {
                                     "arr-size": 2,
@@ -140,6 +141,7 @@
                             },
                             "label": "static_5fdata.b",
                             "name": "b",
+                            "storage": true,
                             "var-type": {
                                 "arr-size": 2,
                                 "base-type": {
@@ -168,7 +170,7 @@
                                     ]
                                 },
                                 "expr-type": "static-alloc",
-                                "label": "static_5fdata.c.data",
+                                "label": "static_5fdata.c",
                                 "size": 2,
                                 "value-type": {
                                     "arr-size": 2,
@@ -181,6 +183,7 @@
                             },
                             "label": "static_5fdata.c",
                             "name": "c",
+                            "storage": true,
                             "var-type": {
                                 "arr-size": 2,
                                 "base-type": {
@@ -208,7 +211,7 @@
                                     ]
                                 },
                                 "expr-type": "static-alloc",
-                                "label": "static_5fdata.d.data",
+                                "label": "static_5fdata.d",
                                 "size": 8,
                                 "value-type": {
                                     "arr-size": 1,
@@ -221,6 +224,7 @@
                             },
                             "label": "static_5fdata.d",
                             "name": "d",
+                            "storage": true,
                             "var-type": {
                                 "arr-size": 1,
                                 "base-type": {
@@ -249,7 +253,7 @@
                                     ]
                                 },
                                 "expr-type": "static-alloc",
-                                "label": "static_5fdata.e.data",
+                                "label": "static_5fdata.e",
                                 "size": 8,
                                 "value-type": {
                                     "arr-size": 2,
@@ -262,6 +266,7 @@
                             },
                             "label": "static_5fdata.e",
                             "name": "e",
+                            "storage": true,
                             "var-type": {
                                 "arr-size": 2,
                                 "base-type": {
@@ -289,7 +294,7 @@
                                     ]
                                 },
                                 "expr-type": "static-alloc",
-                                "label": "static_5fdata.f.data",
+                                "label": "static_5fdata.f",
                                 "size": 8,
                                 "value-type": {
                                     "arr-size": 1,
@@ -302,6 +307,7 @@
                             },
                             "label": "static_5fdata.f",
                             "name": "f",
+                            "storage": true,
                             "var-type": {
                                 "arr-size": 1,
                                 "base-type": {
@@ -330,7 +336,7 @@
                                     ]
                                 },
                                 "expr-type": "static-alloc",
-                                "label": "static_5fdata.g.data",
+                                "label": "static_5fdata.g",
                                 "size": 32,
                                 "value-type": {
                                     "arr-size": 2,
@@ -343,6 +349,7 @@
                             },
                             "label": "static_5fdata.g",
                             "name": "g",
+                            "storage": true,
                             "var-type": {
                                 "arr-size": 2,
                                 "base-type": {
@@ -361,7 +368,7 @@
                             "init": {
                                 "align": 4,
                                 "expr-type": "static-alloc",
-                                "label": "static_5fdata.z.data",
+                                "label": "static_5fdata.z",
                                 "size": 8,
                                 "value-type": {
                                     "arr-size": 2,
@@ -374,6 +381,7 @@
                             },
                             "label": "static_5fdata.z",
                             "name": "z",
+                            "storage": true,
                             "var-type": {
                                 "arr-size": 2,
                                 "base-type": {
@@ -405,6 +413,7 @@
     "globals": [
         {
             "label": "static_5fdata.a",
+            "storage": true,
             "var-type": {
                 "arr-size": 17,
                 "base-type": {
@@ -416,6 +425,7 @@
         },
         {
             "label": "static_5fdata.b",
+            "storage": true,
             "var-type": {
                 "arr-size": 2,
                 "base-type": {
@@ -427,6 +437,7 @@
         },
         {
             "label": "static_5fdata.c",
+            "storage": true,
             "var-type": {
                 "arr-size": 2,
                 "base-type": {
@@ -438,6 +449,7 @@
         },
         {
             "label": "static_5fdata.d",
+            "storage": true,
             "var-type": {
                 "arr-size": 1,
                 "base-type": {
@@ -449,6 +461,7 @@
         },
         {
             "label": "static_5fdata.e",
+            "storage": true,
             "var-type": {
                 "arr-size": 2,
                 "base-type": {
@@ -460,6 +473,7 @@
         },
         {
             "label": "static_5fdata.f",
+            "storage": true,
             "var-type": {
                 "arr-size": 1,
                 "base-type": {
@@ -471,6 +485,7 @@
         },
         {
             "label": "static_5fdata.g",
+            "storage": true,
             "var-type": {
                 "arr-size": 2,
                 "base-type": {
@@ -482,6 +497,7 @@
         },
         {
             "label": "static_5fdata.z",
+            "storage": true,
             "var-type": {
                 "arr-size": 2,
                 "base-type": {
@@ -506,6 +522,7 @@
             {
                 "label": "static_5fdata.a",
                 "name": "a",
+                "storage": true,
                 "var-type": {
                     "arr-size": 17,
                     "base-type": {
@@ -518,6 +535,7 @@
             {
                 "label": "static_5fdata.b",
                 "name": "b",
+                "storage": true,
                 "var-type": {
                     "arr-size": 2,
                     "base-type": {
@@ -530,6 +548,7 @@
             {
                 "label": "static_5fdata.c",
                 "name": "c",
+                "storage": true,
                 "var-type": {
                     "arr-size": 2,
                     "base-type": {
@@ -542,6 +561,7 @@
             {
                 "label": "static_5fdata.d",
                 "name": "d",
+                "storage": true,
                 "var-type": {
                     "arr-size": 1,
                     "base-type": {
@@ -554,6 +574,7 @@
             {
                 "label": "static_5fdata.e",
                 "name": "e",
+                "storage": true,
                 "var-type": {
                     "arr-size": 2,
                     "base-type": {
@@ -566,6 +587,7 @@
             {
                 "label": "static_5fdata.f",
                 "name": "f",
+                "storage": true,
                 "var-type": {
                     "arr-size": 1,
                     "base-type": {
@@ -578,6 +600,7 @@
             {
                 "label": "static_5fdata.g",
                 "name": "g",
+                "storage": true,
                 "var-type": {
                     "arr-size": 2,
                     "base-type": {
@@ -590,6 +613,7 @@
             {
                 "label": "static_5fdata.z",
                 "name": "z",
+                "storage": true,
                 "var-type": {
                     "arr-size": 2,
                     "base-type": {

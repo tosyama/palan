@@ -19,8 +19,10 @@ A build is a debug build when the program is run directly and a release build wi
 too). A run-time check that fails prints `runtime error: <what>` and aborts the program. A
 release build leaves out the checks of the writer's errors (a negative array size, `pop` and
 `resize` of a variable-length array), so what they would stop is undefined; a failed allocation
-(`out of memory`) is checked in either. `--debug` and `--release` choose the mode either way. A
-library keeps the checks of the mode it was built in.
+(`out of memory`) is checked in either. A release build also expands small functions where they
+are called, those of imported files and libraries too, so a debugger follows a debug build.
+`--debug` and `--release` choose the mode either way. A library keeps the checks of the mode it was
+built in. In either mode, a program holds only the functions and data it reaches.
 
 What the compiler cannot decide about memory safety is a warning,
 `<file>:<line>:<col>: warning: <message> [<kind>]`, and the build goes on (see

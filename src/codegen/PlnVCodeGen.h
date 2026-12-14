@@ -5,6 +5,7 @@
 
 #pragma once
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include "PlnNode.h"
@@ -24,14 +25,15 @@ class PlnVCodeGen {
     // enterVarScope/leaveVarScope push/pop; lookups search from innermost.
     // A global lives in a static slot instead of a VReg; every access goes to
     // memory, since a call may change it.
-    struct VarBinding { VReg reg = -1; string label; VRegType type = VRegType::Int64; };
+    struct VarBinding { VReg reg = -1; string label; VRegType type = VRegType::Int64; bool storage = false; };
     vector<map<string, VarBinding>> varScopes;
     void enterVarScope();
     void leaveVarScope();
     const VarBinding& findBinding(const string& name) const;
     VReg findVar(const string& name, VFunc& func);
     void declareVar(const string& name, VReg r);
-    void bindStatic(const string& name, const string& label, VRegType type);
+    void bindStatic(const string& name, const string& label, VRegType type, bool storage = false);
+    std::set<std::string> exportedStorage_;  // labels of this module's exported storage globals
 
     VReg allocVReg();
 
