@@ -794,8 +794,8 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // Linear scan: a value takes a caller-saved register of target.intAlloc that
     // nothing in its live range clobbers, else a callee-saved one. A register
     // frees when its value's live range ends, so values that do not overlap
-    // share it. When callee-saved registers run short, the values accessed
-    // most (weighted by loop depth) keep them.
+    // share it. When registers run short, the values accessed most (weighted by
+    // loop depth) keep them.
     vector<PhysReg> usedCallee;
     {
         struct Cand { VReg vr; int start, end; double gain; int reg = -1; bool callee = false; };
@@ -863,12 +863,22 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             for (int r = 0; pick < 0 && r < (int)owner.size(); r++)
                 if (calleeFree(r, c)) { pick = r; callee = true; }
             if (pick < 0) {
+                // A caller-saved register's value would otherwise keep it to its end,
+                // through loops that never read it.
+                auto lighter = [&](const vector<int>& owners, int r) {
+                    return pick < 0 || cands[owners[r]].gain < cands[(callee ? owner : callerOwner)[pick]].gain;
+                };
                 for (int r = 0; r < (int)owner.size(); r++)
-                    if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
-                if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
-                assigned.erase(cands[owner[pick]].vr);
-                cands[owner[pick]].reg = -1;
-                callee = true;
+                    if (lighter(owner, r)) { pick = r; callee = true; }
+                for (int r = 0; r < (int)callerOwner.size(); r++)
+                    if (callerOwner[r] >= 0 && callerFits(target.intAlloc[r], c) && lighter(callerOwner, r)) {
+                        pick = r;
+                        callee = false;
+                    }
+                vector<int>& owners = callee ? owner : callerOwner;
+                if (pick < 0 || cands[owners[pick]].gain >= c.gain) continue;
+                assigned.erase(cands[owners[pick]].vr);
+                cands[owners[pick]].reg = -1;
             }
             (callee ? owner : callerOwner)[pick] = k;
             c.reg = pick;

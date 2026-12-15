@@ -252,6 +252,29 @@ TEST(regalloc, callee_saved_pressure_keeps_most_used) {
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RBX);
 }
 
+// A value read only after a loop gives its caller-saved register up to one
+// the loop reads, though no callee-saved register is free either.
+TEST(regalloc, caller_saved_pressure_keeps_loop_value) {
+    const PlnTarget oneCallerSaved = {
+        { X86Reg::RDI, X86Reg::RSI }, {}, {}, {}, {}, {}, x86RetRegs, x86Clobbers,
+        { X86Reg::RCX }
+    };
+    VFunc func;
+    func.emit(MovImm{0, VRegType::Int64, kWide});
+    func.emit(MovImm{1, VRegType::Int64, kWide});
+    func.label("top");
+    func.emit(Add{2, 1, 1, VRegType::Int64});
+    func.emit(Mov{1, 2, VRegType::Int64});
+    func.emit(CondJmp{"top", 1, false});
+    func.emit(Add{3, 0, 0, VRegType::Int64});
+    func.emit(DerefStore{9, 0, 3, VRegType::Int64});
+
+    auto r = allocate(func, oneCallerSaved);
+
+    EXPECT_TRUE(r.regMap.at(0).isStack());
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RCX);
+}
+
 // Convert src: has last_any_use but no call_uses → allocCalleeSavedOrStack path
 TEST(regalloc, convert_src_uses_callee_saved) {
     // r0 is used only as Convert source, not directly by a call.

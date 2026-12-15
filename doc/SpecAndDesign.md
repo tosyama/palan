@@ -244,7 +244,9 @@ alone, with no written request and no run-time weight (loop depth, call counts).
   register only if nothing in its live range clobbers it: the one check every placement uses.
 - An integer value used only as a call's argument takes that argument register. Others take a
   caller-saved register (not rax, the emitter's scratch, nor rdx, a C call's second return register),
-  else a callee-saved one, the most accessed values keeping them; the rest take stack slots. A
+  else a callee-saved one; when none is free, the most accessed values (weighted by loop depth) keep
+  registers of either kind, so a value a loop never reads does not hold one through it (life: 6.7 s
+  to 3.7 s); the rest take stack slots. Not taken: splitting a live range at a loop's bounds. A
   parameter moved off its register at entry goes to a callee-saved one, as those moves are not
   ordered.
 - A float takes xmm0-xmm7 where not clobbered, else xmm10-xmm15 (xmm8/9 are scratch) with a home slot
