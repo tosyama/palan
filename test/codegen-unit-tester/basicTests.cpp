@@ -1444,3 +1444,108 @@ TEST(regalloc, live_around_back_edge) {
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
 }
+
+// -------- Conditional moves --------
+
+static int countCMov(const VFunc& f)
+{
+    int n = 0;
+    for (auto& i : code(f)) n += holds_alternative<CMov>(i);
+    return n;
+}
+
+// if a == b { 0 -> x; }: the side runs when the jump is not taken.
+TEST(select_moves, one_side) {
+    VFunc func;
+    func.emit(InitVar{0, VRegType::Int32, 1});
+    func.emit(CmpJmp{"end", "<", 1, 2, VRegType::Int64, false});
+    func.emit(BlockEnter{});
+    func.emit(MovImm{3, VRegType::Int32, 0});
+    func.emit(Mov{0, 3, VRegType::Int32});
+    func.emit(BlockLeave{});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int32}});
+
+    selectMoves(func);
+
+    ASSERT_EQ(func.blocks.size(), 1u);
+    const CMov* c = nullptr;
+    for (auto& i : code(func)) {
+        EXPECT_FALSE(holds_alternative<CmpJmp>(i));
+        if (auto* p = get_if<CMov>(&i)) c = p;
+    }
+    ASSERT_NE(c, nullptr);
+    EXPECT_EQ(c->dst, 0);
+    EXPECT_EQ(c->src, 3);
+    EXPECT_EQ(c->op, ">=");
+}
+
+// if a > b { a -> x; } else { b -> x; }: x = b first, then a when a > b.
+TEST(select_moves, both_sides) {
+    VFunc func;
+    func.emit(DeclVar{0, VRegType::Int64});
+    func.emit(CmpJmp{"else", ">", 1, 2, VRegType::Int64, true});
+    func.emit(Mov{0, 1, VRegType::Int64});
+    func.emit(Jmp{"end"});
+    func.label("else");
+    func.emit(Mov{0, 2, VRegType::Int64});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int64}});
+
+    selectMoves(func);
+
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(func.blocks.size(), 1u);
+    ASSERT_EQ(c.size(), 4u);
+    auto* m = get_if<Mov>(&c[1]);
+    auto* cm = get_if<CMov>(&c[2]);
+    ASSERT_TRUE(m && cm);
+    EXPECT_EQ(m->src, 2);
+    EXPECT_EQ(cm->src, 1);
+    EXPECT_EQ(cm->op, ">");
+}
+
+TEST(select_moves, join_reached_from_elsewhere) {
+    VFunc func;
+    func.emit(InitVar{0, VRegType::Int32, 1});
+    func.emit(CondJmp{"end", 4, true});
+    func.emit(CmpJmp{"end", "==", 1, 2, VRegType::Int64, true});
+    func.emit(Mov{0, 1, VRegType::Int32});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int32}});
+
+    selectMoves(func);
+
+    EXPECT_EQ(countCMov(func), 0);
+}
+
+// The other side's move would change what the comparison reads.
+TEST(select_moves, both_sides_writing_an_operand) {
+    VFunc func;
+    func.emit(DeclVar{0, VRegType::Int64});
+    func.emit(CmpJmp{"else", ">", 0, 2, VRegType::Int64, true});
+    func.emit(Mov{0, 1, VRegType::Int64});
+    func.emit(Jmp{"end"});
+    func.label("else");
+    func.emit(Mov{0, 2, VRegType::Int64});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int64}});
+
+    selectMoves(func);
+
+    EXPECT_EQ(countCMov(func), 0);
+}
+
+// No conditional move for floats on x86.
+TEST(select_moves, float_side) {
+    VFunc func;
+    func.emit(DeclVar{0, VRegType::Float64});
+    func.emit(CmpJmp{"end", "<", 1, 2, VRegType::Int64, true});
+    func.emit(Mov{0, 1, VRegType::Float64});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Float64}});
+
+    selectMoves(func);
+
+    EXPECT_EQ(countCMov(func), 0);
+}

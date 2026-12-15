@@ -584,6 +584,12 @@ TEST(build_mgr, shift) {
 	ASSERT_EQ(output, "2147483644 144 2 2\n15 40\n2147483644 144 2 2 5 3\n-1 -3 -56 -56\n3 5 116\n-64 0 -2305843009213693952\n");
 }
 
+TEST(build_mgr, select_move) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"),
+		"1 2 1\n200 7\n0 1\n7 100\n250 9\n");
+}
+
 TEST(build_mgr, float_neg_on_stack) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/390_float_neg_on_stack.pa"),

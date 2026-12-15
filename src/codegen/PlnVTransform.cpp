@@ -20,6 +20,7 @@ void transformFunc(VFunc& func, const PlnTarget& target)
     threadJumps(func);
     removeDeadDefs(func);
     fuseCmpJmps(func);
+    selectMoves(func);
     rematFrameAddrs(func);
 }
 
@@ -468,4 +469,94 @@ void removeDeadDefs(VFunc& func)
             }
         }
     }
+}
+
+void selectMoves(VFunc& func)
+{
+    map<string, int> jumpsTo;
+    map<VReg, int> reads;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            visit([&](auto& i) {
+                if constexpr (requires { i.label; }) jumpsTo[i.label]++;
+            }, instr);
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+        }
+    auto onlyFrom = [&](size_t b, const string& label) {
+        return b < func.blocks.size() && func.blocks[b].label == label && jumpsTo[label] == 1;
+    };
+    // A side that moves one value into a variable, the constant it moves made
+    // there; nothing else it does emits code.
+    auto sideMove = [&](size_t b, bool endsWithJmp) -> const Mov* {
+        if (b >= func.blocks.size()) return nullptr;
+        auto& instrs = func.blocks[b].instrs;
+        const Mov* mov = nullptr;
+        set<VReg> consts;
+        for (size_t k = 0; k < instrs.size(); k++) {
+            const VInstr& instr = instrs[k];
+            if (endsWithJmp && k + 1 == instrs.size()) {
+                if (!holds_alternative<Jmp>(instr)) return nullptr;
+            } else if (auto* m = get_if<MovImm>(&instr); m && reads[m->dst] == 1) {
+                consts.insert(m->dst);
+            } else if (auto* m = get_if<Mov>(&instr); m && !mov && isIntType(m->type)) {
+                mov = m;
+            } else if (holds_alternative<BlockEnter>(instr)) {
+            } else if (auto* l = get_if<BlockLeave>(&instr); !l || !l->expiredVars.empty()) {
+                return nullptr;
+            }
+        }
+        if (endsWithJmp && (instrs.empty() || !holds_alternative<Jmp>(instrs.back()))) return nullptr;
+        for (VReg c : consts)
+            if (!mov || mov->src != c) return nullptr;
+        return mov;
+    };
+    static const map<string, string> negated = {
+        {"<", ">="}, {"<=", ">"}, {">", "<="}, {">=", "<"}, {"==", "!="}, {"!=", "=="} };
+    // The side's instructions with its move made conditional, its jump left out.
+    auto conditional = [](vector<VInstr>& to, vector<VInstr>& side, const CmpJmp& cj, const string& op) {
+        for (auto& instr : side) {
+            if (holds_alternative<Jmp>(instr)) continue;
+            if (auto* m = get_if<Mov>(&instr))
+                to.push_back(CMov{m->dst, m->src, op, cj.lhs, cj.rhs, cj.type, m->type});
+            else
+                to.push_back(move(instr));
+        }
+    };
+
+    for (size_t b = 0; b < func.blocks.size(); b++) {
+        for (;;) {
+            auto& instrs = func.blocks[b].instrs;
+            auto* cj = instrs.empty() ? nullptr : get_if<CmpJmp>(&instrs.back());
+            if (!cj || !isIntType(cj->type)) break;
+            CmpJmp jump = *cj;
+            // The side right after the jump runs when it is not taken.
+            string fallOp = jump.jumpIfFalse ? jump.op : negated.at(jump.op);
+            vector<VInstr> merged(instrs.begin(), instrs.end() - 1);
+            size_t last;
+            bool falls = b + 1 < func.blocks.size() && func.blocks[b + 1].label.empty();
+            if (!falls) break;
+            if (sideMove(b + 1, false) && onlyFrom(b + 2, jump.label)) {
+                conditional(merged, func.blocks[b + 1].instrs, jump, fallOp);
+                last = b + 2;
+            } else if (const Mov* then = sideMove(b + 1, true)) {
+                const string& end = get<Jmp>(func.blocks[b + 1].instrs.back()).label;
+                const Mov* other = onlyFrom(b + 2, jump.label) ? sideMove(b + 2, false) : nullptr;
+                // The other side's move comes first, so it must not change what
+                // the comparison and this side read.
+                VReg x = then->dst;
+                if (!other || other->dst != x || other->type != then->type || !onlyFrom(b + 3, end)
+                        || x == then->src || x == jump.lhs || x == jump.rhs)
+                    break;
+                for (auto& instr : func.blocks[b + 2].instrs) merged.push_back(move(instr));
+                conditional(merged, func.blocks[b + 1].instrs, jump, fallOp);
+                last = b + 3;
+            } else {
+                break;
+            }
+            for (auto& instr : func.blocks[last].instrs) merged.push_back(move(instr));
+            func.blocks[b].instrs = move(merged);
+            func.blocks.erase(func.blocks.begin() + b + 1, func.blocks.begin() + last + 1);
+        }
+    }
+    func.linkBlocks();
 }

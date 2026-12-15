@@ -350,6 +350,31 @@ void PlnX86CodeGen::emitInstrCmpJmp(const CmpJmp& cj, const RegMap& rm)
     out << "\tj" << cc.substr(3) << " " << cj.label << "\n";
 }
 
+// cmov has no 8-bit form, no immediate source and no memory destination: a
+// narrow value moves at 32 bits, its upper bits read by nothing, and the
+// source and destination go through %r10 and %r11 where they must.
+void PlnX86CodeGen::emitInstrCMov(const CMov& c, const RegMap& rm)
+{
+    VRegType wide = intWidth(c.type) < 4 ? VRegType::Int32 : c.type;
+    string mov = movInstrForType(c.type);
+    const PhysLoc& src = rm.at(c.src);
+    const PhysLoc& dst = rm.at(c.dst);
+    string srcOp;
+    if (src.isImm || (src.isStack() && wide != c.type)) {
+        out << "\t" << mov << " " << srcOperand(src) << ", " << sizedRegName("%r10", c.type) << "\n";
+        srcOp = sizedRegName("%r10", wide);
+    } else {
+        srcOp = src.isStack() ? srcOperand(src) : sizedRegName(src.reg, wide);
+    }
+    string dstOp = sizedRegName(dst.isStack() ? "%r11" : x86RegName(dst.reg), wide);
+    if (dst.isStack())
+        out << "\t" << mov << " " << srcOperand(dst) << ", " << sizedRegName("%r11", c.type) << "\n";
+    string op = emitCompare(c.op, c.lhs, c.rhs, c.cmpType, rm);
+    out << "\tcmov" << string(setCCForOp(op, c.cmpType)).substr(3) << " " << srcOp << ", " << dstOp << "\n";
+    if (dst.isStack())
+        out << "\t" << mov << " " << sizedRegName("%r11", c.type) << ", " << srcOperand(dst) << "\n";
+}
+
 void PlnX86CodeGen::emitInstrConvert(const Convert& c, const RegMap& rm)
 {
     if (!rm.count(c.dst)) return;  // dead

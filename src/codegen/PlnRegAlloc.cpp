@@ -104,6 +104,17 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             writes[i].push_back(mv->dst);
             continue;
         }
+        if (auto* cm = get_if<CMov>(&instr)) {
+            // Like Mov, but dst's previous value stays when the comparison is false,
+            // so it is read here too.
+            addUse(cm->src);
+            addUse(cm->lhs);
+            addUse(cm->rhs);
+            addUse(cm->dst);
+            meta[cm->dst].writes.push_back(i);
+            writes[i].push_back(cm->dst);
+            continue;
+        }
         for (auto& [dst, type] : ops.writes) setDef(dst, type);
         if (auto* c = get_if<CallC>(&instr)) {
             if (c->callee) addUse(*c->callee);
@@ -439,6 +450,12 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 [&](const BitXor& a) -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
                 [&](const Cmp& c)    -> Ops { return bin(c.lhs, c.rhs, c.type, true, true); },
                 [&](const CmpJmp& c) -> Ops { return bin(c.lhs, c.rhs, c.type, true, true); },
+                [&](const CMov& c)   -> Ops {
+                    Ops r = bin(c.lhs, c.rhs, c.cmpType, true, true);
+                    r.push_back({c.src, imm && same(c.type)});
+                    r.push_back({c.dst, false});
+                    return r;
+                },
                 [&](const Shift& h)  -> Ops { return bin(h.lhs, h.rhs, h.type, imm, imm); },
                 [&](const Neg& n)    -> Ops { return {{n.src, imm && same(n.type)}}; },
                 [&](const BitNot& n) -> Ops { return {{n.src, imm && same(n.type)}}; },

@@ -34,6 +34,10 @@ void expandCopies(VFunc& func, const PlnTarget& target);
 // A comparison whose result only the conditional jump right after it reads
 // becomes one compare-and-jump.
 void fuseCmpJmps(VFunc& func);
+// An if whose sides only move a value into one integer variable becomes a
+// conditional move: a branch on data it cannot predict costs more than both
+// sides' moves.
+void selectMoves(VFunc& func);
 // A load, a store or an address at a constant offset from an address that is
 // itself a constant offset from a pointer is at the sum from that pointer,
 // when both are defined once.

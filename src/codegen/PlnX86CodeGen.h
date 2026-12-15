@@ -83,6 +83,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrSqrt(const Sqrt& i, const RegMap& rm);
     void emitInstrCmp(const Cmp& i, const RegMap& rm);
     void emitInstrCmpJmp(const CmpJmp& i, const RegMap& rm);
+    void emitInstrCMov(const CMov& i, const RegMap& rm);
     string emitCompare(const string& op, VReg lhs, VReg rhs, VRegType type, const RegMap& rm);
     void emitInstrConvert(const Convert& i, const RegMap& rm);
     void emitInstrCallC(const CallC& i, const RegMap& rm);

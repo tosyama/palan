@@ -188,7 +188,11 @@ a stage comes to ask it something.
   and a multiplication by a literal power of two, are a shift by an immediate.
 - Transforms: a constant offset from a pointer made once is folded into its loads, stores and
   addresses; a frame block's address is recomputed before each use rather than kept across calls; a
-  comparison read only by the next conditional jump becomes compare-and-jump; a frame block whose
+  comparison read only by the next conditional jump becomes compare-and-jump; an if on an integer
+  comparison whose sides only move a value into one integer variable (one side, or both) becomes a
+  conditional move, as a branch on data it cannot predict costs more (editdist: 2.32 s to 1.66 s;
+  life, whose such branch is almost never taken: 3.64 s to 3.73 s; which one a branch is needs run-time
+  weight, which the rules do not take); a frame block whose
   address does not escape forwards a stored value to a later load in the basic block (two floats
   stored packed, as a struct's eightbyte, to loads of each half), and a block nothing loads from is
   not built; a jump to a conditional jump on a value known on the way (within the basic blocks
