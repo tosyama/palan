@@ -354,7 +354,7 @@ the `.pai` cannot state.
 the same name is not checked against it, as a library reading its own header is the expected use.
 
 **Building a library.** `--lib` builds one main into `<dir>/<identity>.pai`, `.a` and `.inline/`
-(3.5). A module two
+(3.5; a release build only, as only its codegen writes them). A module two
 mains reach is in both archives under one symbol, so every main reaching it must be rebuilt after it
 changes. `--lib` then reads the interface back and compares its symbols with the objects', so an
 interface that lacks something fails here, not at the first user; nothing is written until it passes.
