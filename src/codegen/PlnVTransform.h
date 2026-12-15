@@ -35,6 +35,9 @@ void expandCopies(VFunc& func, const PlnTarget& target);
 // is left after a return, which would keep the code around it from the shapes
 // later transforms look for.
 void dropUnreachableBlocks(VFunc& func);
+// An integer widened only to be compared with a constant the narrow type holds
+// is compared narrow, without the extension.
+void narrowCompares(VFunc& func);
 // A comparison whose result only the conditional jump right after it reads
 // becomes one compare-and-jump.
 void fuseCmpJmps(VFunc& func);

@@ -11,6 +11,11 @@
 
 using namespace std;
 
+static bool isIntType(VRegType t)
+{
+    return !isFloat(t) && !isX87(t) && t != VRegType::Vec128;
+}
+
 void transformFunc(VFunc& func, const PlnTarget& target)
 {
     dropUnreachableBlocks(func);
@@ -20,6 +25,7 @@ void transformFunc(VFunc& func, const PlnTarget& target)
     forwardFrameStores(func);
     threadJumps(func);
     removeDeadDefs(func);
+    narrowCompares(func);
     fuseCmpJmps(func);
     selectMoves(func);
     rematFrameAddrs(func);
@@ -119,6 +125,46 @@ void rematFrameAddrs(VFunc& func)
         }
         b.instrs = move(instrs);
     }
+}
+
+void narrowCompares(VFunc& func)
+{
+    map<VReg, int> defs = defCounts(func);
+    map<VReg, int> reads;
+    map<VReg, const Convert*> widened;
+    map<VReg, MovImm*> consts;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+            if (auto* c = get_if<Convert>(&instr); c && isIntType(c->from) && isIntType(c->to)
+                    && intWidth(c->from) < intWidth(c->to) && (!isSignedInt(c->from) || isSignedInt(c->to)))
+                widened[c->dst] = c;
+            else if (auto* m = get_if<MovImm>(&instr))
+                consts[m->dst] = m;
+        }
+    // The extension keeps the order of the values it extends, among themselves
+    // and against a constant the narrow type holds.
+    auto holds = [](VRegType t, long long v) {
+        int bits = intWidth(t) * 8;
+        if (isSignedInt(t)) return v >= -(1LL << (bits - 1)) && v < (1LL << (bits - 1));
+        return v >= 0 && v < (1LL << bits);
+    };
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            auto* c = get_if<Cmp>(&instr);
+            if (!c) continue;
+            for (auto [wide, other] : {pair{&c->lhs, &c->rhs}, pair{&c->rhs, &c->lhs}}) {
+                auto w = widened.find(*wide);
+                auto k = consts.find(*other);
+                if (w == widened.end() || k == consts.end() || defs[*wide] != 1 || defs[*other] != 1
+                        || reads[*other] != 1 || !holds(w->second->from, k->second->value))
+                    continue;
+                *wide = w->second->src;
+                k->second->type = w->second->from;
+                c->type = w->second->from;
+                break;
+            }
+        }
 }
 
 void fuseCmpJmps(VFunc& func)
@@ -371,11 +417,6 @@ static set<VReg> addrTakenLocals(const VFunc& func)
             if (auto* ll = get_if<LeaLocal>(&instr)) taken.insert(ll->local);
     return taken;
 } // LCOV_EXCL_LINE -- only exception cleanup is attributed here
-
-static bool isIntType(VRegType t)
-{
-    return !isFloat(t) && !isX87(t) && t != VRegType::Vec128;
-}
 
 void threadJumps(VFunc& func)
 {

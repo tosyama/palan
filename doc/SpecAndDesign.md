@@ -185,11 +185,13 @@ a stage comes to ask it something.
 **Optimizations.**
 
 - VProg generation: an element at a literal index is a constant offset; a shift by a literal count,
-  and a multiplication by a literal power of two, are a shift by an immediate.
+  and a multiplication by a literal power of two, are a shift by an immediate; a while loop is
+  entered at its test, which follows the body, so an iteration takes one jump.
 - Transforms: a block nothing reaches (what follows a return) is dropped; a constant offset from a
   pointer made once is folded into its loads, stores and
   addresses; a frame block's address is recomputed before each use rather than kept across calls; a
-  comparison read only by the next conditional jump becomes compare-and-jump; an if on an integer
+  comparison read only by the next conditional jump becomes compare-and-jump, and one of an integer
+  widened only for it with a constant the narrow type holds is made narrow; an if on an integer
   comparison whose sides only move a value into one integer variable (one side, or both) becomes a
   conditional move, as a branch on data it cannot predict costs more (editdist: 2.32 s to 1.66 s;
   life, whose such branch is almost never taken: 3.64 s to 3.73 s; which one a branch is needs run-time
@@ -207,7 +209,9 @@ a stage comes to ask it something.
   where its arguments point, SASpec `ret-dest`, so a loop storing only there leaves them): it cut
   the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic.
 - Allocation: a value prefers the register a move to or from it would use, where free and not
-  clobbered, and the move goes away. A value loaded and read only by the next instruction is read in
+  clobbered, and the move goes away. A value moved into a variable and read by nothing else takes
+  the variable's register when the variable is not read from the value's definition to the move
+  (`i + 1 -> i` adds in place). A value loaded and read only by the next instruction is read in
   place; when its pointer goes to the stack anyway, the function is allocated again without that fold.
   A constant every reader takes in place (an immediate, a float label, a frame slot) takes no register.
 - palan-sa: a struct literal lent to a call, and a struct a multi-value store holds, are built in the

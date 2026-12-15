@@ -1569,3 +1569,57 @@ TEST(select_moves, both_sides_after_inlined_return) {
     EXPECT_EQ(func.blocks.size(), 1u);
     EXPECT_EQ(countCMov(func), 1);
 }
+
+// -------- Narrow comparisons --------
+
+static const Cmp* onlyCmp(const VFunc& f)
+{
+    for (auto& b : f.blocks)
+        for (auto& i : b.instrs)
+            if (auto* c = get_if<Cmp>(&i)) return c;
+    return nullptr;
+}
+
+// i <= 16000 with int32 i, widened to int64 by palan-sa: compared at 32 bits.
+TEST(narrow_compares, widened_against_constant) {
+    for (auto [from, to, value, narrowed] : {
+            tuple{VRegType::Int32, VRegType::Int64, 16000LL, true},
+            tuple{VRegType::Uint32, VRegType::Int64, 16000LL, true},
+            tuple{VRegType::Int32, VRegType::Int64, 1LL << 40, false},   // the narrow type does not hold it
+            tuple{VRegType::Int32, VRegType::Uint64, 16000LL, false}}) { // negatives would order after it
+        VFunc func;
+        func.params = {{0, from}};
+        func.emit(Convert{1, 0, from, to});
+        func.emit(MovImm{2, to, value});
+        func.emit(Cmp{3, "<=", 1, 2, to});
+        func.emit(RetPln{{3}, {VRegType::Uint8}});
+
+        narrowCompares(func);
+
+        const Cmp* c = onlyCmp(func);
+        ASSERT_NE(c, nullptr);
+        EXPECT_EQ(c->type, narrowed ? from : to) << value;
+        EXPECT_EQ(c->lhs, narrowed ? 0 : 1) << value;
+    }
+}
+
+// -------- A value moved into a variable --------
+
+// i + 1 -> i: the sum takes i's register, so the move goes away.
+TEST(regalloc, moved_value_takes_variable_register) {
+    for (bool readBetween : {false, true}) {
+        VFunc func;
+        func.emit(InitVar{0, VRegType::Int64, 0});
+        func.label("top");
+        func.emit(Add{1, 0, 0, VRegType::Int64});
+        if (readBetween) func.emit(DerefStore{9, 0, 0, VRegType::Int64});
+        func.emit(Mov{0, 1, VRegType::Int64});
+        func.emit(DerefStore{9, 8, 0, VRegType::Int64});
+        func.emit(Jmp{"top"});
+
+        auto r = allocate(func, x86Target);
+
+        ASSERT_FALSE(r.regMap.at(0).isStack());
+        EXPECT_EQ(r.regMap.at(1).reg == r.regMap.at(0).reg, !readBetween) << readBetween;
+    }
+}

@@ -305,7 +305,7 @@ TEST(codegen, named_ret_double_assign) {
     ASSERT_NE(asm_text.find("test:"),        string::npos);
     ASSERT_NE(asm_text.find("call test"),    string::npos);
     // The named return lives in a register, written by each assignment.
-    static const regex store("movl %r8d, %esi");
+    static const regex store("movl %edi, %esi");
     ASSERT_EQ(distance(sregex_iterator(asm_text.begin(), asm_text.end(), store), sregex_iterator()), 2);
     ASSERT_NE(asm_text.find("movl %esi, %eax\n\tret"), string::npos);
     ASSERT_NE(asm_text.find("ret"),          string::npos);
@@ -490,10 +490,9 @@ TEST(codegen, while_loop) {
     // while loop: start/end labels
     ASSERT_NE(asm_text.find(".Lwhile0_start:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lwhile0_end:"),        string::npos);
-    // condition: the comparison jumps to the end when false
-    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjge .Lwhile0_end\n"), string::npos);
-    // unconditional back-jump to start
+    // rotated: the loop enters at its test, which jumps back to the body when true
     ASSERT_NE(asm_text.find("\tjmp .Lwhile0_start"), string::npos);
+    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
 }
 
@@ -833,8 +832,8 @@ TEST(codegen, if_not) {
     ASSERT_NE(asm_text.find("jne .Lif0_end"),    string::npos);
     ASSERT_EQ(asm_text.find("je .Lif0_end"),     string::npos);
 
-    // while (!x): condition inverted → jne to while end label
-    ASSERT_NE(asm_text.find("jne .Lwhile1_end"), string::npos);
+    // while (!x): back to the body while x is zero
+    ASSERT_NE(asm_text.find("je .Lwhile1_body"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile1_start:"),  string::npos);
 }
 
@@ -854,8 +853,9 @@ TEST(codegen, if_and) {
     // if (a && b): both operands jump directly to if end label
     ASSERT_NE(asm_text.find("je .Lif0_end"),      string::npos);
 
-    // while (a && b): both operands jump directly to while end label
-    ASSERT_NE(asm_text.find("je .Lwhile1_end"),   string::npos);
+    // while (a && b): a false leaves the loop, b true goes back to the body
+    ASSERT_NE(asm_text.find("je .Land2_skip"),    string::npos);
+    ASSERT_NE(asm_text.find("jne .Lwhile1_body"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile1_start:"),   string::npos);
 }
 
@@ -876,8 +876,9 @@ TEST(codegen, if_or) {
     ASSERT_NE(asm_text.find("jne .Llor"),       string::npos);
     ASSERT_NE(asm_text.find("je .Lif0_end"),    string::npos);
 
-    // while (a || b): right false → je to while end
-    ASSERT_NE(asm_text.find("je .Lwhile2_end"), string::npos);
+    // while (a || b): either true goes back to the body
+    ASSERT_NE(asm_text.find("testq %rbx, %rbx\n\tjne .Lwhile2_body"), string::npos);
+    ASSERT_NE(asm_text.find("testq %r12, %r12\n\tjne .Lwhile2_body"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile2_start:"), string::npos);
 }
 
