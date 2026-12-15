@@ -581,7 +581,7 @@ TEST(build_mgr, const_expr) {
 TEST(build_mgr, shift) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/293_shift.pa");
-	ASSERT_EQ(output, "2147483644 144 2 2\n15 40\n-1 -3 -56 -56\n3 5 116\n-64 0 -2305843009213693952\n");
+	ASSERT_EQ(output, "2147483644 144 2 2\n15 40\n2147483644 144 2 2 5 3\n-1 -3 -56 -56\n3 5 116\n-64 0 -2305843009213693952\n");
 }
 
 TEST(build_mgr, float_neg_on_stack) {

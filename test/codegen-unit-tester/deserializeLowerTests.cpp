@@ -123,3 +123,53 @@ TEST(syscall_lower, palan_call_unaffected) {
     EXPECT_TRUE(foundCallPln);
     EXPECT_FALSE(foundCallSys);
 }
+
+// palan-sa converts a shift count to the shifted value's type, so a literal
+// count arrives inside a conversion.
+static vector<VInstr> lowerReturnOf(const string& expr) {
+    json sa = json::parse(R"({
+        "main": {"name":"t..main", "parameters":[]},
+        "functions": [
+            {"name":"f", "func-type":"palan",
+             "parameters":[{"name":"x","var-type":{"type-kind":"prim","type-name":"uint32"}}],
+             "ret-type":{"type-kind":"prim","type-name":"uint32"},
+             "body":[{"stmt-type":"return", "values":[)" + expr + R"(]}]}
+        ]
+    })");
+    Module mod = deserialize(sa);
+    VProg prog = PlnVCodeGen().generate(mod);
+    vector<VInstr> instrs;
+    for (auto& f : prog.funcs)
+        if (f.name == "f")
+            for (auto& b : f.blocks)
+                instrs.insert(instrs.end(), b.instrs.begin(), b.instrs.end());
+    return instrs;
+}
+
+static string shiftOf(const string& op, const string& count) {
+    return R"({"expr-type":")" + op + R"(",
+        "left":{"expr-type":"id","name":"x","value-type":{"type-kind":"prim","type-name":"uint32"}},
+        "right":{"expr-type":"convert","from-type":{"type-kind":"prim","type-name":"int64"},
+                 "src":{"expr-type":"lit-int","value":")" + count + R"(","value-type":{"type-kind":"prim","type-name":"int64"}},
+                 "value-type":{"type-kind":"prim","type-name":"uint32"}},
+        "value-type":{"type-kind":"prim","type-name":"uint32"}})";
+}
+
+TEST(shift_lower, literal_count_is_immediate) {
+    vector<VInstr> instrs = lowerReturnOf(shiftOf("shr", "38"));
+    const ShiftImm* s = nullptr;
+    for (auto& i : instrs) {
+        EXPECT_FALSE(holds_alternative<Shift>(i));
+        if (auto* p = get_if<ShiftImm>(&i)) s = p;
+    }
+    ASSERT_NE(s, nullptr);
+    EXPECT_EQ(s->count, 6);
+    EXPECT_EQ(s->op, ShiftOp::Shr);
+}
+
+TEST(shift_lower, literal_count_of_width_is_no_shift) {
+    for (auto& i : lowerReturnOf(shiftOf("shl", "32"))) {
+        EXPECT_FALSE(holds_alternative<Shift>(i));
+        EXPECT_FALSE(holds_alternative<ShiftImm>(i));
+    }
+}

@@ -12,6 +12,11 @@ int32 m = 1;
 printf("%d %u %d %d\n", a >>> 1, b <<< 1, int32(c <<< 9), m <<< n);
 printf("%ld %ld\n", f(0, 0, 2, 3), g(5, 0, 1, 2));
 
+// A literal count is taken modulo the width as a variable one is.
+uint16 h = 5;
+int64 q = 3;
+printf("%d %u %d %d %u %ld\n", a >>> 1, b <<< 1, int32(c <<< 9), m <<< 33, h <<< 16, q <<< 64);
+
 int32 i = -7;
 uint32 u = 29;
 int8 s = -128;

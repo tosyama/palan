@@ -184,7 +184,8 @@ a stage comes to ask it something.
 
 **Optimizations.**
 
-- VProg generation: an element at a literal index is a constant offset.
+- VProg generation: an element at a literal index is a constant offset; a shift by a literal count,
+  and a multiplication by a literal power of two, are a shift by an immediate.
 - Transforms: a constant offset from a pointer made once is folded into its loads, stores and
   addresses; a frame block's address is recomputed before each use rather than kept across calls; a
   comparison read only by the next conditional jump becomes compare-and-jump; a frame block whose
