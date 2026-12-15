@@ -13,6 +13,7 @@ using namespace std;
 
 void transformFunc(VFunc& func, const PlnTarget& target)
 {
+    dropUnreachableBlocks(func);
     expandMathCalls(func, target);
     expandCopies(func, target);
     foldAddrOffsets(func);
@@ -22,6 +23,18 @@ void transformFunc(VFunc& func, const PlnTarget& target)
     fuseCmpJmps(func);
     selectMoves(func);
     rematFrameAddrs(func);
+}
+
+void dropUnreachableBlocks(VFunc& func)
+{
+    for (size_t b = 1; b < func.blocks.size();) {
+        auto& prev = func.blocks[b - 1].instrs;
+        bool reached = !func.blocks[b].label.empty() || prev.empty()
+                    || !(holds_alternative<Jmp>(prev.back()) || holds_alternative<RetPln>(prev.back()));
+        if (reached) b++;
+        else func.blocks.erase(func.blocks.begin() + b);
+    }
+    func.linkBlocks();
 }
 
 static map<VReg, int> defCounts(const VFunc& func)

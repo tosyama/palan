@@ -31,6 +31,10 @@ void expandMathCalls(VFunc& func, const PlnTarget& target);
 // A call to C's memcpy of a constant size up to the target's limit becomes
 // loads and stores, the widest the target moves first.
 void expandCopies(VFunc& func, const PlnTarget& target);
+// A block no jump names that follows a jump or a return is never reached: what
+// is left after a return, which would keep the code around it from the shapes
+// later transforms look for.
+void dropUnreachableBlocks(VFunc& func);
 // A comparison whose result only the conditional jump right after it reads
 // becomes one compare-and-jump.
 void fuseCmpJmps(VFunc& func);

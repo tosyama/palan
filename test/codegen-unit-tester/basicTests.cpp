@@ -1549,3 +1549,23 @@ TEST(select_moves, float_side) {
 
     EXPECT_EQ(countCMov(func), 0);
 }
+
+// An inlined `return c;` leaves the block after its jump, reached by nothing.
+TEST(select_moves, both_sides_after_inlined_return) {
+    VFunc func;
+    func.emit(DeclVar{0, VRegType::Int32});
+    func.emit(CmpJmp{"else", "<", 1, 2, VRegType::Int32, true});
+    func.emit(Mov{0, 1, VRegType::Int32});
+    func.emit(Jmp{"end"});
+    func.emit(BlockLeave{});
+    func.label("else");
+    func.emit(Mov{0, 2, VRegType::Int32});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int32}});
+
+    dropUnreachableBlocks(func);
+    selectMoves(func);
+
+    EXPECT_EQ(func.blocks.size(), 1u);
+    EXPECT_EQ(countCMov(func), 1);
+}
