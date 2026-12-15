@@ -8,13 +8,18 @@ language are the Reference's.
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-12)
-version: 0.3.5 — inlining across modules, case mapping and normalization
+### 2.1 Iteration Goal (2026-12-15)
+version: 0.3.6 — what a benchmark showed missing
 
-- A small function is expanded where it is called, also from another module, so the ray tracer
-  in samples/raytracer comes closer to gcc -O2's build. Which functions are expanded is decided
-  by stated rules.
-- std/utf8 maps text to upper and lower case and normalizes it (3.9).
+- A port of a benchmark of 24 small programs, built by palan and by gcc -O2, shows where the
+  generated code is slower: constant shifts, values kept in registers through loops that do not
+  use them, a value chosen by if, repeated and loop-invariant computations and recursive calls.
+  The code generation of these comes closer to gcc -O2's.
+- Compile time is measured with each of these and weighed against it: an optimization that costs
+  much compile time is done in a release build only. Compile time itself is made shorter.
+- What the port missed in the language: a type owning a value of its own type, and declaring an
+  array filled with zeros. An expression of a narrow type stored into a wider one gets an error
+  message telling how to widen it.
 
 Out of scope: doc/Issues.md #1, #2.
 
