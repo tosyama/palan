@@ -42,6 +42,9 @@ struct PlnSemanticAnalyzer::TypeProgram {
 	}
 	optional<string> workRoot;  // none: the AST is outside the work tree layout
 	map<string, string> libraries;
+	// An imported AST's path -> its module: each is read once, however many
+	// statements and modules import it.
+	map<string, PlnSemanticAnalyzer*> importedAsts;
 };
 
 // Collect release stmts for arrayScopeVars_[from_idx, to_idx) in reverse scope/decl order
@@ -922,7 +925,8 @@ void PlnSemanticAnalyzer::normalizeParamDefaults(json& funcEntry)
 		};
 		ensureTypeRefs(init);
 		rejectDeferredConstRefs(init, init);
-		json folded = foldConstExpr(init);
+		const FoldedExpr initFolded = foldConstExpr(init);
+		const json& folded = *initFolded;
 		if (firstNonConstName(folded) || hasCall(folded) || isStructStorage(vt) || isStructBorrow(vt))
 			notConst();
 		json value;
@@ -1020,7 +1024,7 @@ json PlnSemanticAnalyzer::normalizeFuncSig(const json& f, const string& scope)
 
 json PlnSemanticAnalyzer::resolveSigTypes(const json& f) const
 {
-	json sig = f;
+	json sig = withoutChildren(f, {"block"});
 	if (sig.contains("parameters"))
 		for (auto& p : sig["parameters"])
 			p["var-type"] = resolveKnownType(f, p["var-type"]);
@@ -1155,9 +1159,9 @@ void PlnSemanticAnalyzer::indexTopDecls(const json& stmts)
 		} else if (t == "cinclude") {
 			registerCIncludeTypes(stmt);
 		} else if (t == "import") {
-			json impAst = loadImportAst(stmt);
-			if (impAst.is_null()) continue;
-			PlnSemanticAnalyzer& mod = importTypeContext(move(impAst));
+			PlnSemanticAnalyzer* imported = importedContext(stmt);
+			if (!imported) continue;
+			PlnSemanticAnalyzer& mod = *imported;
 			string alias = stmt.value("alias", "");
 			set<string> targets;
 			if (stmt.contains("targets"))
@@ -1722,25 +1726,33 @@ void PlnSemanticAnalyzer::sa_cinclude(const json &stmt)
 } // LCOV_EXCL_BR_LINE
 
 // Null for an import of a non-Palan file.
-json PlnSemanticAnalyzer::loadImportAst(const json& stmt) const
+PlnSemanticAnalyzer* PlnSemanticAnalyzer::importedContext(const json& stmt)
 {
 	string path = stmt["path"];
 	bool isLibrary = stmt["path-type"] == "inc";
-	if (!isLibrary && !path.ends_with(".pa")) return json();
+	if (!isLibrary && !path.ends_with(".pa")) return nullptr;
 	string astPath = path;
-	ifstream astfile;
+	bool located = false;
 	if (isLibrary) {
 		auto library = program_->libraries.find(path);
-		if (library != program_->libraries.end()) astfile.open(astPath = library->second);
+		if ((located = library != program_->libraries.end())) astPath = library->second;
 	} else {
 		astPath = program_->workRoot.value_or("") + path + ".ast.json";
-		if (program_->workRoot) astfile.open(astPath);
+		located = program_->workRoot.has_value();
 	}
+	if (located) {
+		auto known = program_->importedAsts.find(astPath);
+		if (known != program_->importedAsts.end()) return known->second;
+	}
+	ifstream astfile;
+	if (located) astfile.open(astPath);
 	if (!astfile.is_open()) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ImportFileNotFound, astPath) << endl;
 		exit(1);
 	}
-	return json::parse(astfile);
+	PlnSemanticAnalyzer& mod = importTypeContext(json::parse(astfile));
+	program_->importedAsts[astPath] = &mod;
+	return &mod;
 }
 
 PlnSemanticAnalyzer& PlnSemanticAnalyzer::importTypeContext(json impAst)
@@ -1795,9 +1807,9 @@ void PlnSemanticAnalyzer::collectExports(vector<ModuleExport>& out, set<const js
 		add({ModuleExport::Func, this, &f});
 	for (auto& s : stmts) {
 		if (s.value("stmt-type", "") != "import" || !s.value("export", false)) continue;
-		json impAst = loadImportAst(s);
-		if (impAst.is_null()) continue;
-		PlnSemanticAnalyzer& inner = importTypeContext(move(impAst));
+		PlnSemanticAnalyzer* imported = importedContext(s);
+		if (!imported) continue;
+		PlnSemanticAnalyzer& inner = *imported;
 		vector<ModuleExport> passed;
 		inner.collectExports(passed, seen, visiting);
 		for (auto& e : passed) {
@@ -1818,7 +1830,7 @@ json PlnSemanticAnalyzer::interfaceSymbols(const json& ast)
 	json probe = {{"original", ast["original"]}, {"module", "__interface_check"}, {"target", ast["target"]}, {"ast", json::object()}}; // LCOV_EXCL_BR_LINE
 	beginModule(probe);
 	json stmt = {{"stmt-type", "import"}}; // LCOV_EXCL_BR_LINE
-	PlnSemanticAnalyzer& sub = importModule(stmt, ast);
+	PlnSemanticAnalyzer& sub = importModule(stmt, importTypeContext(ast));
 	if (ast["ast"].contains("statements"))
 		for (auto& decl : ast["ast"]["statements"])
 			if (decl.contains("name") && sub.topDecls_.count(decl["name"].get<string>()))
@@ -1843,16 +1855,15 @@ json PlnSemanticAnalyzer::interfaceSymbols(const json& ast)
 
 void PlnSemanticAnalyzer::sa_import(const json& stmt)
 {
-	json imp_ast = loadImportAst(stmt);
-	if (imp_ast.is_null()) return;
-	const string& id = importModule(stmt, imp_ast).moduleId_;
+	PlnSemanticAnalyzer* imported = importedContext(stmt);
+	if (!imported) return;
+	const string& id = importModule(stmt, *imported).moduleId_;
 	if (id != moduleId_ && find(initImports_.begin(), initImports_.end(), id) == initImports_.end())
 		initImports_.push_back(id);
 }
 
-PlnSemanticAnalyzer& PlnSemanticAnalyzer::importModule(const json& stmt, const json& imp_ast)
+PlnSemanticAnalyzer& PlnSemanticAnalyzer::importModule(const json& stmt, PlnSemanticAnalyzer& sub)
 {
-	PlnSemanticAnalyzer& sub = importTypeContext(imp_ast);
 	adoptExportedTypes(stmt, sub);
 	importGlobals(stmt, sub);
 

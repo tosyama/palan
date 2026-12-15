@@ -302,7 +302,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void prescanTypes(const json& stmts, const json& funcs);
 	void indexTopDecls(const json& stmts);
 	void indexCopyFuncs(const json& funcs);
-	json loadImportAst(const json& stmt) const;
+	// The module `stmt` imports; null for an import of no Palan module.
+	PlnSemanticAnalyzer* importedContext(const json& stmt);
 	// The imported module's type context, shared program-wide; its types are
 	// resolved only as they are needed.
 	PlnSemanticAnalyzer& importTypeContext(json impAst);
@@ -330,7 +331,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// Runs `f` once every type an allocator's shape may depend on is resolved.
 	void whenShapesKnown(function<void()> f);
 	void sa_import(const json &stmt);
-	PlnSemanticAnalyzer& importModule(const json& stmt, const json& imp_ast);
+	PlnSemanticAnalyzer& importModule(const json& stmt, PlnSemanticAnalyzer& sub);
 	void sa_cinclude(const json &stmt);
 	void registerCIncludeTypes(const json& stmt); // cinclude structs/typedefs only
 	[[noreturn]] void reportDiag(const json& locNode, const SaDiag& diag) const;
@@ -489,7 +490,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// PlnSaExpr.cpp: expressions
 	void   rejectArrowOperand(const json& expr, const string& op) const;
 	json        storageBorrowType(const string& name, const json& varType, bool isMutable) const;
-	json foldConstExpr(const json& expr) override;
+	FoldedExpr foldConstExpr(const json& expr) override;
 	optional<ConstVal> evalConst(const json& expr) override;
 	const json* lenOperand(const json& expr);
 	optional<int64_t> constArrLen(const json& expr);

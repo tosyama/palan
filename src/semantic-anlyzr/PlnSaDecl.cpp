@@ -246,7 +246,8 @@ void PlnSemanticAnalyzer::setFieldInits(StructDef& def, const json& fields)
 				(named ? item["value"] : item) = folded(named ? item["value"] : item, fieldName);
 			return lit;
 		}
-		json v = foldConstExpr(e);
+		const FoldedExpr vFolded = foldConstExpr(e);
+		const json& v = *vFolded;
 		if (readsRuntime(v)) {
 			cerr << locPrefix(e) << PlnSaMessage::getMessage(E_FieldInitNotConst, fieldName) << endl;
 			exit(1);
@@ -409,7 +410,7 @@ void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
 	if (findVar(name)) fail(E_UntypedVarRedeclared);
 	if (!var.contains("init")) fail(E_UntypedVarNoInit);
 	const json& init = var["init"];
-	const json folded = foldConstExpr(init);
+	const json folded = foldConstExpr(init).copy();
 	string et = folded.value("expr-type", "");
 	json type;
 	if (et == "lit-str") {
@@ -793,13 +794,15 @@ json PlnSemanticAnalyzer::strLitAsBytes(const json& value, const json& astType, 
 		return out;
 	}
 	if (tk != "arr" || elem.value("type-kind", "") != "prim" || elem.value("type-name", "") != "uint8") return value; // LCOV_EXCL_BR_LINE
-	json str = foldConstExpr(value);
+	const FoldedExpr strFolded = foldConstExpr(value);
+	const json& str = *strFolded;
 	if (str.value("expr-type", "") != "lit-str") return value;
 	string bytes = strLitBytes(str["value"].get<string>());
 
 	int64_t size = -1;
 	if (astType.value("specifier", "") != "variable" && !astType["size-expr"].is_null()) { // LCOV_EXCL_BR_LINE
-		json n = foldConstExpr(astType["size-expr"]);
+		const FoldedExpr nFolded = foldConstExpr(astType["size-expr"]);
+		const json& n = *nFolded;
 		string nt = n.value("expr-type", "");
 		if (nt == "lit-int" || nt == "lit-uint") {
 			string v = n["value"].get<string>();
@@ -1115,7 +1118,7 @@ json PlnSemanticAnalyzer::dictLitKeys(const json& lit)
 		if (item.contains("key")) {
 			key = item["key"];
 		} else {
-			key = foldConstExpr({{"expr-type", "id"}, {"name", item["name"]}}); // LCOV_EXCL_BR_LINE
+			key = foldConstExpr({{"expr-type", "id"}, {"name", item["name"]}}).copy(); // LCOV_EXCL_BR_LINE
 			if (key.value("expr-type", "") != "lit-str") {
 				cerr << locPrefix(item) << PlnSaMessage::getMessage(E_DictLitKeyNotConst, item["name"].get<string>()) << endl;
 				exit(1);
@@ -1637,7 +1640,7 @@ void PlnSemanticAnalyzer::foldTypeSizes(json& type)
 	}
 	if (!type.is_object()) return;
 	for (auto& [key, value] : type.items()) {
-		if (key == "size-expr" && !value.is_null()) value = foldConstExpr(value);
+		if (key == "size-expr" && !value.is_null()) value = foldConstExpr(value).copy();
 		else foldTypeSizes(value);
 	}
 }
@@ -1647,7 +1650,7 @@ json PlnSemanticAnalyzer::sa_const_decl(const json& stmt)
 	string name = stmt["name"].get<string>();
 	// Stored untyped so each reference is typed by its own context, exactly
 	// like the literal written in place of the name.
-	json value = foldConstExpr(stmt["value"]);
+	json value = foldConstExpr(stmt["value"]).copy();
 	string et = sa_expression(value).value("expr-type", "");
 	if (et != "lit-int" && et != "lit-uint" && et != "lit-flo" && et != "lit-str") {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ConstNotCompileTimeValue, name) << endl;
@@ -1671,7 +1674,8 @@ json PlnSemanticAnalyzer::sa_enum_def(const json& stmt)
 		string ename = e["name"].get<string>();
 		int64_t v = next;
 		if (e.contains("value")) {
-			json lit = foldConstExpr(e["value"]);
+			const FoldedExpr litFolded = foldConstExpr(e["value"]);
+			const json& lit = *litFolded;
 			if (lit.value("expr-type", "") != "lit-int" && lit.value("expr-type", "") != "lit-uint") {
 				cerr << locPrefix(e) << PlnSaMessage::getMessage(E_EnumValueNotConst, ename) << endl;
 				exit(1);

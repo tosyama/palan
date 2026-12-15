@@ -427,14 +427,16 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 			for (auto& st : sa_assign_stmt(assign)) body.push_back(move(st));
 			r.erase("init");
 		}
-	json stmts = blk["body"];
+	const json& written = blk["body"];
+	json withRet;
 	// The parameter a function returns itself is returned at the end too.
-	if (sig.contains("ret-param") && (stmts.empty() || stmts.back().value("stmt-type", "") != "return")) { // LCOV_EXCL_BR_LINE
+	if (sig.contains("ret-param") && (written.empty() || written.back().value("stmt-type", "") != "return")) { // LCOV_EXCL_BR_LINE
+		withRet = written;
 		json ret = {{"stmt-type", "return"}}; // LCOV_EXCL_BR_LINE
 		if (funcDef.contains("loc")) ret["loc"] = funcDef["loc"]; // LCOV_EXCL_BR_LINE
-		stmts.push_back(move(ret));
+		withRet.push_back(move(ret));
 	}
-	for (auto& s : sa_statements(stmts)) body.push_back(move(s));
+	for (auto& s : sa_statements(withRet.is_null() ? written : withRet)) body.push_back(move(s));
 	safety_.noteExit(funcDef, currentFunc_->value("rets", json::array()));
 
 	// Append free() for array vars in function body scope (reverse declaration order).
@@ -447,7 +449,6 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	if (pendingAliases_)
 		resolvePending(body);
 	saFunc["body"] = move(body);
-	saFunc.erase("block");
 	if (!staticBindings_.empty())
 		saFunc["globals"] = staticBindings_;
 
@@ -470,7 +471,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	blockSymbolSeq_  = savedBlockSymbolSeq;
 	safety_.leaveFunction(move(savedSafety));
 
-	sa["functions"].push_back(saFunc);
+	sa["functions"].push_back(move(saFunc));
 } // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt, json* valuePlace)

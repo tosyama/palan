@@ -25,8 +25,9 @@ inline const set<string>& allowedOf(const PlnSaSafety::GivenLoop::BorrowUse& b) 
 // gives way to a later one outside it.
 template<class U> void exposeUse(map<string, U>& uses, const string& path, U use)
 {
-	auto [at, added] = uses.emplace(path, use);
-	if (!added && silencesAll(allowedOf(at->second)) && !silencesAll(allowedOf(use))) at->second = move(use);
+	auto at = uses.find(path);
+	if (at == uses.end()) uses.emplace(path, move(use));
+	else if (silencesAll(allowedOf(at->second)) && !silencesAll(allowedOf(use))) at->second = move(use);
 }
 
 inline vector<string> givenSteps(const string& path)

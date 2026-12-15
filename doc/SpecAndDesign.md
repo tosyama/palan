@@ -62,9 +62,10 @@ Generates ast.json from Palan source with a Flex/Bison parser, running palan-c2a
   so a later `cinclude` outside reads the header again. It is restored from a history of
   (location, state) at the block's reduction, since a mid-rule action at `{` adds GLR conflicts.
 - **GLR.** The parser is Bison's `glr2.cc`, which passes `$N` as `const` references shared by split
-  stacks, so actions never move from or modify them. A growing list is a persistent list (`PList`)
-  and nested blocks are held by handle (`LazyNode`), converted to JSON once at the end, so nothing
-  built is copied. The grammar stays GLR rather than LALR(1) so its conflicts (`.` after a term,
+  stacks, so actions never move from or modify them. A growing list is a persistent list (`PList`),
+  nested blocks are held by handle (`LazyNode`), converted to JSON once at the end, and a JSON value
+  is shared (`JVal`), copied only where a node built from it takes it in, so passing a value through
+  rules and stack states copies nothing. The grammar stays GLR rather than LALR(1) so its conflicts (`.` after a term,
   `ID = expr` in a declaration list, `[expr]` as a type or a literal) are resolved by reading on,
   without rules made for the parser; the cost is a depth limit (`YYMAXDEPTH`), since `glr2.cc` frees
   a value twice when its stack grows.

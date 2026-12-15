@@ -188,7 +188,8 @@ void PlnSaSafety::noteCallOnGlobals(const json& locNode)
 // and constants (the same element while none of them is written), or "[]".
 string PlnSaSafety::givenIndexStep(const json& index, string& shown)
 {
-	json key = q_.foldConstExpr(index);
+	const FoldedExpr keyFolded = q_.foldConstExpr(index);
+	const json& key = *keyFolded;
 	if (key.value("expr-type", "") == "lit-str") {
 		shown = "\"" + key["value"].get<string>() + "\"";
 		return "[" + shown + "]";
@@ -268,7 +269,7 @@ bool PlnSaSafety::valueMayBeEmpty(const json& value, const json* place)
 	string et = value.value("expr-type", "");
 	if (et == "transfer") return valueMayBeEmpty(value["value"], place);
 	if (et == "id" || et == "field-access" || et == "arr-index") return mayBeEmpty(value, place);
-	if (isNullPtrLit(q_.foldConstExpr(value))) return true;
+	if (isNullPtrLit(*q_.foldConstExpr(value))) return true;
 	if (et == "cast") {
 		const json& target = value["target-type"];
 		if (target.value("type-kind", "") != "pntr") return false;
@@ -283,7 +284,7 @@ bool PlnSaSafety::valueMayBeEmpty(const json& value, const json* place)
 void PlnSaSafety::checkGuaranteedGiven(const json& written, const json& value, const json& locNode, const json* place)
 {
 	if (!written.is_object() || !written.value("guaranteed", false) || !given_.flow.reachable) return; // LCOV_EXCL_BR_LINE
-	if (written.value("type-kind", "") == "pntr" && isNullPtrLit(q_.foldConstExpr(value))) { // LCOV_EXCL_BR_LINE
+	if (written.value("type-kind", "") == "pntr" && isNullPtrLit(*q_.foldConstExpr(value))) { // LCOV_EXCL_BR_LINE
 		cerr << q_.locPrefix(value.contains("loc") ? value : locNode) // LCOV_EXCL_BR_LINE
 		     << PlnSaMessage::getMessage(E_NullToGuaranteedBorrow, q_.typeDisplayName(written)) << endl;
 		exit(1);
@@ -404,8 +405,8 @@ void PlnSaSafety::noteNonNull(const json& cond, bool whenTrue)
 	}
 	if (et == "logical-not") return noteNonNull(cond["operand"], !whenTrue);
 	if (et != "cmp" || cond["op"] != (whenTrue ? "!=" : "==")) return;
-	json left = q_.foldConstExpr(cond["left"]), right = q_.foldConstExpr(cond["right"]);
-	const json& tested = isNullPtrLit(left) ? cond["right"] : isNullPtrLit(right) ? cond["left"] : json(); // LCOV_EXCL_BR_LINE
+	const FoldedExpr left = q_.foldConstExpr(cond["left"]), right = q_.foldConstExpr(cond["right"]);
+	const json& tested = isNullPtrLit(*left) ? cond["right"] : isNullPtrLit(*right) ? cond["left"] : json(); // LCOV_EXCL_BR_LINE
 	optional<GivenPath> p = tested.is_null() ? nullopt : givenPath(tested);
 	if (!p) return;
 	GivenState& st = given_.flow.paths[p->key];

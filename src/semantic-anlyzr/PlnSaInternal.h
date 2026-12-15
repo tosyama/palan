@@ -31,6 +31,19 @@ inline bool isTypeDecl(const string& stmtType)
 	return declaresStructType(stmtType) || stmtType == "enum-def" || stmtType == "type-alias";
 }
 
+// A node without the children its analysis replaces: copying them only to
+// overwrite them, at every level, made analysis quadratic in nesting depth.
+inline json withoutChildren(const json& node, std::initializer_list<const char*> children)
+{
+	json out = json::object();
+	for (auto it = node.begin(); it != node.end(); ++it) {
+		bool replaced = false;
+		for (const char* c : children) replaced = replaced || it.key() == c;
+		if (!replaced) out[it.key()] = it.value();
+	}
+	return out;
+}
+
 // LCOV_EXCL_BR_START
 inline json wrapConvert(const json& expr, const json& to_type) {
 	// Adding or dropping an enum label changes no bits, so no convert node.

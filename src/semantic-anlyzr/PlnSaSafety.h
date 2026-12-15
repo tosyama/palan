@@ -19,6 +19,26 @@ using json = nlohmann::json;
 struct StructDef;
 struct ConstVal;
 
+// An expression with its constants folded: the literal it folds to, or the
+// expression itself, which it refers to and so must not outlive. Most
+// expressions fold to nothing, and copying them at every level of an
+// expression made analysis quadratic in its depth.
+class FoldedExpr {
+	optional<json> lit_;
+	const json* expr_ = nullptr;
+	FoldedExpr() = default;
+public:
+	explicit FoldedExpr(const json& expr) : expr_(&expr) {}
+	static FoldedExpr literal(json lit) { FoldedExpr f; f.lit_ = move(lit); return f; }
+	FoldedExpr(const FoldedExpr&) = delete;
+	FoldedExpr& operator=(const FoldedExpr&) = delete;
+	FoldedExpr(FoldedExpr&& o) noexcept : lit_(move(o.lit_)), expr_(o.expr_) {}
+	const json& operator*() const { return lit_ ? *lit_ : *expr_; }
+	const json* operator->() const { return &**this; }
+	const json& operator[](const char* key) const { return (**this)[key]; }
+	json copy() const { return **this; }
+};
+
 // What the checks ask of the analysis.
 class PlnSaSafetyQueries {
 public:
@@ -36,7 +56,7 @@ public:
 	virtual size_t structDefsVersion() const = 0;
 	// Whether every function a call by the name may mean returns a value marked '&'.
 	virtual bool returnsGuaranteed(const string& name) const = 0;
-	virtual json foldConstExpr(const json& expr) = 0;
+	virtual FoldedExpr foldConstExpr(const json& expr) = 0;
 	virtual optional<ConstVal> evalConst(const json& expr) = 0;
 	virtual string typeDisplayName(const json& t) const = 0;
 	virtual string locPrefix(const json& node, const char* severity = "error") const = 0;
@@ -122,8 +142,13 @@ public:
 		map<string, int> originsSince;
 	};
 	// A use whose check is repeated when its loop ends, with the warnings
-	// allowed where it is.
-	struct GivenUse { json loc; set<string> allowed; };
+	// allowed where it is. `loc` keeps only the use's location, all a message
+	// needs: the use may be a whole expression, kept once for each loop.
+	struct GivenUse {
+		json loc; set<string> allowed;
+		GivenUse(const json& use, set<string> allowed)
+			: loc(use.contains("loc") ? json{{"loc", use["loc"]}} : json::object()), allowed(move(allowed)) {}
+	};
 	struct GivenLoop {
 		int entry;
 		map<string, GivenUse> exposed;  // first use reaching the loop's head, by path

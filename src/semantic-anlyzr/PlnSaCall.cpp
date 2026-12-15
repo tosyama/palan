@@ -247,7 +247,7 @@ ArgFit PlnSemanticAnalyzer::argFit(const CallArg& arg, const json& param, size_t
 		bool dictLit = lit["expr-type"] == "dict-lit";
 		auto constKey = [&](const json& item) {
 			return item.contains("key")
-				|| foldConstExpr({{"expr-type", "id"}, {"name", item["name"]}}).value("expr-type", "") == "lit-str"; // LCOV_EXCL_BR_LINE
+				|| foldConstExpr({{"expr-type", "id"}, {"name", item["name"]}})->value("expr-type", "") == "lit-str"; // LCOV_EXCL_BR_LINE
 		}; // LCOV_EXCL_BR_LINE
 		if (isDictPntr(paramVT))
 			return dictLit && all_of(items.begin(), items.end(), constKey) ? ArgFit::Viable : ArgFit::None;
@@ -827,9 +827,8 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
                                        vector<CallArg>* analyzedArgs, vector<json>* argPlaces)
 {
 	const json& def = *callee.def;
-	json sa_expr = expr;
+	json sa_expr = withoutChildren(expr, {"object", "args"});
 	sa_expr["expr-type"] = "call";
-	sa_expr.erase("object");
 	sa_expr.erase("method");
 	sa_expr.erase("method-form");
 	sa_expr.erase("multi-ret");
@@ -1108,7 +1107,7 @@ vector<Callee> PlnSemanticAnalyzer::forProtocolCallees(const string& name, const
 json PlnSemanticAnalyzer::convertibleLiteral(const json& ast, bool toUnion)
 {
 	if (isAggregateLit(ast)) return toUnion ? ast : json();
-	json lit = foldConstExpr(ast);
+	json lit = foldConstExpr(ast).copy();
 	string et = lit.value("expr-type", "");
 	if (et == "lit-str" || et == "lit-uint" || et == "lit-flo") return lit;
 	if (et == "lit-int" && !lit.contains("char")
