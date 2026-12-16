@@ -17,6 +17,7 @@ enum PlnSaMessageCode {
 	E_IncompatibleTypeCast,	// arg1: from type, arg2: to type
 	E_UndefinedFunction,	// arg1: function name
 	E_InvalidNarrowingConv,	// arg1: source type name, arg2: target type name
+	E_NarrowArithConv,	// arg1: the type the expression is computed in, arg2: target type name
 	E_ExportInBlock,		// arg1: function name
 	E_ExportInFunction,		// arg1: function name
 	E_UndefinedVariable,	// arg1: variable name

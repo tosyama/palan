@@ -1,0 +1,2 @@
+uint8 x = 3;
+int32 n = x;

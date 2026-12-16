@@ -1662,7 +1662,12 @@ json PlnSemanticAnalyzer::convertForBinding(const json& locNode, json value,
 		string et = value["expr-type"];
 		bool untypedLit = (et == "lit-int" || et == "lit-uint") && fromType->kind != PlnType::Kind::Enum;
 		if (!untypedLit || toType->kind == PlnType::Kind::Enum) {
-			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_InvalidNarrowingConv,
+			// Casting the whole expression would only widen an already wrapped
+			// result, so the message points at the first operand instead.
+			bool narrowArith = (et == "add" || et == "sub" || et == "mul" || et == "shl")
+				&& isWiderInteger(fromType, toType);
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(
+				narrowArith ? E_NarrowArithConv : E_InvalidNarrowingConv,
 				typeDisplayName(value["value-type"]), typeDisplayName(toTypeJson)) << endl;
 			exit(1);
 		}

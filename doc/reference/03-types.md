@@ -139,6 +139,9 @@ these rules, in order:
 
 Unlike C, there is **no integer promotion to a machine word**: `int8 + int8` stays `int8`,
 preserving that width's own wraparound rather than promoting to a wider type first.
+To compute in a wider type, widen the first operand: with `[3]uint8 a`, `int32(a[0]) + a[1] + a[2]`
+is computed in `int32`, while `int32(a[0] + a[1] + a[2])` only widens a result already computed
+in `uint8`.
 
 This rule governs binary arithmetic, bitwise operators ([Expressions](05-expressions.md)), and comparisons only — it is
 **more permissive** than the rule for a binding site (a variable initializer, a plain or array

@@ -568,6 +568,23 @@ TEST(sa_error, bool_conversion)
 	}
 }
 
+TEST(sa_error, narrow_arith_to_wider)
+{
+	const pair<string, string> cases[] = {
+		{"error_1673_narrow_arith_to_wider.pa", ":2:1: error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8' and may overflow: to compute it in 'int32', cast its first operand, as in 'int32(a) + b'."},
+		{"error_1674_narrow_arith_return.pa", "error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8'"},
+		{"error_1675_narrow_value_to_wider.pa", ":2:1: error: Implicit conversion from 'uint8' to 'int32' is not allowed; write an explicit cast 'int32(...)'."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
 TEST(sa_error, unknown_type_name)
 {
 	const pair<string, string> cases[] = {

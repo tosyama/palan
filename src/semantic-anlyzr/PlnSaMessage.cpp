@@ -108,6 +108,14 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 				+ "' is not allowed; write an explicit cast '"
 				+ arg2 + "(...)'.";
 
+		case E_NarrowArithConv:
+			BOOST_ASSERT(arg1 != "\x01");
+			BOOST_ASSERT(arg2 != "\x01");
+			return "Implicit conversion from '" + arg1 + "' to '" + arg2
+				+ "' is not allowed; the expression is computed in '" + arg1
+				+ "' and may overflow: to compute it in '" + arg2
+				+ "', cast its first operand, as in '" + arg2 + "(a) + b'.";
+
 		case E_ExportInBlock:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "Export is not allowed inside a block scope.";
