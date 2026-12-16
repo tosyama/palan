@@ -48,6 +48,9 @@ void narrowCompares(VFunc& func);
 void hoistInvariants(VFunc& func);
 // A computation a block repeats with the same operands is done once.
 void eliminateCommonExprs(VFunc& func);
+// A function whose entry branches to a return that calls nothing builds its
+// frame on the other path, which reads its parameters from copies made there.
+void deferFrame(VFunc& func);
 // A comparison whose result only the conditional jump right after it reads
 // becomes one compare-and-jump.
 void fuseCmpJmps(VFunc& func);

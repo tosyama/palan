@@ -318,6 +318,11 @@ struct VFunc {
     vector<FrameBlock> frameBlocks;   // stack-frame storage of `$` variables, indexed by FrameAddr::block
     bool           isExport = false;  // true for export func
     vector<std::pair<VReg, VRegType>> params;  // (vreg, type) in arg order
+    // The entry branches to a block that returns calling nothing (quickExit)
+    // and to one only it reaches (framedFrom), whose start may build the frame
+    // instead of the entry. -1: none.
+    int            framedFrom = -1;
+    int            quickExit = -1;
 
     // Appends an instruction, in a new block after a jump or a return.
     void emit(VInstr instr)

@@ -49,7 +49,10 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     vector<vector<VReg>> reads(code.size()), writes(code.size());
     for (int i = 0; i < (int)code.size(); i++) {
         auto& instr = *code[i];
-        for (auto& reg : target.clobbers(instr)) clobberedAt[reg].push_back(i);
+        // A return reads what it returns first, and a value whose range spans
+        // it only on the page is not live after it.
+        if (!holds_alternative<RetPln>(instr))
+            for (auto& reg : target.clobbers(instr)) clobberedAt[reg].push_back(i);
 
         auto setDef = [&](VReg dst, VRegType type) {
             auto& m = meta[dst];

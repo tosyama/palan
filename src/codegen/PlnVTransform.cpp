@@ -35,6 +35,7 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release)
     fuseCmpJmps(func);
     selectMoves(func);
     rematFrameAddrs(func);
+    if (release) deferFrame(func);
 }
 
 void dropUnreachableBlocks(VFunc& func)
@@ -753,6 +754,83 @@ void hoistInvariants(VFunc& func)
         auto at = !preInstrs.empty() && endsBlock(preInstrs.back()) ? preInstrs.end() - 1 : preInstrs.end();
         preInstrs.insert(at, make_move_iterator(hoisted.begin()), make_move_iterator(hoisted.end()));
     }
+}
+
+void deferFrame(VFunc& func)
+{
+    func.linkBlocks();
+    auto calls = [](const VBlock& b) {
+        return any_of(b.instrs.begin(), b.instrs.end(), [](const VInstr& i) {
+            return holds_alternative<CallC>(i) || holds_alternative<CallPln>(i) || holds_alternative<CallSys>(i);
+        });
+    };
+    if (func.blocks.size() < 3 || none_of(func.blocks.begin(), func.blocks.end(), calls) || calls(func.blocks[0]))
+        return;
+    auto& succs = func.blocks[0].succs;
+    if (succs.size() != 2 || succs[0] == succs[1]) return;
+    vector<int> preds(func.blocks.size());
+    for (auto& b : func.blocks)
+        for (int s : b.succs) preds[s]++;
+    int exit = -1, rest = -1;
+    for (int k = 0; k < 2 && exit < 0; k++) {
+        const VBlock& e = func.blocks[succs[k]];
+        if (!e.instrs.empty() && holds_alternative<RetPln>(e.instrs.back()) && !calls(e)
+                && preds[succs[k]] == 1 && preds[succs[1 - k]] == 1) {
+            exit = succs[k];
+            rest = succs[1 - k];
+        }
+    }
+    if (exit < 0) return;
+    set<VReg> taken = addrTakenLocals(func);
+    for (auto& [v, t] : func.params)
+        if (taken.count(v)) return;
+
+    // The parameters the rest reads are copied where it starts, so in the
+    // entry and the exit they stay in their argument registers.
+    VReg next = 0;
+    for (auto& [v, t] : func.params) next = max(next, v + 1);
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            VOperands ops = operandsOf(instr);
+            for (auto& [v, t] : ops.writes) next = max(next, v + 1);
+            for (VReg v : ops.reads) next = max(next, v + 1);
+        }
+    map<VReg, VReg> to;
+    for (auto& [v, t] : func.params) to[v] = next++;
+    set<VReg> used;
+    auto r = [&](VReg& v) {
+        if (auto it = to.find(v); it != to.end()) {
+            used.insert(it->first);
+            v = it->second;
+        }
+    };
+    for (int b = 1; b < (int)func.blocks.size(); b++) {
+        if (b == exit) continue;
+        for (auto& instr : func.blocks[b].instrs)
+            visit([&](auto& i) {
+                if constexpr (requires { i.dst = 0; }) r(i.dst);
+                if constexpr (requires { i.src = 0; }) r(i.src);
+                if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
+                if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
+                if constexpr (requires { i.base; }) r(i.base);
+                if constexpr (requires { i.idx; }) r(i.idx);
+                if constexpr (requires { i.ptr; }) r(i.ptr);
+                if constexpr (requires { i.local; }) r(i.local);
+                if constexpr (requires { i.cond; }) r(i.cond);
+                if constexpr (requires { i.args; }) for (VReg& a : i.args) r(a);
+                if constexpr (requires { i.dsts; }) for (VReg& d : i.dsts) r(d);
+                if constexpr (requires { i.rets; }) for (VReg& v : i.rets) r(v);
+                if constexpr (requires { i.expiredVars; }) for (VReg& v : i.expiredVars) r(v);
+                if constexpr (requires { i.callee; }) { if (i.callee) r(*i.callee); }
+            }, instr);
+    }
+    vector<VInstr> copies;
+    for (auto& [v, t] : func.params)
+        if (used.count(v)) copies.push_back(Copy{to[v], v, t});
+    auto& instrs = func.blocks[rest].instrs;
+    instrs.insert(instrs.begin(), copies.begin(), copies.end());
+    func.framedFrom = rest;
+    func.quickExit = exit;
 }
 
 void selectMoves(VFunc& func)

@@ -1725,6 +1725,18 @@ TEST(codegen, inline_calls) {
     EXPECT_EQ(countOccurrences(asm_text, "call _090_inline..fact.int32"), 2u);
 }
 
+// A release build returns from fact's base case before building the frame.
+TEST(codegen, quick_exit_before_frame) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/090_inline.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/090_debug.s"), "");
+    EXPECT_NE(readFile("out/090_debug.s").find("_090_inline..fact.int32:\n\tpushq %rbp\n"), string::npos);
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/090_release.s"), "");
+    ASSERT_EQ(execTestCommand("as out/090_release.s -o out/090_release.o"), "");
+    EXPECT_NE(readFile("out/090_release.s").find("_090_inline..fact.int32:\n\tcmpl $1, %edi\n\tjg .Lif2_end\n"
+        "\tmovl $1, %eax\n\tret\n.Lif2_end:\n\tpushq %rbp\n"), string::npos);
+}
+
 // --inline-from gives another module's sa.json, opened only when a call reaches that module.
 TEST(codegen, inline_from) {
     cleanTestEnv();

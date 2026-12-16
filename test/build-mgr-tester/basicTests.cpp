@@ -608,6 +608,15 @@ TEST(build_mgr, fold_constants) {
 	ASSERT_EQ(execTestCommand("out/513_fold_constants"), expected);
 }
 
+// Release returns from a base case before building the frame.
+TEST(build_mgr, quick_exit) {
+	cleanTestEnv();
+	string expected = "6765 46 110\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/514_quick_exit.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/514_quick_exit ../test/testdata/build-mgr/514_quick_exit.pa"), "");
+	ASSERT_EQ(execTestCommand("out/514_quick_exit"), expected);
+}
+
 TEST(build_mgr, float_neg_on_stack) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/390_float_neg_on_stack.pa"),

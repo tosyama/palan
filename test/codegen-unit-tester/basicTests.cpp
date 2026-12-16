@@ -1741,3 +1741,35 @@ TEST(fold_constants, wraps_and_skips_variables) {
     EXPECT_EQ(wide->value, -44);
     EXPECT_TRUE(holds_alternative<Add>(c[8]));
 }
+
+// -------- The frame after a quick exit --------
+
+// if n < 2 { return n; } f(n - 1): the rest reads n from a copy made where it starts.
+TEST(defer_frame, entry_branches_to_return) {
+    for (bool exitCalls : {false, true}) {
+        VFunc func;
+        func.params = {{0, VRegType::Int64}};
+        func.emit(MovImm{1, VRegType::Int64, 2});
+        func.emit(CmpJmp{"rest", "<", 0, 1, VRegType::Int64, true});
+        if (exitCalls) func.emit(CallPln{"g", {}, {}, {}});
+        func.emit(RetPln{{0}, {VRegType::Int64}});
+        func.label("rest");
+        func.emit(CallPln{"f", {0}, {2}, {VRegType::Int64}});
+        func.emit(RetPln{{2}, {VRegType::Int64}});
+
+        deferFrame(func);
+
+        if (exitCalls) {
+            EXPECT_EQ(func.framedFrom, -1);
+            continue;
+        }
+        EXPECT_EQ(func.quickExit, 1);
+        ASSERT_EQ(func.framedFrom, 2);
+        auto& rest = func.blocks[2].instrs;
+        auto* c = get_if<Copy>(&rest[0]);
+        ASSERT_NE(c, nullptr);
+        EXPECT_EQ(c->src, 0);
+        EXPECT_EQ(get<CallPln>(rest[1]).args[0], c->dst);
+        EXPECT_EQ(get<RetPln>(func.blocks[1].instrs[0]).rets[0], 0);
+    }
+}

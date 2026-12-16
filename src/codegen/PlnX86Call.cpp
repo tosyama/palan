@@ -275,6 +275,10 @@ void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const Reg
                                 src.isStack() ? "" : x86RegName(src.reg), dst, sizedRegName(dst, r.types[j])});
     }
     emitSafeRegMoves(out, moves);
+    if (!frame.built) {
+        out << "\tret\n";
+        return;
+    }
     // Restore callee-saved registers in reverse order before returning
     for (int i = (int)ra.usedCalleeSaved.size() - 1; i >= 0; i--)
         out << "\tmovq " << frame.slot(-(i + 1) * 8) << ", " << x86RegName(ra.usedCalleeSaved[i]) << "\n";

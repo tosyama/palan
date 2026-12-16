@@ -153,7 +153,11 @@ Reads sa.json and emits x86-64 AT&T assembly for `as`. A module's top level is t
   as a pointer to a heap block.
 - A function calling nothing has no frame pointer: its slots are addressed from %rsp, in the red
   zone when they fit. An x87 conversion keeps the frame pointer, as it uses the red zone. Only the
-  callee-saved registers given to a value are saved.
+  callee-saved registers given to a value are saved. In a release build, a function whose entry
+  branches to a return that calls nothing builds its frame on the other path, which copies the
+  parameters it reads where it starts; the entry and the return run before the frame when they use
+  no callee-saved register and no slot (bench.pa's fib: 6.76 s to 5.30 s). Not in a debug build: gdb
+  walks the frame pointers, and a frame not built yet would hide the caller.
 - Only `_start`, module top levels and `export func` are `.globl`.
 
 **Stages.** sa.json → VProg (PlnVCodeGen) → transforms → register allocation (PlnRegAlloc) → the
@@ -219,6 +223,8 @@ a stage comes to ask it something.
   the variable's register when the variable is not read from the value's definition to the move
   (`i + 1 -> i` adds in place). A value loaded and read only by the next instruction is read in
   place; when its pointer goes to the stack anyway, the function is allocated again without that fold.
+  A return does not count as overwriting the registers it returns in for values whose range spans it:
+  it reads its own first, and nothing after it reads the others.
   A constant every reader takes in place (an immediate, a float label, a frame slot) takes no register.
 - palan-sa: a struct literal lent to a call, and a struct a multi-value store holds, are built in the
   frame, not on the heap.
