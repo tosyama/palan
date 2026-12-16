@@ -138,7 +138,7 @@ say(", ");                        //  (0)
   `for`, and `->` copying it to or from another array. Its elements may be written. The array
   itself belongs to the call, so it cannot be moved out (`->>`, `<<=`) or given away.
 - Struct elements are the function's: those still there when it returns are freed, and one can
-  be taken out with `xs[i] ->> v`, which leaves NULL in its place.
+  be taken out with `xs[i] ->> v`, which leaves null in its place.
 - A function cannot have both [default arguments](#default-arguments) and a variadic parameter.
   An operator function and a `syscall` cannot be variadic.
 - A function pointer type can end with `[...]T` (`@func(int32, [...]int64) -> int64`) and is
@@ -154,13 +154,13 @@ func avg([...]int64 xs) -> int64 { return sum(0, ...xs) / len(@xs); }
 [3]int64 a = [1, 2, 3];
 printf("%ld\n", sum(1, ...a));     // 7: the callee gets a copy
 printf("%ld\n", avg(...a));        // 2
-printf("%ld\n", sum(0, ...a>>));   // 6: a itself is passed, and a is now NULL
+printf("%ld\n", sum(0, ...a>>));   // 6: a itself is passed, and a is now null
 ```
 
 - It is the last argument and the only one for the variadic parameter: `sum(1, 2, ...a)` is an
   error. It is written only to a Palan variadic parameter, not to C's `...`.
 - `...a` passes a copy: what the function writes into its elements does not reach `a`.
-  `...a>>` passes `a` itself without a copy, and `a` becomes NULL (see
+  `...a>>` passes `a` itself without a copy, and `a` becomes null (see
   [Giving Values Away](11-ownership.md#giving-values-away--and-taking-them-over-)). A call returning an array is
   passed without a copy too (`...mk()`). Either way the struct elements are the function's.
 - `a` is any array with a length: a `[n]T` (also sized at run time), a `[+]T`, a row, a field,
@@ -301,9 +301,9 @@ printf("%d\n", o.op(4));           // 8
   function owning a parameter (`T`) does not fit a pointer that lends it (`@!T`), nor the
   reverse, and so must an array's shape: its size (`[3]T` does not fit `[4]T`) and whether it
   owns its elements (`[+]T` does not fit `[+]@T`). A `@void` parameter or return matches any pointer, as it does elsewhere.
-- A function pointer is a pointer otherwise: it can be `NULL` and compared with `==`/`!=`, a
+- A function pointer is a pointer otherwise: it can be `null` and compared with `==`/`!=`, a
   `@void` converts to it, and `as` converts it to `@void` or `int64`/`uint64` and back. Calling a
-  `NULL` function pointer is not checked.
+  `null` function pointer is not checked.
 - `f(x)` when both a function pointer `f` and a function `f` are visible is an error, and so is
   `s.f(x)` when `s` has a function pointer field `f` and a function `f` could take `s` as a method
   (its first parameter is `@!`).
@@ -435,7 +435,7 @@ printf("%d %d %d\n", a == b, a != b, a >= b);   // 0 1 0
 - A comparison with a struct operand — a struct variable, field, borrow or returned struct, of a
   Palan type or a C one — calls these functions; with no function for the operands' types it is
   a compile error. Two structs are never compared by address.
-- A comparison with `NULL` stays a pointer comparison: `p == NULL` for a borrow `@T p`. Whether
+- A comparison with `null` stays a pointer comparison: `p == null` for a borrow `@T p`. Whether
   two borrows point to the same value is written `int64(a) == int64(b)`.
 
 ### Append

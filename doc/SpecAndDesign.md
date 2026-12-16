@@ -71,6 +71,10 @@ Generates ast.json from Palan source with a Flex/Bison parser, running palan-c2a
   a value twice when its stack grows.
 - The grammar parses forms reserved for a planned feature, for palan-sa to reject as not
   implemented, but no form without a plan: a parsed form nothing uses has let code be ignored silently.
+- **`null`.** The empty value of a pointer, a borrow and an owned value is the keyword `null`, so a
+  file needs no `cinclude` for it. It is emitted as the node C's `NULL` folds to, a `void` pointer
+  `0`, so palan-sa sees one form of either and C's `NULL` still means the same. Before, Palan code
+  borrowed C's `NULL` from a header.
 - A `.pai` is read as an interface (3.7). `--interface` writes a module's own declarations in that
   form. `libpath` is recorded as an absolute path.
 - **`missing ';'`.** On a syntax error the file is parsed again with a `;` before the first token of
@@ -407,7 +411,7 @@ its elements not looked at. Not taken: ranking by the elements, or priorities on
 
 **Comparison functions.** Only `==` and `<` are defined, so the others agree by construction. Not
 taken: a three-way comparison, which cannot answer `==` from different lengths alone. Structs get no
-default `==`, as how deep it goes differs by type. A comparison with `NULL` stays a pointer one, as the
+default `==`, as how deep it goes differs by type. A comparison with `null` stays a pointer one, as the
 allocators test borrows so.
 
 **Append `<<`.** It returns `@!T` of its own `T`, so it always chains. `[+]T` gets none:
@@ -555,8 +559,8 @@ candidate of every borrowed argument. Not taken: inferring it from the body.
 names when exact, and makes what is below each candidate unknown when not. A call lent storage may read
 the borrows it holds.
 
-**Borrows never NULL (`@&T`).** Given where declared, since a borrow has no value to start from and
-checking a later fill would leave every declaration unchecked until seen. A `@T` global may be NULL in a
+**Borrows never null (`@&T`).** Given where declared, since a borrow has no value to start from and
+checking a later fill would leave every declaration unchecked until seen. A `@T` global may be null in a
 function, as code it does not see may change it.
 
 **Modes.** The default holds every check above: 3–9% of palan-sa, warning nowhere in std or the samples.
@@ -582,7 +586,7 @@ palan-sa marks an expression whose value has, or needs, an owner with a `categor
 
 - A returned struct is written into storage its receiver provides, so it is not copied; elsewhere it
   goes to a frame temp.
-- `v>>` sets `v` to NULL only after all the call's arguments are evaluated, so a later argument can
+- `v>>` sets `v` to null only after all the call's arguments are evaluated, so a later argument can
   borrow from it, as C passes a request and a part of it.
 - A use after a give is found in the one pass: a use is recorded for each loop it reaches from the
   head without a fill, and checked when the loop ends. A give takes effect when its statement ends.

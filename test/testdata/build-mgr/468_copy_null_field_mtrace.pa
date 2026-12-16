@@ -8,8 +8,8 @@ func -> (@K a, @!K b) { a.n + 100 -> b.n; }
 type W { K k; [+]K ks; };
 func fill(@!J j) { j.a.push(1); L q; 5 -> q.x; j.v.push(q); 2 -> j.d["x"]; 3 -> j.s.x; 4 -> j.m.l.x; 6 -> j.r[1]; 7 -> j.rl[1].x; }
 func show(@J j) {
-	printf("%d %d %d %d %d %d %d %d\n", j.a == NULL, j.v == NULL, j.d == NULL, j.s == NULL, j.m == NULL, j.r == NULL, j.rl == NULL, j.vl == NULL);
-	if j.a != NULL { printf("  %d %d %d %d %d %d %d\n", j.a[0], j.v[0].x, j.d["x"], j.s.x, j.m.l.x, j.r[1], j.rl[1].x); }
+	printf("%d %d %d %d %d %d %d %d\n", j.a == null, j.v == null, j.d == null, j.s == null, j.m == null, j.r == null, j.rl == null, j.vl == null);
+	if j.a != null { printf("  %d %d %d %d %d %d %d\n", j.a[0], j.v[0].x, j.d["x"], j.s.x, j.m.l.x, j.r[1], j.rl[1].x); }
 }
 #allow(left_empty)
 func empty(@!J j) {
@@ -18,13 +18,13 @@ func empty(@!J j) {
 }
 func run() {
 	J t; fill(@!t); J full = t; show(@full);
-	empty(@!t); J c = t; show(@c);        // NULL source, new value
-	J u; fill(@!u); c -> u; show(@u);     // NULL source into a held value
-	full -> c; show(@c);                  // into NULL fields
+	empty(@!t); J c = t; show(@c);        // null source, new value
+	J u; fill(@!u); c -> u; show(@u);     // null source into a held value
+	full -> c; show(@c);                  // into null fields
 	c -> c; show(@c);
 	[2]J arr; full -> arr[0]; c -> arr[1]; show(@arr[1]);
 	W w; W x; 1 -> x.k.n; K o; w.k ->> o; x -> w; printf("%d\n", w.k.n); x -> w; printf("%d\n", w.k.n);
-	K o2; x.k ->> o2; x -> w; printf("%d\n", w.k == NULL);
+	K o2; x.k ->> o2; x -> w; printf("%d\n", w.k == null);
 }
 mtrace();
 run();

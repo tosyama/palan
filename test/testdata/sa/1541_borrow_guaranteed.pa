@@ -3,11 +3,11 @@ type P { int64 x; };
 type N { @&P p; int32 v; };
 func f(@&P p) -> @&P { return p; }
 func w(@!&P p) -> @&P r = p { }
-// What a NULL comparison or a cast shows holds a value.
+// What a null comparison or a cast shows holds a value.
 func narrowed(@P q, @&P y) -> @&P {
-	if q != NULL { return q; }
+	if q != null { return q; }
 	@P r = y;
-	if r == NULL { return y; }
+	if r == null { return y; }
 	return r;
 }
 func cast(@P q) -> @&P { return q as @&P; }
@@ -32,4 +32,4 @@ v.push(@x);
 [+]N ns;
 ns.push(n);
 @P z = q;
-if z != NULL { @&P t = z; }
+if z != null { @&P t = z; }

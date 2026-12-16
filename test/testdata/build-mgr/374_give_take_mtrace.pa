@@ -13,7 +13,7 @@ func addY(@!Q acc, Q q) { acc.y + q.y -> acc.y; }
 mtrace();
 {
 	P p = {x: 3, v: [1, 2]};
-	printf("%d %d\n", sumP(p>>), p == NULL);
+	printf("%d %d\n", sumP(p>>), p == null);
 	[4]int32 a = [1, 2, 3, 4];
 	printf("%d\n", lastA(a>>));
 	[+]int32 v = [5, 6, 7];
@@ -29,11 +29,11 @@ mtrace();
 	[4]int32 b = [9, 8, 7, 6];
 	[4]int32 c <<= b, d <<= c;
 	[+]int32 w = [1, 2, 3, 4, 5];
-	@!void held = (memmove as @func([+]int32, @void, uint64) -> _)(w>>, NULL, 0);
+	@!void held = (memmove as @func([+]int32, @void, uint64) -> _)(w>>, null, 0);
 	[+]int32 w2 <<= held as [+]int32;
 	P m <<= mkP(4);
 	Q e <<= h.qs[0];
-	printf("%d %d %d %d %d %d\n", r.y, d[0], c == NULL, int32(len(@w2)), m.x, e.y);
+	printf("%d %d %d %d %d %d\n", r.y, d[0], c == null, int32(len(@w2)), m.x, e.y);
 	Q s;
 	(free as @func(Q))(s>>);
 }

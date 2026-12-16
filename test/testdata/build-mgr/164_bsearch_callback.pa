@@ -19,4 +19,4 @@ printf("%d\n", found[0]);
 
 int32 miss = 2;
 @!int32 none = bsearch(@miss, arr, uint64(4), uint64(4), cmp);
-printf("%d\n", none == NULL);
+printf("%d\n", none == null);

@@ -5,7 +5,7 @@ type Q { int32 x; };
 type Text { [+]uint8 bytes; int32 mode; };
 func ->(@Text src, @!Text dst) { src.bytes -> dst.bytes; }
 func mk(int32 x) -> P p { x -> p.x; p.tags.push(x); }
-func first([2]P ps) -> int32 { if ps[0] == NULL { return -1; } return ps[0].x; }
+func first([2]P ps) -> int32 { if ps[0] == null { return -1; } return ps[0].x; }
 mtrace();
 {
 	[2]P a;
@@ -15,7 +15,7 @@ mtrace();
 	a[0] ->> k;
 	[2]P b;
 	a -> b;
-	printf("%d %d %d\n", b[0] == NULL, b[1].x, first(a));
+	printf("%d %d %d\n", b[0] == null, b[1].x, first(a));
 	k ->> a[0];
 	a -> b;
 	printf("%d %d\n", b[0].x, b[0].tags[0]);
@@ -26,7 +26,7 @@ mtrace();
 	[2]Q qb;
 	qa -> qb;
 	qb -> qa;
-	printf("%d\n", qb[1] == NULL);
+	printf("%d\n", qb[1] == null);
 
 	[2][+]int32 va;
 	va[0].push(5);
@@ -45,7 +45,7 @@ mtrace();
 	ra[1] ->> rk;
 	[2][n]int32 rb;
 	ra -> rb;
-	printf("%d\n", rb[1] == NULL);
+	printf("%d\n", rb[1] == null);
 	rk as [n]int32 ->> ra[1];
 	ra -> rb;
 	printf("%d\n", rb[1][1]);
@@ -57,7 +57,7 @@ mtrace();
 	ta[1].bytes.push(65);
 	ta[0] ->> tk;
 	ta -> tb;
-	printf("%d %d %ld\n", tb[0] == NULL, tb[1].mode, len(@tb[1].bytes));
+	printf("%d %d %ld\n", tb[0] == null, tb[1].mode, len(@tb[1].bytes));
 	tk ->> ta[0];
 	3 -> ta[0].mode;
 	ta -> tb;

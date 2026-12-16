@@ -17,7 +17,7 @@ global flo80 G = 2.25 for useG;
 func useG() -> flo80 { return G * 2; }
 
 // Precision beyond flo64, from C, a literal, a folded constant and run-time arithmetic.
-flo80 x = strtold("1", NULL) / 3;
+flo80 x = strtold("1", null) / 3;
 const THIRD = 1.0 / 3;
 flo80 t = 0.1;
 flo80 c = THIRD;
@@ -53,7 +53,7 @@ printf("%.1Lf %d %.1Lf\n", p, n, q);
 printf("%.3Lf\n", many(1, 2, 3, 4, 5, 6, 7, 0.5, 9, 0.25, 0.125));
 @func(flo80) -> flo80 fp = neg;
 printf("%.2Lf\n", fp(4.5));
-strtold("3", NULL);
+strtold("3", null);
 two(1);
 printf("%.2Lf\n", useG());
 printf("%d %d %d %d %d %d %.2Lf %d %.2Lf %d\n", 1, 2, 3, 4, 5, 6, x * 3, 8, y, 10);

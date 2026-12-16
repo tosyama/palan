@@ -24,13 +24,13 @@ mtrace();
     [+6]int32 v = 9;
     int32 x = 42;
     [3]@int32 p = @x;
-    [3]@int32 q = NULL;
+    [3]@int32 q = null;
     int32 calls = 0;
     [4]int32 w = one(@!calls);
     printf("%d %d %d %d %d\n", a[0], a[4], b[0], b[4], s[3]);
     printf("%.1f %.1f %d %d\n", f[2], h[1], t[0], t[1]);
     printf("%d %d %d %d\n", m[1][2], c[1][2], c2[0][1], c2[1][2]);
-    printf("%ld %d %d %d %d\n", len(@v), v[0], v[5], p[2][0], q[1] == NULL);
+    printf("%ld %d %d %d %d\n", len(@v), v[0], v[5], p[2][0], q[1] == null);
     printf("%d %d %d %ld\n", w[0], w[3], calls, sum(4));
 }
 muntrace();

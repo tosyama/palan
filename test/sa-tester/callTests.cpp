@@ -503,7 +503,7 @@ TEST(sa, spread_arg)
 }
 
 // '==' and '<' are called for struct operands; the other comparisons are
-// derived from them, and a comparison with NULL stays a pointer comparison.
+// derived from them, and a comparison with null stays a pointer comparison.
 TEST(sa, compare_func)
 {
 	cleanTestEnv();

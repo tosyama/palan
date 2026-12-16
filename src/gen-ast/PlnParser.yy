@@ -580,6 +580,7 @@ struct BodyList {
 %token KW_SIZEOF	"sizeof"
 %token KW_TRUE	"true"
 %token KW_FALSE	"false"
+%token KW_NULL	"null"
 %token OPE_LE	"<="
 %token OPE_GE	">="
 %token DBL_GRTR	">>"
@@ -1437,6 +1438,8 @@ term: INT
 	{ $$ = boolLiteral("1"); LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| KW_FALSE
 	{ $$ = boolLiteral("0"); LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	| KW_NULL
+	{ $$ = nullLiteral(); LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| KW_SIZEOF '(' type_expr ')'
 	{
 		if (isImplementedTypeExpr($3)) {

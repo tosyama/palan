@@ -30,7 +30,7 @@ i = 1, int32 j = 2, k = 3;   // i is int64; k inherits int32
   for `[[1, 2], [3, 4]]`); a dictionary literal of numbers is a `[""]T`.
 - A name after a typed one inherits that type, as in any comma-separated declaration; only names
   before the first typed one are inferred.
-- Without a type to take — `NULL`, a struct literal `{x: 1}`, an array literal of anything but
+- Without a type to take — `null`, a struct literal `{x: 1}`, an array literal of anything but
   numbers, a call returning nothing — the type must be written.
 - `x <<= y`, `global x = expr` and a tapple declaration `(a, b) = f()` infer too. A parameter, and
   an `export global`, must have its type written.

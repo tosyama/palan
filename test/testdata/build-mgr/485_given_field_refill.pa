@@ -5,14 +5,14 @@ type S { P p; [2]P ps; };
 func take(@!S s) -> int64 {
 	P q;
 	s.p ->> q;
-	if s.p == NULL { return q.x; }
+	if s.p == null { return q.x; }
 	return 0;
 }
 S s;
 3 -> s.p.x;
 P t;
 s.p ->> t;
-if s.p == NULL { printf("empty "); }
+if s.p == null { printf("empty "); }
 P u;
 7 -> u.x;
 u ->> s.p;

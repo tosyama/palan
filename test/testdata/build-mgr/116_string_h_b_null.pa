@@ -25,11 +25,11 @@ strcpy(ezbuf, "hello");
 explicit_bzero(ezbuf, 8);
 printf("%d\n", ezbuf[0]);
 
-if (memchr(a, 90, 8) == NULL) {
+if (memchr(a, 90, 8) == null) {
     printf("memchr not found\n");
 }
 [16]uint8 hay;
 strcpy(hay, "foobar");
-if (memmem(hay, 6, "xyz", 3) == NULL) {
+if (memmem(hay, 6, "xyz", 3) == null) {
     printf("memmem not found\n");
 }

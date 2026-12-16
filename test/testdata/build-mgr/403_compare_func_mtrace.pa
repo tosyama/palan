@@ -22,7 +22,7 @@ mtrace();
 	printf("%d %d\n", a < 2, 0 > a);
 	printf("%d %d\n", mk(1, 2) == a, mk(2, 0) == 2);
 	@ver p = @a;
-	printf("%d %d\n", p == NULL, int64(p) == int64(@a));
+	printf("%d %d\n", p == null, int64(p) == int64(@a));
 	// The left operand is evaluated first, even passed second.
 	printf("%d\n", say(@a, 1) > say(@c, 2));
 	printf("%d\n", say(@a, 3) <= say(@c, 4));

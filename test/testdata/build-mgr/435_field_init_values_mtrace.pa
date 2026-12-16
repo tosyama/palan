@@ -10,14 +10,14 @@ type R {
 	[2][3]int32 m = [[1, 2, 3], [4, 5, 6]];
 	$[2][2]int8 e = [[1, 2], [3, 4]];
 	[+][2]int16 rows = [[1, 2], [3, 4], [5, 6]];
-	@V p = NULL;
-	@!int32 q = NULL;
+	@V p = null;
+	@!int32 q = null;
 };
 
 func show(@R r) {
 	printf("%d %d %d %d %d %ld %d\n", r.w.a.x, r.w.a.y, r.w.o.x, r.w.o.y, r.w.vs[0].x, len(@r.w.vs), r.w.vs[0].y);
 	printf("%d %d %d %d %d %d\n", r.vs[0].x, r.vs[0].y, r.vs[1].y, r.es[0].x, r.es[1].x, r.es[1].y);
-	printf("%d %d %d %d %ld %d %d\n", r.m[0][2], r.m[1][0], r.e[0][1], r.e[1][0], len(@r.rows), r.rows[2][1], r.p == NULL && r.q == NULL);
+	printf("%d %d %d %d %ld %d %d\n", r.m[0][2], r.m[1][0], r.e[0][1], r.e[1][0], len(@r.rows), r.rows[2][1], r.p == null && r.q == null);
 }
 
 func run() {

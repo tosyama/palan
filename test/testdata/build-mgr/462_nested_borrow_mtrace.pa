@@ -4,7 +4,7 @@ type P { int32 x; };
 type S { [2]@[+]int32 a; [+]@[""]int32 d; @@[+]int32 pp; };
 func sum([2]@[+]int32 a) -> int32 {
     int32 s = 0;
-    for copy v in a { if v != NULL { for copy x in v { s + x -> s; } } }
+    for copy v in a { if v != null { for copy x in v { s + x -> s; } } }
     return s;
 }
 func lsum(@[2]@[+]int32 a) -> int32 { return a[0][0] + a[1][1]; }
@@ -21,8 +21,8 @@ func f() {
     printf("%d %ld %d %d\n", a[0][2], len(a[1]), sum(a), lsum(@a));
     [2]@[+]int32 b = a;
     @w -> b[0];
-    NULL -> b[1];
-    printf("%d %d %d\n", b[0][1], b[1] == NULL, a[0][0]);
+    null -> b[1];
+    printf("%d %d %d\n", b[0][1], b[1] == null, a[0][0]);
     [+]@![+]int32 q;
     q.push(@!v);
     q.push(@!w);
@@ -43,8 +43,8 @@ func f() {
     [+]@[""]P ve;
     ve.push(@e);
     printf("%d %ld %d\n", ve[0]["k"].x, len(ve[0]), has(ve[0], "z"));
-    q.push(NULL);
-    for copy x in q { if x != NULL { x.push(1); printf("%ld ", len(x)); } }
+    q.push(null);
+    for copy x in q { if x != null { x.push(1); printf("%ld ", len(x)); } }
     for copy x, k in d { printf("%s %ld\n", k, len(x)); }
     S s;
     @v -> s.a[0];

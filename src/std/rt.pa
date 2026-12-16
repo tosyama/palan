@@ -15,23 +15,23 @@ func fail(@[]uint8 msg, uint64 n)
 	abort();
 }
 
-// A size of 0 may give NULL.
+// A size of 0 may give null.
 cexport func __pln_malloc(uint64 n) -> @!void p
 {
 	malloc(n) -> p;
-	if p == NULL && n > 0 { fail("runtime error: out of memory\n", 29); }
+	if p == null && n > 0 { fail("runtime error: out of memory\n", 29); }
 }
 
 cexport func __pln_calloc(uint64 n, uint64 size) -> @!void p
 {
 	calloc(n, size) -> p;
-	if p == NULL && n * size > 0 { fail("runtime error: out of memory\n", 29); }
+	if p == null && n * size > 0 { fail("runtime error: out of memory\n", 29); }
 }
 
 cexport func __pln_realloc(@!void old, uint64 n) -> @!void p
 {
 	realloc(old, n) -> p;
-	if p == NULL && n > 0 { fail("runtime error: out of memory\n", 29); }
+	if p == null && n > 0 { fail("runtime error: out of memory\n", 29); }
 }
 
 cexport func __pln_pop_empty()
@@ -52,7 +52,7 @@ cexport func __pln_variant(@!void p, uint32 k) -> @!void q
 }
 
 // A dictionary's header, in 8-byte words. Its keys are entries {hash, key} in
-// the order they were added; a removed one keeps its place with a NULL key, and
+// the order they were added; a removed one keeps its place with a null key, and
 // so does its position in the table, which lookups probe past. The table holds
 // a position plus one (0 for an empty slot). Its values are a [+]T header
 // {len, cap, data} that the generated functions keep at VLEN, one value at each
@@ -234,10 +234,10 @@ cexport func __pln_dict_settle(@!void h, int64 elemSize)
 	rebuild(h, word(h, TSIZE));
 }
 
-// The key at position i, or NULL for a removed one or one past those used.
+// The key at position i, or null for a removed one or one past those used.
 cexport func __pln_dict_key(@void h, int64 i) -> @uint8
 {
-	if i >= word(h, USED) { return NULL; }
+	if i >= word(h, USED) { return null; }
 	return entKey(word(h, ENTS), i) as @uint8;
 }
 
@@ -300,7 +300,7 @@ cexport func __pln_dict_copy(@!void dst, @void src)
 // The caller releases the values first.
 cexport func __pln_dict_free(@!void h)
 {
-	if h == NULL { return; }
+	if h == null { return; }
 	freeKeys(h);
 	free(word(h, ENTS) as @!void);
 	free(word(h, TABLE) as @!void);
@@ -374,7 +374,7 @@ func testDict()
 	expect(__pln_dict_remove(h, "k5") == -1, "remove a removed key");
 	// Settled at the 51st removal: k51 to k99 moved to the front.
 	expect(word(h, USED) == 49 && word(h, LIVE) == 40 && word(h, VLEN) == 49, "settled counts");
-	expect(__pln_dict_key(h, 0) == NULL, "removed after settling");
+	expect(__pln_dict_key(h, 0) == null, "removed after settling");
 	int64 last = -1;
 	60 -> i;
 	while i < 100 {
@@ -385,13 +385,13 @@ func testDict()
 	}
 	expect(__pln_dict_next(h, 0) == 9 && __pln_dict_next(h, 9) == 9, "next skips the removed");
 	expect(__pln_dict_add(h, "k5") == 49, "add a removed key again");
-	expect(__pln_dict_next(h, 50) == 50 && __pln_dict_key(h, 50) == NULL, "past those used");
+	expect(__pln_dict_next(h, 50) == 50 && __pln_dict_key(h, 50) == null, "past those used");
 
 	@!void d = __pln_dict_new();
 	__pln_dict_add(d, "old");
 	__pln_dict_copy(d, h);
 	expect(word(d, LIVE) == 41 && word(d, USED) == 50, "copy counts");
-	expect(__pln_dict_key(d, 0) == NULL && __pln_dict_next(d, 0) == 9, "copy keeps the removed");
+	expect(__pln_dict_key(d, 0) == null && __pln_dict_next(d, 0) == 9, "copy keeps the removed");
 	expect(strcmp(__pln_dict_key(d, 9) as @int8, "k60" as @int8) == 0, "copy order");
 	expect(__pln_dict_find(d, "k5") == 49 && __pln_dict_find(d, "old") == -1, "copy keys");
 	expect(__pln_dict_add(d, "new") == 50, "add after a copy");

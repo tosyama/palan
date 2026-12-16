@@ -1,2 +1,2 @@
 cinclude <stdio.h>;
-n = NULL;
+n = null;

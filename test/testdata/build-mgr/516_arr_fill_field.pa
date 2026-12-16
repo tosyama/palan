@@ -1,11 +1,11 @@
 cinclude <stdio.h>;
 type Inner { $[3]int16 h = 5; };
-type T { $[4]int32 f = 0; [3]uint8 o = 2; $[2]$[2]flo64 d = 1.5; $[2]@int32 p = NULL; Inner in; int32 n; };
+type T { $[4]int32 f = 0; [3]uint8 o = 2; $[2]$[2]flo64 d = 1.5; $[2]@int32 p = null; Inner in; int32 n; };
 T t;
-printf("%d %d %d %d %.1f %d %d\n", t.f[0], t.f[3], t.o[0], t.o[2], t.d[1][1], t.p[1] == NULL, t.in.h[2]);
+printf("%d %d %d %d %.1f %d %d\n", t.f[0], t.f[3], t.o[0], t.o[2], t.d[1][1], t.p[1] == null, t.in.h[2]);
 T u = {n: 3, in: {}};
 printf("%d %d %d\n", u.f[2], u.o[1], u.n);
-T w = {f: 7, o: [1, 2, 3], d: 0, p: NULL, in: {h: 9}, n: 1};
+T w = {f: 7, o: [1, 2, 3], d: 0, p: null, in: {h: 9}, n: 1};
 printf("%d %d %.1f %d\n", w.f[1], w.o[2], w.d[0][1], w.in.h[0]);
 [2]T arr;
 printf("%d %d\n", arr[1].f[3], arr[1].in.h[1]);

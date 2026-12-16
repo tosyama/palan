@@ -2,12 +2,12 @@ cinclude <stdio.h>;
 type P { int64 x; };
 type N { @&P p; int32 v; };
 func pick(@P q, @&P y) -> @&P {
-	if q != NULL { return q; }
+	if q != null { return q; }
 	return y;
 }
 P x = {x: 3};
 P y = {x: 7};
-@&P p = pick(NULL, @y);
+@&P p = pick(null, @y);
 N n = {p: @x, v: 1};
 [2]@&P a = [@y, pick(@x, @y)];
 [+]@&P v;

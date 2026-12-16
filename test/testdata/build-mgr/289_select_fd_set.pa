@@ -16,7 +16,7 @@ while i < fds[0] {
 
 fd_set rfds;
 bit -> rfds.__fds_bits[0];
-printf("%d\n", select(fds[0] + 1, @!rfds, NULL, NULL, NULL));
+printf("%d\n", select(fds[0] + 1, @!rfds, null, null, null));
 printf("%d\n", rfds.__fds_bits[0] == bit);
 close(fds[0]);
 close(fds[1]);

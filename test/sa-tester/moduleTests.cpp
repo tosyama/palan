@@ -859,13 +859,13 @@ TEST(sa, import_global) {
 	}
 }
 
-// What the owner's code did to an imported '@P' global is not seen, so it may be NULL
+// What the owner's code did to an imported '@P' global is not seen, so it may be null
 // wherever the importer uses it, its interface giving the type its source does.
 TEST(sa, import_global_borrow_maybe_empty) {
 	const string lib = "../test/testdata/sa/lib_sa_global_borrow.pa";
 	const string entry = "../test/testdata/sa/1593_warn_imported_global_borrow.pa";
-	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; compare it "
-		"with NULL or fill it first. [maybe_empty]";
+	const string required = ": warning: a value that may be null is given where '@&P' requires one; compare it "
+		"with null or fill it first. [maybe_empty]";
 	for (bool fromInterface : {false, true}) {
 		cleanTestEnv();
 		string libAst = moduleAstPath(lib);

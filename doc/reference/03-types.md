@@ -29,6 +29,20 @@
 - A `bool` can be an `if`/`while` condition. Comparisons and logical operators yield `bool`.
 - A C `_Bool` parameter or field (e.g. ncurses' `keypad`) is a `bool`.
 
+## null
+
+`null` (a reserved word) is the empty value. A pointer or borrow can be given `null`, to point to
+nothing, and any of them can be compared with it (`==`/`!=`), C function results and struct
+pointer fields included. An owned array or struct given away holds `null`, which a comparison
+tells (see [Using a Variable After It Is Given Away](11-ownership.md#using-a-variable-after-it-is-given-away)).
+It needs no `cinclude`; C's `NULL` is the same value.
+
+```palan
+type P { int32 x; };
+@P p = null;
+if p == null { }
+```
+
 ## enum
 
 ```palan
@@ -115,7 +129,7 @@ cinclude <stdlib.h>;
 A value is never cast into an owned type — a cast never creates ownership — and a struct value
 can't be cast into a pointer: take its address first (`@!s as @!uint8`).
 
-`as` binds tighter than every binary operator and looser than a unary one: `p as @!int32 == NULL`
+`as` binds tighter than every binary operator and looser than a unary one: `p as @!int32 == null`
 compares the cast pointer, `a + b as int64` casts only `b`, and `-x as uint32` casts `-x`.
 Indexing binds tighter than `as`, so index a cast pointer as `(p as @!int32)[0]`. A cast result
 can be indexed, have its fields accessed, and be written through like a variable of that type:
@@ -157,7 +171,7 @@ adopts the destination's type instead of being checked for narrowing (this is wh
 
 A pointer or struct operand has no common type with anything under this rule: using one with
 `+ - * / % & | ^` is a compile error (Palan has no pointer arithmetic). A comparison of pointers
-is valid and leaves both operands unconverted (`p == NULL`); a comparison with a struct operand is
+is valid and leaves both operands unconverted (`p == null`); a comparison with a struct operand is
 a call of the type's comparison function (see [Operator Functions](07-functions.md#operator-functions)). A
 comparison's result is always `bool` regardless of operand type.
 

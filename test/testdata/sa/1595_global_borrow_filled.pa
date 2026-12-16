@@ -10,7 +10,7 @@ global gq for use;
 func need(@&P p) { }
 func use(@P x) {
 	need(gq);
-	if x != NULL {
+	if x != null {
 		x -> g.p;
 		need(g.p);
 	}

@@ -7,7 +7,7 @@ type Buf { @!int8 base; uint64 len; };
 func work(Q q) -> @!void
 {
 	printf("work %d %d\n", q.y, int32(len(@q.v)));
-	return NULL;
+	return null;
 }
 func firstOf(@Buf b) -> int32
 {
@@ -18,13 +18,13 @@ mtrace();
 {
 	Q q = {y: 3, v: [1, 2]};
 	pthread_t t;
-	(pthread_create as @func(_, _, @func(Q) -> @!void, Q) -> _)(@!t, NULL, work, q>>);
-	pthread_join(t, NULL);
-	printf("%d\n", q == NULL);
+	(pthread_create as @func(_, _, @func(Q) -> @!void, Q) -> _)(@!t, null, work, q>>);
+	pthread_join(t, null);
+	printf("%d\n", q == null);
 
 	Buf b;
 	[4]int8 d = [1, 2, 3, 4];
-	(memmove as @func([4]int8, @void, uint64) -> _)(d>>, NULL, 0) -> b.base;
-	printf("%d %d\n", firstOf(@b), d == NULL);
+	(memmove as @func([4]int8, @void, uint64) -> _)(d>>, null, 0) -> b.base;
+	printf("%d %d\n", firstOf(@b), d == null);
 }
 muntrace();

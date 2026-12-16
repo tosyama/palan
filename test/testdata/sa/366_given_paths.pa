@@ -5,10 +5,10 @@ func fill(@!S s) { }
 func f(int64 n) -> int64 {
 	S s; P q; P t; int64 y;
 	s.p ->> q;
-	if s.p == NULL { return 0; }
+	if s.p == null { return 0; }
 	s.p.x -> y;
 	s.p ->> q;
-	if s.p != NULL { s.p.x -> y; }
+	if s.p != null { s.p.x -> y; }
 	t ->> s.p;
 	s.p.x -> y;
 	[3]P a;

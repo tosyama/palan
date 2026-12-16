@@ -55,7 +55,7 @@ func check(@[]uint8 line, @![+]bool listed, bool part1) -> bool
 func checkFile(@[]uint8 path)
 {
 	@!FILE f = fopen(path, "r");
-	if f == NULL {
+	if f == null {
 		printf("cannot open %s\n", path);
 		exit(1);
 	}
@@ -66,7 +66,7 @@ func checkFile(@[]uint8 path)
 	$[4096]uint8 line;
 	int64 no = 0, cases = 0, failed = 0;
 	bool part1 = false;
-	while fgets(@!line, 4096, f) != NULL {
+	while fgets(@!line, 4096, f) != null {
 		no + 1 -> no;
 		if line[0] == '#' { continue; }
 		if line[0] == '@' {

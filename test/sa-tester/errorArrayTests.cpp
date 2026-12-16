@@ -588,7 +588,7 @@ TEST(sa_error, run_size_move)
 
 TEST(sa_error, use_after_given)
 {
-	const string given = " error: 'a' was given away and is NULL here; fill it with '->>' before using it.";
+	const string given = " error: 'a' was given away and is null here; fill it with '->>' before using it.";
 	const pair<string, string> cases[] = {
 		{"error_1106_given_len.pa", ":4:16:" + given},
 		{"error_1107_given_read.pa", ":4:11:" + given},
@@ -621,7 +621,7 @@ TEST(sa_error, use_after_given)
 TEST(sa_error, use_after_given_path)
 {
 	auto given = [](const string& path) {
-		return " error: '" + path + "' was given away and is NULL here; fill it with '->>' before using it.";
+		return " error: '" + path + "' was given away and is null here; fill it with '->>' before using it.";
 	};
 	const pair<string, string> cases[] = {
 		{"error_1456_given_field.pa", ":5:1:" + given("s.p")},
@@ -665,7 +665,7 @@ TEST(sa_error, use_after_given_path)
 TEST(sa_error, guaranteed_left_empty)
 {
 	auto left = [](const string& path) {
-		return " error: '" + path + "' is marked '&' but was given away and is NULL here; "
+		return " error: '" + path + "' is marked '&' but was given away and is null here; "
 		       "fill it with '->>' before what holds it can be seen from outside.";
 	};
 	auto maybe = [](const string& path) {
@@ -690,7 +690,7 @@ TEST(sa_error, guaranteed_left_empty)
 		{"error_1512_guaranteed_elem_next_iteration.pa", ":10:8:" + maybe("a[i]")},
 		// Giving '&' an empty value is a use of it.
 		{"error_1479_guaranteed_param_given.pa",
-		 ":5:3: error: 'q' was given away and is NULL here; fill it with '->>' before using it."},
+		 ":5:3: error: 'q' was given away and is null here; fill it with '->>' before using it."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -709,10 +709,10 @@ TEST(sa, maybe_empty_warning)
 		return at + ": warning: " + message + " [maybe_empty]";
 	};
 	auto elem = [](const string& path) {
-		return "this may be '" + path + "', which was given away and is NULL until filled with '->>'.";
+		return "this may be '" + path + "', which was given away and is null until filled with '->>'.";
 	};
-	const string required = "a value that may be NULL is given where '&P' requires one; compare it with NULL or fill it first.";
-	const string lent = "'x.slots' was lent as '@!' without its elements' '&', so they may be NULL here.";
+	const string required = "a value that may be null is given where '&P' requires one; compare it with null or fill it first.";
+	const string lent = "'x.slots' was lent as '@!' without its elements' '&', so they may be null here.";
 	const pair<string, string> cases[] = {
 		{"368_warn_elem.pa", warning(":6:6", elem("a[i]"))},
 		// The loop's index is written by its body, so it may come back to an element.
@@ -729,7 +729,7 @@ TEST(sa, maybe_empty_warning)
 		{"1648_warn_lent_in_else.pa", warning(":8:4", lent)},
 		// Filling a[i].p may leave a[1].p empty; a[0].p and a[i].r are other places.
 		{"1649_warn_elem_field_fill.pa", warning(":10:6", elem("a[1].p"))},
-		{"1650_warn_lent_elem_field.pa", warning(":7:4", "'x[1].slots' was lent as '@!' without its elements' '&', so they may be NULL here.")},
+		{"1650_warn_lent_elem_field.pa", warning(":7:4", "'x[1].slots' was lent as '@!' without its elements' '&', so they may be null here.")},
 		// '<<=' from an element whose index calls a function: the element is pinned first.
 		{"1608_pinned_take_over_given.pa", warning(":6:11", elem("hh.a[...]"))},
 	};
@@ -748,8 +748,8 @@ TEST(sa, maybe_empty_warning)
 // A value below a part of a part, in each place one is given where '&' is required.
 TEST(sa, maybe_empty_nested_part)
 {
-	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; "
-	                        "compare it with NULL or fill it first. [maybe_empty]";
+	const string required = ": warning: a value that may be null is given where '@&P' requires one; "
+	                        "compare it with null or fill it first. [maybe_empty]";
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1603_nested_part_maybe_empty.pa -o out/test.ast.json"), "");
 	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
@@ -853,7 +853,7 @@ TEST(sa, given_unreachable)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
-// A '@T' is NULL unless the flow shows what it was given.
+// A '@T' is null unless the flow shows what it was given.
 TEST(sa, borrow_guaranteed)
 {
 	cleanTestEnv();
@@ -863,8 +863,8 @@ TEST(sa, borrow_guaranteed)
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1556_warn_borrow_guaranteed.pa -o out/test.ast.json"), "");
 	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
-	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; compare it "
-		"with NULL or fill it first. [maybe_empty]";
+	const string required = ": warning: a value that may be null is given where '@&P' requires one; compare it "
+		"with null or fill it first. [maybe_empty]";
 	for (auto at : {":5:25", ":6:28", ":7:26", ":11:7"})
 		EXPECT_NE(sa.find(at + required), string::npos) << at << ": " << sa;
 	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 4) << sa;
@@ -880,8 +880,8 @@ TEST(sa, borrow_guaranteed)
 TEST(sa, borrow_guaranteed_global_c_field)
 {
 	auto required = [](const string& type) {
-		return ": warning: a value that may be NULL is given where '" + type + "' requires one; compare it "
-		       "with NULL or fill it first. [maybe_empty]";
+		return ": warning: a value that may be null is given where '" + type + "' requires one; compare it "
+		       "with null or fill it first. [maybe_empty]";
 	};
 	const tuple<string, string, string> cases[] = {
 		{"1590_warn_global_field_in_func.pa", ":5:19", "@&P"},
@@ -924,12 +924,12 @@ TEST(sa, unsafe_silenced)
 TEST(sa_error, unsafe_outside)
 {
 	const pair<string, string> cases[] = {
-		{"error_1610_unsafe_given_used_outside.pa", ":5:11: error: 'a' was given away and is NULL here; fill it with '->>' before using it."},
+		{"error_1610_unsafe_given_used_outside.pa", ":5:11: error: 'a' was given away and is null here; fill it with '->>' before using it."},
 		{"error_1611_unsafe_stored_used_outside.pa", ":5:11: error: 'p' points into 's', freed at the end of its scope."},
-		{"error_1612_unsafe_null_guaranteed.pa", ":3:17: error: NULL is given where '@&P' requires a value."},
+		{"error_1612_unsafe_null_guaranteed.pa", ":3:17: error: null is given where '@&P' requires a value."},
 		// The loop's first use is in '#unsafe'; the one after it is checked again.
-		{"error_1613_unsafe_loop_use_outside.pa", ":7:12: error: 'a' was given away and is NULL here; fill it with '->>' before using it."},
-		{"error_1614_unsafe_guaranteed_outside.pa", ":3:1: error: 'b.p' is marked '&' but was given away and is NULL here; "
+		{"error_1613_unsafe_loop_use_outside.pa", ":7:12: error: 'a' was given away and is null here; fill it with '->>' before using it."},
+		{"error_1614_unsafe_guaranteed_outside.pa", ":3:1: error: 'b.p' is marked '&' but was given away and is null here; "
 		                                            "fill it with '->>' before what holds it can be seen from outside."},
 	};
 	for (auto& [file, expected] : cases) {

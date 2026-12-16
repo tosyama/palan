@@ -18,6 +18,6 @@ bool r5 = a <= b;
 bool r6 = a >= b;
 bool r7 = 2 > a;
 @ver p = @a;
-bool r8 = p == NULL;
+bool r8 = p == null;
 bool r9 = int64(p) == int64(@a);
 bool r10 = next(@!a) > b;

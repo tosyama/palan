@@ -49,8 +49,8 @@ mtrace();
 	"y" -> ws[1];
 	say(", ", ...ws);
 	printf("%ld\n", sum(0, ...a>>));
-	printf("%d\n", a == NULL);
+	printf("%d\n", a == null);
 	printf("%ld\n", sum(0, ...v>>));
 	printf("%ld\n", sum(0, ...r>>));
-	printf("%d %d\n", v == NULL, r == NULL);
+	printf("%d %d\n", v == null, r == null);
 }

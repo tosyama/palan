@@ -780,12 +780,12 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_GivenChangedByLaterArg:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' is given away with '>>' and set to NULL just before the call, "
+			return "'" + arg1 + "' is given away with '>>' and set to null just before the call, "
 			       "but this later argument of the same call may change it.";
 
 		case E_UseAfterGiven:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' was given away and is NULL here; fill it with '->>' before using it.";
+			return "'" + arg1 + "' was given away and is null here; fill it with '->>' before using it.";
 
 		case E_CExportFunc:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1007,7 +1007,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_FieldInitPtrNotNull:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "the initializer of pointer field '" + arg1 + "' must be NULL.";
+			return "the initializer of pointer field '" + arg1 + "' must be null.";
 
 		case E_ParamDefaultNotConst:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1243,7 +1243,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_GuaranteedLeftEmpty:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' is marked '&' but was given away and is NULL here; "
+			return "'" + arg1 + "' is marked '&' but was given away and is null here; "
 			       "fill it with '->>' before what holds it can be seen from outside.";
 
 		case E_UnknownWarningKind:
@@ -1303,16 +1303,16 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case W_MaybeGivenElem:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "this may be '" + arg1 + "', which was given away and is NULL until filled with '->>'.";
+			return "this may be '" + arg1 + "', which was given away and is null until filled with '->>'.";
 
 		case W_MaybeEmptyGuarantee:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "a value that may be NULL is given where '" + arg1 + "' requires one; compare it with NULL "
+			return "a value that may be null is given where '" + arg1 + "' requires one; compare it with null "
 			       "or fill it first.";
 
 		case W_MaybeEmptyLent:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' was lent as '@!' without its elements' '&', so they may be NULL here.";
+			return "'" + arg1 + "' was lent as '@!' without its elements' '&', so they may be null here.";
 
 		case W_LeftEmpty:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1330,7 +1330,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_NullToGuaranteedBorrow:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "NULL is given where '" + arg1 + "' requires a value.";
+			return "null is given where '" + arg1 + "' requires a value.";
 
 		case E_GuaranteedBorrowNoInit:
 			BOOST_ASSERT(arg2 != "\x01");

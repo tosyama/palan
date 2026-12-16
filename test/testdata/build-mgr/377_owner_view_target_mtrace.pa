@@ -21,7 +21,7 @@ mtrace();
 	@!int8 p;
 	[4]int8 q = [1, 2, 3, 4];
 	q ->> p as [4]int8;
-	printf("%d %d\n", p[2], q == NULL);
+	printf("%d %d\n", p[2], q == null);
 	[4]int8 back <<= p as [4]int8;
 }
 muntrace();

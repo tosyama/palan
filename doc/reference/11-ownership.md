@@ -26,8 +26,8 @@ minos[0][3] -> mino[0];      // copy one struct element
   [up to the shorter one](08-arrays.md#sizes-known-only-at-run-time).
 - What the destination owns is copied too: owned struct fields and arrays, and the structs of a
   `[n]T` array, get copies of the source's. A `@T`/`@!T` pointer is copied as a pointer.
-- An element or a field taken out with `->>` is NULL, and stays NULL in the copy of what holds it. One
-  copied into a slot that is NULL with what holds it is made there first, as a new value.
+- An element or a field taken out with `->>` is null, and stays null in the copy of what holds it. One
+  copied into a slot that is null with what holds it is made there first, as a new value.
 - A struct returned by a function is copied the same way, and then freed. A `[]T` return has
   no size known at compile time, so it cannot be copied into an array.
 
@@ -67,15 +67,15 @@ Text c = a;        // a new value: copied whole, c.mode is 1
 
 `val ->> arr[i]` transfers ownership of `val` into an owned element or row: a struct of a
 `[n]T` array, or a row of an `[m][n]T` array. What the element or row held is freed first. `val`
-is then set to NULL, so that the automatic `free(val)` at scope exit becomes `free(NULL)` — a
+is then set to null, so that the automatic `free(val)` at scope exit becomes `free(null)` — a
 no-op by C standard.
 
 ```palan
 [3]int32 inner;
 [2][3]int32 outer;
 
-inner ->> outer[0];      // outer's original row 0 is freed; inner is set to NULL
-// free(inner) at scope exit → free(NULL) = no-op
+inner ->> outer[0];      // outer's original row 0 is freed; inner is set to null
+// free(inner) at scope exit → free(null) = no-op
 ```
 
 A row must have the same element type as `val`, and the same size where both are known at
@@ -84,17 +84,17 @@ A `@T`/`@!T` pointer slot (including `[n]@![]T`) cannot take ownership; `->>` in
 compile error.
 
 `val ->> obj.field` transfers `val` into an owned struct field (`T` or `[n]T`). What the field
-held is freed first, and `val` is set to NULL as above. Other fields are a compile error.
+held is freed first, and `val` is set to null as above. Other fields are a compile error.
 
 ```palan
 type W { Point pt; };
 W w;
 Point p;
-p ->> w.pt;              // w's original Point is freed; p is set to NULL
+p ->> w.pt;              // w's original Point is freed; p is set to null
 ```
 
 `val ->> var` transfers `val` into a variable that owns its array or struct. What the variable
-held is freed first, and `val` is set to NULL as above. An array must have the same element type
+held is freed first, and `val` is set to null as above. An array must have the same element type
 as the variable, and the same sizes where both are known at compile time; a struct must be of
 the same type. A stack (`$`) variable, a borrow, or `val` naming the variable itself is
 a compile error.
@@ -102,12 +102,12 @@ a compile error.
 ```palan
 [4]int32 a = [1, 2, 3, 4];
 [4]int32 c;
-a ->> c;                 // c's original array is freed; a is set to NULL
+a ->> c;                 // c's original array is freed; a is set to null
 ```
 
 The source must own what it gives away: a variable that owns its array or struct, an owned
 field or element (`v.pt ->> w.pt`, `pts[1] ->> w.pt`, `m[1] ->> w.arr`), or a value returned by
-a function. A field or element source is set to NULL like a variable. A borrow (`@T`/`@!T`,
+a function. A field or element source is set to null like a variable. A borrow (`@T`/`@!T`,
 `@[n]T`), a stack (`$`) variable, or a `@T` field is a compile error.
 
 `return` on a tracked array variable also transfers ownership: the variable is removed from
@@ -115,7 +115,7 @@ free-tracking and the caller receives the pointer.
 
 ## Giving Values Away (`>>`) and Taking Them Over (`<<=`)
 
-`v>>` gives what `v` owns away as a call argument, and `v` is set to NULL as by `->>`. Given to a
+`v>>` gives what `v` owns away as a call argument, and `v` is set to null as by `->>`. Given to a
 parameter that owns its argument (a struct `T`, `[n]T`, `[+]T`), it is passed without a copy:
 
 ```palan
@@ -125,7 +125,7 @@ func total([+]int32 v) -> int64 t {   // v is freed when total returns
 }
 
 [+]int32 big = [1, 2, 3];
-total(big>>);                // no copy; big is now NULL
+total(big>>);                // no copy; big is now null
 big ->> total();             // the same, chained
 ```
 
@@ -136,7 +136,7 @@ big ->> total();             // the same, chained
   is a compile error, since nothing would own it. A whole array is given to a variadic parameter
   as `...a>>` (see [Variadic Arguments](07-functions.md#variadic-arguments)).
 - The call's arguments are evaluated left to right, and `v>>` reads `v` where it is written, but
-  `v` becomes NULL only after all of them, just before the call. Another argument can still
+  `v` becomes null only after all of them, just before the call. Another argument can still
   borrow from it, as a C function taking a request and a part of it expects
   (`(uv_write as @func(write_req_t, _, _, _, _))(req>>, client, @req.buf, 1, on_write)`).
 - An argument after `v>>` that could change `v` before that is a compile error: giving `v`, a
@@ -145,11 +145,11 @@ big ->> total();             // the same, chained
   is reached from a global, calling any function.
 
 `T b <<= v;` declares `b` taking over what `v` owns, without a copy. `v` is an owner (set to
-NULL) or a call result:
+null) or a call result:
 
 ```palan
 [4]int32 a = [1, 2, 3, 4];
-[4]int32 c <<= a;                     // a is now NULL
+[4]int32 c <<= a;                     // a is now null
 ```
 
 - `b` must own its array or struct: not a `$` variable, a borrow or a primitive. `v` must have
@@ -159,9 +159,9 @@ NULL) or a call result:
 ## Using a Variable After It Is Given Away
 
 A local variable or parameter that has given its whole value away (`->>`, `>>`, `<<=`) holds
-NULL, and using it is a compile error until `->>` fills it again. Any appearance counts as a use
+null, and using it is a compile error until `->>` fills it again. Any appearance counts as a use
 (`len(@a)` too, `@a`, `-> a`, giving it away again, `return a`), except comparing the variable
-itself with `NULL` (`a == NULL`, `a != NULL`) and the release at scope exit.
+itself with `null` (`a == null`, `a != null`) and the release at scope exit.
 
 ```palan
 [3]int32 a;
@@ -186,7 +186,7 @@ len(@a);                     // 3
   ```palan
   s.p ->> q;
   s.p.x -> n;                  // error: 's.p' was given away
-  if s.p != NULL { s.p.x -> n; }   // inside, s.p is filled
+  if s.p != null { s.p.x -> n; }   // inside, s.p is filled
   ```
 
 - An element that may be one given away is a warning (`maybe_empty`), and the program still builds:
@@ -223,7 +223,7 @@ len(@a);                     // 3
 ## Guaranteed Values (`&T`)
 
 `&` before an owned struct, array (`[n]T`, `[+]T`, `[""]T`) or union type marks a value that is
-never NULL where it can be seen from outside. It can be written wherever such a type is: a field,
+never null where it can be seen from outside. It can be written wherever such a type is: a field,
 an element (`[4]&P`), a variable, a parameter, a return value.
 
 ```palan
@@ -244,7 +244,7 @@ type Node { &P head; [4]&P slots; [+]P rest; };   // head and every slot hold a 
 - A caller assumes a `&` value is filled after a call.
 - A value given where `&T` is required (an argument, a returned value, a store) must hold one: one
   given away is an error; one known to be there (just declared, itself `&`, or inside
-  `if x != NULL { }`) is fine; any other (a parameter or return value without `&`, a field or
+  `if x != null { }`) is fine; any other (a parameter or return value without `&`, a field or
   element without `&` reached through a borrow or after a call) is a warning, `maybe_empty`. `&T`
   is always given where `T` is.
 - A writable borrow without the elements' `&` (`@![4]P` of `[4]&P`) stored may empty them, so they
@@ -254,7 +254,7 @@ type Node { &P head; [4]&P slots; [+]P rest; };   // head and every slot hold a 
   an enum cannot be marked, nor a `[]T` parameter, nor a type through a [type alias](04-variables.md#type-aliases)
   (`&B` with `type B = @P;`, or `@Q` with `type Q = &P;`).
 
-A borrow marked `&` (`@&T`, `@!&T`) is never NULL. It has nothing to point to until it is given
+A borrow marked `&` (`@&T`, `@!&T`) is never null. It has nothing to point to until it is given
 one, so it is given where it is declared: a variable's initializer, a struct literal's field, an
 array literal's element.
 
@@ -268,7 +268,7 @@ N n = {p: @x, v: 1};
 ```
 
 - A borrow given where `@&T` is required follows the same rule as an owned value: one known to be
-  `NULL` is an error; `@x`, one marked `@&` and one inside `if q != NULL { }` are fine; any other
+  `null` is an error; `@x`, one marked `@&` and one inside `if q != null { }` are fine; any other
   (a `@T` parameter or field, a `@T` global inside a function or after a call, which may have
   changed it, a C struct's pointer field, a C function's result) is a warning, `maybe_empty`. `q as @&P` states that it holds one, without a
   warning.
@@ -311,7 +311,7 @@ What the location held is not freed, as it is no Palan owner:
 func alloc_buffer(@!uv_handle_t handle, uint64 size, @!uv_buf_t buf)
 {
     [size]int8 data;
-    data ->> buf.base as [size]int8;     // data is now NULL; buf.base holds the block
+    data ->> buf.base as [size]int8;     // data is now null; buf.base holds the block
     size -> buf.len;
 }
 ```
@@ -433,14 +433,14 @@ A warning names its kind:
 
 | Kind | Given when |
 |------|------------|
-| `maybe_empty` | a field or element that may have been given away is used, or a value that may be NULL is given where `&` requires one (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)) |
+| `maybe_empty` | a field or element that may have been given away is used, or a value that may be null is given where `&` requires one (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)) |
 | `maybe_freed` | a borrow is used whose storage may have been freed or moved (see [Borrow Lifetimes](#borrow-lifetimes)) |
 | `aliased_arg` | a call is given `@!v` and also a borrow of something inside `v` (see [Borrow Lifetimes](#borrow-lifetimes)) |
 | `maybe_not_c` | in a `#strict` module, C's `free` or `realloc` is given a pointer that may not be one C allocated (see [Ownership Across C Functions](#ownership-across-c-functions)) |
 | `left_empty` | a function returns with what is below a borrow parameter or a global given away, or calls with a global or what is below it given away, or the top-level statements end so (see [Using a Variable After It Is Given Away](#using-a-variable-after-it-is-given-away)) |
 
-No warning is given where the code shows the value is there: inside `if x != NULL { }`, in the
-`else` of `if x == NULL { }`, and after an `if x == NULL { }` that returns. Elsewhere,
+No warning is given where the code shows the value is there: inside `if x != null { }`, in the
+`else` of `if x == null { }`, and after an `if x == null { }` that returns. Elsewhere,
 `#allow(<kind>, ...)` before a statement silences those kinds in it and in the statements inside
 it; before a function, in the whole function. An unknown kind is a compile error.
 
@@ -457,7 +457,7 @@ func fill(@![+]P v) { ... }
 memory safety checks out inside it: no error and no warning of [Using a Variable After It Is
 Given Away](#using-a-variable-after-it-is-given-away), [Guaranteed Values](#guaranteed-values-t)
 or [Borrow Lifetimes](#borrow-lifetimes) is given there. The rules of types stay: what `&` may
-mark, `NULL` given to `@&T`, read-only pointers.
+mark, `null` given to `@&T`, read-only pointers.
 
 What the code inside gives away, fills and stores is still followed, so a use outside it is
 checked as before:
@@ -469,7 +469,7 @@ int64 n = a.x;        // error: 'a' was given away
 
 `#strict` as the first thing in a file (before `library`) makes the module strict, a promise by
 its writer that it passes stricter checks, of C as it is ordinarily used: a C global's pointer
-given to `@&T` is `maybe_empty`, as C may change it at any call; compare it with `NULL` first, after
+given to `@&T` is `maybe_empty`, as C may change it at any call; compare it with `null` first, after
 the last call. A
 pointer given to C's `free` or `realloc` that may not be one C allocated (a parameter, a global, or
 a Palan function's result) is `maybe_not_c`.

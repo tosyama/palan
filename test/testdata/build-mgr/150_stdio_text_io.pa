@@ -1,7 +1,7 @@
 cinclude <stdio.h>;
 
 @!FILE w = fopen("/tmp/pln_150_stdio_text_io.txt", "w");
-if (w == NULL) {
+if (w == null) {
     printf("open-w failed\n");
 } else {
     fputs("hello\n", w);

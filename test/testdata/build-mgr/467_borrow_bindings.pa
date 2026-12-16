@@ -4,7 +4,7 @@ type Q { @[3]int32 b; };
 func any(@void v) -> int32 { return (v as @[3]int32)[2]; }
 func sized(@[3]int32 v) -> int32 { return v[1]; }
 func same(@[3]int32 v) -> @[3]int32 { return v; }
-func none() -> @[3]int32 { return NULL; }
+func none() -> @[3]int32 { return null; }
 func copied(@[""]int32 d) -> [""]int32 { return d; }
 
 func main2() {
@@ -15,7 +15,7 @@ func main2() {
 	@[3]int32 r = g(@a);
 	printf("%d %d %d\n", viaArr(@a), viaVoid(@a), r[0]);
 	none() -> r;
-	printf("%d\n", r == NULL);
+	printf("%d\n", r == null);
 	Q q;
 	@a -> q.b;
 	q.b -> r;

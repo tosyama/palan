@@ -56,5 +56,5 @@ mtrace();
 	P p;
 	4 -> p.x;
 	printf("%d %d %d %d\n", s, b[0], int32(len(@a)), pick(p>>, @p));
-	printf("%d %d %d\n", early(1), early(2), p == NULL);
+	printf("%d %d %d\n", early(1), early(2), p == null);
 }

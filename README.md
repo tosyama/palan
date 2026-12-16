@@ -45,7 +45,7 @@ printf("%d %d\n", total(@a), total(@b));   // 155 245
 Team c;
 a ->> c;                    // moves: nothing is copied, and a is left empty
 printf("%d\n", total(@c));  // 155
-total(@a);                  // error: 'a' was given away and is NULL here
+total(@a);                  // error: 'a' was given away and is null here
 ```
 
 **C libraries as they are.** `cinclude` reads a C header and makes its functions, types, structs,

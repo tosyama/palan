@@ -15,7 +15,7 @@ func keep([...]P ps) -> P {
 func fwd([...]P ps) -> int32 { return total(...ps); }
 func count([...]P ps) -> int32 t {
 	for @p in ps {
-		if p == NULL { t + 100 -> t; } else { t + p.x -> t; }
+		if p == null { t + 100 -> t; } else { t + p.x -> t; }
 	}
 }
 func fwdTaken([...]P ps) -> int32 {
@@ -36,13 +36,13 @@ mtrace();
 	printf("%d %d %d\n", k.x, a[0].x, a[1].x);
 	printf("%d\n", fwd(...a));
 	printf("%d\n", total(...a>>));
-	printf("%d\n", a == NULL);
+	printf("%d\n", a == null);
 	[+]P v;
 	v.push(mk(3));
 	v.push(mk(4));
 	printf("%d\n", total(...v));
 	P k2 = keep(...v>>);
-	printf("%d %d\n", k2.x, v == NULL);
+	printf("%d %d\n", k2.x, v == null);
 	printf("%d\n", total(...mk2()));
 	[2]@P bs;
 	@k -> bs[0];

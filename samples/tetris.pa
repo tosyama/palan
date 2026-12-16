@@ -4,7 +4,7 @@ cinclude <unistd.h>;
 cinclude <stdlib.h>;
 cinclude <time.h>;
 
-srand(uint32(time(NULL)));
+srand(uint32(time(null)));
 
 initscr();
 cbreak();

@@ -9,20 +9,20 @@ func worker(@!void arg) -> @!void {
 	1 -> sh.ready;
 	pthread_cond_signal(@!sh.c);
 	pthread_mutex_unlock(@!sh.m);
-	return NULL;
+	return null;
 }
 
 Shared s;
-pthread_mutex_init(@!s.m, NULL);
-pthread_cond_init(@!s.c, NULL);
+pthread_mutex_init(@!s.m, null);
+pthread_cond_init(@!s.c, null);
 pthread_mutex_lock(@!s.m);
 pthread_t t;
-pthread_create(@!t, NULL, worker, s);
+pthread_create(@!t, null, worker, s);
 while s.ready == 0 {
 	pthread_cond_wait(@!s.c, @!s.m);
 }
 pthread_mutex_unlock(@!s.m);
-pthread_join(t, NULL);
+pthread_join(t, null);
 pthread_cond_destroy(@!s.c);
 pthread_mutex_destroy(@!s.m);
 printf("ready=%ld\n", s.ready);

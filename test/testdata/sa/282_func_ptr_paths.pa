@@ -4,5 +4,5 @@ func none() { }
 func cb(@H h, int32 x) -> int32 { return x; }
 @func() g = none;
 int32 r = hook(1);
-@!H h = NULL;
+@!H h = null;
 int32 s = h.cb(1);

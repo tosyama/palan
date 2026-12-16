@@ -1,0 +1,3 @@
+cinclude <stdio.h>;
+@int32 a = null;
+@int32 b = NULL;

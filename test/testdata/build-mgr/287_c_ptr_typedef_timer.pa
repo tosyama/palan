@@ -2,12 +2,12 @@ cinclude <stdio.h>;
 cinclude <time.h>;
 
 timer_t t;
-printf("%d\n", timer_create(CLOCK_MONOTONIC, NULL, @!t));
+printf("%d\n", timer_create(CLOCK_MONOTONIC, null, @!t));
 
 itimerspec its;
 0 -> its.it_interval.tv_sec;   0 -> its.it_interval.tv_nsec;
 100 -> its.it_value.tv_sec;    0 -> its.it_value.tv_nsec;
-printf("%d\n", timer_settime(t, 0, @its, NULL));
+printf("%d\n", timer_settime(t, 0, @its, null));
 
 itimerspec cur;
 printf("%d\n", timer_gettime(t, @!cur));

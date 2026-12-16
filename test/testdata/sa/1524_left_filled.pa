@@ -8,7 +8,7 @@ func refill(@!S b) { P q; b.p ->> q; q ->> b.p; }
 func refillNull(@!S b) {
 	P q;
 	b.p ->> q;
-	if b.p == NULL { P r; r ->> b.p; }
+	if b.p == null { P r; r ->> b.p; }
 }
 func g(&P p) { }
 func h(@A a) { }
