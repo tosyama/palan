@@ -701,6 +701,36 @@ In a comma-separated declaration, each initializer belongs to its own variable:
   a [struct literal](09-structs.md#struct-literals)).
 - Omitting only the inner dimension (`[2][]T`, `[2]$[]T`) is not supported.
 
+## Filling with One Value
+
+An array declared with one value of its element type, in place of an array literal, starts with
+every element set to that value:
+
+```palan
+cinclude <stdio.h>;
+int64 n = 3;
+[1000]uint32 counts = 0;
+[n][4]flo64 m = 1.5;
+[+8]int32 v = -1;
+printf("%d %.1f %ld %d\n", counts[999], m[2][3], len(@v), v[7]);
+```
+
+Expected output:
+```
+0 1.5 8 -1
+```
+
+- Every element of every level is set, whatever the shape (`$[n]T`, `[m][n]T`, `[n]$[m]T`), and
+  `[+n]T` gets the length `n`. The sizes may be known only at run time. `[]T` and `[+]T`, and an
+  array whose rows are `[+]T`, have no length to fill and are errors.
+- The value is converted to the element type as a scalar variable's initializer is, and is
+  evaluated once, before the array is declared.
+- The elements may be numbers, `bool`s or pointers (`[n]@T p = NULL;`). An array of structs
+  cannot be filled with one value in this version.
+- A zero (`0`, `0.0`, `false` or `NULL`) allocates a heap array with `calloc`.
+- A declaration, a field's [initializer](09-structs.md#field-initializers) and a struct literal's
+  field value fill an array; `0 -> a` is an error. Elements `resize` adds later are undefined.
+
 ## Struct Arrays
 
 Palan supports four forms of struct array declarations. All are heap-allocated and automatically freed at scope exit,

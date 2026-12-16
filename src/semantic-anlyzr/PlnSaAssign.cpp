@@ -256,14 +256,15 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 			exit(1);
 		}
 		const json& lit = stmt["value"];
-		if (lit.value("expr-type", "") != "arr-lit") {
+		bool fill = lit.value("expr-type", "") == "arr-fill";
+		if (lit.value("expr-type", "") != "arr-lit" && !fill) {
 			cerr << locPrefix(lit) << PlnSaMessage::getMessage(E_DictLitContext) << endl;
 			exit(1);
 		}
 		shape = arrLitShape(stmt, name, targetType);
 		shape.writtenLeaf = safety_.writtenLeafOf(safety_.writtenTypeAt(targetAst));
 		values = sa_arr_lit_values(lit, shape, name);
-		checkArrLitCount(stmt, lit["items"], name, shape);
+		if (!fill) checkArrLitCount(stmt, lit["items"], name, shape);
 	}
 
 	if (!litAddr)
@@ -309,6 +310,10 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 	function<void(json&, const ArrLitShape&, size_t)> bindArr = [&](json& vals, const ArrLitShape& sh, size_t depth) {
 		if (isDictLitValues(vals)) {
 			bindArr(vals["values"], sh, depth);
+			return;
+		}
+		if (isFillValues(vals)) {
+			bindLeaf(vals["fill"], false);
 			return;
 		}
 		for (auto& v : vals) {
@@ -770,7 +775,9 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 	}
 	json fieldType = fieldValueType(*it);
 	json litStmt = withStrLitBytes(stmt, {{"expr-type", "field-access"}, {"field", fn}}, fieldType); // LCOV_EXCL_BR_LINE
-	bool lit = isAggregateLit(litStmt["value"]) && !isUnionPntr(fieldType);
+	// A field's initializer fills it as "arr-fill", which only palan-sa writes.
+	bool lit = (isAggregateLit(litStmt["value"]) || litStmt["value"].value("expr-type", "") == "arr-fill")
+	           && !isUnionPntr(fieldType);
 	if (lit && !transfer
 	    && (isVarrStorage(fieldType) || isDictStorage(fieldType) || assignsByFunc(withoutArrPermission(fieldType))))
 		return sa_lit_assign_via_temp(litStmt, fieldType, litAddr);

@@ -82,7 +82,8 @@ reset(@![1, 2]);
 - The field rules are those of an array literal's struct element: every field exactly once,
   except that `{name: value}` may leave out a field with an [initializer](#field-initializers),
   which then takes it; struct fields as nested values, array fields as array literals (`[[1, 2, 3], 4]`),
-  pointer fields as pointer values; no arrays of pointers.
+  pointer fields as pointer values; no arrays of pointers. An array field may also be given one value
+  that fills it (`{f: 0}`).
 - A struct field's value may also be a struct expression of that type — a struct variable, a
   `T` field, an array element, a `@T`/`@!T`, or a call result: `Q q = [p, mk(3)];` copies it. With `->`
   it is read before any write too, so `[q.b, @q.a] -> q` swaps.
@@ -104,9 +105,11 @@ printf("%d %d %ld %d\n", c.step, d.on, len(@c.name), c.at.y);   // 2 1 1 9
 - The value must be a compile-time constant: literals, [consts](04-variables.md#constant-declarations) and
   operators on them, an enum member, or a struct or array literal of such values. A pointer
   field's is `NULL`.
-- Any field can have one but an array of pointers: a struct field (`T`, `$T`) takes a struct
-  value, whose fields left out take their own initializers, and an array of any dimensions an
-  array literal.
+- Any field can have one: a struct field (`T`, `$T`) takes a struct value, whose fields left out
+  take their own initializers, and an array of any dimensions an array literal or one value of
+  its element type, which sets every element (`$[4]int32 f = 0;`, see
+  [Filling with One Value](08-arrays.md#filling-with-one-value)). An array of pointers takes only
+  `NULL`, as one value.
 - The initializers are in place wherever a struct comes to exist: a variable, heap or `$`; a
   struct field, whose own type's initializers apply; an element of an array, laid out in place
   (`[n]$T`, `[+]$T`) or not, including those `resize` adds. A struct taken over with `<<=` or

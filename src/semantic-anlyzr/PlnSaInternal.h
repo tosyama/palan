@@ -592,6 +592,15 @@ inline string fieldStructName(const FieldLayout& f)
 // What sa_arr_lit_values gives for a dictionary level: {keys, values}, not
 // an analyzed expression.
 inline bool isDictLitValues(const json& v) { return v.is_object() && v.contains("keys") && !v.contains("expr-type"); }
+// What sa_arr_lit_values gives for an array filled with one value ("arr-fill",
+// which only palan-sa makes): {fill: the analyzed value}.
+inline bool isFillValues(const json& v) { return v.is_object() && v.contains("fill") && !v.contains("expr-type"); }
+// An analyzed value that is an array, which an array is copied from rather than filled with.
+inline bool isArrValue(const json& v)
+{
+	const json& vt = v["value-type"];
+	return !isNullPtrLit(v) && (isArrLevel(vt) || isVarrPntr(vt) || isDictPntr(vt));
+}
 // An array or a dictionary a struct literal gives the field, embedded or owned.
 inline bool isLitArrField(const FieldLayout& f)
 {

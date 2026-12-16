@@ -1,1 +1,1 @@
-type S { [2]int32 x = 5; };
+type S { [2]int32 x = 1.5; };

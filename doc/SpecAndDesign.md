@@ -126,6 +126,11 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
 - A string literal where a `uint8` array is expected becomes the array literal of its bytes where it
   meets its target, so the rest of the analysis sees only array literals. A call argument stays a
   borrow of the bytes, so overload resolution does not change.
+- An array initialized with one value of its element type (`[n]uint32 k = 0;`, and a field's
+  initializer) is told from a copy by the value's type. palan-sa evaluates the value once, allocates
+  the array, and fills every leaf element with a loop it writes, so sa.json gains no node. A zero on
+  one heap block allocates it with `__pln_calloc` instead, and a one-level byte array is filled by
+  `memset`. Before: an error.
 - A float constant expression is folded in flo80 before its context types it, and a flo32 or flo64
   context rounds again, as a C compiler evaluating in x87 does.
 - **Expandable definitions.** A call to one (ASTSpec.md) is analyzed as its body copied at the call,

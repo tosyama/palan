@@ -291,7 +291,7 @@ TEST(sa_error, arr_borrow)
 TEST(sa_error, copy)
 {
 	const pair<string, string> cases[] = {
-		{"error_207_arr_var_init_not_literal.pa", ":1:1: error: cannot copy 'int64' into '[3]int32'"},
+		{"error_207_arr_var_init_not_literal.pa", ":1:1: error: cannot copy 'int64' into '[\"\"]int32'"},
 		{"error_296_copy_size_mismatch.pa", ":3:1: error: cannot copy '[4]int32' into '[3]int32'"},
 		{"error_655_copy_unsized_row_call_target.pa", ":4:2: error: cannot copy '@!int32' into '[2]int32'"},
 		{"error_298_copy_elem_type.pa", ":2:1: error: cannot copy '[3]int32' into '[3]int64'"},
@@ -1055,7 +1055,7 @@ TEST(sa_error, dict)
 		{"error_1242_func_cast_elems_owner.pa", "error: cannot cast '@func([3]@P)' to '@func([3]P)'"},
 		{"error_1243_func_cast_varr_elems_owner.pa", "error: cannot cast '@func([+]@P)' to '@func([+]P)'"},
 		{"error_1244_func_cast_owned_kind.pa", "error: cannot cast '@func(Q)' to '@func(P)'"},
-		{"error_1245_null_owned_varr.pa", "error: cannot copy '[?]void' into '[+]int32'"},
+		{"error_1245_null_owned_varr.pa", ":2:1: error: array 'v' has no length to fill with one value; give its size."},
 		{"error_1246_null_owned_dict.pa", "error: cannot copy '[?]void' into '[\"\"]int32'"},
 		{"error_1247_null_owned_arg.pa", "error: cannot convert '[?]void' to '[+]int32'"},
 		{"error_1248_null_owned_ret.pa", "error: cannot convert '[?]void' to '[+]int32'"},
@@ -1264,6 +1264,28 @@ TEST(sa_error, str_lit_read_only) {
 		{"error_1437_str_lit_mutable_rebind.pa", ":3:1: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_1438_str_lit_non_const_c_param.pa", ":2:1: error: cannot pass read-only pointer '@T' to non-const parameter '__s' of C function 'strtok'"},
 		{"error_1439_str_const_as_struct.pa", ":3:10: error: cannot cast to 'text'"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa_error, arr_fill)
+{
+	const pair<string, string> cases[] = {
+		{"error_1676_arr_fill_varr_no_length.pa", ":1:1: error: array 'v' has no length to fill with one value; give its size."},
+		{"error_1677_arr_fill_unsized.pa", ":1:1: error: array 'a' has no length to fill with one value; give its size."},
+		{"error_1678_arr_fill_varr_rows.pa", ":1:1: error: array 'a' has no length to fill with one value; give its size."},
+		{"error_1679_arr_fill_varr_field.pa", ":1:24: error: array 'f' has no length to fill with one value; give its size."},
+		{"error_1680_arr_fill_struct_elem.pa", ":3:11: error: filling an array of structs with one value is not supported in this version."},
+		{"error_1681_arr_fill_narrowing.pa", ":2:13: error: Implicit conversion from 'int32' to 'int8' is not allowed"},
+		// The value is analyzed before the array is declared.
+		{"error_1682_arr_fill_self_ref.pa", ":1:14: error: Undefined variable 'a'."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

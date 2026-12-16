@@ -809,7 +809,7 @@ TEST(sa_error, field_init)
 		{"error_948_field_init_ptr_not_null.pa", ":2:17: error: the initializer of pointer field 'p' must be NULL."},
 		// Constants fold, but a comparison is not one.
 		{"error_949_field_init_compare.pa", ":1:19: error: the initializer of field 'b' must be a compile-time constant."},
-		{"error_950_field_arr_init_not_lit.pa", ":1:23: error: the array literal's dimensions do not match array 'x'."},
+		{"error_950_field_arr_init_not_lit.pa", ":1:23: error: Implicit conversion from 'flo64' to 'int32' is not allowed"},
 		{"error_1142_field_init_nested_not_const.pa", ":2:21: error: the initializer of field 'a' must be a compile-time constant."},
 	};
 	for (auto& [file, expected] : cases) {

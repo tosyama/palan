@@ -1505,3 +1505,28 @@ TEST(sa, dict_holders)
 	for (const char* key : {"arr_PDint32", "varr_PDint32"})
 		ASSERT_EQ((*shapes.at(key))["elem"]["kind"], "dict");
 }
+
+// A zero fills one heap block by calloc, a byte array by memset, and others by
+// a loop storing a value evaluated once.
+TEST(sa, arr_fill_lowering) {
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1673_arr_fill_lowering.pa");
+	ASSERT_TRUE(jout.is_object());
+	map<string, string> alloc;
+	vector<string> fills;
+	for (auto& stmt : jout["statements"]) {
+		if (stmt["stmt-type"] == "var-decl" && stmt["vars"][0]["init"].value("expr-type", "") == "call")
+			alloc[stmt["vars"][0]["name"]] = stmt["vars"][0]["init"]["name"];
+		if (stmt["stmt-type"] != "block") continue;
+		for (auto& s : stmt["body"]) {
+			if (s["stmt-type"] == "expr") fills.push_back(s["body"]["name"]);
+			if (s["stmt-type"] == "while") fills.push_back("while");
+			if (s["stmt-type"] == "var-decl" && s["vars"][0]["name"].get<string>().rfind("__fill_", 0) == 0)
+				fills.push_back("value");
+		}
+	}
+	EXPECT_EQ(alloc["a"], "__pln_calloc");
+	EXPECT_EQ(alloc["b"], "__pln_malloc");
+	EXPECT_EQ(alloc["c"], "__pln_malloc");
+	EXPECT_EQ(fills, (vector<string>{"memset", "value", "while"}));
+}

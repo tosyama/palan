@@ -763,13 +763,19 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	string fillArrLitSizes(const json& stmt, const string& name, json& varType, const json& items);
 	json   strLitAsBytes(const json& value, const json& astType, const string& name);
 	// varrTop: saType itself may be a `[+]T` or a `[""]T`, the first level.
-	ArrLitShape arrLitShape(const json& locNode, const string& name, const json& saType, bool varrTop = false);
+	// anySize: a level may have a size known only at run time (-1), as an
+	// array filled with one value may.
+	ArrLitShape arrLitShape(const json& locNode, const string& name, const json& saType, bool varrTop = false,
+	                        bool anySize = false);
 	json sa_arr_lit_values(const json& lit, const ArrLitShape& shape, const string& name, size_t depth = 0);
 	void checkArrLitCount(const json& locNode, const json& items, const string& name,
 	                      const ArrLitShape& shape, size_t depth = 0);
 	// sized: a `[+]T` array already has the literal's length, as a declared
 	// variable does; otherwise it is resized to it first.
 	void emitArrLitElem(const json& elemAst, const ArrLitShape& shape, const json& value, json& out, size_t depth);
+	void emitArrFill(const json& arrAst, const ArrLitShape& shape, const json& values, json& out, size_t depth);
+	void checkArrFillLength(const json& stmt, const string& name, const json& varType);
+	bool zeroFillByCalloc(json& decl, const string& name, const json& value);
 	void emitArrLitAssigns(const json& arrAst, const ArrLitShape& shape, const json& values, json& out,
 	                       bool sized = true, size_t depth = 0);
 	bool staticArrLitData(json& decl, const string& name, const ArrLitShape& shape, const json& values);

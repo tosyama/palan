@@ -551,6 +551,7 @@ set<PlnSaSafety::Origin> PlnSaSafety::originsOf(const json& ast, const json* sa,
 	if (et == "addr-of") return storageOrigins(ast["object"]); // LCOV_EXCL_BR_LINE
 	if (isPartExpr(ast) && place) return valueOrigins(ast, copied, *place);
 	if (et == "id" || et == "field-access" || et == "arr-index") return valueOrigins(ast, copied);
+	if (et == "arr-fill") return originsOf(ast["value"], nullptr, true, litItemPlace(ast["value"]));
 	// A literal holds what its elements, or its struct's fields, point into.
 	if (et == "arr-lit" || et == "dict-lit") {
 		set<Origin> joined;

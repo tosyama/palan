@@ -43,7 +43,8 @@ parameter or return value cannot have `$`. See [Stack Arrays](08-arrays.md#stack
 **Initial contents:** A new struct or array starts undefined, as memory from C's `malloc` does:
 its primitive fields and elements, and its pointers (`@T`), hold whatever was there before, so
 write them before reading them. Only what Palan itself releases is set up: an owned field or
-element (`T`, `[n]U`) is allocated with it.
+element (`T`, `[n]U`) is allocated with it. An array declared with one value (`[64]uint8 buf = 0;`)
+starts with every element set to it (see [Filling with One Value](08-arrays.md#filling-with-one-value)).
 
 ## Constant Declarations
 
