@@ -1,0 +1,56 @@
+cinclude <stdio.h>;
+
+// k changes after a + k is first read, so the second is computed again.
+func twice(int64 a, int64 k) -> int64 {
+    int64 x = a + k;
+    k + 1 -> k;
+    return x * 10 + (a + k);
+}
+
+func rows(int64 k, int64 n) -> int64 {
+    int64 sum = 0;
+    int64 j = 0;
+    while j < n {
+        sum + (k * 4 + j) + (k * 4 + j) -> sum;
+        j + 1 -> j;
+    }
+    return sum;
+}
+
+// k changes in the loop, so k * 4 stays in it.
+func moving(int64 k, int64 n) -> int64 {
+    int64 sum = 0;
+    while k < n {
+        sum + k * 4 -> sum;
+        k + 1 -> k;
+    }
+    return sum;
+}
+
+// A loop never run must not divide by zero.
+func guarded(int64 a, int64 d, int64 n) -> int64 {
+    int64 sum = 0;
+    int64 i = 0;
+    while i < n {
+        if d != 0 { sum + a / d -> sum; }
+        i + 1 -> i;
+    }
+    return sum;
+}
+
+// Its address is taken, so the call may change it.
+func viaCall(int64 n) -> int64 {
+    int64 x = 1;
+    int64 sum = 0;
+    int64 i = 0;
+    while i < n {
+        sum + x * 3 -> sum;
+        sscanf("5", "%ld", @!x);
+        i + 1 -> i;
+    }
+    return sum;
+}
+
+printf("%ld %ld %ld\n", twice(2, 3), rows(2, 3), moving(1, 4));
+printf("%ld %ld %ld\n", guarded(7, 0, 0), guarded(7, 0, 3), guarded(7, 2, 3));
+printf("%ld\n", viaCall(3));

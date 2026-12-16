@@ -5,6 +5,7 @@
 
 #include "PlnVTransform.h"
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -16,7 +17,7 @@ static bool isIntType(VRegType t)
     return !isFloat(t) && !isX87(t) && t != VRegType::Vec128;
 }
 
-void transformFunc(VFunc& func, const PlnTarget& target)
+void transformFunc(VFunc& func, const PlnTarget& target, bool release)
 {
     dropUnreachableBlocks(func);
     expandMathCalls(func, target);
@@ -25,6 +26,10 @@ void transformFunc(VFunc& func, const PlnTarget& target)
     forwardFrameStores(func);
     threadJumps(func);
     removeDeadDefs(func);
+    // Values kept across a loop crowd its registers, and a large function
+    // then often takes allocation twice.
+    if (release) hoistInvariants(func);
+    eliminateCommonExprs(func);
     narrowCompares(func);
     fuseCmpJmps(func);
     selectMoves(func);
@@ -522,6 +527,159 @@ void removeDeadDefs(VFunc& func)
                 removed = true;
             }
         }
+    }
+}
+
+// The key of a computation whose value depends only on its operands, given
+// each operand's value number; none for anything else.
+static optional<vector<long long>> exprKey(const VInstr& instr, const function<long long(VReg)>& val)
+{
+    long long kind = instr.index();
+    return visit([&](auto& i) -> optional<vector<long long>> {
+        using T = decay_t<decltype(i)>;
+        auto ty = [](VRegType t) { return (long long)t; };
+        if constexpr (is_same_v<T, Add> || is_same_v<T, Mul> || is_same_v<T, BitAnd> || is_same_v<T, BitOr>
+                      || is_same_v<T, BitXor>) {
+            long long a = val(i.lhs), b = val(i.rhs);
+            return vector<long long>{kind, ty(i.type), min(a, b), max(a, b)};
+        }
+        else if constexpr (is_same_v<T, Sub> || is_same_v<T, Div> || is_same_v<T, Mod>)
+            return vector<long long>{kind, ty(i.type), val(i.lhs), val(i.rhs)};
+        else if constexpr (is_same_v<T, Shift>)
+            return vector<long long>{kind, ty(i.type), (long long)i.op, val(i.lhs), val(i.rhs)};
+        else if constexpr (is_same_v<T, ShiftImm>)
+            return vector<long long>{kind, ty(i.type), (long long)i.op, i.count, val(i.src)};
+        else if constexpr (is_same_v<T, Neg> || is_same_v<T, BitNot>)
+            return vector<long long>{kind, ty(i.type), val(i.src)};
+        else if constexpr (is_same_v<T, Convert>)
+            return vector<long long>{kind, ty(i.from), ty(i.to), val(i.src)};
+        else return nullopt;
+    }, instr);
+}
+
+static void renameReads(VInstr& instr, const map<VReg, VReg>& to)
+{
+    auto r = [&](VReg& v) {
+        if (auto it = to.find(v); it != to.end()) v = it->second;
+    };
+    visit([&](auto& i) {
+        if constexpr (requires { i.src = 0; }) r(i.src);
+        if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
+        if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
+        if constexpr (requires { i.base; }) r(i.base);
+        if constexpr (requires { i.idx; }) r(i.idx);
+        if constexpr (requires { i.ptr; }) r(i.ptr);
+        if constexpr (requires { i.cond; }) r(i.cond);
+        if constexpr (requires { i.args; }) for (VReg& a : i.args) r(a);
+        if constexpr (requires { i.rets; }) for (VReg& v : i.rets) r(v);
+        if constexpr (requires { i.callee; }) { if (i.callee) r(*i.callee); }
+    }, instr);
+}
+
+// A parameter holds a value from the entry, as if defined there.
+static map<VReg, int> valueDefs(const VFunc& func)
+{
+    map<VReg, int> defs = defCounts(func);
+    for (auto& [v, t] : func.params) defs[v]++;
+    return defs;
+}
+
+void eliminateCommonExprs(VFunc& func)
+{
+    map<VReg, int> defs = valueDefs(func);
+    set<VReg> taken = addrTakenLocals(func);
+    map<pair<VRegType, long long>, long long> imms;
+    map<VReg, long long> immOf;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* m = get_if<MovImm>(&instr); m && defs[m->dst] == 1)
+                immOf[m->dst] = imms.try_emplace({m->type, m->value}, -(long long)imms.size() - 1).first->second;
+    auto val = [&](VReg v) -> long long {
+        auto it = immOf.find(v);
+        return it != immOf.end() ? it->second : v;
+    };
+
+    map<VReg, VReg> same;
+    for (auto& b : func.blocks) {
+        map<vector<long long>, pair<VReg, vector<VReg>>> seen;  // key -> (value, operands)
+        for (size_t k = 0; k < b.instrs.size(); ) {
+            VInstr& instr = b.instrs[k];
+            renameReads(instr, same);
+            VOperands ops = operandsOf(instr);
+            optional<vector<long long>> key = exprKey(instr, val);
+            if (key && defs[ops.writes[0].first] == 1
+                    && none_of(ops.reads.begin(), ops.reads.end(), [&](VReg v) { return taken.count(v); })) {
+                if (auto it = seen.find(*key); it != seen.end()) {
+                    same[ops.writes[0].first] = it->second.first;
+                    b.instrs.erase(b.instrs.begin() + k);
+                    continue;
+                }
+                seen[*key] = {ops.writes[0].first, ops.reads};
+            }
+            for (auto& [w, t] : ops.writes)
+                erase_if(seen, [&](auto& e) { auto& rs = e.second.second; return find(rs.begin(), rs.end(), w) != rs.end(); });
+            k++;
+        }
+    }
+    if (same.empty()) return;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) renameReads(instr, same);
+}
+
+void hoistInvariants(VFunc& func)
+{
+    func.linkBlocks();
+    map<VReg, int> defs = valueDefs(func);
+    set<VReg> taken = addrTakenLocals(func);
+    vector<pair<size_t, size_t>> loops;  // (first block, the one jumping back to it)
+    for (size_t b = 0; b < func.blocks.size(); b++)
+        for (int s : func.blocks[b].succs)
+            if ((size_t)s <= b) loops.push_back({s, b});
+    sort(loops.begin(), loops.end(), [](auto& x, auto& y) { return x.second - x.first < y.second - y.first; });
+
+    for (auto [first, last] : loops) {
+        if (first == 0) continue;
+        auto inside = [&](int s) { return (size_t)s >= first && (size_t)s <= last; };
+        size_t pre = first - 1;
+        // What is computed before the loop must be computed only on the way into it.
+        auto& preSuccs = func.blocks[pre].succs;
+        if (preSuccs.empty() || !all_of(preSuccs.begin(), preSuccs.end(), inside)) continue;
+        bool entered = true;
+        for (size_t b = 0; b < func.blocks.size() && entered; b++)
+            if (b != pre && !inside(b))
+                for (int s : func.blocks[b].succs)
+                    if (inside(s) && (size_t)s != first) entered = false;
+        if (!entered) continue;
+
+        set<VReg> written;
+        for (size_t b = first; b <= last; b++)
+            for (auto& instr : func.blocks[b].instrs)
+                for (auto& [v, t] : operandsOf(instr).writes) written.insert(v);
+
+        vector<VInstr> hoisted;
+        for (bool moved = true; moved; ) {
+            moved = false;
+            for (size_t b = first; b <= last; b++) {
+                auto& instrs = func.blocks[b].instrs;
+                for (size_t k = 0; k < instrs.size(); ) {
+                    VOperands ops = operandsOf(instrs[k]);
+                    // A division may trap on a path the loop never takes.
+                    bool invariant = !holds_alternative<Div>(instrs[k]) && !holds_alternative<Mod>(instrs[k])
+                        && exprKey(instrs[k], [](VReg v) { return (long long)v; })
+                        && defs[ops.writes[0].first] == 1
+                        && none_of(ops.reads.begin(), ops.reads.end(),
+                                   [&](VReg v) { return written.count(v) || taken.count(v); });
+                    if (!invariant) { k++; continue; }
+                    hoisted.push_back(move(instrs[k]));
+                    instrs.erase(instrs.begin() + k);
+                    written.erase(ops.writes[0].first);
+                    moved = true;
+                }
+            }
+        }
+        auto& preInstrs = func.blocks[pre].instrs;
+        auto at = !preInstrs.empty() && endsBlock(preInstrs.back()) ? preInstrs.end() - 1 : preInstrs.end();
+        preInstrs.insert(at, make_move_iterator(hoisted.begin()), make_move_iterator(hoisted.end()));
     }
 }
 

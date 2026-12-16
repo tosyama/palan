@@ -7,7 +7,8 @@
 #pragma once
 #include "PlnTarget.h"
 
-void transformFunc(VFunc& func, const PlnTarget& target);
+// release: also what only a release build does.
+void transformFunc(VFunc& func, const PlnTarget& target, bool release);
 
 // A frame block whose address does not escape gives a value stored to it to
 // a later load of the same place and type in the same basic block; a block
@@ -38,6 +39,11 @@ void dropUnreachableBlocks(VFunc& func);
 // An integer widened only to be compared with a constant the narrow type holds
 // is compared narrow, without the extension.
 void narrowCompares(VFunc& func);
+// A computation a loop repeats with operands the loop does not change is done
+// once before the loop; a division, which may trap, is not.
+void hoistInvariants(VFunc& func);
+// A computation a block repeats with the same operands is done once.
+void eliminateCommonExprs(VFunc& func);
 // A comparison whose result only the conditional jump right after it reads
 // becomes one compare-and-jump.
 void fuseCmpJmps(VFunc& func);

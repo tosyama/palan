@@ -1623,3 +1623,67 @@ TEST(regalloc, moved_value_takes_variable_register) {
         EXPECT_EQ(r.regMap.at(1).reg == r.regMap.at(0).reg, !readBetween) << readBetween;
     }
 }
+
+// -------- Common computations --------
+
+static int countOf(const VFunc& f, size_t kind)
+{
+    int n = 0;
+    for (auto& b : f.blocks)
+        for (auto& i : b.instrs) n += i.index() == kind;
+    return n;
+}
+
+// a + b and b + a in one block are one sum, unless a changes between them.
+TEST(common_exprs, block_repeats_a_sum) {
+    for (bool written : {false, true}) {
+        VFunc func;
+        func.params = {{0, VRegType::Int64}, {1, VRegType::Int64}};
+        func.emit(Add{2, 0, 1, VRegType::Int64});
+        if (written) func.emit(Mov{0, 2, VRegType::Int64});
+        func.emit(Add{3, 1, 0, VRegType::Int64});
+        func.emit(Mul{4, 2, 3, VRegType::Int64});
+        func.emit(RetPln{{4}, {VRegType::Int64}});
+
+        eliminateCommonExprs(func);
+
+        EXPECT_EQ(countOf(func, VInstr(Add{}).index()), written ? 2 : 1) << written;
+        const Mul* m = nullptr;
+        for (auto& i : func.blocks[0].instrs) if (auto* x = get_if<Mul>(&i)) m = x;
+        ASSERT_NE(m, nullptr);
+        EXPECT_EQ(m->lhs == m->rhs, !written) << written;
+    }
+}
+
+// k << 9 in a loop over j goes before the loop; j << 9 and k / j stay.
+TEST(hoist_invariants, loop_does_not_change_operand) {
+    VFunc func;
+    func.params = {{0, VRegType::Int64}, {1, VRegType::Int64}};  // k, a pointer
+    func.emit(InitVar{2, VRegType::Int64, 0});                   // j
+    func.emit(Jmp{"start"});
+    func.label("body");
+    func.emit(ShiftImm{3, 0, 9, ShiftOp::Shl, VRegType::Int64});
+    func.emit(ShiftImm{4, 2, 9, ShiftOp::Shl, VRegType::Int64});
+    func.emit(Div{5, 0, 2, VRegType::Int64});
+    func.emit(Add{6, 3, 4, VRegType::Int64});
+    func.emit(Add{7, 6, 5, VRegType::Int64});
+    func.emit(DerefStore{1, 0, 7, VRegType::Int64});
+    func.emit(MovImm{8, VRegType::Int64, 1});
+    func.emit(Add{9, 2, 8, VRegType::Int64});
+    func.emit(Mov{2, 9, VRegType::Int64});
+    func.label("start");
+    func.emit(MovImm{10, VRegType::Int64, 512});
+    func.emit(CmpJmp{"body", "<", 2, 10, VRegType::Int64, false});
+    func.emit(RetPln{{}, {}});
+
+    hoistInvariants(func);
+
+    auto& pre = func.blocks[0].instrs;
+    ASSERT_EQ(pre.size(), 3u);
+    auto* s = get_if<ShiftImm>(&pre[1]);
+    ASSERT_NE(s, nullptr);
+    EXPECT_EQ(s->src, 0);
+    EXPECT_TRUE(holds_alternative<Jmp>(pre[2]));
+    EXPECT_EQ(countOf(func, VInstr(ShiftImm{}).index()), 2);
+    EXPECT_EQ(countOf(func, VInstr(Div{}).index()), 1);
+}

@@ -590,6 +590,15 @@ TEST(build_mgr, select_move) {
 		"1 2 1\n200 7\n0 1\n7 100\n250 9\n");
 }
 
+// Release also moves what a loop does not change out of it.
+TEST(build_mgr, common_exprs) {
+	cleanTestEnv();
+	string expected = "56 54 24\n0 0 9\n33\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/512_common_exprs.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/512_common_exprs ../test/testdata/build-mgr/512_common_exprs.pa"), "");
+	ASSERT_EQ(execTestCommand("out/512_common_exprs"), expected);
+}
+
 TEST(build_mgr, float_neg_on_stack) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/390_float_neg_on_stack.pa"),

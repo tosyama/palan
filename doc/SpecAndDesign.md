@@ -201,7 +201,11 @@ a stage comes to ask it something.
   not built; a jump to a conditional jump on a value known on the way (within the basic blocks
   reached only by falling) goes on to where that one leads; a copy, a packing or a setting to a
   constant that no path reads afterwards is dropped (a variable's initialization stays its
-  declaration, which places its home); a copy of a known size up to 256 bytes becomes 16-byte moves;
+  declaration, which places its home); a computation a basic block repeats with the same operands
+  is done once; in a release build, one a loop repeats with operands the loop does not change (a
+  division, which may trap, aside) is done once before it (not in a debug build: a large
+  function's values kept across loops crowd the registers, and its allocation is then often done
+  twice; bench.pa's codegen 0.08 s to 0.10 s); a copy of a known size up to 256 bytes becomes 16-byte moves;
   `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call
   on NaN, so errno is set as C sets it. `fmaxf`/`fminf` stay calls: the target's max and min treat NaN
   and -0 differently.
