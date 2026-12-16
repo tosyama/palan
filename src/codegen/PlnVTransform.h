@@ -15,6 +15,10 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release);
 // nothing loads from any more is not built at all.
 // Two floats packed and stored there are read back as the halves.
 void forwardFrameStores(VFunc& func);
+// An integer computed from constants alone is a constant, and a shift by a
+// constant count shifts by an immediate: an expanded call's arguments bind
+// its parameters to them.
+void foldConstants(VFunc& func);
 // A jump to a block that starts with a conditional jump on a value known on
 // the way there (set in the block, or in those it is reached only by falling
 // from) goes straight to where that one leads.

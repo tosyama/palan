@@ -599,6 +599,15 @@ TEST(build_mgr, common_exprs) {
 	ASSERT_EQ(execTestCommand("out/512_common_exprs"), expected);
 }
 
+// Release expands the calls in the loop, and their counts become immediates.
+TEST(build_mgr, fold_constants) {
+	cleanTestEnv();
+	string expected = "1748409635 44\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/513_fold_constants.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/513_fold_constants ../test/testdata/build-mgr/513_fold_constants.pa"), "");
+	ASSERT_EQ(execTestCommand("out/513_fold_constants"), expected);
+}
+
 TEST(build_mgr, float_neg_on_stack) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/390_float_neg_on_stack.pa"),

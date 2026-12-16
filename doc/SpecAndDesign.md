@@ -187,7 +187,9 @@ a stage comes to ask it something.
 - VProg generation: an element at a literal index is a constant offset; a shift by a literal count,
   and a multiplication by a literal power of two, are a shift by an immediate; a while loop is
   entered at its test, which follows the body, so an iteration takes one jump.
-- Transforms: a block nothing reaches (what follows a return) is dropped; a constant offset from a
+- Transforms: a block nothing reaches (what follows a return) is dropped; an integer computed from
+  constants alone (an expanded call's argument bound to its parameter, too) is a constant, and a
+  shift by a constant count shifts by an immediate; a constant offset from a
   pointer made once is folded into its loads, stores and
   addresses; a frame block's address is recomputed before each use rather than kept across calls; a
   comparison read only by the next conditional jump becomes compare-and-jump, and one of an integer
@@ -234,9 +236,10 @@ alone, with no written request and no run-time weight (loop depth, call counts).
   variable it does not export). A literal is copied with the body.
 - Expanded at every call: a function of at most 20 virtual instructions, measured after expanding
   what it calls (bottom-up in the call graph) and after the transforms that follow, copies not
-  counted (a struct returned through a frame block goes there, a copy mostly in allocation). Not in
+  counted (a struct returned through a frame block goes there, a copy mostly in allocation). In
   what runs once (a module's top level, and a function only that calls, once), which holds the
-  module's tests: expanding there grew std and the samples' code by a third.
+  module's tests, only in a loop: expanding there everywhere grew std and the samples' code by a
+  third; in loops it grew it by 0.5% (bench.pa's raster 1.72 s to 1.40 s).
 - Expanded and not emitted: a function neither exported nor address-taken, called once in its module,
   whatever its size, as the code does not grow.
 - Another source module's functions: the build manager gives codegen the sa.json of every source

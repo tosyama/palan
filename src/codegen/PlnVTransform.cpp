@@ -24,6 +24,7 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release)
     expandCopies(func, target);
     foldAddrOffsets(func);
     forwardFrameStores(func);
+    foldConstants(func);
     threadJumps(func);
     removeDeadDefs(func);
     // Values kept across a loop crowd its registers, and a large function
@@ -255,6 +256,77 @@ static int sizeOf(VRegType t)
     if (t == VRegType::Float64) return 8;
     if (t == VRegType::Float80 || t == VRegType::Vec128) return 16;
     return intWidth(t);
+}
+
+// v as an integer of type t holds it.
+static long long wrapTo(unsigned long long v, VRegType t)
+{
+    int bits = intWidth(t) * 8;
+    if (bits == 64) return (long long)v;
+    v &= (1ULL << bits) - 1;
+    if (isSignedInt(t) && (v >> (bits - 1))) v |= ~((1ULL << bits) - 1);
+    return (long long)v;
+}
+
+void foldConstants(VFunc& func)
+{
+    map<VReg, int> defs = defCounts(func);
+    map<VReg, long long> known;
+    auto isNum = [](VRegType t) { return isIntType(t) && t != VRegType::Ptr64; };
+    auto value = [&](VReg v) -> optional<unsigned long long> {
+        auto it = known.find(v);
+        if (it == known.end()) return nullopt;
+        return (unsigned long long)it->second;
+    };
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            optional<pair<VReg, VRegType>> dst;
+            optional<unsigned long long> v;
+            visit([&](auto& i) {
+                using T = decay_t<decltype(i)>;
+                if constexpr (is_same_v<T, MovImm>) {
+                    if (isNum(i.type)) { dst = {i.dst, i.type}; v = (unsigned long long)i.value; }
+                }
+                else if constexpr (is_same_v<T, Copy>) {
+                    if (isNum(i.type)) { dst = {i.dst, i.type}; v = value(i.src); }
+                }
+                else if constexpr (is_same_v<T, Convert>) {
+                    if (isNum(i.from) && isNum(i.to)) { dst = {i.dst, i.to}; v = value(i.src); }
+                }
+                else if constexpr (is_same_v<T, Neg> || is_same_v<T, BitNot>) {
+                    if (isNum(i.type)) {
+                        dst = {i.dst, i.type};
+                        if (auto a = value(i.src)) v = is_same_v<T, Neg> ? 0 - *a : ~*a;
+                    }
+                }
+                else if constexpr (is_same_v<T, Add> || is_same_v<T, Sub> || is_same_v<T, Mul>
+                                   || is_same_v<T, BitAnd> || is_same_v<T, BitOr> || is_same_v<T, BitXor>) {
+                    if (isNum(i.type)) {
+                        dst = {i.dst, i.type};
+                        auto a = value(i.lhs), c = value(i.rhs);
+                        if (a && c) {
+                            if constexpr (is_same_v<T, Add>) v = *a + *c;
+                            else if constexpr (is_same_v<T, Sub>) v = *a - *c;
+                            else if constexpr (is_same_v<T, Mul>) v = *a * *c;
+                            else if constexpr (is_same_v<T, BitAnd>) v = *a & *c;
+                            else if constexpr (is_same_v<T, BitOr>) v = *a | *c;
+                            else v = *a ^ *c;
+                        }
+                    }
+                }
+                else if constexpr (is_same_v<T, Shift>) {
+                    if (auto n = value(i.rhs); n && isNum(i.type)) {
+                        int count = *n & (intWidth(i.type) * 8 - 1);
+                        if (count) instr = ShiftImm{i.dst, i.lhs, count, i.op, i.type};
+                        else instr = Copy{i.dst, i.lhs, i.type};
+                    }
+                }
+            }, instr);
+            if (!dst || !v || defs[dst->first] != 1) continue;
+            long long w = wrapTo(*v, dst->second);
+            known[dst->first] = w;
+            instr = MovImm{dst->first, dst->second, w};
+        }
 }
 
 void forwardFrameStores(VFunc& func)

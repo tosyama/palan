@@ -1687,3 +1687,57 @@ TEST(hoist_invariants, loop_does_not_change_operand) {
     EXPECT_EQ(countOf(func, VInstr(ShiftImm{}).index()), 2);
     EXPECT_EQ(countOf(func, VInstr(Div{}).index()), 1);
 }
+
+// -------- Constants --------
+
+// rotr32(x, 6) expanded: 32 - n is 26, and both shifts are by an immediate.
+TEST(fold_constants, expanded_rotate) {
+    VFunc func;
+    func.params = {{0, VRegType::Uint32}};
+    func.emit(MovImm{1, VRegType::Int32, 6});
+    func.emit(Copy{2, 1, VRegType::Int32});           // the parameter n
+    func.emit(MovImm{3, VRegType::Int32, 32});
+    func.emit(Sub{4, 3, 2, VRegType::Int32});
+    func.emit(Convert{5, 2, VRegType::Int32, VRegType::Uint32});
+    func.emit(Convert{6, 4, VRegType::Int32, VRegType::Uint32});
+    func.emit(Shift{7, 0, 5, ShiftOp::Shr, VRegType::Uint32});
+    func.emit(Shift{8, 0, 6, ShiftOp::Shl, VRegType::Uint32});
+    func.emit(BitOr{9, 7, 8, VRegType::Uint32});
+    func.emit(RetPln{{9}, {VRegType::Uint32}});
+
+    foldConstants(func);
+
+    auto& c = func.blocks[0].instrs;
+    auto* r = get_if<ShiftImm>(&c[6]);
+    auto* l = get_if<ShiftImm>(&c[7]);
+    ASSERT_NE(r, nullptr);
+    ASSERT_NE(l, nullptr);
+    EXPECT_EQ(r->count, 6);
+    EXPECT_EQ(l->count, 26);
+}
+
+// Constants wrap to their type, and a value assigned again is not one.
+TEST(fold_constants, wraps_and_skips_variables) {
+    VFunc func;
+    func.emit(MovImm{0, VRegType::Uint8, 200});
+    func.emit(MovImm{1, VRegType::Uint8, 100});
+    func.emit(Add{2, 0, 1, VRegType::Uint8});
+    func.emit(Convert{3, 2, VRegType::Uint8, VRegType::Int8});
+    func.emit(Neg{4, 3, VRegType::Int8});
+    func.emit(Convert{5, 4, VRegType::Int8, VRegType::Int64});
+    func.emit(InitVar{6, VRegType::Int64, 1});
+    func.emit(Mov{6, 5, VRegType::Int64});
+    func.emit(Add{7, 6, 5, VRegType::Int64});
+    func.emit(RetPln{{7}, {VRegType::Int64}});
+
+    foldConstants(func);
+
+    auto& c = func.blocks[0].instrs;
+    auto* sum = get_if<MovImm>(&c[2]);
+    auto* wide = get_if<MovImm>(&c[5]);
+    ASSERT_NE(sum, nullptr);
+    ASSERT_NE(wide, nullptr);
+    EXPECT_EQ(sum->value, 44);
+    EXPECT_EQ(wide->value, -44);
+    EXPECT_TRUE(holds_alternative<Add>(c[8]));
+}

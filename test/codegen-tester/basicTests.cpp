@@ -1531,7 +1531,8 @@ TEST(codegen, frame_alloc)
     // The array written and read at a literal index is not built: its value
     // is forwarded from the store to the load.
     ASSERT_EQ(asm_text.find("leaq -40(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("\tmovw $7, %di\n\tmovswl %di, %r8d\n"), string::npos);
+    // The forwarded int16 7 is widened as a constant.
+    ASSERT_NE(asm_text.find("\taddl $7, %esi\n"), string::npos);
     ASSERT_NE(asm_text.find("\tleaq -16(%rbp), %rdi\n"), string::npos);
     ASSERT_NE(asm_text.find("\tmovq $5, -8(%rbp)\n"), string::npos);
     ASSERT_NE(asm_text.find("call memset"), string::npos);
