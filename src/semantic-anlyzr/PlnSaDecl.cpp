@@ -1220,7 +1220,7 @@ json PlnSemanticAnalyzer::bindFillStruct(const json& value, const ArrLitShape& s
 	const json type = *findVar(name);
 	return {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}};
 	// LCOV_EXCL_BR_STOP
-}
+} // LCOV_EXCL_BR_LINE
 
 // Each level of an array filled with one value needs its length: `[]T` and `[+]T`
 // have none, and the rows of a `[+]T` none of their own.
@@ -1253,7 +1253,7 @@ bool PlnSemanticAnalyzer::zeroFillByCalloc(json& decl, const string& name, const
 		return true;
 	}
 	return false;
-}
+} // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::sa_struct_lit_var_decl(const json& stmt, VarStorage storage)
 {

@@ -23,6 +23,8 @@ mtrace();
     @x -> ptrs;
     printf("%d %d %d %d %ld %d\n", a[0], a[3], s.buf[2], s.w[1], len(@s.w), m[0][2] + m[1][0] + m[1][2]);
     printf("%d %ld %d %.1f %d\n", v[2], len(@v), calls, f[2], ptrs[1][0]);
+    null -> ptrs;
+    if ptrs[1] == null { printf("null\n"); }
     P p;
     3 -> p.x; push(@!p.v, 6);
     [2]P b = {x: 1, v: [1]};

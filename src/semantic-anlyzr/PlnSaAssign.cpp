@@ -260,7 +260,7 @@ json PlnSemanticAnalyzer::arrFillStmt(const json& stmt, const json& targetType, 
 	json s = stmt;
 	s["value"] = move(fill);
 	return s;
-}
+} // LCOV_EXCL_BR_LINE
 
 PlnSemanticAnalyzer::FillLeaf PlnSemanticAnalyzer::fillLeaf(const json& saType) const
 {

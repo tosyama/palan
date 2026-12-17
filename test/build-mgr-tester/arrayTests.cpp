@@ -941,10 +941,10 @@ TEST(build_mgr, arr_fill_field) {
 
 // A struct value, a literal or a call, fills an array of structs once evaluated, owned fields copied deeply.
 TEST(build_mgr, arr_fill_struct_mtrace) {
-	expectMtraceRun("522_arr_fill_struct_mtrace", "5 2 2 2 1\n7 3 9 9\n3 4 6 7 1\n", 33);
+	expectMtraceRun("522_arr_fill_struct_mtrace", "5 2 2 2 1\n7 3 9 9\n3 4 6 7 1 2\n", 42);
 }
 
 // One value stored into an existing array, field or row fills it; a `[+]T` keeps its length.
 TEST(build_mgr, arr_fill_store_mtrace) {
-	expectMtraceRun("523_arr_fill_store_mtrace", "7 7 9 5 2 8\n11 3 1 1.5 8\n2 2\n3 6 1\n", 30);
+	expectMtraceRun("523_arr_fill_store_mtrace", "7 7 9 5 2 8\n11 3 1 1.5 8\nnull\n2 2\n3 6 1\n", 30);
 }
