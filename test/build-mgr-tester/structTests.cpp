@@ -1594,6 +1594,36 @@ TEST(build_mgr, null_value) {
 	ASSERT_EQ(output, "7 1 1\n");
 }
 
+TEST(build_mgr, self_owned_list) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/518_self_owned_list.pa");
+	ASSERT_EQ(output, "499999500000 1000000\n499999500000 1000000\n499999500000 1000000\n7 1\n");
+}
+
+TEST(build_mgr, self_owned_tree) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/519_self_owned_tree.pa");
+	ASSERT_EQ(output, "20 30 40 50 60 70 80 \n1 | 20 30 40 50 60 70 80 \n1 2 3 1\n2 3\n");
+}
+
+TEST(build_mgr, self_owned_mtrace) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"bin/palan -o /tmp/palan_self_owned_mtrace_bin "
+		"../test/testdata/build-mgr/520_self_owned_mtrace.pa"), "");
+
+	string traceFile = "/tmp/palan_self_owned_mtrace.log";
+	execTestCommand(
+		"env LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libc_malloc_debug.so "
+		"MALLOC_TRACE=" + traceFile + " "
+		"/tmp/palan_self_owned_mtrace_bin");
+
+	auto [allocs, frees] = parseMtraceLog(traceFile);
+	EXPECT_GT(allocs, 0);
+	EXPECT_EQ(allocs, frees)
+		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
+}
+
 TEST(build_mgr, guaranteed_refill) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/486_guaranteed_refill.pa");

@@ -289,7 +289,7 @@ inline bool isBorrowValue(const json& vt)
 // NULL, as gen-ast folds the C macro.
 inline bool isNullPtrLit(const json& expr)
 {
-	return expr.value("expr-type", "") == "lit-int" && expr.contains("value-type") // LCOV_EXCL_BR_LINE
+	return expr.is_object() && expr.value("expr-type", "") == "lit-int" && expr.contains("value-type") // LCOV_EXCL_BR_LINE
 	    && expr["value-type"].value("type-kind", "") == "pntr"; // LCOV_EXCL_BR_LINE
 }
 // NULL bound to a borrow takes the borrow's type, so that only '@name' and

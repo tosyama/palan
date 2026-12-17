@@ -673,10 +673,10 @@ void writeAllocatorsSource(ostream& out, const PlnAllocShapes& shapes, const str
 			continue;
 		}
 		string name = shape["shape-name"];
-		struct OwnedField { string slot; ElemOps e; vector<string> lens; };
+		struct OwnedField { string slot; ElemOps e; vector<string> lens; bool startsNull; };
 		vector<OwnedField> owned;
 		for (auto& of : shape["owned-fields"]) {
-			OwnedField f{"__pln_o" + to_string(owned.size()), opsOf(of["elem"]), {}}; // LCOV_EXCL_BR_LINE
+			OwnedField f{"__pln_o" + to_string(owned.size()), opsOf(of["elem"]), {}, of.value("starts-null", false)}; // LCOV_EXCL_BR_LINE
 			for (auto& len : of["lens"]) f.lens.push_back(to_string(len.get<int64_t>()));
 			if (f.e.kind == "embed-row") emitElemHelpers(f.e);
 			else if (f.e.leaf) emitElemHelpers(*f.e.leaf);
@@ -684,6 +684,18 @@ void writeAllocatorsSource(ostream& out, const PlnAllocShapes& shapes, const str
 			else if (f.e.leaf) emitAssignHelpers(*f.e.leaf);
 			owned.push_back(move(f));
 		}
+		// The last field owning the struct's own type is followed in a loop by
+		// free, copy and assign, so a chain of them (a list) does not grow the
+		// stack as deep as it is long.
+		const OwnedField* chain = nullptr;
+		for (auto& f : owned)
+			if (f.e.kind == "struct" && f.e.type == name) chain = &f;
+		auto others = [&](const function<string(const OwnedField&)>& stmt) {
+			string s;
+			for (auto& f : owned)
+				if (&f != chain) s += stmt(f);
+			return s;
+		}; // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 
 		// The block is returned as `@!T`: a `T` return would be allocated
 		// by this very function.
@@ -696,7 +708,8 @@ void writeAllocatorsSource(ostream& out, const PlnAllocShapes& shapes, const str
 		// A struct in a stack frame releases only what it owns (fini);
 		// a heap one also frees its own block.
 		out << "export func __pln_init_" << name << "(@!" << name << " p) {\n";
-		for (auto& f : owned) out << elemBuild(f.e, "p." + f.slot, "    ", f.lens);
+		for (auto& f : owned)
+			out << (f.startsNull ? "    NULL -> p." + f.slot + ";\n" : elemBuild(f.e, "p." + f.slot, "    ", f.lens));
 		out << forRuns(shape, [](const string& sub, const string& slot) { return "__pln_init_" + sub + "(@!p." + slot + ");"; });
 		// After the owned fields are built: an initializer writes into them.
 		if (shape.contains("init-func"))
@@ -707,35 +720,65 @@ void writeAllocatorsSource(ostream& out, const PlnAllocShapes& shapes, const str
 		out << forRuns(shape, [](const string& sub, const string& slot) { return "__pln_fini_" + sub + "(@!p." + slot + ");"; });
 		out << "}\n"
 		    << "export func __pln_free_" << name
-		    << "(@!" << name << " p) {\n"
-		    << "    if (p == NULL) { return; }\n"
-		    << "    __pln_fini_" << name << "(p);\n"
-		    << "    free(p);\n"
-		    << "    return;\n"
-		    << "}\n";
-
-		out << "export func __pln_copy_" << name
-		    << "(@!" << name << " dst, @" << name << " src) {\n";
-		for (auto& [pad, size] : struct_pads[name])
-			out << "    memcpy(dst." << pad << ", src." << pad << ", " << size << ");\n";
-		for (auto& f : owned)
-			out << fieldKeepingNull(f.e, f.slot, f.lens, false);
-		out << forRuns(shape, [](const string& sub, const string& slot) {
-			return "__pln_copy_" + sub + "(@!dst." + slot + ", @src." + slot + ");";
-		});
-		out << "}\n";
-		// Into an existing value: as the copy, but for what a type's '->' writes.
-		if (shape.value("assigns", false) && !shape.contains("copy-func")) {
-			out << "export func __pln_assign_" << name << "(@!" << name << " dst, @" << name << " src) {\n";
-			for (auto& [pad, size] : struct_pads[name])
-				out << "    memcpy(dst." << pad << ", src." << pad << ", " << size << ");\n";
-			for (auto& f : owned)
-				out << fieldKeepingNull(f.e, f.slot, f.lens, true);
-			out << forRuns(shape, [&](const string& sub, const string& slot) {
-				return structAssign(sub, "@!dst." + slot, "@src." + slot);
-			});
-			out << "}\n";
+		    << "(@!" << name << " p) {\n";
+		if (chain) {
+			out << "    @!" << name << " q = p;\n"
+			    << "    while q != NULL {\n"
+			    << others([&](const OwnedField& f) { return "        " + elemDrop(f.e, "q." + f.slot, "        ", f.lens) + "\n"; })
+			    << forRuns(shape, [](const string& sub, const string& slot) { return "__pln_fini_" + sub + "(@!q." + slot + ");"; })
+			    << "        @!" << name << " next = q." << chain->slot << ";\n"
+			    << "        free(q);\n"
+			    << "        next -> q;\n"
+			    << "    }\n";
+		} else {
+			out << "    if (p == NULL) { return; }\n"
+			    << "    __pln_fini_" << name << "(p);\n"
+			    << "    free(p);\n"
+			    << "    return;\n";
 		}
+		out << "}\n";
+
+		// A copy of the fields but the chain's, then the chain's slot: an
+		// empty source ends the copy, and an empty destination is built.
+		// Into an existing value (assign), a slot built here is a new value,
+		// copied whole by the copy function.
+		auto copyBody = [&](bool assign) {
+			string s;
+			for (auto& [pad, size] : struct_pads[name])
+				s += "    memcpy(dst." + pad + ", src." + pad + ", " + to_string(size) + ");\n";
+			s += others([&](const OwnedField& f) { return fieldKeepingNull(f.e, f.slot, f.lens, assign); });
+			s += forRuns(shape, [&](const string& sub, const string& slot) {
+				return assign ? structAssign(sub, "@!dst." + slot, "@src." + slot)
+				              : "__pln_copy_" + sub + "(@!dst." + slot + ", @src." + slot + ");";
+			});
+			if (!chain) return s;
+			string d = "dst." + chain->slot, sr = "src." + chain->slot;
+			s += "    if " + sr + " == NULL {\n"
+			     "        " + elemDrop(chain->e, d, "        ", chain->lens) + "\n"
+			     "        NULL -> " + d + ";\n"
+			     "        return;\n"
+			     "    }\n"
+			     "    if " + d + " == NULL {\n" + elemBuild(chain->e, d, "        ", chain->lens);
+			if (assign) s += "        __pln_copy_" + name + "(" + d + ", " + sr + ");\n        return;\n";
+			s += "    }\n"
+			     "    " + d + " -> dst;\n"
+			     "    " + sr + " -> src;\n";
+			return "    while true {\n" + s + "    }\n";
+		}; // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+		auto copyFunc = [&](const string& op, bool assign) {
+			if (!chain) {
+				out << "export func __pln_" << op << "_" << name << "(@!" << name << " dst, @" << name << " src) {\n"
+				    << copyBody(assign) << "}\n";
+				return;
+			}
+			out << "export func __pln_" << op << "_" << name << "(@!" << name << " d, @" << name << " s) {\n"
+			    << "    @!" << name << " dst = d;\n"
+			    << "    @" << name << " src = s;\n"
+			    << copyBody(assign) << "}\n";
+		}; // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+		copyFunc("copy", false);
+		// Into an existing value: as the copy, but for what a type's '->' writes.
+		if (shape.value("assigns", false) && !shape.contains("copy-func")) copyFunc("assign", true);
 		// A run of these laid out in place, when they own nothing: built where
 		// a field initializer or a type's '->' is its own.
 		if (owned.empty())

@@ -1241,6 +1241,13 @@ void PlnSemanticAnalyzer::ensureTypeRefs(const json& node, TypeReach reach)
 			ensureTypeRefs(v, k == "base-type" ? reach : TypeReach::Layout);
 		return;
 	}
+	// An owned struct field starting null is allocated only as it is filled.
+	if (node.contains("var-type") && node["var-type"].is_object() && node.contains("init")
+	    && isNullPtrLit(node["init"]) && node["var-type"].value("type-kind", "") == "prim") {
+		for (auto& [k, v] : node.items())
+			ensureTypeRefs(v, k == "var-type" ? TypeReach::Holder : TypeReach::Layout);
+		return;
+	}
 	string et = node.value("expr-type", "");
 	if (et == "id" || et == "call") {
 		if (node.contains("name") && node["name"].is_string())

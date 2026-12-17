@@ -102,10 +102,12 @@ public:
 	// `maybeGuaranteed`, what is below it with '&' may be too, as a writable
 	// borrow without the marks was given it. A path without a record takes
 	// these from the nearest record above it. `filled`: the flow shows it
-	// holds a value (declared, filled, or compared with NULL).
+	// holds a value (declared, filled, or compared with NULL). `unfilled`: what
+	// is given is a field starting null that nothing has filled yet.
 	struct GivenState {
 		bool given = false; int since = 0; string shown; bool guaranteed = false;
 		bool maybe = false, maybeBelow = false, maybeGuaranteed = false, filled = false;
+		bool unfilled = false;
 	};
 	// A storage a borrow may point into: the function's own (a local or an
 	// owned parameter, at `path`), the caller's reached through a parameter,
@@ -245,6 +247,8 @@ public:
 	// Before a variable is declared: its written type, and whether it, and what is below it, may be empty.
 	void        noteDeclaring(const string& name, const json& written, bool maybe, bool maybeBelow);
 	void        noteDeclared(const string& name);
+	// A field of a struct just made that starts null: `steps` from its variable.
+	void        noteStartsNull(const vector<string>& steps);
 	// Whether the flow shows a variable may hold no value.
 	bool        declaredMaybeEmpty(const string& name) const;
 	// A variable's initializer, given where `written` is declared.

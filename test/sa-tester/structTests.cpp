@@ -1986,6 +1986,24 @@ TEST(sa, loop_borrow_rebound)
 	EXPECT_NE(sa.find(":8:12: error: 'b.p' was given away and is null here;"), string::npos) << sa;
 }
 
+TEST(sa, self_owned_starts_null)
+{
+	cleanTestEnv();
+	EXPECT_TRUE(run_sa("../test/testdata/sa/1690_null_field_filled.pa").is_object());
+	const pair<const char*, const char*> errors[] = {
+		{"error_1685_null_field_used", ":3:11: error: 'n.left' is null here; fill it with '->>' before using it."},
+		{"error_1686_null_field_guaranteed", ":1:29: error: null is given where '&N' requires a value."},
+		{"error_1687_null_field_embedded", ":2:17: error: a value of struct 'P' must be written as"},
+		{"error_1688_self_owned_no_null", ":1:1: error: type 'N' depends on itself: N -> N."},
+		{"error_1689_null_literal_guaranteed", ":3:11: error: null is given where '&P' requires a value."},
+	};
+	for (auto& [file, msg] : errors) {
+		ASSERT_EQ(execTestCommand(string("palan-gen-ast ../test/testdata/sa/") + file + ".pa -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(msg), string::npos) << file << ": " << sa;
+	}
+}
+
 TEST(sa, guaranteed_refilled)
 {
 	cleanTestEnv();

@@ -1,0 +1,33 @@
+cinclude <mcheck.h>;
+type Item { int64 v; Item next = null; };
+type Node { int32 key; Node left = null; Node right = null; };
+type A { int32 v; B b = null; };
+type B { int32 w; A a; };
+
+func chain(int64 n) -> Item {
+	Item h = {v: 0};
+	int64 i = 1;
+	while i < n { Item it = {v: i}; h ->> it.next; it ->> h; i + 1 -> i; }
+	return h;
+}
+mtrace();
+{
+	Item a = chain(5);
+	Item b = a;
+	Item c = chain(2);
+	Item d = chain(8);
+	Item e = {v: 9};
+	a -> c;
+	e -> d;
+	a -> e;
+	Node t = {key: 5};
+	Node l = [3, null, null];
+	l ->> t.left;
+	Node u = t;
+	{key: 1} -> t;
+	A x = {v: 1};
+	B y = {w: 2, a: {v: 3}};
+	y ->> x.b;
+	A z = x;
+}
+muntrace();

@@ -105,16 +105,20 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 
 		if (tk == "prim") {
 			string tname = vtype["type-name"].get<string>();
-			if (structDefs_.count(tname)) {
-				const StructDef& target = structDefs_.at(tname);
-				if (!target.isComplete && !target.isOpaque) {
+			bool startsNull = f.contains("init") && isNullPtrLit(f["init"]);
+			if (structDefs_.count(tname) || (startsNull && awaitsLayout(tname))) {
+				auto target = structDefs_.find(tname);
+				if (target != structDefs_.end() && !target->second.isComplete && !target->second.isOpaque) {
 					cerr << errPrefix << PlnSaMessage::getMessage(E_IncompleteStructType, structDisplayName(tname),
-					                                  target.incompleteReason, target.keyword()) << endl;
+					                                  target->second.incompleteReason, target->second.keyword()) << endl;
 					exit(1);
 				}
 				int at = place(8, 8);
+				// LCOV_EXCL_BR_START
+				json type = {{"type-kind","pntr"}, {"base-type",{{"type-kind","struct"},{"type-name",tname}}}};
+				// LCOV_EXCL_BR_STOP
 				def.fields.push_back({.name=fieldName, .typeKind="owned",
-				                      .offset=at, .size=8, .type=toStructPntrType(vtype)});
+				                      .offset=at, .size=8, .type=move(type), .startsNull=startsNull});
 				def.ownsFields = true;
 			} else {
 				int sz = elemSizeBytes(tname);
@@ -309,6 +313,14 @@ void PlnSemanticAnalyzer::setFieldInits(StructDef& def, const json& fields)
 		string fn = af["name"];
 		auto f = find_if(def.fields.begin(), def.fields.end(), [&](const FieldLayout& l) { return l.name == fn; });
 		const json& init = af["init"];
+		if (f->startsNull) {
+			if (af["var-type"].value("guaranteed", false)) {
+				cerr << locPrefix(init) << PlnSaMessage::getMessage(E_NullToGuaranteedBorrow,
+					"&" + structDisplayName(af["var-type"]["type-name"].get<string>())) << endl;
+				exit(1);
+			}
+			continue;
+		}
 		json value = folded(init, fn);
 		if (f->typeKind == "raw-ptr" && !isNullPtrLit(value)) {
 			cerr << locPrefix(init) << PlnSaMessage::getMessage(E_FieldInitPtrNotNull, fn) << endl;
@@ -1212,9 +1224,11 @@ json PlnSemanticAnalyzer::sa_struct_lit_var_decl(const json& stmt, VarStorage st
 	json values = sa_struct_lit(var["init"], def);
 	json declStmt = stmt;
 	declStmt["vars"][0].erase("init");
+	declStmt["vars"][0]["_sa-lit"] = true;
 	json result = sa_var_decl_group(declStmt, storage);
 	emitStructLitAssigns({{"expr-type", "id"}, {"name", var["name"]}}, def, values, result); // LCOV_EXCL_BR_LINE
 	safety_.noteLitOrigins(var["name"], var["init"], *findVar(var["name"]));
+	noteStartsNull({var["name"].get<string>()}, def, &values);
 	return result;
 } // LCOV_EXCL_BR_LINE
 
@@ -1297,6 +1311,10 @@ json PlnSemanticAnalyzer::sa_struct_lit(const json& item, const StructDef& def)
 	}
 	const json& items = item["items"];
 	vector<const json*> given(def.fields.size(), nullptr);
+	// What a field starting null and left out is given.
+	json nullLit = {{"expr-type", "lit-int"}, {"value", "0"}, // LCOV_EXCL_BR_LINE
+	                {"value-type", {{"type-kind", "pntr"}, {"base-type", {{"type-kind", "prim"}, {"type-name", "void"}}}}}};
+	if (item.contains("loc")) nullLit["loc"] = item["loc"];
 	bool outside = outsideTypeModule(def.name);
 	if (et == "arr-lit") {
 		bool hidden = any_of(def.fields.begin(), def.fields.end(), [](const FieldLayout& f){ return !f.access.empty(); });
@@ -1338,6 +1356,7 @@ json PlnSemanticAnalyzer::sa_struct_lit(const json& item, const StructDef& def)
 		}
 		for (size_t k = 0; k < given.size(); k++) {
 			if (!given[k] && !def.fields[k].initAst.is_null()) given[k] = &def.fields[k].initAst;
+			if (!given[k] && def.fields[k].startsNull) given[k] = &nullLit;
 			if (!given[k] && outside && !def.fields[k].access.empty()) {
 				cerr << locPrefix(item) << PlnSaMessage::getMessage(E_StructLitHiddenNoInit,
 					PlnSaMessage::writtenTypeName(def.name), def.fields[k].name, def.fields[k].access) << endl;
@@ -1364,6 +1383,14 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 		exit(1);
 	}
 	string sub = fieldStructName(f);
+	// An owned struct field given null holds nothing.
+	if (f.typeKind == "owned" && !sub.empty() && v.is_object() && isNullPtrLit(*foldConstExpr(v))) {
+		if (f.written.value("guaranteed", false)) {
+			cerr << locPrefix(v) << PlnSaMessage::getMessage(E_NullToGuaranteedBorrow, "&" + structDisplayName(sub)) << endl;
+			exit(1);
+		}
+		return *foldConstExpr(v);
+	}
 	if (!sub.empty())
 		return sa_struct_lit(v, requireCompleteStruct(sub, v));
 	if (isLitArrField(f)) {
@@ -1407,6 +1434,20 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 	return value;
 } // LCOV_EXCL_BR_LINE
 
+void PlnSemanticAnalyzer::noteStartsNull(vector<string> steps, const StructDef& def, const json* values)
+{
+	for (size_t k = 0; k < def.fields.size(); k++) {
+		const FieldLayout& f = def.fields[k];
+		string sub = fieldStructName(f);
+		if (sub.empty() || def.isTagged) continue;
+		const json* v = values ? &(*values)[k] : nullptr;
+		steps.push_back(f.name);
+		if (v ? isNullPtrLit(*v) : f.startsNull) safety_.noteStartsNull(steps);
+		else if (!v || v->is_array()) noteStartsNull(steps, structDefs_.at(sub), v);
+		steps.pop_back();
+	}
+}
+
 void PlnSemanticAnalyzer::emitStructLitAssigns(const json& objAst, const StructDef& def, const json& values, json& out)
 {
 	for (size_t k = 0; k < def.fields.size(); k++) {
@@ -1416,6 +1457,12 @@ void PlnSemanticAnalyzer::emitStructLitAssigns(const json& objAst, const StructD
 			continue;
 		}
 		json fieldAst = {{"expr-type", "field-access"}, {"object", objAst}, {"field", f.name}}; // LCOV_EXCL_BR_LINE
+		if (isNullPtrLit(values[k])) {
+			json slot = makeFieldAccess(resolveObjectChain(objAst, /*forWrite=*/true), f);
+			out.push_back(makeOwnedValueFreeStmt(slot));
+			out.push_back(makeFieldAssign(resolveObjectChain(objAst, /*forWrite=*/true), f, values[k]));
+			continue;
+		}
 		if (isLitArrField(f))
 			emitArrLitAssigns(fieldAst, arrLitShape(objAst, f.name, fieldValueType(f), true), values[k], out, false); // LCOV_EXCL_BR_LINE
 		else if (values[k].is_object())
@@ -2300,6 +2347,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 		}
 		declareVar(name, pntr_type, &stmt);
 		safety_.setOrigins(name, move(origins));
+		if (!var.contains("init") && !var.contains("_sa-lit")) noteStartsNull({name}, def, nullptr);
 		json var_id = {{"expr-type","id"},{"name",name},{"var-type",pntr_type},{"value-type",pntr_type}};
 
 		json init;

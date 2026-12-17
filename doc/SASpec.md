@@ -195,6 +195,8 @@ Root
       or `"embed-varr"` for `$[+]U`: the varr element's description with `"size"` 24
     - lens\* - The lengths of the field's levels, outermost first and on through the elements
       of a `[+]U`, which its element's helpers take (`[3]`, `[3, 4]`; empty for `T`)
+    - starts-null - `true` for a `T field = null`: `__pln_init_T` leaves it NULL instead of
+      building it (omitted otherwise)
 
   - init-func - The symbol of the function storing the struct's field initializers (see Symbol
     names), present when it or a struct laid out in it has one; `__allocators.h` declares it as
@@ -220,6 +222,9 @@ Root
     reduced to a bytes entry.
 
   `__pln_copy_T` and `__pln_assign_T` treat an owned field that is NULL as the arr entry's do an element.
+  The last `T` field of the struct's own type is followed in a loop by `__pln_free_T`,
+  `__pln_copy_T` and `__pln_assign_T` rather than by a call, so a chain of them uses no stack;
+  `__pln_assign_T` copies a slot it builds there with `__pln_copy_T`.
 
   A union (`type U union { ... }`) is a struct entry with `owned-fields` empty and:
   - tag-size\* - 4: its tag, a `uint32` at offset 0, the index of the variant it holds in the

@@ -327,6 +327,7 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 			const FieldLayout& f = d.fields[k];
 			if (f.typeKind == "prim" || f.typeKind == "raw-ptr") bindLeaf(vals[k], false);
 			else if (isLitArrField(f)) bindArr(vals[k], arrLitShape(stmt, f.name, fieldValueType(f), true), 0);
+			else if (isNullPtrLit(vals[k])) continue;
 			else if (vals[k].is_object()) bindLeaf(vals[k], true);
 			else bindStruct(vals[k], requireCompleteStruct(fieldStructName(f), stmt));
 		}

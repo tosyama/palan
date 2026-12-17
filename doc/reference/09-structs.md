@@ -110,6 +110,10 @@ printf("%d %d %ld %d\n", c.step, d.on, len(@c.name), c.at.y);   // 2 1 1 9
   its element type, which sets every element (`$[4]int32 f = 0;`, see
   [Filling with One Value](08-arrays.md#filling-with-one-value)). An array of pointers takes only
   `null`, as one value.
+- An owned struct field (`T`) may take `null`: it then starts empty instead of being allocated
+  with the struct, and `->>` fills it (`n ->> t.left`). Such a field may be of the struct's own
+  type (see [Declaration Order](#declaration-order)). A `&T` field cannot start empty. A struct
+  literal may also give `null` to a `T` field, leaving it empty.
 - The initializers are in place wherever a struct comes to exist: a variable, heap or `$`; a
   struct field, whose own type's initializers apply; an element of an array, laid out in place
   (`[n]$T`, `[+]$T`) or not, including those `resize` adds. A struct taken over with `<<=` or
@@ -407,6 +411,27 @@ type Tree { int32 v; [+]Tree kids; [""]Tree named; };
 
 Copying or releasing such a value calls itself for each level of nesting, so a very deep one
 overflows the stack.
+
+An owned field starting empty (`T f = null`) closes a cycle the same way, so a list or a tree owns
+its nodes:
+
+```palan
+type Node { uint32 key; Node left = null; Node right = null; };
+
+Node root = {key: 5};
+Node n = {key: 3};
+n ->> root.left;              // root owns n's node; n is now null
+@!Node cur = @!root;
+if cur.left != null { @!cur.left -> cur; }
+```
+
+- Releasing or copying a struct follows the last field of its own type in a loop, so a chain of
+  them as long as a list does not overflow the stack; the other such fields (`left` above), and
+  types owning each other, are followed by calls, one level of nesting each.
+- In a struct just declared or written as a literal, such a field is known to be empty: using it
+  before `->>` fills it, or outside `if f != null { }`, is a compile error, as using one given away
+  is (see [Using a Variable After It Is Given Away](11-ownership.md#using-a-variable-after-it-is-given-away)).
+  One reached through a borrow or a parameter is not checked.
 
 ## Restrictions
 

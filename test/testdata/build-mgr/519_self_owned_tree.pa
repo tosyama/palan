@@ -1,0 +1,38 @@
+cinclude <stdio.h>;
+type Node { int32 key; Node left = null; Node right = null; };
+// Types owning each other: an A starts with no B; a B holds an A, built with it.
+type A { int32 v; B b = null; };
+type B { int32 w; A a; };
+
+func insert(@!Node root, int32 key) {
+	@!Node cur = root;
+	while true {
+		if key < cur.key {
+			if cur.left == null { Node n = {key: key}; n ->> cur.left; return; }
+			@!cur.left -> cur;
+		} else {
+			if cur.right == null { Node n = [key, null, null]; n ->> cur.right; return; }
+			@!cur.right -> cur;
+		}
+	}
+}
+func walk(@Node n) {
+	if n.left != null { walk(@n.left); }
+	printf("%d ", n.key);
+	if n.right != null { walk(@n.right); }
+}
+
+Node root = {key: 50};
+[6]int32 keys = [30, 70, 20, 40, 60, 80];
+for copy k in keys { insert(@!root, k); }
+walk(@root); printf("\n");
+Node copy = root;
+{key: 1, right: null} -> root;
+walk(@root); printf("| "); walk(@copy); printf("\n");
+
+A x = {v: 1};
+B y = {w: 2, a: {v: 3}};
+y ->> x.b;
+printf("%d %d %d %d\n", x.v, x.b.w, x.b.a.v, x.b.a.b == null);
+A z = x;
+printf("%d %d\n", z.b.w, z.b.a.v);

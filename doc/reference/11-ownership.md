@@ -189,6 +189,9 @@ len(@a);                     // 3
   if s.p != null { s.p.x -> n; }   // inside, s.p is filled
   ```
 
+- A field [starting empty](09-structs.md#field-initializers) (`T f = null`) of a struct just
+  declared or written as a literal is checked as one given away: `'t.left' is null here`.
+
 - An element that may be one given away is a warning (`maybe_empty`), and the program still builds:
   `a[j]` after `a[i] ->> v`, or `a[i]` in a `while` that moves `i`. A `for` index names another
   element in each iteration, so a `for` giving each element away is not warned.

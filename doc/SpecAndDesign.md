@@ -135,6 +135,12 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   the array, and fills every leaf element with a loop it writes, so sa.json gains no node. A zero on
   one heap block allocates it with `__pln_calloc` instead, and a one-level byte array is filled by
   `memset`. Before: an error.
+- An owned struct field initialized with `null` (`T f = null;`) starts empty instead of being
+  allocated with its parent, so it may close a cycle (its own type, or types owning each other), as an
+  empty `[+]T` does; its shape entry says `starts-null`. In a struct just declared or written as a
+  literal, such a field is known empty, as one given away is, until `->>` fills it or a comparison with
+  `null` shows it filled. Before: an owned field was always allocated, and a cycle through one was an
+  error.
 - A float constant expression is folded in flo80 before its context types it, and a flo32 or flo64
   context rounds again, as a C compiler evaluating in x87 does.
 - **Expandable definitions.** A call to one (ASTSpec.md) is analyzed as its body copied at the call,
@@ -319,6 +325,8 @@ functions; the rest use `malloc` and `free`.
   arguments for the same reason. Arrays of any element come from one description (`ElemOps`).
 - Field initializers are stored by a function of the struct's module (`__pln_fi_<T>`), which
   `__pln_init_T` calls: the generated module knows only the owned fields.
+- A struct owning a field of its own type releases and copies along the last such field in a loop, so
+  a long chain (a list) does not grow the stack; other fields, and types owning each other, recurse.
 - A struct with initializers or holding a type with its own `->` (3.8) is never reduced to bytes, and
   the latter laid out in another is kept whole (`runs`) so copying around it leaves it alone.
 - A `library` module has allocators of its own (`std.utf8.__allocators`), from its own shapes, so its

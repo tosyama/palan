@@ -783,6 +783,10 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "'" + arg1 + "' is given away with '>>' and set to null just before the call, "
 			       "but this later argument of the same call may change it.";
 
+		case E_UseUnfilled:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' is null here; fill it with '->>' before using it.";
+
 		case E_UseAfterGiven:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' was given away and is null here; fill it with '->>' before using it.";

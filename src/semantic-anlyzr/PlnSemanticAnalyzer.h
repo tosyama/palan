@@ -759,6 +759,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_struct_lit(const json& item, const StructDef& def);
 	json sa_field_lit_value(const string& structName, const FieldLayout& f, const json& v);
 	void emitStructLitAssigns(const json& objAst, const StructDef& def, const json& values, json& out);
+	// The fields of a struct just made at `steps` that hold null: those starting
+	// null, given nothing (`values` null) or null by a literal's `values`.
+	void noteStartsNull(vector<string> steps, const StructDef& def, const json* values);
 	string arrLitDimSize(const json& stmt, const string& name, json& sizeExpr, size_t count);
 	string fillArrLitSizes(const json& stmt, const string& name, json& varType, const json& items);
 	json   strLitAsBytes(const json& value, const json& astType, const string& name);

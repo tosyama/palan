@@ -84,7 +84,7 @@ void PlnSaSafety::checkNotGiven(const string& path, const json& locNode, const L
 		auto st = given_.flow.paths.find(prefix);
 		if (st == given_.flow.paths.end()) continue;
 		if (st->second.given && !isUncertainPath(prefix)) {
-			fail(locNode, PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown));
+			fail(locNode, PlnSaMessage::getMessage(st->second.unfilled ? E_UseUnfilled : E_UseAfterGiven, st->second.shown));
 			break;
 		}
 		since = max(since, st->second.since);
@@ -459,6 +459,7 @@ void PlnSaSafety::applyPendingGiven()
 			st.maybe = st.maybeBelow = ev.maybe;
 			st.maybeGuaranteed = false;
 			st.filled = !st.given;
+			st.unfilled = false;
 			if (st.given) st.shown = ev.shown;
 			else st.since = given_.seq;
 		}
@@ -480,6 +481,7 @@ void PlnSaSafety::mergeGivenFlow(GivenFlow& into, const GivenFlow& from)
 		if (!st.given && other.given) st.shown = other.shown;
 		if (!st.maybeGuaranteed && other.maybeGuaranteed && !st.given) st.shown = other.shown;
 		st.guaranteed = (st.given && st.guaranteed) || (other.given && other.guaranteed);
+		st.unfilled = st.given ? st.unfilled && (!other.given || other.unfilled) : other.unfilled;
 		st.given = st.given || other.given;
 		st.since = min(st.since, other.since);
 		st.maybe = st.maybe || other.maybe || (f == from.paths.end() && inheritsMaybe(from.paths, path));
@@ -596,6 +598,18 @@ void PlnSaSafety::noteDeclared(const string& name)
 		given_.declaredMaybe.erase(declared);
 	}
 	st.filled = !st.maybe;
+}
+
+void PlnSaSafety::noteStartsNull(const vector<string>& steps)
+{
+	string key = steps[0], shown = steps[0];
+	for (size_t i = 1; i < steps.size(); i++) {
+		key += string(1, GivenStepSep) + "." + steps[i];
+		shown += "." + steps[i];
+	}
+	GivenState& st = given_.flow.paths[key];
+	st = {true, given_.seq, shown};
+	st.unfilled = true;
 }
 
 bool PlnSaSafety::declaredMaybeEmpty(const string& name) const
@@ -745,7 +759,8 @@ void PlnSaSafety::leaveLoop()
 			prefix += (i ? string(1, GivenStepSep) : "") + steps[i]; // LCOV_EXCL_BR_LINE
 			auto st = loop.back.paths.find(prefix);
 			if (st != loop.back.paths.end() && st->second.given && !isUncertainPath(prefix)) {
-				fail(locNode, PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown), &use.allowed);
+				fail(locNode, PlnSaMessage::getMessage(st->second.unfilled ? E_UseUnfilled : E_UseAfterGiven, st->second.shown),
+				     &use.allowed);
 				break;
 			}
 		}
