@@ -4,7 +4,7 @@ int32 n = 10;
 [3]int32 a = [1, -2, 3];
 []uint8 u = [200, 255];
 [N]flo64 f = [1.5, 2, n];
-[]int64 e = [n+1, n*2, a[1]];
+[]int64 e = [int64(n)+1, int64(n)*2, a[1]];
 printf("%d %d %d\n", a[0], a[1], a[2]);
 printf("%d %d\n", u[0], u[1]);
 printf("%.1f %.1f %.1f\n", f[0], f[1], f[2]);

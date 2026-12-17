@@ -14,12 +14,12 @@ func readCase(@[]uint8 line, @!utf8 s, @![+]int64 breaks) -> int64 n
 		uint8 b = line[i];
 		i + 1 -> i;
 		if b >= '0' && b <= '9' {
-			c * 16 + (b - '0') -> c;
+			c * 16 + (int32(b) - '0') -> c;
 			true -> inHex;
 			continue;
 		}
 		if b >= 'A' && b <= 'F' {
-			c * 16 + (b - 'A' + 10) -> c;
+			c * 16 + (int32(b) - 'A' + 10) -> c;
 			true -> inHex;
 			continue;
 		}

@@ -198,7 +198,8 @@ TEST(sa, named_ret_init)
 	ASSERT_EQ(g["body"].size(), 2);
 	ASSERT_EQ(g["body"][0]["name"], "x");
 	ASSERT_EQ(g["body"][1]["name"], "y");
-	ASSERT_EQ(g["body"][1]["value"]["expr-type"], "convert");
+	ASSERT_EQ(g["body"][1]["value"]["expr-type"], "add");
+	ASSERT_EQ(g["body"][1]["value"]["value-type"]["type-name"], "int64");
 
 	const json& h = jout["functions"][1];
 	ASSERT_EQ(h["body"].size(), 2);

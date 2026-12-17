@@ -13,8 +13,8 @@ func readColumn(@[]uint8 line, @!int64 i, @!utf8 s, @![+]bool listed, bool part1
 	while true {
 		uint8 b = line[i[0]];
 		i[0] + 1 -> i[0];
-		if b >= '0' && b <= '9' { c * 16 + (b - '0') -> c; true -> inHex; continue; }
-		if b >= 'A' && b <= 'F' { c * 16 + (b - 'A' + 10) -> c; true -> inHex; continue; }
+		if b >= '0' && b <= '9' { c * 16 + (int32(b) - '0') -> c; true -> inHex; continue; }
+		if b >= 'A' && b <= 'F' { c * 16 + (int32(b) - 'A' + 10) -> c; true -> inHex; continue; }
 		if inHex {
 			s.appendChar(c);
 			if part1 { true -> listed[c]; }

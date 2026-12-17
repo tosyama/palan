@@ -18,8 +18,8 @@ version: 0.3.6 — what a benchmark showed missing
 - Compile time is measured with each of these and weighed against it: an optimization that costs
   much compile time is done in a release build only. Compile time itself is made shorter.
 - What the port missed in the language: a type owning a value of its own type, and declaring an
-  array filled with zeros. An expression of a narrow type stored into a wider one gets an error
-  message telling how to widen it.
+  array filled with zeros. An arithmetic result computed in a narrow type never widens
+  implicitly: an error tells how to compute it in the wider type.
 
 Out of scope: doc/Issues.md #1, #2.
 
@@ -141,6 +141,15 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   literal, such a field is known empty, as one given away is, until `->>` fills it or a comparison with
   `null` shows it filled. Before: an owned field was always allocated, and a cycle through one was an
   error.
+- **Narrow arithmetic results.** An integer `+ - * <<` computed in a narrow type (Palan has no
+  integer promotion) is an error wherever it would widen implicitly: into a wider integer, or into a
+  float from below 64 bits, at a binding, an argument (C variadic promotion included) or an operand
+  of a wider binary operator or comparison. The message says to widen the first operand; casting the
+  whole expression accepts the wrap. Each place that converts implicitly asks one predicate, not
+  `wrapConvert`, which explicit casts and generated code share. A literal operand takes the other
+  operand's type, so `x + 1` counts; an all-constant expression folds to a literal and does not.
+  Before: only a binding that also changed signedness was an error; the rest wrapped silently. Not
+  taken: integer promotion, and a warning instead of an error.
 - A float constant expression is folded in flo80 before its context types it, and a flo32 or flo64
   context rounds again, as a C compiler evaluating in x87 does.
 - **Expandable definitions.** A call to one (ASTSpec.md) is analyzed as its body copied at the call,

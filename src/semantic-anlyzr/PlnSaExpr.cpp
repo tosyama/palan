@@ -1544,6 +1544,9 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 	// to convert to.
 	const PlnType* promoted = usualArithConv(leftType, rightType);
 	if (promoted) {
+		// A literal compared is int64 only by default, not a width the writer chose.
+		if (!isUntypedIntLit(*folded[1])) rejectNarrowArithWiden(expr, left, promoted);
+		if (!isUntypedIntLit(*folded[0])) rejectNarrowArithWiden(expr, right, promoted);
 		if (leftType != promoted)  left  = wrapConvert(left,  registry_.toJson(promoted));
 		if (rightType != promoted) right = wrapConvert(right, registry_.toJson(promoted));
 	}
@@ -1631,6 +1634,8 @@ json PlnSemanticAnalyzer::sa_expr_arith(const json& expr, const PlnType* expecte
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_ArithOpNotNumeric) << endl;
 		exit(1);
 	}
+	rejectNarrowArithWiden(expr, left, promoted);
+	rejectNarrowArithWiden(expr, right, promoted);
 	if (leftType != promoted)  left  = wrapConvert(left,  registry_.toJson(promoted));
 	if (rightType != promoted) right = wrapConvert(right, registry_.toJson(promoted));
 	if (expr_type == "mod" && isFloatPrim(promoted)) {
@@ -1644,6 +1649,24 @@ json PlnSemanticAnalyzer::sa_expr_arith(const json& expr, const PlnType* expecte
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE
 
+// Palan has no integer promotion, so these operators may already have wrapped
+// in their own type; widening the result implicitly would hide that. Only an
+// explicit cast, of the first operand or of the whole, widens one.
+bool PlnSemanticAnalyzer::isNarrowArithWiden(const json& value, const PlnType* toType)
+{
+	const string& et = value["expr-type"].get_ref<const string&>();
+	if (et != "add" && et != "sub" && et != "mul" && et != "shl") return false;
+	return widensNarrowInteger(registry_.fromJson(value["value-type"]), toType);
+}
+
+void PlnSemanticAnalyzer::rejectNarrowArithWiden(const json& locNode, const json& value, const PlnType* toType)
+{
+	if (!isNarrowArithWiden(value, toType)) return;
+	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_NarrowArithConv,
+		typeDisplayName(value["value-type"]), typeDisplayName(registry_.toJson(toType))) << endl;
+	exit(1);
+}
+
 // Shared narrowing rule for every binding site. An integer/uint literal is
 // exempt from the ExplicitCast rejection below, since its width/sign was
 // never fixed by source syntax; pointer mutability is checked separately by
@@ -1656,18 +1679,14 @@ json PlnSemanticAnalyzer::convertForBinding(const json& locNode, json value,
 	if (value["value-type"] == toTypeJson) return value;
 	const PlnType* fromType = registry_.fromJson(value["value-type"]);
 	TypeCompat compat = typeCompat(fromType, toType, registry_);
+	rejectNarrowArithWiden(locNode, value, toType);
 	if (compat == TypeCompat::ImplicitWiden) {
 		value = wrapConvert(value, toTypeJson);
 	} else if (compat == TypeCompat::ExplicitCast) {
 		string et = value["expr-type"];
 		bool untypedLit = (et == "lit-int" || et == "lit-uint") && fromType->kind != PlnType::Kind::Enum;
 		if (!untypedLit || toType->kind == PlnType::Kind::Enum) {
-			// Casting the whole expression would only widen an already wrapped
-			// result, so the message points at the first operand instead.
-			bool narrowArith = (et == "add" || et == "sub" || et == "mul" || et == "shl")
-				&& isWiderInteger(fromType, toType);
-			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(
-				narrowArith ? E_NarrowArithConv : E_InvalidNarrowingConv,
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_InvalidNarrowingConv,
 				typeDisplayName(value["value-type"]), typeDisplayName(toTypeJson)) << endl;
 			exit(1);
 		}

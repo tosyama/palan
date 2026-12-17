@@ -9,7 +9,7 @@ int32 i = 0;
 while i < N {
 	i -> s.a[i];
 	i * 10 -> s.b[i].y;
-	i * 100 -> s.c[i];
+	int64(i) * 100 -> s.c[i];
 	i + 1 -> i;
 }
 printf("%d %d %ld %lu\n", s.a[2], s.b[2].y, s.c[2], sizeof(S));

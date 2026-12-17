@@ -385,13 +385,14 @@ bool argConvOk(const PlnType* from, const PlnType* to)
     return primRank(pf->name) == primRank(pt->name);           // same-width sign reinterpretation
 }
 
-bool isWiderInteger(const PlnType* from, const PlnType* to)
+bool widensNarrowInteger(const PlnType* from, const PlnType* to)
 {
     if (from->kind != PlnType::Kind::Prim || to->kind != PlnType::Kind::Prim) return false;
     auto nf = static_cast<const PrimType*>(from)->name;
     auto nt = static_cast<const PrimType*>(to)->name;
     int gf = primGroup(nf), gt = primGroup(nt);
     if (gf != 0 && gf != 1) return false;
+    if (gt == 2) return primRank(nf) < primRank(PrimType::Name::Int64);
     if (gt != 0 && gt != 1) return false;
     return primRank(nt) > primRank(nf);
 }

@@ -1455,6 +1455,11 @@ from the common type each get a `convert` node. The rules, in order:
 preserves the declared width's wraparound rather than promoting to `int`. This also means the
 common type is always one of the two operand types, never a third type.
 
+So an integer `add`, `sub`, `mul` or `shl` is never widened implicitly (E_NarrowArithConv): not
+into a wider integer or, from below 64 bits, a float, at a binding site, a call argument (a C
+variadic promotion included) or as an operand of a binary operator or comparison. A comparison
+whose other operand is an untyped integer literal is exempt, the literal being `int64` by default.
+
 An enum operand is first relabeled as its base type (no `convert` node), so `Color.RED + 1` is
 the base type.
 

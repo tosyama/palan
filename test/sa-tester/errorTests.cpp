@@ -574,6 +574,13 @@ TEST(sa_error, narrow_arith_to_wider)
 		{"error_1673_narrow_arith_to_wider.pa", ":2:1: error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8' and may overflow: to compute it in 'int32', cast its first operand, as in 'int32(a) + b'."},
 		{"error_1674_narrow_arith_return.pa", "error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8'"},
 		{"error_1675_narrow_value_to_wider.pa", ":2:1: error: Implicit conversion from 'uint8' to 'int32' is not allowed; write an explicit cast 'int32(...)'."},
+		{"error_1691_narrow_arith_same_sign.pa", ":2:1: error: Implicit conversion from 'int8' to 'int32' is not allowed; the expression is computed in 'int8'"},
+		{"error_1692_narrow_arith_arg.pa", ":3:1: error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8'"},
+		{"error_1693_narrow_arith_variadic.pa", ":3:1: error: Implicit conversion from 'int8' to 'int32' is not allowed; the expression is computed in 'int8'"},
+		{"error_1694_narrow_arith_operand.pa", ":3:11: error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8'"},
+		{"error_1695_narrow_arith_compare.pa", ":3:10: error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8'"},
+		{"error_1696_narrow_arith_float.pa", ":2:1: error: Implicit conversion from 'uint8' to 'flo64' is not allowed; the expression is computed in 'uint8' and may overflow: to compute it in 'flo64', cast its first operand, as in 'flo64(a) + b'."},
+		{"error_1697_narrow_arith_c_arg.pa", ":3:11: error: Implicit conversion from 'int8' to 'int32' is not allowed; the expression is computed in 'int8'"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -583,6 +590,12 @@ TEST(sa_error, narrow_arith_to_wider)
 		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+	// An explicit cast, an all-constant expression, a same-width argument and a
+	// comparison with a literal widen nothing implicitly.
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"palan-gen-ast ../test/testdata/sa/1698_narrow_arith_explicit.pa -o out/test.ast.json"), "");
+	ASSERT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 TEST(sa_error, unknown_type_name)

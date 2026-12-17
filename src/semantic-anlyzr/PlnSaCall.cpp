@@ -1539,6 +1539,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		} else if (cVariadic) {
 			const PlnType* fromType = registry_.fromJson(saArg["value-type"]);
 			const PlnType* promoted = variadicPromote(fromType, registry_);
+			rejectNarrowArithWiden(locNode, saArg, promoted);
 			if (promoted != fromType)
 				saArg = wrapConvert(saArg, registry_.toJson(promoted));
 		}
@@ -1726,6 +1727,8 @@ optional<SaDiag> PlnSemanticAnalyzer::callArgConvMismatch(const json& saArg, con
 	const PlnType* toType   = registry_.fromJson(paramVT);
 	if (fromType == toType) return nullopt;
 	if (isScalar(fromType) && isScalar(toType)) {
+		if (isNarrowArithWiden(saArg, toType))
+			return SaDiag{E_NarrowArithConv, typeDisplayName(saArg["value-type"]), typeDisplayName(paramVT)}; // LCOV_EXCL_BR_LINE
 		if (argConvOk(fromType, toType)) return nullopt;
 		return SaDiag{E_InvalidNarrowingConv, typeDisplayName(saArg["value-type"]), typeDisplayName(paramVT)}; // LCOV_EXCL_BR_LINE
 	}

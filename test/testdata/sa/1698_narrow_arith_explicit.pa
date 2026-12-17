@@ -1,0 +1,9 @@
+[3]uint8 a = [200, 100, 50];
+int32 t = 1000;
+int32 n = int32(a[0]) + a[1] + a[2];
+int32 w = int32(a[0] + a[1]);
+int64 k = 100 + 100;
+func f(uint32 v) -> uint32 { return v; }
+int32 i = 7;
+f(i + 1);
+bool b = t + 1 < 6;

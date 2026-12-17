@@ -1,6 +1,6 @@
 cinclude <stdio.h>;
 const H = 20;
-func g(int32 a) -> int32 x = 5, int64 y = H + a { }
+func g(int32 a) -> int32 x = 5, int64 y = H + int64(a) { }
 func h() -> int32 z = 7 { }
 func f() -> flo64 d = 1.5 { d * 2.0 -> d; }
 // A later initializer sees the earlier named return's initial value.

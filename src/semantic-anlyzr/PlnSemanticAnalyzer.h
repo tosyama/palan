@@ -518,6 +518,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void checkPtrPermission(const json& locNode, const json& from, const json& to);
 	// Shared narrowing rule for every binding site.
 	json convertForBinding(const json& locNode, json value, const PlnType* toType, const json& toTypeJson);
+	bool isNarrowArithWiden(const json& value, const PlnType* toType);
+	void rejectNarrowArithWiden(const json& locNode, const json& value, const PlnType* toType);
 	// forWrite: the result is written through (store, '@!', or a field write
 	// below it), so every hop back to the chain's root must be writable --
 	// the same rule resolveObjectChain applies to struct field chains.

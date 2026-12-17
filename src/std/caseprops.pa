@@ -157,7 +157,7 @@ global $[222]int32 upperFullPool = [
 // The code points c maps to, when more than one: from upperFullPool[upperFullOffs[i]] up to
 // upperFullPool[upperFullOffs[i + 1]], i being upperFull(c); -1 when c maps to one.
 export func upperFullAt(int64 i, int64 k) -> int32 { return upperFullPool[upperFullOffs[i] + k]; }
-export func upperFullLen(int64 i) -> int64 { return upperFullOffs[i + 1] - upperFullOffs[i]; }
+export func upperFullLen(int64 i) -> int64 { return int64(upperFullOffs[i + 1]) - upperFullOffs[i]; }
 
 // lower: the one-to-one mappings as runs from a start to an end, every step-th code point
 // moving by the same difference, and the mappings to several code points apart.
@@ -269,7 +269,7 @@ global $[2]int32 lowerFullPool = [
 // The code points c maps to, when more than one: from lowerFullPool[lowerFullOffs[i]] up to
 // lowerFullPool[lowerFullOffs[i + 1]], i being lowerFull(c); -1 when c maps to one.
 export func lowerFullAt(int64 i, int64 k) -> int32 { return lowerFullPool[lowerFullOffs[i] + k]; }
-export func lowerFullLen(int64 i) -> int64 { return lowerFullOffs[i + 1] - lowerFullOffs[i]; }
+export func lowerFullLen(int64 i) -> int64 { return int64(lowerFullOffs[i + 1]) - lowerFullOffs[i]; }
 
 // fold: the one-to-one mappings as runs from a start to an end, every step-th code point
 // moving by the same difference, and the mappings to several code points apart.
@@ -419,7 +419,7 @@ global $[226]int32 foldFullPool = [
 // The code points c maps to, when more than one: from foldFullPool[foldFullOffs[i]] up to
 // foldFullPool[foldFullOffs[i + 1]], i being foldFull(c); -1 when c maps to one.
 export func foldFullAt(int64 i, int64 k) -> int32 { return foldFullPool[foldFullOffs[i] + k]; }
-export func foldFullLen(int64 i) -> int64 { return foldFullOffs[i + 1] - foldFullOffs[i]; }
+export func foldFullLen(int64 i) -> int64 { return int64(foldFullOffs[i + 1]) - foldFullOffs[i]; }
 
 // Cased (bit 1) and Case_Ignorable (bit 2), which the Greek final sigma reads.
 global $[1211]int32 casePropsStarts = [

@@ -157,6 +157,21 @@ To compute in a wider type, widen the first operand: with `[3]uint8 a`, `int32(a
 is computed in `int32`, while `int32(a[0] + a[1] + a[2])` only widens a result already computed
 in `uint8`.
 
+So that a result which may have wrapped is not widened unnoticed, an integer `+`, `-`, `*` or `<<`
+never widens implicitly: storing it, passing it (to a C variadic parameter too) or combining it
+with a wider operand, into a wider integer or, below 64 bits, into a float, is a compile error
+that says to widen the first operand. A literal operand takes the other operand's type, so
+`x + 1` is computed in `x`'s type; an expression of constants only is a literal itself and widens
+freely, as does an operation compared with a literal (`i + 1 < n`, the literal being `int64` only
+by default). To keep the wrapped result, cast the whole expression:
+
+```palan
+int8 x = 100;
+int32 n = x + 100;          // error: computed in 'int8'
+int32 m = int32(x) + 100;   // 200
+int32 w = int32(x + 100);   // -56
+```
+
 This rule governs binary arithmetic, bitwise operators ([Expressions](05-expressions.md)), and comparisons only — it is
 **more permissive** than the rule for a binding site (a variable initializer, a plain or array
 assignment, `return`, or a struct field assignment): all five of those always require an

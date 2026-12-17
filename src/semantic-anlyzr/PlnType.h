@@ -137,8 +137,9 @@ const PlnType* usualArithConv(const PlnType* a, const PlnType* b);
 // (var-decl/assign/return) rejects.
 bool argConvOk(const PlnType* from, const PlnType* to);
 
-// Whether both are integer types (not bool) and `to` is wider than `from`.
-bool isWiderInteger(const PlnType* from, const PlnType* to);
+// Whether `from` is an integer type (not bool) that `to` widens: a wider
+// integer, or a float when `from` is narrower than 64 bits.
+bool widensNarrowInteger(const PlnType* from, const PlnType* to);
 
 // Link-name elements of a Palan function, joined by ".." into its symbol.
 // Each element uses only [A-Za-z0-9_.] and never contains "..", so the scope

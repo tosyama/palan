@@ -893,7 +893,7 @@ global $[3450]int32 canonDecompPool = [
 	40702, 40709, 40719, 40726, 40763, 173568
 ] for canonDecompAt, canonDecompLen;
 export func canonDecompAt(int64 i, int64 k) -> int32 { return canonDecompPool[canonDecompOffs[i] + k]; }
-export func canonDecompLen(int64 i) -> int64 { return canonDecompOffs[i + 1] - canonDecompOffs[i]; }
+export func canonDecompLen(int64 i) -> int64 { return int64(canonDecompOffs[i + 1]) - canonDecompOffs[i]; }
 
 global $[3917]int32 compatDecompKeys = [
 	160, 168, 170, 175, 178, 179, 180, 181, 184, 185, 186, 188,
@@ -2055,7 +2055,7 @@ global $[5844]int32 compatDecompPool = [
 	24471, 21487, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57
 ] for compatDecompAt, compatDecompLen;
 export func compatDecompAt(int64 i, int64 k) -> int32 { return compatDecompPool[compatDecompOffs[i] + k]; }
-export func compatDecompLen(int64 i) -> int64 { return compatDecompOffs[i + 1] - compatDecompOffs[i]; }
+export func compatDecompLen(int64 i) -> int64 { return int64(compatDecompOffs[i + 1]) - compatDecompOffs[i]; }
 
 // The primary composites by their two code points, the first shifted left by 21 bits; Hangul
 // syllables are computed.
