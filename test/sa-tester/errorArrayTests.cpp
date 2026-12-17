@@ -1288,6 +1288,7 @@ TEST(sa_error, arr_fill)
 		{"error_1701_arr_fill_store_transfer.pa", ":3:1: error: '->>' needs a source that owns its value"},
 		{"error_1702_arr_fill_store_varr_rows.pa", ":2:1: error: array 'v' has no length to fill with one value; give its size."},
 		{"error_1703_arr_fill_store_dict.pa", ":2:1: error: cannot copy 'int64' into '[\"\"]int32'"},
+		{"error_1704_arr_fill_dict_field.pa", ":2:17: error: array 'd' has no length to fill with one value; give its size."},
 		{"error_1681_arr_fill_narrowing.pa", ":2:13: error: Implicit conversion from 'int32' to 'int8' is not allowed"},
 		// The value is analyzed before the array is declared.
 		{"error_1682_arr_fill_self_ref.pa", ":1:14: error: Undefined variable 'a'."},

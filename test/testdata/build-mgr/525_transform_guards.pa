@@ -1,0 +1,45 @@
+cinclude <stdio.h>;
+
+func bump(@!int64 v) { v[0] + 1 -> v[0]; }
+
+// A quick exit whose rest takes a local's address.
+func addrParam(int64 n) -> int64 {
+    if n < 2 { return n; }
+    int64 m = n;
+    bump(@!m);
+    return addrParam(m - 3) + 1;
+}
+
+// The exit is also reached from a second test, so it has two predecessors.
+func twoWays(int64 n) -> int64 {
+    if n < 0 { return 0; }
+    if n > 100 { return 0; }
+    return twoWays(n - 1) + n;
+}
+
+// A loop first in the function, a division it does not change the operands
+// of: never computed before a loop that runs no times (d is 0 then).
+func divLoop(int64 n, int64 k, int64 d) -> int64 {
+    while n > 0 {
+        n - 1 -> n;
+        k / d + k % d -> k;
+    }
+    return k;
+}
+
+// An int32 widened and compared with a constant the int32 cannot hold.
+func far(int32 x) -> bool { return int64(x) < 10000000000; }
+
+func shl(uint32 x, int32 n) -> uint32 { return x <<< n; }
+
+func run() {
+    int64 i = 0;
+    uint32 s = 0;
+    while i < 2 {
+        s + shl(5, 0) -> s;
+        i + 1 -> i;
+    }
+    printf("%ld %ld %ld %ld %d %u\n", addrParam(9), twoWays(10), divLoop(0, 7, 0), divLoop(2, 50, 3), far(5), s);
+}
+
+run();

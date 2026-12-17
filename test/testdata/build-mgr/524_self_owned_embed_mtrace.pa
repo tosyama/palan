@@ -1,0 +1,26 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+type In { int32 a; [+]int32 w; };
+type Lst { $In in; [+]int32 tag; Lst next = null; };
+
+func cell(int32 k) -> Lst r {
+	k -> r.in.a; push(@!r.in.w, k); push(@!r.tag, k * 10);
+}
+mtrace();
+{
+	Lst a = cell(1);
+	Lst n = cell(2);
+	n ->> a.next;
+	Lst b = a;
+	Lst c = cell(7);
+	a -> c;
+	Lst d = cell(3);
+	Lst e = cell(4);
+	Lst f = cell(5);
+	f ->> e.next;
+	d -> e;
+	9 -> b.next.in.w[0];
+	printf("%d %d %d %d %d\n", c.in.a, c.next.in.w[0], b.next.in.w[0], a.next.in.w[0], e.tag[0]);
+	if e.next == null { printf("cut\n"); }
+}
+muntrace();

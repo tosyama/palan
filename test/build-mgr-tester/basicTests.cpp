@@ -608,7 +608,7 @@ TEST(build_mgr, common_exprs) {
 // Release expands the calls in the loop, and their counts become immediates.
 TEST(build_mgr, fold_constants) {
 	cleanTestEnv();
-	string expected = "1748409635 44\n";
+	string expected = "1748409635 44 12240\n";
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/513_fold_constants.pa"), expected);
 	ASSERT_EQ(execTestCommand("bin/palan -o out/513_fold_constants ../test/testdata/build-mgr/513_fold_constants.pa"), "");
 	ASSERT_EQ(execTestCommand("out/513_fold_constants"), expected);
@@ -621,6 +621,16 @@ TEST(build_mgr, quick_exit) {
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/514_quick_exit.pa"), expected);
 	ASSERT_EQ(execTestCommand("bin/palan -o out/514_quick_exit ../test/testdata/build-mgr/514_quick_exit.pa"), "");
 	ASSERT_EQ(execTestCommand("out/514_quick_exit"), expected);
+}
+
+// Where the release transforms must leave the code as it is: a division a loop
+// that runs no times must not do first, among others.
+TEST(build_mgr, transform_guards) {
+	cleanTestEnv();
+	string expected = "5 55 7 6 1 10\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/525_transform_guards.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/525_transform_guards ../test/testdata/build-mgr/525_transform_guards.pa"), "");
+	ASSERT_EQ(execTestCommand("out/525_transform_guards"), expected);
 }
 
 TEST(build_mgr, float_neg_on_stack) {

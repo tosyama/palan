@@ -153,7 +153,7 @@ public:
 		json loc; set<string> allowed;
 		string written; vector<set<Origin>> pointees;
 		GivenUse(const json& use, set<string> allowed)
-			: loc(use.contains("loc") ? json{{"loc", use["loc"]}} : json::object()), allowed(move(allowed)) {}
+			: loc(use.contains("loc") ? json{{"loc", use["loc"]}} : json::object()), allowed(move(allowed)) {} // LCOV_EXCL_BR_LINE
 	};
 	struct GivenLoop {
 		int entry;

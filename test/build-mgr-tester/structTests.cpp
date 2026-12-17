@@ -1624,6 +1624,12 @@ TEST(build_mgr, self_owned_mtrace) {
 		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
 }
 
+TEST(build_mgr, self_owned_embed_mtrace) {
+	// A chain next to an embedded struct with owned fields: copy, assign, and
+	// an assign that cuts the chain.
+	expectMtraceRun("524_self_owned_embed_mtrace", "1 2 9 2 30\ncut\n", 45);
+}
+
 TEST(build_mgr, guaranteed_refill) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/486_guaranteed_refill.pa");

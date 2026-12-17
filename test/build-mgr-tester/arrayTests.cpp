@@ -929,7 +929,7 @@ TEST(build_mgr, str_lit_bytes_mtrace) {
 
 // One value fills every element of each shape, a zero through calloc; the value is evaluated once.
 TEST(build_mgr, arr_fill_mtrace) {
-	expectMtraceRun("515_arr_fill_mtrace", "0 0 1 1 -3\n2.5 1.5 1 1\n7 0 4 4\n6 9 9 42 1\n11 11 1 10\n", 20);
+	expectMtraceRun("515_arr_fill_mtrace", "0 0 1 1 -3\n2.5 1.5 1 1 -inf\n7 0 4 4\n6 9 9 42 1\n11 11 1 10\n", 21);
 }
 
 // A field's initializer, and a struct literal's field value, fill an array field.
