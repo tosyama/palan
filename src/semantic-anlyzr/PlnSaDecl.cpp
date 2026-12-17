@@ -1216,13 +1216,16 @@ json PlnSemanticAnalyzer::bindFillStruct(const json& value, const ArrLitShape& s
 	} else {
 		json decl = {{"stmt-type", "var-decl"},
 			{"vars", json::array({{{"name", name}, {"var-type", {{"type-kind", "prim"}, {"type-name", shape.structDef->name}}}}})}};
+		if (!value.is_object()) decl["vars"][0]["_sa-lit"] = true;
 		for (auto& s : sa_struct_var_decl(decl, VarStorage::Frame)) body.push_back(move(s));
 		const json type = *findVar(name);
 		if (value.is_object())
 			body.push_back(makeCopyStmt(value, {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}},
 			                            value, CopyInto::New));
-		else
+		else {
 			emitStructLitAssigns(id, *shape.structDef, value, body);
+			noteStartsNull({name}, *shape.structDef, &value);
+		}
 	}
 	const json type = *findVar(name);
 	return {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}};
@@ -1520,11 +1523,14 @@ void PlnSemanticAnalyzer::emitStructLitAssigns(const json& objAst, const StructD
 			continue;
 		}
 		json fieldAst = {{"expr-type", "field-access"}, {"object", objAst}, {"field", f.name}}; // LCOV_EXCL_BR_LINE
-		if (isNullPtrLit(values[k])) {
+		bool null = isNullPtrLit(values[k]);
+		// A field that starts empty has no value of its own to write into.
+		if (null || f.startsNull) {
 			json slot = makeFieldAccess(resolveObjectChain(objAst, /*forWrite=*/true), f);
 			out.push_back(makeOwnedValueFreeStmt(slot));
-			out.push_back(makeFieldAssign(resolveObjectChain(objAst, /*forWrite=*/true), f, values[k]));
-			continue;
+			out.push_back(makeFieldAssign(resolveObjectChain(objAst, /*forWrite=*/true), f,
+				null ? values[k] : structAllocExpr(fieldStructName(f))));
+			if (null) continue;
 		}
 		if (isLitArrField(f))
 			emitArrLitAssigns(fieldAst, arrLitShape(objAst, f.name, fieldValueType(f), true), values[k], out, false); // LCOV_EXCL_BR_LINE

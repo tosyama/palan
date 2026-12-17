@@ -418,7 +418,7 @@ its nodes:
 ```palan
 type Node { uint32 key; Node left = null; Node right = null; };
 
-Node root = {key: 5};
+Node root = {key: 5, right: {key: 8}};   // a literal makes the node it gives
 Node n = {key: 3};
 n ->> root.left;              // root owns n's node; n is now null
 @!Node cur = @!root;
@@ -428,9 +428,9 @@ if cur.left != null { @!cur.left -> cur; }
 - Releasing or copying a struct follows the last field of its own type in a loop, so a chain of
   them as long as a list does not overflow the stack; the other such fields (`left` above), and
   types owning each other, are followed by calls, one level of nesting each.
-- In a struct just declared or written as a literal, such a field is known to be empty: using it
-  before `->>` fills it, or outside `if f != null { }`, is a compile error, as using one given away
-  is (see [Using a Variable After It Is Given Away](11-ownership.md#using-a-variable-after-it-is-given-away)).
+- In a struct just declared, or written as a literal that leaves it out or gives it `null`, such
+  a field is known to be empty: using it before `->>` fills it, or outside `if f != null { }`, is
+  a compile error, as using one given away is (see [Using a Variable After It Is Given Away](11-ownership.md#using-a-variable-after-it-is-given-away)).
   One reached through a borrow or a parameter is not checked.
 
 ## Restrictions

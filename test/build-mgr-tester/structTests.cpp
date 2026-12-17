@@ -1630,6 +1630,11 @@ TEST(build_mgr, self_owned_embed_mtrace) {
 	expectMtraceRun("524_self_owned_embed_mtrace", "1 2 9 2 30\ncut\n", 45);
 }
 
+TEST(build_mgr, self_owned_nested_lit_mtrace) {
+	// Literals nested in fields that start empty make the values they fill.
+	expectMtraceRun("526_self_owned_nested_lit_mtrace", "2 3 4 2 4\n11 3\nnull\n22 3 31 33 41\n", 32);
+}
+
 TEST(build_mgr, guaranteed_refill) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/486_guaranteed_refill.pa");
