@@ -938,3 +938,13 @@ TEST(build_mgr, arr_fill_field) {
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/516_arr_fill_field.pa");
 	ASSERT_EQ(output, "0 0 2 2 1.5 1 5\n0 2 3\n7 3 0.0 9\n0 5\n8 2 2\n");
 }
+
+// A struct value, a literal or a call, fills an array of structs once evaluated, owned fields copied deeply.
+TEST(build_mgr, arr_fill_struct_mtrace) {
+	expectMtraceRun("522_arr_fill_struct_mtrace", "5 2 2 2 1\n7 3 9 9\n3 4 6 7 1\n", 33);
+}
+
+// One value stored into an existing array, field or row fills it; a `[+]T` keeps its length.
+TEST(build_mgr, arr_fill_store_mtrace) {
+	expectMtraceRun("523_arr_fill_store_mtrace", "7 7 9 5 2 8\n11 3 1 1.5 8\n2 2\n3 6 1\n", 30);
+}

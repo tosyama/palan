@@ -725,11 +725,23 @@ Expected output:
   array whose rows are `[+]T`, have no length to fill and are errors.
 - The value is converted to the element type as a scalar variable's initializer is, and is
   evaluated once, before the array is declared.
-- The elements may be numbers, `bool`s or pointers (`[n]@T p = null;`). An array of structs
-  cannot be filled with one value in this version.
+- The elements may be numbers, `bool`s, pointers (`[n]@T p = null;`) or structs. A struct value
+  (a struct literal, a variable or a call) is evaluated once and copied into every element, as
+  `[p, p, p]` would be: what its fields own is copied for each.
 - A zero (`0`, `0.0`, `false` or `null`) allocates a heap array with `calloc`.
 - A declaration, a field's [initializer](09-structs.md#field-initializers) and a struct literal's
-  field value fill an array; `0 -> a` is an error. Elements `resize` adds later are undefined.
+  field value fill an array, and so does a store where an array literal could be stored:
+  `0 -> a`, `0 -> s.buf`, `0 -> m[i]`. An existing `[+]T` keeps its length, and a struct element
+  already there is copied into as an assignment does. `->>` cannot give one value to every
+  element. Elements `resize` adds later are undefined.
+
+```palan
+type P { int32 x; [+]int32 v; };
+P p = {x: 1, v: [2, 3]};
+[3]P a = p;           // three copies of p
+[+]int32 w = [1, 2, 3];
+0 -> w;               // [0, 0, 0]
+```
 
 ## Struct Arrays
 

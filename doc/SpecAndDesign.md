@@ -20,7 +20,7 @@ version: 0.3.6 — what a benchmark showed missing
 - What the port missed in the language: a type owning a value of its own type, and declaring an
   array filled with zeros. An arithmetic result computed in a narrow type never widens
   implicitly: an error tells how to compute it in the wider type. Several constants are declared
-  in one `const`, and an array of structs or an existing array is filled with one value (doc/Issues.md #3).
+  in one `const`, and an array of structs or an existing array is filled with one value.
 
 Out of scope: doc/Issues.md #1, #2.
 
@@ -139,6 +139,12 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   the array, and fills every leaf element with a loop it writes, so sa.json gains no node. A zero on
   one heap block allocates it with `__pln_calloc` instead, and a one-level byte array is filled by
   `memset`. Before: an error.
+- A struct element is filled as `[p, p, p]` would be: the value is copied once into a temp and from
+  there into each element, owned fields deeply. An existing array (`0 -> a`, `0 -> s.buf`,
+  `0 -> m[i]`) is filled where an array literal could be stored, told by the value's type in the same
+  way; a `[+]T` keeps its length, and an element already there is copied into as an assignment does.
+  It goes straight to the literal's store rather than through a temp array, which a `[+]T`'s length
+  could not size. Before: both were errors.
 - An owned struct field initialized with `null` (`T f = null;`) starts empty instead of being
   allocated with its parent, so it may close a cycle (its own type, or types owning each other), as an
   empty `[+]T` does; its shape entry says `starts-null`. In a struct just declared or written as a

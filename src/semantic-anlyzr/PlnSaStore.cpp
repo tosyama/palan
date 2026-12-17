@@ -553,6 +553,11 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 		exit(1);
 	}
 	json litStmt = withStrLitBytes(stmt, stmt["target"], sa_target["value-type"]);
+	json analyzed;
+	if (json fillStmt = arrFillStmt(litStmt, sa_target["value-type"], analyzed); !fillStmt.is_null()) {
+		json lit = sa_aggregate_lit_assign(fillStmt, stmt["target"], sa_target["value-type"], litAddr, &place);
+		return litAddr ? lit : json::array({move(lit)}); // LCOV_EXCL_BR_LINE
+	}
 	bool lit = isAggregateLit(litStmt["value"]) && !isUnionPntr(sa_target["value-type"]);
 	if (lit && (isVarrStorage(sa_target["value-type"]) || isDictStorage(sa_target["value-type"]) // LCOV_EXCL_BR_LINE
 	    || assignsByFunc(withoutArrPermission(sa_target["value-type"])))) // LCOV_EXCL_BR_LINE
@@ -563,7 +568,8 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	}
 	if (!transfer && isCopiedByValue(sa_target["value-type"]))
 		return json::array({makeCopyStmt(stmt, sa_target, // LCOV_EXCL_BR_LINE
-			sa_expression(literalConversion(stmt["value"], sa_target["value-type"])), CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
+			analyzed.is_null() ? sa_expression(literalConversion(stmt["value"], sa_target["value-type"])) : move(analyzed), // LCOV_EXCL_BR_LINE
+			CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
 	if (sa_target.value("addr-only", false)) {
 		// The element itself is an address computation (e.g. a struct array
 		// element), not a storage slot to overwrite -- assign to its fields instead.
@@ -578,6 +584,7 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	}
 	const PlnType* toType = registry_.fromJson(targetType);
 	json sa_value = transfer ? sa_move_source(stmt["value"], toType)
+	                         : !analyzed.is_null() ? typedNull(move(analyzed), targetType)
 	                         : typedNull(sa_expression_for(literalConversion(stmt["value"], targetType), targetType), targetType); // LCOV_EXCL_BR_LINE
 	json storedPlace = partPlace(stmt["value"], sa_value);
 	if (transfer) safety_.noteTransferredValue(stmt, stmt["target"], &place, placeOrNull(storedPlace));

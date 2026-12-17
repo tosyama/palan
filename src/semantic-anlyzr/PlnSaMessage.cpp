@@ -468,9 +468,6 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "array '" + arg1 + "' has no length to fill with one value; give its size.";
 
-		case E_ArrFillStructElem:
-			return "filling an array of structs with one value is not supported in this version.";
-
 		case E_DictArrLit:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "dictionary '" + arg1 + "' cannot be given an array literal: write '{\"key\": value}', "

@@ -649,14 +649,17 @@ json PlnSemanticAnalyzer::sa_arr_copy_var_decl(const json& stmt, VarStorage stor
 	string name = var["name"];
 	// Evaluated before the declaration so the variable is not in scope in its
 	// own initializer.
-	json src = var.contains("_sa-init") ? var["_sa-init"] : sa_expression(var["init"]);
-	if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], src)), stmt);
-	if (!isArrValue(src) && !isDictAstType(var["var-type"])) {
+	// A struct literal has no type until it is analyzed as the element.
+	bool structLit = var["init"].value("expr-type", "") == "dict-lit" && !isDictAstType(var["var-type"])
+	                 && fillLeafOfWritten(var["var-type"]) == FillLeaf::Struct;
+	json src = structLit ? json() : var.contains("_sa-init") ? var["_sa-init"] : sa_expression(var["init"]);
+	if (!structLit && initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], src)), stmt);
+	if (structLit || (!isDictAstType(var["var-type"]) && fillsArr(src, fillLeafOfWritten(var["var-type"])))) {
 		// One value of the element type fills the array. Analyzed again for the
 		// element type, as a literal needs, unless a call makes that unsafe.
 		json fill = {{"expr-type", "arr-fill"}, {"value", var["init"]}}; // LCOV_EXCL_BR_LINE
 		if (var["init"].contains("loc")) fill["loc"] = var["init"]["loc"];
-		if (hasCall(var["init"])) fill["_sa-value"] = move(src);
+		if (!structLit && hasCall(var["init"])) fill["_sa-value"] = move(src);
 		json run = stmt;
 		run["vars"][0]["init"] = move(fill);
 		run["vars"][0].erase("_sa-init");
@@ -1005,10 +1008,13 @@ json PlnSemanticAnalyzer::sa_arr_lit_values(const json& lit, const ArrLitShape& 
 	};
 	if (litKind == "arr-fill") {
 		const json& item = lit["value"];
+		// A struct literal is analyzed as the element's struct, once its shape is checked.
+		bool structLit = shape.structDef && item.value("expr-type", "") == "dict-lit";
 		json value = lit.contains("_sa-value") ? lit["_sa-value"]
+			: structLit ? json::object()
 			: shape.structDef ? sa_expression(item)
 			: typedNull(sa_expression_for(literalConversion(item, shape.leaf), shape.leaf), shape.leaf);
-		if (isArrValue(value)) {
+		if (!structLit && isArrValue(value)) {
 			cerr << locPrefix(lit) << PlnSaMessage::getMessage(E_ArrLitDimMismatch, name) << endl;
 			exit(1);
 		}
@@ -1018,9 +1024,15 @@ json PlnSemanticAnalyzer::sa_arr_lit_values(const json& lit, const ArrLitShape& 
 				cerr << locPrefix(lit) << PlnSaMessage::getMessage(E_ArrFillNoLength, name) << endl;
 				exit(1);
 			}
+		if (structLit) return {{"fill", sa_struct_lit(item, *shape.structDef)}}; // LCOV_EXCL_BR_LINE
 		if (shape.structDef) {
-			cerr << locPrefix(lit) << PlnSaMessage::getMessage(E_ArrFillStructElem) << endl;
-			exit(1);
+			const json& vt = value["value-type"];
+			if (vt["base-type"]["type-name"] != shape.structDef->name) {
+				cerr << locPrefix(lit) << PlnSaMessage::getMessage(E_CopyShapeMismatch,
+					typeDisplayName(shape.leaf), typeDisplayName(vt)) << endl;
+				exit(1);
+			}
+			return {{"fill", move(value)}}; // LCOV_EXCL_BR_LINE
 		}
 		elemType = registry_.fromJson(shape.leaf);
 		return {{"fill", leafValue(item, typedNull(move(value), shape.leaf))}}; // LCOV_EXCL_BR_LINE
@@ -1118,10 +1130,10 @@ void PlnSemanticAnalyzer::emitArrLitElem(const json& elemAst, const ArrLitShape&
 {
 	if (depth + 1 < shape.levels.size()) {
 		emitArrLitAssigns(elemAst, shape, value, out, false, depth + 1);
-	} else if (shape.structDef && value.is_object()) {
-		out.push_back(makeCopyStmt(elemAst, sa_expression(elemAst), value, CopyInto::New));
 	} else if (shape.structDef) {
-		emitStructLitAssigns(elemAst, *shape.structDef, value, out);
+		const json& v = isFillValues(value) ? value["fill"] : value;
+		if (v.is_object()) out.push_back(makeCopyStmt(elemAst, sa_expression(elemAst), v, shape.into));
+		else emitStructLitAssigns(elemAst, *shape.structDef, v, out);
 	} else {
 		const json& leaf = isFillValues(value) ? value["fill"] : value;
 		out.push_back({{"stmt-type", "arr-assign"}, {"target", sa_expression(elemAst)}, {"value", leaf}}); // LCOV_EXCL_BR_LINE
@@ -1144,8 +1156,13 @@ void PlnSemanticAnalyzer::emitArrFill(const json& arrAst, const ArrLitShape& sha
 		body.push_back({{"stmt-type","var-decl"},{"vars",json::array({{{"name",name},{"var-type",type},{"init",move(init)}}})}});
 		return json{{"expr-type","id"},{"name",name},{"var-type",type},{"value-type",type}};
 	};
-	string vet = fill["fill"].value("expr-type", "");
-	if (depth == 0 && vet != "lit-int" && vet != "lit-uint" && vet != "lit-flo")
+	string vet = fill["fill"].is_object() ? fill["fill"].value("expr-type", "") : "";
+	// What a struct value owns is released when the fill ends.
+	bool scoped = depth == 0 && shape.structDef && vet != "id";
+	if (scoped) {
+		enterScope();
+		fill["fill"] = bindFillStruct(fill["fill"], shape, body);
+	} else if (depth == 0 && !shape.structDef && vet != "lit-int" && vet != "lit-uint" && vet != "lit-flo")
 		fill["fill"] = bind("__fill_", fill["fill"]);
 	int64_t size = shape.levels[depth].size;
 	string leafName = shape.leaf.value("type-name", "");
@@ -1168,9 +1185,42 @@ void PlnSemanticAnalyzer::emitArrFill(const json& arrAst, const ArrLitShape& sha
 	loop.push_back({{"stmt-type","assign"},{"name",i["name"]},{"value",{{"expr-type","add"},{"left",i},
 		{"right",wrapConvert(lenLit(1), u64)},{"value-type",u64}}}});
 	body.push_back({{"stmt-type","while"},{"cond",move(cond)},{"body",move(loop)}});
+	if (scoped) {
+		size_t idx = arrayScopeVars_.size() - 1;
+		for (auto& st : collectFreeStmts(idx, idx + 1)) body.push_back(move(st));
+		leaveScope();
+	}
 	out.push_back({{"stmt-type","block"},{"body",move(body)}});
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
+
+// The struct an array is filled with, in a frame temp each element is copied
+// from: a literal's fields and a call are evaluated once, before the elements.
+json PlnSemanticAnalyzer::bindFillStruct(const json& value, const ArrLitShape& shape, json& body)
+{
+	// LCOV_EXCL_BR_START
+	string name = "__fill_" + to_string(tempVarCounter_++);
+	json id = {{"expr-type", "id"}, {"name", name}};
+	if (value.is_object() && isStructRetCall(value)) {
+		const json type = value["value-type"];
+		declareVar(name, type);
+		for (auto& s : declareStructRet(name, type, value, VarStorage::Frame)) body.push_back(move(s));
+		arrayScopeVars_.back().push_back({name, frameStructRelease(name, type), false});
+	} else {
+		json decl = {{"stmt-type", "var-decl"},
+			{"vars", json::array({{{"name", name}, {"var-type", {{"type-kind", "prim"}, {"type-name", shape.structDef->name}}}}})}};
+		for (auto& s : sa_struct_var_decl(decl, VarStorage::Frame)) body.push_back(move(s));
+		const json type = *findVar(name);
+		if (value.is_object())
+			body.push_back(makeCopyStmt(value, {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}},
+			                            value, CopyInto::New));
+		else
+			emitStructLitAssigns(id, *shape.structDef, value, body);
+	}
+	const json type = *findVar(name);
+	return {{"expr-type", "id"}, {"name", name}, {"var-type", type}, {"value-type", type}};
+	// LCOV_EXCL_BR_STOP
+}
 
 // Each level of an array filled with one value needs its length: `[]T` and `[+]T`
 // have none, and the rows of a `[+]T` none of their own.
@@ -1186,6 +1236,7 @@ void PlnSemanticAnalyzer::checkArrFillLength(const json& stmt, const string& nam
 // A zero fills one heap block as calloc gives it, with no loop.
 bool PlnSemanticAnalyzer::zeroFillByCalloc(json& decl, const string& name, const json& value)
 {
+	if (!value.is_object()) return false;
 	const json* v = &value;
 	if (v->value("expr-type", "") == "convert") v = &(*v)["src"];
 	string et = v->value("expr-type", "");

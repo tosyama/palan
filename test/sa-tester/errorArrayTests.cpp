@@ -1055,7 +1055,7 @@ TEST(sa_error, dict)
 		{"error_1242_func_cast_elems_owner.pa", "error: cannot cast '@func([3]@P)' to '@func([3]P)'"},
 		{"error_1243_func_cast_varr_elems_owner.pa", "error: cannot cast '@func([+]@P)' to '@func([+]P)'"},
 		{"error_1244_func_cast_owned_kind.pa", "error: cannot cast '@func(Q)' to '@func(P)'"},
-		{"error_1245_null_owned_varr.pa", ":2:1: error: array 'v' has no length to fill with one value; give its size."},
+		{"error_1245_null_owned_varr.pa", ":2:1: error: cannot copy '[?]void' into '[+]int32'"},
 		{"error_1246_null_owned_dict.pa", "error: cannot copy '[?]void' into '[\"\"]int32'"},
 		{"error_1247_null_owned_arg.pa", "error: cannot convert '[?]void' to '[+]int32'"},
 		{"error_1248_null_owned_ret.pa", "error: cannot convert '[?]void' to '[+]int32'"},
@@ -1282,7 +1282,12 @@ TEST(sa_error, arr_fill)
 		{"error_1677_arr_fill_unsized.pa", ":1:1: error: array 'a' has no length to fill with one value; give its size."},
 		{"error_1678_arr_fill_varr_rows.pa", ":1:1: error: array 'a' has no length to fill with one value; give its size."},
 		{"error_1679_arr_fill_varr_field.pa", ":1:24: error: array 'f' has no length to fill with one value; give its size."},
-		{"error_1680_arr_fill_struct_elem.pa", ":3:11: error: filling an array of structs with one value is not supported in this version."},
+		{"error_1680_arr_fill_struct_mismatch.pa", ":4:11: error: cannot copy 'Q' into 'P': both need the same element type and layout, and sizes, the same where both are known at compile time."},
+		// One value stored into an existing array fills it only where an array literal could be stored.
+		{"error_1700_arr_fill_store_borrow_var.pa", ":3:1: error: an array literal cannot be given to the borrowed array 'b'"},
+		{"error_1701_arr_fill_store_transfer.pa", ":3:1: error: '->>' needs a source that owns its value"},
+		{"error_1702_arr_fill_store_varr_rows.pa", ":2:1: error: array 'v' has no length to fill with one value; give its size."},
+		{"error_1703_arr_fill_store_dict.pa", ":2:1: error: cannot copy 'int64' into '[\"\"]int32'"},
 		{"error_1681_arr_fill_narrowing.pa", ":2:13: error: Implicit conversion from 'int32' to 'int8' is not allowed"},
 		// The value is analyzed before the array is declared.
 		{"error_1682_arr_fill_self_ref.pa", ":1:14: error: Undefined variable 'a'."},

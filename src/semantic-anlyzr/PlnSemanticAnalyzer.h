@@ -262,7 +262,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// literal gives its values under keys.
 	struct ArrLitLevel { int64_t size; json varr; json dict; };
 	// writtenLeaf: the leaf as written, with its '&', where the target's is known.
-	struct ArrLitShape { vector<ArrLitLevel> levels; json leaf; const StructDef* structDef; json writtenLeaf; };
+	// into: whether a struct element is already there, to be copied into as an assignment does.
+	struct ArrLitShape { vector<ArrLitLevel> levels; json leaf; const StructDef* structDef; json writtenLeaf;
+	                     CopyInto into = CopyInto::New; };
 	// The generated helpers of a fixed array of owned elements elem, which take
 	// the array's length and then those of elem's levels, and of the `[+]T` vt.
 	AllocShapeRef arrShape(const json& elem) { return {AllocFamily::Arr, layoutElem(elem)}; }
@@ -779,6 +781,11 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// variable does; otherwise it is resized to it first.
 	void emitArrLitElem(const json& elemAst, const ArrLitShape& shape, const json& value, json& out, size_t depth);
 	void emitArrFill(const json& arrAst, const ArrLitShape& shape, const json& values, json& out, size_t depth);
+	json bindFillStruct(const json& value, const ArrLitShape& shape, json& body);
+	json arrFillStmt(const json& stmt, const json& targetType, json& analyzed);
+	enum class FillLeaf { Value, Pointer, Struct };
+	FillLeaf fillLeaf(const json& saType) const;
+	FillLeaf fillLeafOfWritten(const json& astType) const;
 	void checkArrFillLength(const json& stmt, const string& name, const json& varType);
 	bool zeroFillByCalloc(json& decl, const string& name, const json& value);
 	void emitArrLitAssigns(const json& arrAst, const ArrLitShape& shape, const json& values, json& out,

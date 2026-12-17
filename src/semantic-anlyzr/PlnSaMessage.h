@@ -102,7 +102,6 @@ enum PlnSaMessageCode {
 	E_StrLitTooLong,	// arg1: array name, arg2: array size, arg3: string's byte count
 	E_ArrLitDimMismatch,	// arg1: variable name
 	E_ArrFillNoLength,	// arg1: variable or field name
-	E_ArrFillStructElem,
 	E_UseUnfilled,		// arg1: the field's path
 	E_DictArrLit,		// arg1: dictionary name
 	E_ArrLitElemType,	// arg1: variable name

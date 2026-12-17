@@ -601,6 +601,16 @@ inline bool isArrValue(const json& v)
 	const json& vt = v["value-type"];
 	return !isNullPtrLit(v) && (isArrLevel(vt) || isVarrPntr(vt) || isDictPntr(vt));
 }
+// Whether an analyzed value is one element of an array whose leaves are of
+// kind `leaf` (a number, a pointer or a struct), and so fills it rather than
+// being copied from: a value of another kind is an error of the copy.
+template <class Leaf> inline bool fillsArr(const json& v, Leaf leaf)
+{
+	if (isArrValue(v)) return false;
+	bool ptr = v["value-type"].value("type-kind", "") == "pntr";
+	if (leaf == Leaf::Struct) return isStructPntr(v["value-type"]);
+	return leaf == Leaf::Pointer ? ptr : !ptr;
+}
 // An array or a dictionary a struct literal gives the field, embedded or owned.
 inline bool isLitArrField(const FieldLayout& f)
 {

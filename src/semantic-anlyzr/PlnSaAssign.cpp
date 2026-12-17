@@ -26,6 +26,10 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	}
 	if (!stmt.value("ownership-transfer", false)) safety_.noteVarWritten(name);
 	json litStmt = withStrLitBytes(stmt, {{"expr-type", "id"}, {"name", name}}, *varType); // LCOV_EXCL_BR_LINE
+	json analyzed;
+	json fillStmt = arrFillStmt(litStmt, *varType, analyzed);
+	if (!fillStmt.is_null())
+		return json::array({sa_aggregate_lit_assign(fillStmt, {{"expr-type", "id"}, {"name", name}}, *varType)}); // LCOV_EXCL_BR_LINE
 	bool lit = isAggregateLit(litStmt["value"]) && !isUnionPntr(*varType);
 	if (lit && (isVarrStorage(*varType) || isDictStorage(*varType) || assignsByFunc(*varType)))
 		return sa_lit_assign_via_temp(litStmt, *varType);
@@ -34,7 +38,8 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	const PlnType* toType = registry_.fromJson(*varType);
 	if (stmt.value("ownership-transfer", false))
 		return sa_transfer_to_var(stmt, name, *varType, toType);
-	json value = typedNull(sa_expression_for(literalConversion(stmt["value"], *varType), *varType), *varType);
+	json value = typedNull(analyzed.is_null() ? sa_expression_for(literalConversion(stmt["value"], *varType), *varType)
+	                                          : move(analyzed), *varType);
 	// A borrowed array variable ("mutable" on its levels) is rebound to what
 	// '@x' names.
 	json targetAst = {{"expr-type","id"},{"name",name}}; // LCOV_EXCL_BR_LINE
@@ -225,6 +230,56 @@ json PlnSemanticAnalyzer::sa_transfer_to_owner_view(const json& stmt, const json
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
+// A value of the element type stored where an array is fills it, told from a
+// copy by the value's type as a declaration's is. A value analyzed to tell
+// that is given back in `analyzed` when it is an array, so a call or a move in
+// it is analyzed once. A null given to a borrowed array variable rebinds it.
+json PlnSemanticAnalyzer::arrFillStmt(const json& stmt, const json& targetType, json& analyzed)
+{
+	if (stmt.value("ownership-transfer", false)) return json();
+	if (!isArrLevel(targetType) && !isVarrStorage(targetType)) return json();
+	const json& value = stmt["value"];
+	string et = value.value("expr-type", "");
+	if (et == "arr-lit" || et == "arr-fill") return json();
+	json fill = {{"expr-type", "arr-fill"}, {"value", value}}; // LCOV_EXCL_BR_LINE
+	FillLeaf leaf = fillLeaf(targetType);
+	if (et == "dict-lit") {
+		if (leaf != FillLeaf::Struct) return json();
+	} else if (et.rfind("lit-", 0) == 0) {
+		bool null = isNullPtrLit(value);
+		if (null ? leaf != FillLeaf::Pointer || isArrBorrowVar(targetType) : leaf != FillLeaf::Value) return json();
+	} else {
+		json src = sa_expression(value);
+		if (!fillsArr(src, leaf) || (isNullPtrLit(src) && isArrBorrowVar(targetType))) {
+			analyzed = move(src);
+			return json();
+		}
+		if (hasCall(value)) fill["_sa-value"] = move(src);
+	}
+	if (value.contains("loc")) fill["loc"] = value["loc"];
+	json s = stmt;
+	s["value"] = move(fill);
+	return s;
+}
+
+PlnSemanticAnalyzer::FillLeaf PlnSemanticAnalyzer::fillLeaf(const json& saType) const
+{
+	const json* t = &saType;
+	while (isArrLevel(*t) || isVarrStorage(*t))
+		t = isArrLevel(*t) ? &(*t)["base-type"] : &(*t)["base-type"]["base-type"];
+	if (isStructStorage(*t) || t->value("type-kind", "") == "struct") return FillLeaf::Struct;
+	return t->value("type-kind", "") == "pntr" ? FillLeaf::Pointer : FillLeaf::Value;
+}
+
+// As fillLeaf, from a declaration's type as written (resolved), before it is laid out.
+PlnSemanticAnalyzer::FillLeaf PlnSemanticAnalyzer::fillLeafOfWritten(const json& astType) const
+{
+	const json* t = &astType;
+	while (t->value("type-kind", "") == "arr") t = &(*t)["base-type"];
+	if (t->value("type-kind", "") == "pntr") return FillLeaf::Pointer;
+	return structDefs_.count(t->value("type-name", "")) ? FillLeaf::Struct : FillLeaf::Value;
+}
+
 // Every value is evaluated into a temp before anything is written, so
 // `[v.y, v.x] -> v[0]` swaps, and the target's address is taken once, so an
 // index expression in it is evaluated once rather than once per element.
@@ -261,7 +316,8 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 			cerr << locPrefix(lit) << PlnSaMessage::getMessage(E_DictLitContext) << endl;
 			exit(1);
 		}
-		shape = arrLitShape(stmt, name, targetType);
+		shape = arrLitShape(stmt, name, targetType, fill, fill);
+		shape.into = CopyInto::Existing;
 		shape.writtenLeaf = safety_.writtenLeafOf(safety_.writtenTypeAt(targetAst));
 		values = sa_arr_lit_values(lit, shape, name);
 		if (!fill) checkArrLitCount(stmt, lit["items"], name, shape);
@@ -313,7 +369,8 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 			return;
 		}
 		if (isFillValues(vals)) {
-			bindLeaf(vals["fill"], false);
+			if (sh.structDef && !vals["fill"].is_object()) bindStruct(vals["fill"], *sh.structDef);
+			else bindLeaf(vals["fill"], sh.structDef != nullptr);
 			return;
 		}
 		for (auto& v : vals) {
@@ -336,6 +393,19 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 	else bindArr(values, shape, 0);
 	json target = {{"expr-type", "id"},
 	               {"name", bindTemp(sa_expression({{"expr-type", "addr-of"}, {"mutable", true}, {"object", targetAst}}))}};
+	// A fill loops over lengths only the target's own variable keeps, so the temp
+	// keeps them as an array variable of its own would.
+	if (!isStruct && isFillValues(values) && !isVarrStorage(targetType)) {
+		json lens = valueLens(sa_expression(targetAst));
+		const json* t = &targetType;
+		for (size_t k = 0; isArrLevel(*t); t = &(*t)["base-type"], k++) {
+			if (t->contains("arr-size")) continue;
+			string lenName = "__" + target["name"].get<string>() + "_d" + to_string(k);
+			json u64 = {{"type-kind", "prim"}, {"type-name", "uint64"}};
+			declareVar(lenName, u64);
+			body.push_back({{"stmt-type", "var-decl"}, {"vars", json::array({{{"name", lenName}, {"var-type", u64}, {"init", lens[k]}}})}});
+		}
+	}
 	if (isStruct) {
 		json obj = {{"expr-type", "arr-index"}, {"array", target},
 		            {"index", {{"expr-type", "lit-uint"}, {"value", "0"}}}};
@@ -776,6 +846,12 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 	}
 	json fieldType = fieldValueType(*it);
 	json litStmt = withStrLitBytes(stmt, {{"expr-type", "field-access"}, {"field", fn}}, fieldType); // LCOV_EXCL_BR_LINE
+	json analyzed;
+	if (json fillStmt = arrFillStmt(litStmt, fieldType, analyzed); !fillStmt.is_null()) {
+		json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
+		json lit = sa_aggregate_lit_assign(fillStmt, fieldAst, fieldType, litAddr, targetPlace);
+		return litAddr ? lit : json::array({move(lit)}); // LCOV_EXCL_BR_LINE
+	}
 	// A field's initializer fills it as "arr-fill", which only palan-sa writes.
 	bool lit = (isAggregateLit(litStmt["value"]) || litStmt["value"].value("expr-type", "") == "arr-fill")
 	           && !isUnionPntr(fieldType);
@@ -789,7 +865,8 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 	}
 	const PlnType* toType = registry_.fromJson(fieldType);
 	json value = transfer ? sa_move_source(stmt["value"], toType)
-	                      : typedNull(sa_expression_for(literalConversion(stmt["value"], fieldType), fieldType), fieldType); // LCOV_EXCL_BR_LINE
+	           : !analyzed.is_null() ? typedNull(move(analyzed), fieldType)
+	           : typedNull(sa_expression_for(literalConversion(stmt["value"], fieldType), fieldType), fieldType); // LCOV_EXCL_BR_LINE
 	if (!transfer && it->typeKind != "raw-ptr" && isCopiedByValue(fieldType))
 		return json::array({makeCopyStmt(stmt, makeFieldAccess(chain, *it), value, CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
 	if (it->typeKind == "raw-ptr" && fieldType.contains("arr-size"))
