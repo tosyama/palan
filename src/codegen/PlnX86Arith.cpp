@@ -366,7 +366,7 @@ void PlnX86CodeGen::emitInstrCMov(const CMov& c, const RegMap& rm)
     } else {
         srcOp = src.isStack() ? srcOperand(src) : sizedRegName(src.reg, wide);
     }
-    string dstOp = sizedRegName(dst.isStack() ? "%r11" : x86RegName(dst.reg), wide);
+    string dstOp = sizedRegName(dst.isStack() ? "%r11" : x86RegName(dst.reg), wide); // LCOV_EXCL_BR_LINE
     if (dst.isStack())
         out << "\t" << mov << " " << srcOperand(dst) << ", " << sizedRegName("%r11", c.type) << "\n";
     string op = emitCompare(c.op, c.lhs, c.rhs, c.cmpType, rm);

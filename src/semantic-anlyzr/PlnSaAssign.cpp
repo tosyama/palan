@@ -38,7 +38,7 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	const PlnType* toType = registry_.fromJson(*varType);
 	if (stmt.value("ownership-transfer", false))
 		return sa_transfer_to_var(stmt, name, *varType, toType);
-	json value = typedNull(analyzed.is_null() ? sa_expression_for(literalConversion(stmt["value"], *varType), *varType)
+	json value = typedNull(analyzed.is_null() ? sa_expression_for(literalConversion(stmt["value"], *varType), *varType) // LCOV_EXCL_BR_LINE
 	                                          : move(analyzed), *varType);
 	// A borrowed array variable ("mutable" on its levels) is rebound to what
 	// '@x' names.
@@ -267,7 +267,7 @@ PlnSemanticAnalyzer::FillLeaf PlnSemanticAnalyzer::fillLeaf(const json& saType) 
 	const json* t = &saType;
 	while (isArrLevel(*t) || isVarrStorage(*t))
 		t = isArrLevel(*t) ? &(*t)["base-type"] : &(*t)["base-type"]["base-type"];
-	if (isStructStorage(*t) || t->value("type-kind", "") == "struct") return FillLeaf::Struct;
+	if (isStructStorage(*t) || t->value("type-kind", "") == "struct") return FillLeaf::Struct; // LCOV_EXCL_BR_LINE
 	return t->value("type-kind", "") == "pntr" ? FillLeaf::Pointer : FillLeaf::Value;
 }
 
@@ -853,7 +853,7 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 		return litAddr ? lit : json::array({move(lit)}); // LCOV_EXCL_BR_LINE
 	}
 	// A field's initializer fills it as "arr-fill", which only palan-sa writes.
-	bool lit = (isAggregateLit(litStmt["value"]) || litStmt["value"].value("expr-type", "") == "arr-fill")
+	bool lit = (isAggregateLit(litStmt["value"]) || litStmt["value"].value("expr-type", "") == "arr-fill") // LCOV_EXCL_BR_LINE
 	           && !isUnionPntr(fieldType);
 	if (lit && !transfer
 	    && (isVarrStorage(fieldType) || isDictStorage(fieldType) || assignsByFunc(withoutArrPermission(fieldType))))

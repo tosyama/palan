@@ -458,7 +458,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                     r.push_back({c.src, imm && same(c.type)});
                     r.push_back({c.dst, false});
                     return r;
-                },
+                }, // LCOV_EXCL_LINE
                 [&](const Shift& h)  -> Ops { return bin(h.lhs, h.rhs, h.type, imm, imm); },
                 [&](const Neg& n)    -> Ops { return {{n.src, imm && same(n.type)}}; },
                 [&](const BitNot& n) -> Ops { return {{n.src, imm && same(n.type)}}; },

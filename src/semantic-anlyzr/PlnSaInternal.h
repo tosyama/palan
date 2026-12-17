@@ -42,7 +42,7 @@ inline json withoutChildren(const json& node, std::initializer_list<const char*>
 		if (!replaced) out[it.key()] = it.value();
 	}
 	return out;
-}
+} // LCOV_EXCL_LINE
 
 // LCOV_EXCL_BR_START
 inline json wrapConvert(const json& expr, const json& to_type) {

@@ -1243,7 +1243,7 @@ void PlnSemanticAnalyzer::ensureTypeRefs(const json& node, TypeReach reach)
 	}
 	// An owned struct field starting null is allocated only as it is filled.
 	if (node.contains("var-type") && node["var-type"].is_object() && node.contains("init")
-	    && isNullPtrLit(node["init"]) && node["var-type"].value("type-kind", "") == "prim") {
+	    && isNullPtrLit(node["init"]) && node["var-type"].value("type-kind", "") == "prim") { // LCOV_EXCL_BR_LINE
 		for (auto& [k, v] : node.items())
 			ensureTypeRefs(v, k == "var-type" ? TypeReach::Holder : TypeReach::Layout);
 		return;

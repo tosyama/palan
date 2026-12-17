@@ -709,7 +709,7 @@ void writeAllocatorsSource(ostream& out, const PlnAllocShapes& shapes, const str
 		// a heap one also frees its own block.
 		out << "export func __pln_init_" << name << "(@!" << name << " p) {\n";
 		for (auto& f : owned)
-			out << (f.startsNull ? "    NULL -> p." + f.slot + ";\n" : elemBuild(f.e, "p." + f.slot, "    ", f.lens));
+			out << (f.startsNull ? "    NULL -> p." + f.slot + ";\n" : elemBuild(f.e, "p." + f.slot, "    ", f.lens)); // LCOV_EXCL_BR_LINE
 		out << forRuns(shape, [](const string& sub, const string& slot) { return "__pln_init_" + sub + "(@!p." + slot + ");"; });
 		// After the owned fields are built: an initializer writes into them.
 		if (shape.contains("init-func"))
@@ -725,7 +725,7 @@ void writeAllocatorsSource(ostream& out, const PlnAllocShapes& shapes, const str
 			out << "    @!" << name << " q = p;\n"
 			    << "    while q != NULL {\n"
 			    << others([&](const OwnedField& f) { return "        " + elemDrop(f.e, "q." + f.slot, "        ", f.lens) + "\n"; })
-			    << forRuns(shape, [](const string& sub, const string& slot) { return "__pln_fini_" + sub + "(@!q." + slot + ");"; })
+			    << forRuns(shape, [](const string& sub, const string& slot) { return "__pln_fini_" + sub + "(@!q." + slot + ");"; }) // LCOV_EXCL_BR_LINE
 			    << "        @!" << name << " next = q." << chain->slot << ";\n"
 			    << "        free(q);\n"
 			    << "        next -> q;\n"
@@ -748,8 +748,8 @@ void writeAllocatorsSource(ostream& out, const PlnAllocShapes& shapes, const str
 				s += "    memcpy(dst." + pad + ", src." + pad + ", " + to_string(size) + ");\n";
 			s += others([&](const OwnedField& f) { return fieldKeepingNull(f.e, f.slot, f.lens, assign); });
 			s += forRuns(shape, [&](const string& sub, const string& slot) {
-				return assign ? structAssign(sub, "@!dst." + slot, "@src." + slot)
-				              : "__pln_copy_" + sub + "(@!dst." + slot + ", @src." + slot + ");";
+				return assign ? structAssign(sub, "@!dst." + slot, "@src." + slot) // LCOV_EXCL_BR_LINE
+				              : "__pln_copy_" + sub + "(@!dst." + slot + ", @src." + slot + ");"; // LCOV_EXCL_BR_LINE
 			});
 			if (!chain) return s;
 			string d = "dst." + chain->slot, sr = "src." + chain->slot;

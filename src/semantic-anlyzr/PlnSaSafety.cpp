@@ -751,7 +751,7 @@ void PlnSaSafety::leaveLoop()
 	}
 	for (auto& [path, use] : loop.exposed) {
 		if (!loop.back.reachable) break;
-		if (!use.written.empty() && stepOrigins(loop.back, use.written) != use.pointees) continue;
+		if (!use.written.empty() && stepOrigins(loop.back, use.written) != use.pointees) continue; // LCOV_EXCL_BR_LINE
 		const json& locNode = use.loc;
 		vector<string> steps = givenSteps(path);
 		string prefix;

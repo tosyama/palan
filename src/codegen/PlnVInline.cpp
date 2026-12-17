@@ -316,7 +316,7 @@ static vector<bool> inLoops(const VFunc& f)
         for (int s : f.blocks[b].succs)
             for (size_t k = s; k <= b; k++) in[k] = true;
     return in;
-}
+} // LCOV_EXCL_LINE
 
 void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
 {

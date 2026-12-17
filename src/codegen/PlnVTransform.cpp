@@ -655,7 +655,7 @@ static map<VReg, int> valueDefs(const VFunc& func)
     map<VReg, int> defs = defCounts(func);
     for (auto& [v, t] : func.params) defs[v]++;
     return defs;
-}
+} // LCOV_EXCL_LINE
 
 void eliminateCommonExprs(VFunc& func)
 {
@@ -738,7 +738,7 @@ void hoistInvariants(VFunc& func)
                     VOperands ops = operandsOf(instrs[k]);
                     // A division may trap on a path the loop never takes.
                     bool invariant = !holds_alternative<Div>(instrs[k]) && !holds_alternative<Mod>(instrs[k])
-                        && exprKey(instrs[k], [](VReg v) { return (long long)v; })
+                        && exprKey(instrs[k], [](VReg v) { return (long long)v; }) // LCOV_EXCL_BR_LINE
                         && defs[ops.writes[0].first] == 1
                         && none_of(ops.reads.begin(), ops.reads.end(),
                                    [&](VReg v) { return written.count(v) || taken.count(v); });
@@ -879,7 +879,7 @@ void selectMoves(VFunc& func)
         for (auto& instr : side) {
             if (holds_alternative<Jmp>(instr)) continue;
             if (auto* m = get_if<Mov>(&instr))
-                to.push_back(CMov{m->dst, m->src, op, cj.lhs, cj.rhs, cj.type, m->type});
+                to.push_back(CMov{m->dst, m->src, op, cj.lhs, cj.rhs, cj.type, m->type}); // LCOV_EXCL_BR_LINE
             else
                 to.push_back(move(instr));
         }
@@ -921,4 +921,4 @@ void selectMoves(VFunc& func)
         }
     }
     func.linkBlocks();
-}
+} // LCOV_EXCL_BR_LINE

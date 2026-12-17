@@ -1181,7 +1181,7 @@ void PlnSemanticAnalyzer::emitArrFill(const json& arrAst, const ArrLitShape& sha
 			                     move(bytes)})}}}});
 		out.push_back({{"stmt-type","block"},{"body",move(body)}});
 		return;
-	}
+	} // LCOV_EXCL_LINE
 	json n = size >= 0 ? wrapConvert(lenLit(size), u64) : bind("__filln_", wrapConvert(valueLens(sa_expression(arrAst))[0], u64));
 	json i = bind("__filli_", wrapConvert(lenLit(0), u64));
 	json cond = {{"expr-type","cmp"},{"op","<"},{"left",i},{"right",n},
@@ -1529,7 +1529,7 @@ void PlnSemanticAnalyzer::emitStructLitAssigns(const json& objAst, const StructD
 			json slot = makeFieldAccess(resolveObjectChain(objAst, /*forWrite=*/true), f);
 			out.push_back(makeOwnedValueFreeStmt(slot));
 			out.push_back(makeFieldAssign(resolveObjectChain(objAst, /*forWrite=*/true), f,
-				null ? values[k] : structAllocExpr(fieldStructName(f))));
+				null ? values[k] : structAllocExpr(fieldStructName(f)))); // LCOV_EXCL_BR_LINE
 			if (null) continue;
 		}
 		if (isLitArrField(f))

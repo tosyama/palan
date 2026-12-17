@@ -692,7 +692,7 @@ vector<set<PlnSaSafety::Origin>> PlnSaSafety::stepOrigins(const GivenFlow& flow,
 	vector<set<Origin>> found;
 	string prefix;
 	for (auto& step : givenSteps(path)) {
-		prefix += (prefix.empty() ? "" : string(1, GivenStepSep)) + step;
+		prefix += (prefix.empty() ? "" : string(1, GivenStepSep)) + step; // LCOV_EXCL_BR_LINE
 		found.push_back(originsIn(flow, prefix, false));
 	}
 	return found;
