@@ -1975,6 +1975,17 @@ TEST(sa, given_paths_refilled)
 	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 6) << sa;
 }
 
+// A use through a borrow the loop points elsewhere is not checked against
+// what the body gave; one through a borrow it keeps is.
+TEST(sa, loop_borrow_rebound)
+{
+	cleanTestEnv();
+	EXPECT_TRUE(run_sa("../test/testdata/sa/1683_loop_borrow_rebound.pa").is_object());
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/error_1684_loop_borrow_kept.pa -o out/test.ast.json"), "");
+	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+	EXPECT_NE(sa.find(":8:12: error: 'b.p' was given away and is null here;"), string::npos) << sa;
+}
+
 TEST(sa, guaranteed_refilled)
 {
 	cleanTestEnv();

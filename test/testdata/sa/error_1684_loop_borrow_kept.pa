@@ -1,0 +1,11 @@
+type P { int32 x; };
+type S { P p; };
+S b;
+P q;
+@!S cur = @!b;
+int32 i = 0;
+while i < 3 {
+	int32 v = cur.p.x;
+	if i == 0 { b.p ->> q; }
+	i + 1 -> i;
+}

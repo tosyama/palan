@@ -226,7 +226,7 @@ void PlnSaSafety::checkPathNotGiven(const json& location, const json* place)
 void PlnSaSafety::checkPathNotGiven(const Located& at)
 {
 	if ((at.written ? at.written->key : "") == notUsePath_) return;
-	if (at.path) checkNotGiven(at.path->key, at.location);
+	if (at.path) checkNotGiven(at.path->key, at.location, &at);
 }
 
 void PlnSaSafety::checkLocation(const json& location, const json* place, bool filled, const json* freedType, bool whole)
@@ -685,6 +685,17 @@ static void visitOriginRecords(const Records& records, const string& path, bool 
 		if (equal(at.begin() + 1, at.begin() + common, steps.begin() + 1)) continue;
 		if (equal(at.begin() + 1, at.begin() + common, steps.begin() + 1, mayBeSameStep)) visit(*r, true);
 	}
+}
+
+vector<set<PlnSaSafety::Origin>> PlnSaSafety::stepOrigins(const GivenFlow& flow, const string& path)
+{
+	vector<set<Origin>> found;
+	string prefix;
+	for (auto& step : givenSteps(path)) {
+		prefix += (prefix.empty() ? "" : string(1, GivenStepSep)) + step;
+		found.push_back(originsIn(flow, prefix, false));
+	}
+	return found;
 }
 
 set<PlnSaSafety::Origin> PlnSaSafety::originsIn(const GivenFlow& flow, const string& path, bool below)

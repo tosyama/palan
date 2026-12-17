@@ -73,7 +73,7 @@ void PlnSaSafety::pushAllow(const json& stmt)
 // any use of it, or of what is below it, is an error until '->>' fills it
 // again. A use a loop's head reaches is checked again when the loop ends,
 // against what its iterations leave.
-void PlnSaSafety::checkNotGiven(const string& path, const json& locNode)
+void PlnSaSafety::checkNotGiven(const string& path, const json& locNode, const Located* at)
 {
 	if (!given_.flow.reachable || path == notUsePath_) return;
 	int since = 0;
@@ -93,8 +93,14 @@ void PlnSaSafety::checkNotGiven(const string& path, const json& locNode)
 		fail(locNode, PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown));
 	else if (auto st = metGiven(given_.flow.paths, path, false, false))
 		warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeGivenElem, st->shown));
+	if (given_.loops.empty()) return;
+	GivenUse use{locNode, allowedWarnings()};
+	if (at && at->written && at->written->key != path) {
+		use.written = at->written->key;
+		use.pointees = stepOrigins(given_.flow, use.written);
+	}
 	for (auto& loop : given_.loops)
-		if (loop.entry > since) exposeUse(loop.exposed, path, GivenUse{locNode, allowedWarnings()});
+		if (loop.entry > since) exposeUse(loop.exposed, path, use);
 }
 
 // The latest loop entry count at which the path, what is above it or what is
@@ -731,6 +737,7 @@ void PlnSaSafety::leaveLoop()
 	}
 	for (auto& [path, use] : loop.exposed) {
 		if (!loop.back.reachable) break;
+		if (!use.written.empty() && stepOrigins(loop.back, use.written) != use.pointees) continue;
 		const json& locNode = use.loc;
 		vector<string> steps = givenSteps(path);
 		string prefix;

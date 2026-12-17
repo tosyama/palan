@@ -144,8 +144,12 @@ public:
 	// A use whose check is repeated when its loop ends, with the warnings
 	// allowed where it is. `loc` keeps only the use's location, all a message
 	// needs: the use may be a whole expression, kept once for each loop.
+	// A use reached through a borrow keeps its path as written and what each
+	// step of it pointed to then: a later iteration reaches the same place
+	// only if they still do.
 	struct GivenUse {
 		json loc; set<string> allowed;
+		string written; vector<set<Origin>> pointees;
 		GivenUse(const json& use, set<string> allowed)
 			: loc(use.contains("loc") ? json{{"loc", use["loc"]}} : json::object()), allowed(move(allowed)) {}
 	};
@@ -290,7 +294,7 @@ public:
 	void        noteGivenFrom(const json& location, const json* place = nullptr)
 	{ givenSources_.push_back(storageOriginsAt(location, place)); }
 
-	void        checkNotGiven(const string& path, const json& locNode);
+	void        checkNotGiven(const string& path, const json& locNode) { checkNotGiven(path, locNode, nullptr); }
 	void        checkPathNotGiven(const json& location, const json* place = nullptr);
 	// A location read: checkPathNotGiven, with `filled` checkHolderFilled, and with
 	// `freedType` checkNotFreed, sharing what they find of it.
@@ -365,6 +369,7 @@ private:
 		set<Origin> storages;
 	};
 	Located     locate(const json& location, const json* place);
+	void        checkNotGiven(const string& path, const json& locNode, const Located* at);
 	void        checkPathNotGiven(const Located& at);
 	void        checkHolderFilled(const Located& at);
 	void        checkNotFreed(const Located& at, const json& vt, bool whole);
@@ -429,6 +434,7 @@ private:
 	// The path as written of the location a place's first `levels` levels name.
 	optional<GivenPath> placePath(const json& place, size_t levels);
 	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
+	static vector<set<Origin>> stepOrigins(const GivenFlow& flow, const string& path);
 	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
 	                                  bool below);
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
