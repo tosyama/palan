@@ -68,6 +68,12 @@ TEST(build_mgr, const_decl_basic) {
 	ASSERT_EQ(output, "100\n101\nhello\n");
 }
 
+TEST(build_mgr, const_list) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/521_const_list.pa");
+	ASSERT_EQ(output, "640 480 2\n3\n");
+}
+
 TEST(build_mgr, fibonacci) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/006_fibonacci.pa");

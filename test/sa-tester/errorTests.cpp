@@ -1113,6 +1113,7 @@ TEST(sa_error, const_name_dup)
 		{"error_632_top_const_then_alias.pa", ":2:1: error: type 'M' is already defined."},
 		{"error_633_top_alias_dup.pa", ":2:1: error: type 'A' is already defined."},
 		{"error_634_top_var_then_const.pa", ":2:1: error: Constant 'K' is already defined."},
+		{"error_1699_const_list_dup.pa", ":2:7: error: Constant 'A' is already defined."},
 		{"error_635_top_const_then_var.pa", ":2:1: error: Variable 'K' is already declared."},
 		{"error_636_top_const_param.pa", ":2:1: error: Variable 'N' is already declared."},
 		{"error_637_block_const_outer_var.pa", ":3:2: error: Constant 'K' is already defined."},

@@ -19,7 +19,8 @@ version: 0.3.6 — what a benchmark showed missing
   much compile time is done in a release build only. Compile time itself is made shorter.
 - What the port missed in the language: a type owning a value of its own type, and declaring an
   array filled with zeros. An arithmetic result computed in a narrow type never widens
-  implicitly: an error tells how to compute it in the wider type.
+  implicitly: an error tells how to compute it in the wider type. Several constants are declared
+  in one `const`, and an array of structs or an existing array is filled with one value (doc/Issues.md #3).
 
 Out of scope: doc/Issues.md #1, #2.
 
@@ -75,6 +76,9 @@ Generates ast.json from Palan source with a Flex/Bison parser, running palan-c2a
   file needs no `cinclude` for it. It is emitted as the node C's `NULL` folds to, a `void` pointer
   `0`, so palan-sa sees one form of either and C's `NULL` still means the same. Before, Palan code
   borrowed C's `NULL` from a header.
+- **Several consts in one.** `const W = 640, H = 480;` is emitted as one `const-decl` per name, as
+  if each had its own `const`, so palan-sa sees the one form it already checks (order within a block
+  does not matter, a repeated name is the same error). Before: one constant per `const`.
 - A `.pai` is read as an interface (3.7). `--interface` writes a module's own declarations in that
   form. `libpath` is recorded as an absolute path.
 - **`missing ';'`.** On a syntax error the file is parsed again with a `;` before the first token of

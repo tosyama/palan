@@ -58,6 +58,8 @@ type Msg { $[MaxLen]uint8 body; };
 printf("%ld\n", MaxLen);   // 256
 ```
 
+- One `const` may declare several, separated by commas: `const W = 640, H = W * 3 / 4;` is the same
+  as a `const` for each.
 - The value is a literal or a constant expression: literals, consts and `sizeof(type)` combined
   with `+ - * / %`, `& | ^`, `<<< >>>`, unary `-` and `~` (`const W = N * 2 + 1;`). A cast, a variable, an
   enumerator or a call is not constant.

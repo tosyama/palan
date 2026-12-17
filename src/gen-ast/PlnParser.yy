@@ -616,7 +616,7 @@ struct BodyList {
 %type <PList<JVal>>	fptr_params fptr_param_list
 %type <JVal>	variadic_type variadic_param
 %type <JVal>	var_declaration
-%type <PList<JVal>>	var_declarations global_funcs
+%type <PList<JVal>>	var_declarations global_funcs const_defs
 %type <JVal>	global_func
 %type <NodeRef>	func_def func_item syscall_decl
 %type <JVal>	return_def syscall_ret ret_type
@@ -844,7 +844,6 @@ expr_stmt: check_mark expr_stmt
 	| ID STRING
 	{ $$ = interfaceStmt(ast, $1, $2, lexer.inputFile, buildTarget, @$); }
 	| const_decl
-	{ $$ = {{"stmt-type", "const-decl"}, {"name", $1["name"]}, {"value", move($1["value"])}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| type_decl
 	{
 		if ($1->contains("alias-of")) {
@@ -1189,8 +1188,19 @@ tapple_decl_inner: type_expr ID
 	}
 	;
 
-const_decl: KW_CONST ID '=' expression
-	{ $$ = {{"name", $2}, {"value", move($4)}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+const_decl: KW_CONST const_defs
+	{
+		vector<json> decls = jsonVector($2);
+		decls[0]["loc"][0] = @1.begin.line;
+		decls[0]["loc"][1] = @1.begin.column;
+		$$ = decls.size() == 1 ? move(decls[0]) : json(move(decls)); // LCOV_EXCL_BR_LINE
+	}
+	;
+
+const_defs: ID '=' expression
+	{ JVal d = {{"stmt-type", "const-decl"}, {"name", $1}, {"value", $3}}; LOC(d, @$); $$ = PList<JVal>().push(move(d)); } // LCOV_EXCL_BR_LINE
+	| const_defs ',' ID '=' expression
+	{ JVal d = {{"stmt-type", "const-decl"}, {"name", $3}, {"value", $5}}; LOC_BE(d, @3, @5); $$ = $1.push(move(d)); } // LCOV_EXCL_BR_LINE
 	;
 
 type_decl: KW_TYPE ID '{' type_members '}'

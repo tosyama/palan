@@ -1,7 +1,7 @@
 Palan Abstract Syntax Tree Json Specification
 ============================================
 
-ver. 0.3.5
+ver. 0.3.6
 
 \* - Required
 
@@ -543,7 +543,8 @@ Statement model
     - name\* - Alias name string
     - export - Boolean, true if declared with `export` (omitted when false)
     - type\* - Aliased type (same Variable type object format)
-  9. const-decl - native constant declaration (`const Name = <literal>;`; consumed by SA, not emitted to sa.json)
+  9. const-decl - native constant declaration (`const Name = <literal>;`; consumed by SA, not emitted to sa.json).
+     `const A = 1, B = 2;` is one const-decl per name, the first located from `const`, each other from its name
     - name\* - Constant name string
     - value\* - Literal expression model (lit-int, lit-uint, lit-flo, or lit-str; see Expression model)
   10. field-assign - struct field assignment (`value -> obj.field` or `value ->> obj.field`)

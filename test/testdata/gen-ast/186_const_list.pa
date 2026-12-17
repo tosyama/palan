@@ -1,0 +1,3 @@
+const W = 640, H = W * 3 / 4,
+      D = 2;
+const A = 1;
