@@ -8,6 +8,7 @@
 #include "../common/PlnStrLit.h"
 #include <algorithm>
 #include <cstdint>
+#include <set>
 
 using namespace std;
 
@@ -20,6 +21,26 @@ static bool negatesFloat(const VProg& prog, VRegType type)
                 if (auto* n = std::get_if<Neg>(&instr); n && n->type == type)
                     return true;
     return false;
+}
+
+static const string* jumpTarget(const VInstr& instr)
+{
+    if (auto* j = std::get_if<Jmp>(&instr))     return &j->label;
+    if (auto* j = std::get_if<CondJmp>(&instr)) return &j->label;
+    if (auto* j = std::get_if<CmpJmp>(&instr))  return &j->label;
+    return nullptr;
+}
+
+// The labels a jump from the same or a later block reaches: loop heads.
+static std::set<string> backEdgeTargets(const VFunc& func)
+{
+    std::set<string> seen, targets;
+    for (auto& b : func.blocks) {
+        if (!b.label.empty()) seen.insert(b.label);
+        if (b.instrs.empty()) continue;
+        if (auto* t = jumpTarget(b.instrs.back()); t && seen.count(*t)) targets.insert(*t);
+    }
+    return targets;
 }
 
 void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs)
@@ -71,14 +92,17 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         const RegMap& rm  = ra.regMap;
 
         emitSectionOf(".text", func.name);
+        out << "\t.p2align 4\n";
         if (func.isExport)
             emitGlobal(func.name);
         emitLabel(func.name);
 
         emitFuncPrologue(func, ra);
 
+        std::set<string> loopHeads = backEdgeTargets(func);
         for (size_t bi = 0; bi < func.blocks.size(); bi++) {
             const VBlock& block = func.blocks[bi];
+            if (loopHeads.count(block.label)) out << "\t.p2align 4\n";
             if (!block.label.empty()) out << block.label << ":\n";
             if (quickExitFrameless) {
                 frame.built = bi != 0 && (int)bi != func.quickExit;

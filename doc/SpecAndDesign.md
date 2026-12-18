@@ -218,6 +218,15 @@ a stage comes to ask it something.
 - What allocation adds (a float's store to its home slot, its reload after a call, a parameter's
   move at entry) is inserted into the blocks, so the emitter writes the blocks and nothing else.
 
+**Code alignment.** A function starts at a 16-byte boundary (`.p2align 4`, which aligns its own
+section, so ld places each function at one), and so does a block a back edge jumps to. The emitter
+finds these from the blocks, so a loop of any statement or expanded call is aligned alike. A loop
+is entered by a jump, so its padding never runs; a loop head reached by falling would run it on
+each entry (gcc pads that only up to 10 bytes, `.p2align 4,,10`). Unaligned, where a hot loop crosses
+a 16-byte boundary follows from the size of the code before it: N-Queen's identical machine code
+took 1.62 s to 1.93 s by where the function landed. A debug build is aligned too, so its time
+compares with a release build's.
+
 **Optimizations.**
 
 - VProg generation: an element at a literal index is a constant offset; a shift by a literal count,

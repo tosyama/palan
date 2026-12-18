@@ -494,6 +494,10 @@ TEST(codegen, while_loop) {
     ASSERT_NE(asm_text.find("\tjmp .Lwhile0_start"), string::npos);
     ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
+    // The function and the loop head start at 16-byte boundaries; the test, reached forward, does not.
+    ASSERT_NE(asm_text.find("\t.p2align 4\n\t.globl"),           string::npos);
+    ASSERT_NE(asm_text.find("\t.p2align 4\n.Lwhile0_body:"),      string::npos);
+    ASSERT_EQ(asm_text.find("\t.p2align 4\n.Lwhile0_start:"),     string::npos);
 }
 
 TEST(codegen, int8_var) {
