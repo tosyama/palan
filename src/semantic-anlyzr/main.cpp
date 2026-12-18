@@ -102,8 +102,12 @@ int main(int argc, char* argv[])
 	ofstream safile(sa_path);
 	const json& result = is_interface ? symbols : analyzer.result();
 	safile << (do_indent ? result.dump(2) : result.dump()) << endl;
+	safile.close();
 
-	return 0;
+	// Freeing the ASTs and the analysis, the imported modules' included, took a
+	// tenth of the run; exit() skips main's destructors but still runs atexit
+	// handlers such as gcov's.
+	exit(0);
 }
 
 

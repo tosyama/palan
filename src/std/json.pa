@@ -206,7 +206,7 @@ func parseString(@!parser p) -> utf8 s
 func toFlo(@[]uint8 text) -> flo64 v
 {
 	locale_t old = uselocale(cNumeric);
-	strtod(text, NULL) -> v;
+	strtod(text, null) -> v;
 	uselocale(old);
 }
 
@@ -436,7 +436,7 @@ func emitFlo(@![+]uint8 buf, flo64 f)
 	int32 p = 1;
 	while p < 17 {
 		snprintf(@!t, 32, "%.*e", p - 1, f);
-		if strtod(@t, NULL) == f { break; }
+		if strtod(@t, null) == f { break; }
 		p + 1 -> p;
 	}
 	snprintf(@!t, 32, "%.*e", p - 1, f);

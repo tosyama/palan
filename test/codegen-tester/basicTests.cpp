@@ -305,7 +305,7 @@ TEST(codegen, named_ret_double_assign) {
     ASSERT_NE(asm_text.find("test:"),        string::npos);
     ASSERT_NE(asm_text.find("call test"),    string::npos);
     // The named return lives in a register, written by each assignment.
-    static const regex store("movl %r8d, %esi");
+    static const regex store("movl %edi, %esi");
     ASSERT_EQ(distance(sregex_iterator(asm_text.begin(), asm_text.end(), store), sregex_iterator()), 2);
     ASSERT_NE(asm_text.find("movl %esi, %eax\n\tret"), string::npos);
     ASSERT_NE(asm_text.find("ret"),          string::npos);
@@ -490,10 +490,9 @@ TEST(codegen, while_loop) {
     // while loop: start/end labels
     ASSERT_NE(asm_text.find(".Lwhile0_start:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lwhile0_end:"),        string::npos);
-    // condition: the comparison jumps to the end when false
-    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjge .Lwhile0_end\n"), string::npos);
-    // unconditional back-jump to start
+    // rotated: the loop enters at its test, which jumps back to the body when true
     ASSERT_NE(asm_text.find("\tjmp .Lwhile0_start"), string::npos);
+    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
 }
 
@@ -833,8 +832,8 @@ TEST(codegen, if_not) {
     ASSERT_NE(asm_text.find("jne .Lif0_end"),    string::npos);
     ASSERT_EQ(asm_text.find("je .Lif0_end"),     string::npos);
 
-    // while (!x): condition inverted → jne to while end label
-    ASSERT_NE(asm_text.find("jne .Lwhile1_end"), string::npos);
+    // while (!x): back to the body while x is zero
+    ASSERT_NE(asm_text.find("je .Lwhile1_body"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile1_start:"),  string::npos);
 }
 
@@ -854,8 +853,9 @@ TEST(codegen, if_and) {
     // if (a && b): both operands jump directly to if end label
     ASSERT_NE(asm_text.find("je .Lif0_end"),      string::npos);
 
-    // while (a && b): both operands jump directly to while end label
-    ASSERT_NE(asm_text.find("je .Lwhile1_end"),   string::npos);
+    // while (a && b): a false leaves the loop, b true goes back to the body
+    ASSERT_NE(asm_text.find("je .Land2_skip"),    string::npos);
+    ASSERT_NE(asm_text.find("jne .Lwhile1_body"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile1_start:"),   string::npos);
 }
 
@@ -876,8 +876,9 @@ TEST(codegen, if_or) {
     ASSERT_NE(asm_text.find("jne .Llor"),       string::npos);
     ASSERT_NE(asm_text.find("je .Lif0_end"),    string::npos);
 
-    // while (a || b): right false → je to while end
-    ASSERT_NE(asm_text.find("je .Lwhile2_end"), string::npos);
+    // while (a || b): either true goes back to the body
+    ASSERT_NE(asm_text.find("testq %rbx, %rbx\n\tjne .Lwhile2_body"), string::npos);
+    ASSERT_NE(asm_text.find("testq %r12, %r12\n\tjne .Lwhile2_body"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile2_start:"), string::npos);
 }
 
@@ -1530,7 +1531,8 @@ TEST(codegen, frame_alloc)
     // The array written and read at a literal index is not built: its value
     // is forwarded from the store to the load.
     ASSERT_EQ(asm_text.find("leaq -40(%rbp)"), string::npos);
-    ASSERT_NE(asm_text.find("\tmovw $7, %di\n\tmovswl %di, %r8d\n"), string::npos);
+    // The forwarded int16 7 is widened as a constant.
+    ASSERT_NE(asm_text.find("\taddl $7, %esi\n"), string::npos);
     ASSERT_NE(asm_text.find("\tleaq -16(%rbp), %rdi\n"), string::npos);
     ASSERT_NE(asm_text.find("\tmovq $5, -8(%rbp)\n"), string::npos);
     ASSERT_NE(asm_text.find("call memset"), string::npos);
@@ -1721,6 +1723,18 @@ TEST(codegen, inline_calls) {
     EXPECT_EQ(asm_text.find("_090_inline..sign.int32:"), string::npos);
     EXPECT_NE(asm_text.find("_090_inline..twice.int32:"), string::npos);
     EXPECT_EQ(countOccurrences(asm_text, "call _090_inline..fact.int32"), 2u);
+}
+
+// A release build returns from fact's base case before building the frame.
+TEST(codegen, quick_exit_before_frame) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/090_inline.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/090_debug.s"), "");
+    EXPECT_NE(readFile("out/090_debug.s").find("_090_inline..fact.int32:\n\tpushq %rbp\n"), string::npos);
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/090_release.s"), "");
+    ASSERT_EQ(execTestCommand("as out/090_release.s -o out/090_release.o"), "");
+    EXPECT_NE(readFile("out/090_release.s").find("_090_inline..fact.int32:\n\tcmpl $1, %edi\n\tjg .Lif2_end\n"
+        "\tmovl $1, %eax\n\tret\n.Lif2_end:\n\tpushq %rbp\n"), string::npos);
 }
 
 // --inline-from gives another module's sa.json, opened only when a call reaches that module.

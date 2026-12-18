@@ -1,7 +1,7 @@
 cinclude <time.h>;
 cinclude <stdio.h>;
 
-time_t t = time(NULL);
+time_t t = time(null);
 printf("%d\n", t >= int64(0));
 
 time_t t2 = int64(0);

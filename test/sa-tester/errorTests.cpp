@@ -142,7 +142,7 @@ TEST(sa_error, c_export) {
 		{"error_1136_spread_borrow.pa", ":3:8: error: '...' takes the array as a by-value parameter does: write '...a' for a copy or '...a>>' to give it, not '@a'."},
 		{"error_1137_spread_give_borrowed.pa", ":2:49: error: '>>' needs a source that owns its value: an owning variable, an owned field or element, a call result, or a pointer viewed as an owner ('p as T')."},
 		{"error_1138_spread_give_variadic.pa", ":2:51: error: '>>' needs a source that owns its value: an owning variable, an owned field or element, a call result, or a pointer viewed as an owner ('p as T')."},
-		{"error_1139_spread_use_after_given.pa", ":4:11: error: 'a' was given away and is NULL here; fill it with '->>' before using it."},
+		{"error_1139_spread_use_after_given.pa", ":4:11: error: 'a' was given away and is null here; fill it with '->>' before using it."},
 		{"error_1140_spread_overload_no_match.pa", ":4:1: error: No function 'pick' takes (...[3]int64); there are pick([3]int64), pick([...]int32)."},
 		{"error_1141_spread_len.pa", ":2:15: error: '...' spreads an array only into a variadic parameter '[...]T', which 'len' does not have."},
 	};
@@ -483,7 +483,7 @@ TEST(sa_error, infer_type)
 		{"error_1658_infer_empty_arr.pa", ":1:1: error: The type of variable 'a' " + notInferred},
 		{"error_1659_infer_tapple_redeclared.pa", ":3:1: error: Variable 'a' is already declared;"},
 		{"error_1660_infer_shadow.pa", ":3:2: error: Variable 'x' is already declared;"},
-		{"error_1661_infer_keeps_guaranteed.pa", ":6:1: error: NULL is given where '@&P' requires a value."},
+		{"error_1661_infer_keeps_guaranteed.pa", ":6:1: error: null is given where '@&P' requires a value."},
 		{"error_1667_infer_row_not_number.pa", ":1:1: error: The type of variable 'x' " + notInferred},
 		{"error_1668_infer_str_items.pa", ":1:1: error: The type of variable 'x' " + notInferred},
 		{"error_1669_infer_empty_row.pa", ":1:1: error: The type of variable 'x' " + notInferred},
@@ -566,6 +566,36 @@ TEST(sa_error, bool_conversion)
 		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+}
+
+TEST(sa_error, narrow_arith_to_wider)
+{
+	const pair<string, string> cases[] = {
+		{"error_1673_narrow_arith_to_wider.pa", ":2:1: error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8' and may overflow: to compute it in 'int32', cast its first operand, as in 'int32(a) + b'."},
+		{"error_1674_narrow_arith_return.pa", "error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8'"},
+		{"error_1675_narrow_value_to_wider.pa", ":2:1: error: Implicit conversion from 'uint8' to 'int32' is not allowed; write an explicit cast 'int32(...)'."},
+		{"error_1691_narrow_arith_same_sign.pa", ":2:1: error: Implicit conversion from 'int8' to 'int32' is not allowed; the expression is computed in 'int8'"},
+		{"error_1692_narrow_arith_arg.pa", ":3:1: error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8'"},
+		{"error_1693_narrow_arith_variadic.pa", ":3:1: error: Implicit conversion from 'int8' to 'int32' is not allowed; the expression is computed in 'int8'"},
+		{"error_1694_narrow_arith_operand.pa", ":3:11: error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8'"},
+		{"error_1695_narrow_arith_compare.pa", ":3:10: error: Implicit conversion from 'uint8' to 'int32' is not allowed; the expression is computed in 'uint8'"},
+		{"error_1696_narrow_arith_float.pa", ":2:1: error: Implicit conversion from 'uint8' to 'flo64' is not allowed; the expression is computed in 'uint8' and may overflow: to compute it in 'flo64', cast its first operand, as in 'flo64(a) + b'."},
+		{"error_1697_narrow_arith_c_arg.pa", ":3:11: error: Implicit conversion from 'int8' to 'int32' is not allowed; the expression is computed in 'int8'"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+	// An explicit cast, an all-constant expression, a same-width argument and a
+	// comparison with a literal widen nothing implicitly.
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"palan-gen-ast ../test/testdata/sa/1698_narrow_arith_explicit.pa -o out/test.ast.json"), "");
+	ASSERT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
 TEST(sa_error, unknown_type_name)
@@ -1083,6 +1113,7 @@ TEST(sa_error, const_name_dup)
 		{"error_632_top_const_then_alias.pa", ":2:1: error: type 'M' is already defined."},
 		{"error_633_top_alias_dup.pa", ":2:1: error: type 'A' is already defined."},
 		{"error_634_top_var_then_const.pa", ":2:1: error: Constant 'K' is already defined."},
+		{"error_1699_const_list_dup.pa", ":2:7: error: Constant 'A' is already defined."},
 		{"error_635_top_const_then_var.pa", ":2:1: error: Variable 'K' is already declared."},
 		{"error_636_top_const_param.pa", ":2:1: error: Variable 'N' is already declared."},
 		{"error_637_block_const_outer_var.pa", ":3:2: error: Constant 'K' is already defined."},
@@ -1506,8 +1537,8 @@ TEST(sa_error, import_global)
 		 "or its array literal's: an importer cannot know them otherwise."},
 		{"error_1083_import_hidden_global.pa", ":2:1: error: Undefined variable 'hidden'."},
 		// What is given away is followed in an imported global, as in the module's own.
-		{"error_1530_imported_global_given.pa", ":4:17: error: 'G.log' was given away and is NULL here"},
-		{"error_1531_global_imported_in_func_given.pa", ":5:14: error: 'log' was given away and is NULL here"},
+		{"error_1530_imported_global_given.pa", ":4:17: error: 'G.log' was given away and is null here"},
+		{"error_1531_global_imported_in_func_given.pa", ":5:14: error: 'log' was given away and is null here"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1621,19 +1652,19 @@ TEST(sa_error, give_and_take)
 		{"error_924_keep_param_count_nested.pa",
 		 ":3:2: error: the cast's function type has 2 parameters, but '@func(int32)' has 1."},
 		{"error_925_given_twice.pa",
-		 ":4:8: error: 's' is given away with '>>' and set to NULL just before the call, but this later argument of the same call may change it."},
+		 ":4:8: error: 's' is given away with '>>' and set to null just before the call, but this later argument of the same call may change it."},
 		{"error_926_given_container_borrowed.pa",
-		 ":6:18: error: 's.p' is given away with '>>' and set to NULL just before the call, but this later argument of the same call may change it."},
+		 ":6:18: error: 's.p' is given away with '>>' and set to null just before the call, but this later argument of the same call may change it."},
 		{"error_927_given_index_borrowed.pa",
-		 ":6:15: error: 'arr[..]' is given away with '>>' and set to NULL just before the call, but this later argument of the same call may change it."},
+		 ":6:15: error: 'arr[..]' is given away with '>>' and set to null just before the call, but this later argument of the same call may change it."},
 		{"error_928_given_receiver.pa",
-		 ":6:10: error: 's.p' is given away with '>>' and set to NULL just before the call, but this later argument of the same call may change it."},
+		 ":6:10: error: 's.p' is given away with '>>' and set to null just before the call, but this later argument of the same call may change it."},
 		{"error_929_given_global_call.pa",
-		 ":5:9: error: 'gs' is given away with '>>' and set to NULL just before the call, but this later argument of the same call may change it."},
+		 ":5:9: error: 'gs' is given away with '>>' and set to null just before the call, but this later argument of the same call may change it."},
 		{"error_930_given_path_overlap.pa",
-		 ":5:8: error: 's' is given away with '>>' and set to NULL just before the call, but this later argument of the same call may change it."},
+		 ":5:8: error: 's' is given away with '>>' and set to null just before the call, but this later argument of the same call may change it."},
 		{"error_931_given_global_in_func.pa",
-		 ":4:37: error: 'arr[..]' is given away with '>>' and set to NULL just before the call, but this later argument of the same call may change it."},
+		 ":4:37: error: 'arr[..]' is given away with '>>' and set to null just before the call, but this later argument of the same call may change it."},
 		// Only a C function's cast may change ownership: any other function frees by its signature.
 		{"error_932_func_cast_owned_to_borrow.pa",
 		 ":4:2: error: cannot cast '@func(P)' to '@func(@P)': only a C function can be cast to take or give ownership."},
@@ -1765,7 +1796,7 @@ TEST(sa_error, guaranteed) {
 
 TEST(sa_error, borrow_guaranteed) {
 	const string noInit = "' needs an initializer: it holds a '@&P', which has nothing to point to until it is given one.";
-	const string null = "error: NULL is given where '@&P' requires a value.";
+	const string null = "error: null is given where '@&P' requires a value.";
 	const pair<string, string> cases[] = {
 		{"error_1542_borrow_guaranteed_no_init.pa", ":4:1: error: 'p" + noInit},
 		{"error_1543_borrow_guaranteed_struct_no_init.pa", ":4:1: error: 'n" + noInit},
@@ -1782,7 +1813,7 @@ TEST(sa_error, borrow_guaranteed) {
 		{"error_1554_borrow_guaranteed_resize.pa", ":5:17: error: cannot resize 'ns': its new elements would hold "
 			"a '@&P' with nothing to point to; add them with 'push'."},
 		{"error_1555_borrow_guaranteed_overload.pa", ":4:1: error: Function 'f' is already defined."},
-		{"error_1560_borrow_guaranteed_null_writable.pa", ":3:10: error: NULL is given where '@!&P' requires a value."},
+		{"error_1560_borrow_guaranteed_null_writable.pa", ":3:10: error: null is given where '@!&P' requires a value."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

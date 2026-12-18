@@ -926,3 +926,25 @@ TEST(build_mgr, str_lit_bytes_mtrace) {
 		"hello 6 ho 5 abc 0 8\nxyz 4 plus 5 hi hello\nbye wxyz abcdef 7 row\nfield 3 one\nval other\n"
 		"6 128 195 169 0 122\nhex 6\nuni 4\n99\nglob 0\n", 32);
 }
+
+// One value fills every element of each shape, a zero through calloc; the value is evaluated once.
+TEST(build_mgr, arr_fill_mtrace) {
+	expectMtraceRun("515_arr_fill_mtrace", "0 0 1 1 -3\n2.5 1.5 1 1 -inf\n7 0 4 4\n6 9 9 42 1\n11 11 1 10\n", 21);
+}
+
+// A field's initializer, and a struct literal's field value, fill an array field.
+TEST(build_mgr, arr_fill_field) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/516_arr_fill_field.pa");
+	ASSERT_EQ(output, "0 0 2 2 1.5 1 5\n0 2 3\n7 3 0.0 9\n0 5\n8 2 2\n");
+}
+
+// A struct value, a literal or a call, fills an array of structs once evaluated, owned fields copied deeply.
+TEST(build_mgr, arr_fill_struct_mtrace) {
+	expectMtraceRun("522_arr_fill_struct_mtrace", "5 2 2 2 1\n7 3 9 9\n3 4 6 7 1 2\n", 42);
+}
+
+// One value stored into an existing array, field or row fills it; a `[+]T` keeps its length.
+TEST(build_mgr, arr_fill_store_mtrace) {
+	expectMtraceRun("523_arr_fill_store_mtrace", "7 7 9 5 2 8\n11 3 1 1.5 8\nnull\n2 2\n3 6 1\n", 30);
+}

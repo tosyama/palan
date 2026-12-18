@@ -1,0 +1,2 @@
+type N { int32 v; N next; };
+N n;

@@ -31,6 +31,19 @@ inline bool isTypeDecl(const string& stmtType)
 	return declaresStructType(stmtType) || stmtType == "enum-def" || stmtType == "type-alias";
 }
 
+// A node without the children its analysis replaces: copying them only to
+// overwrite them, at every level, made analysis quadratic in nesting depth.
+inline json withoutChildren(const json& node, std::initializer_list<const char*> children)
+{
+	json out = json::object();
+	for (auto it = node.begin(); it != node.end(); ++it) {
+		bool replaced = false;
+		for (const char* c : children) replaced = replaced || it.key() == c;
+		if (!replaced) out[it.key()] = it.value();
+	}
+	return out;
+} // LCOV_EXCL_LINE
+
 // LCOV_EXCL_BR_START
 inline json wrapConvert(const json& expr, const json& to_type) {
 	// Adding or dropping an enum label changes no bits, so no convert node.
@@ -276,7 +289,7 @@ inline bool isBorrowValue(const json& vt)
 // NULL, as gen-ast folds the C macro.
 inline bool isNullPtrLit(const json& expr)
 {
-	return expr.value("expr-type", "") == "lit-int" && expr.contains("value-type") // LCOV_EXCL_BR_LINE
+	return expr.is_object() && expr.value("expr-type", "") == "lit-int" && expr.contains("value-type") // LCOV_EXCL_BR_LINE
 	    && expr["value-type"].value("type-kind", "") == "pntr"; // LCOV_EXCL_BR_LINE
 }
 // NULL bound to a borrow takes the borrow's type, so that only '@name' and
@@ -579,6 +592,25 @@ inline string fieldStructName(const FieldLayout& f)
 // What sa_arr_lit_values gives for a dictionary level: {keys, values}, not
 // an analyzed expression.
 inline bool isDictLitValues(const json& v) { return v.is_object() && v.contains("keys") && !v.contains("expr-type"); }
+// What sa_arr_lit_values gives for an array filled with one value ("arr-fill",
+// which only palan-sa makes): {fill: the analyzed value}.
+inline bool isFillValues(const json& v) { return v.is_object() && v.contains("fill") && !v.contains("expr-type"); }
+// An analyzed value that is an array, which an array is copied from rather than filled with.
+inline bool isArrValue(const json& v)
+{
+	const json& vt = v["value-type"];
+	return !isNullPtrLit(v) && (isArrLevel(vt) || isVarrPntr(vt) || isDictPntr(vt));
+}
+// Whether an analyzed value is one element of an array whose leaves are of
+// kind `leaf` (a number, a pointer or a struct), and so fills it rather than
+// being copied from: a value of another kind is an error of the copy.
+template <class Leaf> inline bool fillsArr(const json& v, Leaf leaf)
+{
+	if (isArrValue(v)) return false;
+	bool ptr = v["value-type"].value("type-kind", "") == "pntr";
+	if (leaf == Leaf::Struct) return isStructPntr(v["value-type"]);
+	return leaf == Leaf::Pointer ? ptr : !ptr;
+}
 // An array or a dictionary a struct literal gives the field, embedded or owned.
 inline bool isLitArrField(const FieldLayout& f)
 {

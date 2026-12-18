@@ -10,11 +10,11 @@ func sum(R r, @R s) -> int32 { return r.n + s.n; }
 mtrace();
 {
 	R r = {q: {y: 2}, o: {y: 3}, n: 10};
-	printf("%d %d\n", take(r>>, @r.q), r == NULL);
+	printf("%d %d\n", take(r>>, @r.q), r == null);
 	R s = {q: {y: 4}, o: {y: 5}, n: 20};
 	printf("%d\n", takeW(s>>, @!s.o));
 	R t = {q: {y: 6}, o: {y: 7}, n: 30};
-	printf("%d %d\n", both(@t, t>>), t == NULL);
+	printf("%d %d\n", both(@t, t>>), t == null);
 	R u = {q: {y: 8}, o: {y: 9}, n: 40};
 	printf("%d\n", u ->> take(@u.q));
 	R v = {q: {y: 1}, o: {y: 1}, n: 50};

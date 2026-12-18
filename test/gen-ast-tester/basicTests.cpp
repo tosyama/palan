@@ -1162,6 +1162,41 @@ TEST(gen_ast, bool_literal) {
 	EXPECT_EQ(f["value-type"], bool_type);
 }
 
+TEST(gen_ast, null_literal) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/185_null_literal.pa");
+	ASSERT_TRUE(checkerr(output));
+	json jout = json::parse(output);
+
+	// SA sees one form of the empty value, written either way.
+	json a = jout["ast"]["statements"][1]["vars"][0]["init"];
+	json b = jout["ast"]["statements"][2]["vars"][0]["init"];
+	EXPECT_EQ(a["loc"], json::parse("[2, 12, 2, 16]"));
+	a.erase("loc");
+	b.erase("loc");
+	EXPECT_EQ(a, b);
+	EXPECT_EQ(a["expr-type"], "lit-int");
+	EXPECT_EQ(a["value-type"]["type-kind"], "pntr");
+}
+
+TEST(gen_ast, const_list) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/186_const_list.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json stmts = json::parse(output)["ast"]["statements"];
+
+	// One const-decl per name, as if each had its own `const`.
+	ASSERT_EQ(stmts.size(), 4);
+	EXPECT_EQ(stmts[0]["loc"], json::parse("[1, 1, 1, 14]"));
+	EXPECT_EQ(stripLoc(stmts[1]), json::parse(R"({"stmt-type": "const-decl", "name": "H",
+		"value": {"expr-type": "div", "left": {"expr-type": "mul", "left": {"expr-type": "id", "name": "W"},
+		"right": {"expr-type": "lit-int", "value": "3"}}, "right": {"expr-type": "lit-int", "value": "4"}}})"));
+	EXPECT_EQ(stmts[1]["loc"], json::parse("[1, 16, 1, 29]"));
+	EXPECT_EQ(stmts[2]["name"], "D");
+	EXPECT_EQ(stmts[2]["loc"], json::parse("[2, 7, 2, 12]"));
+	EXPECT_EQ(stmts[3]["name"], "A");
+}
+
 TEST(gen_ast, linear_parse_time) {
 	cleanTestEnv();
 	const int n = 2000;

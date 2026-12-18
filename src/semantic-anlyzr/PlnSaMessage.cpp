@@ -108,6 +108,14 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 				+ "' is not allowed; write an explicit cast '"
 				+ arg2 + "(...)'.";
 
+		case E_NarrowArithConv:
+			BOOST_ASSERT(arg1 != "\x01");
+			BOOST_ASSERT(arg2 != "\x01");
+			return "Implicit conversion from '" + arg1 + "' to '" + arg2
+				+ "' is not allowed; the expression is computed in '" + arg1
+				+ "' and may overflow: to compute it in '" + arg2
+				+ "', cast its first operand, as in '" + arg2 + "(a) + b'.";
+
 		case E_ExportInBlock:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "Export is not allowed inside a block scope.";
@@ -456,6 +464,10 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "the array literal's dimensions do not match array '" + arg1 + "'.";
 
+		case E_ArrFillNoLength:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "array '" + arg1 + "' has no length to fill with one value; give its size.";
+
 		case E_DictArrLit:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "dictionary '" + arg1 + "' cannot be given an array literal: write '{\"key\": value}', "
@@ -765,12 +777,16 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_GivenChangedByLaterArg:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' is given away with '>>' and set to NULL just before the call, "
+			return "'" + arg1 + "' is given away with '>>' and set to null just before the call, "
 			       "but this later argument of the same call may change it.";
+
+		case E_UseUnfilled:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' is null here; fill it with '->>' before using it.";
 
 		case E_UseAfterGiven:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' was given away and is NULL here; fill it with '->>' before using it.";
+			return "'" + arg1 + "' was given away and is null here; fill it with '->>' before using it.";
 
 		case E_CExportFunc:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -992,7 +1008,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_FieldInitPtrNotNull:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "the initializer of pointer field '" + arg1 + "' must be NULL.";
+			return "the initializer of pointer field '" + arg1 + "' must be null.";
 
 		case E_ParamDefaultNotConst:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1228,7 +1244,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_GuaranteedLeftEmpty:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' is marked '&' but was given away and is NULL here; "
+			return "'" + arg1 + "' is marked '&' but was given away and is null here; "
 			       "fill it with '->>' before what holds it can be seen from outside.";
 
 		case E_UnknownWarningKind:
@@ -1288,16 +1304,16 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case W_MaybeGivenElem:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "this may be '" + arg1 + "', which was given away and is NULL until filled with '->>'.";
+			return "this may be '" + arg1 + "', which was given away and is null until filled with '->>'.";
 
 		case W_MaybeEmptyGuarantee:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "a value that may be NULL is given where '" + arg1 + "' requires one; compare it with NULL "
+			return "a value that may be null is given where '" + arg1 + "' requires one; compare it with null "
 			       "or fill it first.";
 
 		case W_MaybeEmptyLent:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' was lent as '@!' without its elements' '&', so they may be NULL here.";
+			return "'" + arg1 + "' was lent as '@!' without its elements' '&', so they may be null here.";
 
 		case W_LeftEmpty:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1315,7 +1331,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 
 		case E_NullToGuaranteedBorrow:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "NULL is given where '" + arg1 + "' requires a value.";
+			return "null is given where '" + arg1 + "' requires a value.";
 
 		case E_GuaranteedBorrowNoInit:
 			BOOST_ASSERT(arg2 != "\x01");

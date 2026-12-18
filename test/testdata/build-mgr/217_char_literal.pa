@@ -2,7 +2,7 @@ cinclude <stdio.h>;
 
 func show(int8 c) -> int32
 {
-	return c + 1;
+	return int32(c) + 1;
 }
 
 int32 c = 'q';

@@ -1,0 +1,15 @@
+// null needs no cinclude: everything before the cinclude uses it.
+type P { int32 x; };
+P a; P b;
+@P p = null;
+int32 r = 0;
+if p == null { 1 -> r; }
+a ->> b;
+if a == null { r + 2 -> r; }
+@!P q = @!b;
+null -> q;
+if q == null { r + 4 -> r; }
+
+cinclude <stdio.h>;
+@P c = NULL;
+printf("%d %d %d\n", r, c == null, NULL == null);

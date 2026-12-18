@@ -82,7 +82,8 @@ reset(@![1, 2]);
 - The field rules are those of an array literal's struct element: every field exactly once,
   except that `{name: value}` may leave out a field with an [initializer](#field-initializers),
   which then takes it; struct fields as nested values, array fields as array literals (`[[1, 2, 3], 4]`),
-  pointer fields as pointer values; no arrays of pointers.
+  pointer fields as pointer values; no arrays of pointers. An array field may also be given one value
+  that fills it (`{f: 0}`).
 - A struct field's value may also be a struct expression of that type — a struct variable, a
   `T` field, an array element, a `@T`/`@!T`, or a call result: `Q q = [p, mk(3)];` copies it. With `->`
   it is read before any write too, so `[q.b, @q.a] -> q` swaps.
@@ -94,7 +95,7 @@ A field can be given an initial value in the type, written as a variable's initi
 ```palan
 const N = 4;
 type Point { int32 x; int32 y = 9; };
-type Counter { int32 step = N / 2; bool on = true; $[+]uint8 name = [0]; $Point at = {x: 1}; @Point p = NULL; int32 n; };
+type Counter { int32 step = N / 2; bool on = true; $[+]uint8 name = [0]; $Point at = {x: 1}; @Point p = null; int32 n; };
 
 Counter c;                    // c.step is 2, c.on is true, c.name holds one 0; c.n is undefined
 Counter d = {n: 5};           // the fields left out take their initializers
@@ -103,10 +104,16 @@ printf("%d %d %ld %d\n", c.step, d.on, len(@c.name), c.at.y);   // 2 1 1 9
 
 - The value must be a compile-time constant: literals, [consts](04-variables.md#constant-declarations) and
   operators on them, an enum member, or a struct or array literal of such values. A pointer
-  field's is `NULL`.
-- Any field can have one but an array of pointers: a struct field (`T`, `$T`) takes a struct
-  value, whose fields left out take their own initializers, and an array of any dimensions an
-  array literal.
+  field's is `null`.
+- Any field can have one: a struct field (`T`, `$T`) takes a struct value, whose fields left out
+  take their own initializers, and an array of any dimensions an array literal or one value of
+  its element type, which sets every element (`$[4]int32 f = 0;`, see
+  [Filling with One Value](08-arrays.md#filling-with-one-value)). An array of pointers takes only
+  `null`, as one value.
+- An owned struct field (`T`) may take `null`: it then starts empty instead of being allocated
+  with the struct, and `->>` fills it (`n ->> t.left`). Such a field may be of the struct's own
+  type (see [Declaration Order](#declaration-order)). A `&T` field cannot start empty. A struct
+  literal may also give `null` to a `T` field, leaving it empty.
 - The initializers are in place wherever a struct comes to exist: a variable, heap or `$`; a
   struct field, whose own type's initializers apply; an element of an array, laid out in place
   (`[n]$T`, `[+]$T`) or not, including those `resize` adds. A struct taken over with `<<=` or
@@ -175,9 +182,9 @@ a variable. A `$[+]T` field starts empty and is used as a `[+]T` field is, but, 
 variable, it cannot be given away or taken over with `->>`.
 A borrow field is used as a borrow variable of its type is: `@!v -> s.f` binds it, it is passed on
 and measured by name (`len(s.f)`), and copying the struct copies the borrow. Any borrow can be
-`NULL`: given to a variable, a field or an argument, or returned. It is not an empty array or
-dictionary, and using one (`len`, `for`, an index) is not checked, as reading through a `NULL`
-`@T` is not; compare it with `NULL` first.
+`null`: given to a variable, a field or an argument, or returned. It is not an empty array or
+dictionary, and using one (`len`, `for`, an index) is not checked, as reading through a `null`
+`@T` is not; compare it with `null` first.
 `field[i]` accesses an element; for struct-leaf forms, `field[i].sub` continues the field
 chain.
 
@@ -404,6 +411,27 @@ type Tree { int32 v; [+]Tree kids; [""]Tree named; };
 
 Copying or releasing such a value calls itself for each level of nesting, so a very deep one
 overflows the stack.
+
+An owned field starting empty (`T f = null`) closes a cycle the same way, so a list or a tree owns
+its nodes:
+
+```palan
+type Node { uint32 key; Node left = null; Node right = null; };
+
+Node root = {key: 5, right: {key: 8}};   // a literal makes the node it gives
+Node n = {key: 3};
+n ->> root.left;              // root owns n's node; n is now null
+@!Node cur = @!root;
+if cur.left != null { @!cur.left -> cur; }
+```
+
+- Releasing or copying a struct follows the last field of its own type in a loop, so a chain of
+  them as long as a list does not overflow the stack; the other such fields (`left` above), and
+  types owning each other, are followed by calls, one level of nesting each.
+- In a struct just declared, or written as a literal that leaves it out or gives it `null`, such
+  a field is known to be empty: using it before `->>` fills it, or outside `if f != null { }`, is
+  a compile error, as using one given away is (see [Using a Variable After It Is Given Away](11-ownership.md#using-a-variable-after-it-is-given-away)).
+  One reached through a borrow or a parameter is not checked.
 
 ## Restrictions
 

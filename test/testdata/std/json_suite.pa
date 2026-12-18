@@ -49,7 +49,7 @@ func check(@[]uint8 path) -> bool
 	@[]uint8 name = @path[slash];
 
 	@!FILE f = fopen(path, "rb");
-	if f == NULL {
+	if f == null {
 		printf("cannot open %s\n", path);
 		return false;
 	}

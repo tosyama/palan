@@ -5,22 +5,49 @@
 
 #include "PlnVTransform.h"
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
 
 using namespace std;
 
-void transformFunc(VFunc& func, const PlnTarget& target)
+static bool isIntType(VRegType t)
 {
+    return !isFloat(t) && !isX87(t) && t != VRegType::Vec128;
+}
+
+void transformFunc(VFunc& func, const PlnTarget& target, bool release)
+{
+    dropUnreachableBlocks(func);
     expandMathCalls(func, target);
     expandCopies(func, target);
     foldAddrOffsets(func);
     forwardFrameStores(func);
+    foldConstants(func);
     threadJumps(func);
     removeDeadDefs(func);
+    // Values kept across a loop crowd its registers, and a large function
+    // then often takes allocation twice.
+    if (release) hoistInvariants(func);
+    eliminateCommonExprs(func);
+    narrowCompares(func);
     fuseCmpJmps(func);
+    selectMoves(func);
     rematFrameAddrs(func);
+    if (release) deferFrame(func);
+}
+
+void dropUnreachableBlocks(VFunc& func)
+{
+    for (size_t b = 1; b < func.blocks.size();) {
+        auto& prev = func.blocks[b - 1].instrs;
+        bool reached = !func.blocks[b].label.empty() || prev.empty()
+                    || !(holds_alternative<Jmp>(prev.back()) || holds_alternative<RetPln>(prev.back()));
+        if (reached) b++;
+        else func.blocks.erase(func.blocks.begin() + b);
+    }
+    func.linkBlocks();
 }
 
 static map<VReg, int> defCounts(const VFunc& func)
@@ -107,6 +134,46 @@ void rematFrameAddrs(VFunc& func)
     }
 }
 
+void narrowCompares(VFunc& func)
+{
+    map<VReg, int> defs = defCounts(func);
+    map<VReg, int> reads;
+    map<VReg, const Convert*> widened;
+    map<VReg, MovImm*> consts;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+            if (auto* c = get_if<Convert>(&instr); c && isIntType(c->from) && isIntType(c->to)
+                    && intWidth(c->from) < intWidth(c->to) && (!isSignedInt(c->from) || isSignedInt(c->to)))
+                widened[c->dst] = c;
+            else if (auto* m = get_if<MovImm>(&instr))
+                consts[m->dst] = m;
+        }
+    // The extension keeps the order of the values it extends, among themselves
+    // and against a constant the narrow type holds.
+    auto holds = [](VRegType t, long long v) {
+        int bits = intWidth(t) * 8;
+        if (isSignedInt(t)) return v >= -(1LL << (bits - 1)) && v < (1LL << (bits - 1));
+        return v >= 0 && v < (1LL << bits);
+    };
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            auto* c = get_if<Cmp>(&instr);
+            if (!c) continue;
+            for (auto [wide, other] : {pair{&c->lhs, &c->rhs}, pair{&c->rhs, &c->lhs}}) {
+                auto w = widened.find(*wide);
+                auto k = consts.find(*other);
+                if (w == widened.end() || k == consts.end() || defs[*wide] != 1 || defs[*other] != 1
+                        || reads[*other] != 1 || !holds(w->second->from, k->second->value))
+                    continue;
+                *wide = w->second->src;
+                k->second->type = w->second->from;
+                c->type = w->second->from;
+                break;
+            }
+        }
+}
+
 void fuseCmpJmps(VFunc& func)
 {
     map<VReg, int> reads;
@@ -190,6 +257,77 @@ static int sizeOf(VRegType t)
     if (t == VRegType::Float64) return 8;
     if (t == VRegType::Float80 || t == VRegType::Vec128) return 16;
     return intWidth(t);
+}
+
+// v as an integer of type t holds it.
+static long long wrapTo(unsigned long long v, VRegType t)
+{
+    int bits = intWidth(t) * 8;
+    if (bits == 64) return (long long)v;
+    v &= (1ULL << bits) - 1;
+    if (isSignedInt(t) && (v >> (bits - 1))) v |= ~((1ULL << bits) - 1);
+    return (long long)v;
+}
+
+void foldConstants(VFunc& func)
+{
+    map<VReg, int> defs = defCounts(func);
+    map<VReg, long long> known;
+    auto isNum = [](VRegType t) { return isIntType(t) && t != VRegType::Ptr64; };
+    auto value = [&](VReg v) -> optional<unsigned long long> {
+        auto it = known.find(v);
+        if (it == known.end()) return nullopt;
+        return (unsigned long long)it->second;
+    };
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            optional<pair<VReg, VRegType>> dst;
+            optional<unsigned long long> v;
+            visit([&](auto& i) {
+                using T = decay_t<decltype(i)>;
+                if constexpr (is_same_v<T, MovImm>) {
+                    if (isNum(i.type)) { dst = {i.dst, i.type}; v = (unsigned long long)i.value; }
+                }
+                else if constexpr (is_same_v<T, Copy>) {
+                    if (isNum(i.type)) { dst = {i.dst, i.type}; v = value(i.src); }
+                }
+                else if constexpr (is_same_v<T, Convert>) {
+                    if (isNum(i.from) && isNum(i.to)) { dst = {i.dst, i.to}; v = value(i.src); }
+                }
+                else if constexpr (is_same_v<T, Neg> || is_same_v<T, BitNot>) {
+                    if (isNum(i.type)) {
+                        dst = {i.dst, i.type};
+                        if (auto a = value(i.src)) v = is_same_v<T, Neg> ? 0 - *a : ~*a;
+                    }
+                }
+                else if constexpr (is_same_v<T, Add> || is_same_v<T, Sub> || is_same_v<T, Mul>
+                                   || is_same_v<T, BitAnd> || is_same_v<T, BitOr> || is_same_v<T, BitXor>) {
+                    if (isNum(i.type)) {
+                        dst = {i.dst, i.type};
+                        auto a = value(i.lhs), c = value(i.rhs);
+                        if (a && c) {
+                            if constexpr (is_same_v<T, Add>) v = *a + *c;
+                            else if constexpr (is_same_v<T, Sub>) v = *a - *c;
+                            else if constexpr (is_same_v<T, Mul>) v = *a * *c;
+                            else if constexpr (is_same_v<T, BitAnd>) v = *a & *c;
+                            else if constexpr (is_same_v<T, BitOr>) v = *a | *c;
+                            else v = *a ^ *c;
+                        }
+                    }
+                }
+                else if constexpr (is_same_v<T, Shift>) {
+                    if (auto n = value(i.rhs); n && isNum(i.type)) {
+                        int count = *n & (intWidth(i.type) * 8 - 1);
+                        if (count) instr = ShiftImm{i.dst, i.lhs, count, i.op, i.type};
+                        else instr = Copy{i.dst, i.lhs, i.type};
+                    }
+                }
+            }, instr);
+            if (!dst || !v || defs[dst->first] != 1) continue;
+            long long w = wrapTo(*v, dst->second);
+            known[dst->first] = w;
+            instr = MovImm{dst->first, dst->second, w};
+        }
 }
 
 void forwardFrameStores(VFunc& func)
@@ -358,11 +496,6 @@ static set<VReg> addrTakenLocals(const VFunc& func)
     return taken;
 } // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 
-static bool isIntType(VRegType t)
-{
-    return !isFloat(t) && !isX87(t) && t != VRegType::Vec128;
-}
-
 void threadJumps(VFunc& func)
 {
     set<VReg> taken = addrTakenLocals(func);
@@ -469,3 +602,323 @@ void removeDeadDefs(VFunc& func)
         }
     }
 }
+
+// The key of a computation whose value depends only on its operands, given
+// each operand's value number; none for anything else.
+static optional<vector<long long>> exprKey(const VInstr& instr, const function<long long(VReg)>& val)
+{
+    long long kind = instr.index();
+    return visit([&](auto& i) -> optional<vector<long long>> {
+        using T = decay_t<decltype(i)>;
+        auto ty = [](VRegType t) { return (long long)t; };
+        if constexpr (is_same_v<T, Add> || is_same_v<T, Mul> || is_same_v<T, BitAnd> || is_same_v<T, BitOr>
+                      || is_same_v<T, BitXor>) {
+            long long a = val(i.lhs), b = val(i.rhs);
+            return vector<long long>{kind, ty(i.type), min(a, b), max(a, b)};
+        }
+        else if constexpr (is_same_v<T, Sub> || is_same_v<T, Div> || is_same_v<T, Mod>)
+            return vector<long long>{kind, ty(i.type), val(i.lhs), val(i.rhs)};
+        else if constexpr (is_same_v<T, Shift>)
+            return vector<long long>{kind, ty(i.type), (long long)i.op, val(i.lhs), val(i.rhs)};
+        else if constexpr (is_same_v<T, ShiftImm>)
+            return vector<long long>{kind, ty(i.type), (long long)i.op, i.count, val(i.src)};
+        else if constexpr (is_same_v<T, Neg> || is_same_v<T, BitNot>)
+            return vector<long long>{kind, ty(i.type), val(i.src)};
+        else if constexpr (is_same_v<T, Convert>)
+            return vector<long long>{kind, ty(i.from), ty(i.to), val(i.src)};
+        else return nullopt;
+    }, instr);
+}
+
+static void renameReads(VInstr& instr, const map<VReg, VReg>& to)
+{
+    auto r = [&](VReg& v) {
+        if (auto it = to.find(v); it != to.end()) v = it->second;
+    };
+    visit([&](auto& i) {
+        if constexpr (requires { i.src = 0; }) r(i.src);
+        if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
+        if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
+        if constexpr (requires { i.base; }) r(i.base);
+        if constexpr (requires { i.idx; }) r(i.idx);
+        if constexpr (requires { i.ptr; }) r(i.ptr);
+        if constexpr (requires { i.cond; }) r(i.cond);
+        if constexpr (requires { i.args; }) for (VReg& a : i.args) r(a);
+        if constexpr (requires { i.rets; }) for (VReg& v : i.rets) r(v);
+        if constexpr (requires { i.callee; }) { if (i.callee) r(*i.callee); }
+    }, instr);
+}
+
+// A parameter holds a value from the entry, as if defined there.
+static map<VReg, int> valueDefs(const VFunc& func)
+{
+    map<VReg, int> defs = defCounts(func);
+    for (auto& [v, t] : func.params) defs[v]++;
+    return defs;
+} // LCOV_EXCL_LINE
+
+void eliminateCommonExprs(VFunc& func)
+{
+    map<VReg, int> defs = valueDefs(func);
+    set<VReg> taken = addrTakenLocals(func);
+    map<pair<VRegType, long long>, long long> imms;
+    map<VReg, long long> immOf;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* m = get_if<MovImm>(&instr); m && defs[m->dst] == 1)
+                immOf[m->dst] = imms.try_emplace({m->type, m->value}, -(long long)imms.size() - 1).first->second;
+    auto val = [&](VReg v) -> long long {
+        auto it = immOf.find(v);
+        return it != immOf.end() ? it->second : v;
+    };
+
+    map<VReg, VReg> same;
+    for (auto& b : func.blocks) {
+        map<vector<long long>, pair<VReg, vector<VReg>>> seen;  // key -> (value, operands)
+        for (size_t k = 0; k < b.instrs.size(); ) {
+            VInstr& instr = b.instrs[k];
+            renameReads(instr, same);
+            VOperands ops = operandsOf(instr);
+            optional<vector<long long>> key = exprKey(instr, val);
+            if (key && defs[ops.writes[0].first] == 1
+                    && none_of(ops.reads.begin(), ops.reads.end(), [&](VReg v) { return taken.count(v); })) {
+                if (auto it = seen.find(*key); it != seen.end()) {
+                    same[ops.writes[0].first] = it->second.first;
+                    b.instrs.erase(b.instrs.begin() + k);
+                    continue;
+                }
+                seen[*key] = {ops.writes[0].first, ops.reads};
+            }
+            for (auto& [w, t] : ops.writes)
+                erase_if(seen, [&](auto& e) { auto& rs = e.second.second; return find(rs.begin(), rs.end(), w) != rs.end(); });
+            k++;
+        }
+    }
+    if (same.empty()) return;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) renameReads(instr, same);
+}
+
+void hoistInvariants(VFunc& func)
+{
+    func.linkBlocks();
+    map<VReg, int> defs = valueDefs(func);
+    set<VReg> taken = addrTakenLocals(func);
+    vector<pair<size_t, size_t>> loops;  // (first block, the one jumping back to it)
+    for (size_t b = 0; b < func.blocks.size(); b++)
+        for (int s : func.blocks[b].succs)
+            if ((size_t)s <= b) loops.push_back({s, b});
+    sort(loops.begin(), loops.end(), [](auto& x, auto& y) { return x.second - x.first < y.second - y.first; });
+
+    for (auto [first, last] : loops) {
+        if (first == 0) continue;
+        auto inside = [&](int s) { return (size_t)s >= first && (size_t)s <= last; };
+        size_t pre = first - 1;
+        // What is computed before the loop must be computed only on the way into it.
+        auto& preSuccs = func.blocks[pre].succs;
+        if (preSuccs.empty() || !all_of(preSuccs.begin(), preSuccs.end(), inside)) continue;
+        bool entered = true;
+        for (size_t b = 0; b < func.blocks.size() && entered; b++)
+            if (b != pre && !inside(b))
+                for (int s : func.blocks[b].succs)
+                    if (inside(s) && (size_t)s != first) entered = false;
+        if (!entered) continue;
+
+        set<VReg> written;
+        for (size_t b = first; b <= last; b++)
+            for (auto& instr : func.blocks[b].instrs)
+                for (auto& [v, t] : operandsOf(instr).writes) written.insert(v);
+
+        vector<VInstr> hoisted;
+        for (bool moved = true; moved; ) {
+            moved = false;
+            for (size_t b = first; b <= last; b++) {
+                auto& instrs = func.blocks[b].instrs;
+                for (size_t k = 0; k < instrs.size(); ) {
+                    VOperands ops = operandsOf(instrs[k]);
+                    // A division may trap on a path the loop never takes.
+                    bool invariant = !holds_alternative<Div>(instrs[k]) && !holds_alternative<Mod>(instrs[k])
+                        && exprKey(instrs[k], [](VReg v) { return (long long)v; }) // LCOV_EXCL_BR_LINE
+                        && defs[ops.writes[0].first] == 1
+                        && none_of(ops.reads.begin(), ops.reads.end(),
+                                   [&](VReg v) { return written.count(v) || taken.count(v); });
+                    if (!invariant) { k++; continue; }
+                    hoisted.push_back(move(instrs[k]));
+                    instrs.erase(instrs.begin() + k);
+                    written.erase(ops.writes[0].first);
+                    moved = true;
+                }
+            }
+        }
+        auto& preInstrs = func.blocks[pre].instrs;
+        auto at = !preInstrs.empty() && endsBlock(preInstrs.back()) ? preInstrs.end() - 1 : preInstrs.end();
+        preInstrs.insert(at, make_move_iterator(hoisted.begin()), make_move_iterator(hoisted.end()));
+    }
+}
+
+void deferFrame(VFunc& func)
+{
+    func.linkBlocks();
+    auto calls = [](const VBlock& b) {
+        return any_of(b.instrs.begin(), b.instrs.end(), [](const VInstr& i) {
+            return holds_alternative<CallC>(i) || holds_alternative<CallPln>(i) || holds_alternative<CallSys>(i);
+        });
+    };
+    if (func.blocks.size() < 3 || none_of(func.blocks.begin(), func.blocks.end(), calls) || calls(func.blocks[0]))
+        return;
+    auto& succs = func.blocks[0].succs;
+    if (succs.size() != 2 || succs[0] == succs[1]) return;
+    vector<int> preds(func.blocks.size());
+    for (auto& b : func.blocks)
+        for (int s : b.succs) preds[s]++;
+    int exit = -1, rest = -1;
+    for (int k = 0; k < 2 && exit < 0; k++) {
+        const VBlock& e = func.blocks[succs[k]];
+        if (!e.instrs.empty() && holds_alternative<RetPln>(e.instrs.back()) && !calls(e)
+                && preds[succs[k]] == 1 && preds[succs[1 - k]] == 1) {
+            exit = succs[k];
+            rest = succs[1 - k];
+        }
+    }
+    if (exit < 0) return;
+    set<VReg> taken = addrTakenLocals(func);
+    for (auto& [v, t] : func.params)
+        if (taken.count(v)) return;
+
+    // The parameters the rest reads are copied where it starts, so in the
+    // entry and the exit they stay in their argument registers.
+    VReg next = 0;
+    for (auto& [v, t] : func.params) next = max(next, v + 1);
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            VOperands ops = operandsOf(instr);
+            for (auto& [v, t] : ops.writes) next = max(next, v + 1);
+            for (VReg v : ops.reads) next = max(next, v + 1);
+        }
+    map<VReg, VReg> to;
+    for (auto& [v, t] : func.params) to[v] = next++;
+    set<VReg> used;
+    auto r = [&](VReg& v) {
+        if (auto it = to.find(v); it != to.end()) {
+            used.insert(it->first);
+            v = it->second;
+        }
+    };
+    for (int b = 1; b < (int)func.blocks.size(); b++) {
+        if (b == exit) continue;
+        for (auto& instr : func.blocks[b].instrs)
+            visit([&](auto& i) {
+                if constexpr (requires { i.dst = 0; }) r(i.dst);
+                if constexpr (requires { i.src = 0; }) r(i.src);
+                if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
+                if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
+                if constexpr (requires { i.base; }) r(i.base);
+                if constexpr (requires { i.idx; }) r(i.idx);
+                if constexpr (requires { i.ptr; }) r(i.ptr);
+                if constexpr (requires { i.local; }) r(i.local);
+                if constexpr (requires { i.cond; }) r(i.cond);
+                if constexpr (requires { i.args; }) for (VReg& a : i.args) r(a);
+                if constexpr (requires { i.dsts; }) for (VReg& d : i.dsts) r(d);
+                if constexpr (requires { i.rets; }) for (VReg& v : i.rets) r(v);
+                if constexpr (requires { i.expiredVars; }) for (VReg& v : i.expiredVars) r(v);
+                if constexpr (requires { i.callee; }) { if (i.callee) r(*i.callee); }
+            }, instr);
+    }
+    vector<VInstr> copies;
+    for (auto& [v, t] : func.params)
+        if (used.count(v)) copies.push_back(Copy{to[v], v, t});
+    auto& instrs = func.blocks[rest].instrs;
+    instrs.insert(instrs.begin(), copies.begin(), copies.end());
+    func.framedFrom = rest;
+    func.quickExit = exit;
+}
+
+void selectMoves(VFunc& func)
+{
+    map<string, int> jumpsTo;
+    map<VReg, int> reads;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            visit([&](auto& i) {
+                if constexpr (requires { i.label; }) jumpsTo[i.label]++;
+            }, instr);
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+        }
+    auto onlyFrom = [&](size_t b, const string& label) {
+        return b < func.blocks.size() && func.blocks[b].label == label && jumpsTo[label] == 1;
+    };
+    // A side that moves one value into a variable, the constant it moves made
+    // there; nothing else it does emits code.
+    auto sideMove = [&](size_t b, bool endsWithJmp) -> const Mov* {
+        if (b >= func.blocks.size()) return nullptr;
+        auto& instrs = func.blocks[b].instrs;
+        const Mov* mov = nullptr;
+        set<VReg> consts;
+        for (size_t k = 0; k < instrs.size(); k++) {
+            const VInstr& instr = instrs[k];
+            if (endsWithJmp && k + 1 == instrs.size()) {
+                if (!holds_alternative<Jmp>(instr)) return nullptr;
+            } else if (auto* m = get_if<MovImm>(&instr); m && reads[m->dst] == 1) {
+                consts.insert(m->dst);
+            } else if (auto* m = get_if<Mov>(&instr); m && !mov && isIntType(m->type)) {
+                mov = m;
+            } else if (holds_alternative<BlockEnter>(instr)) {
+            } else if (auto* l = get_if<BlockLeave>(&instr); !l || !l->expiredVars.empty()) {
+                return nullptr;
+            }
+        }
+        if (endsWithJmp && (instrs.empty() || !holds_alternative<Jmp>(instrs.back()))) return nullptr;
+        for (VReg c : consts)
+            if (!mov || mov->src != c) return nullptr;
+        return mov;
+    };
+    static const map<string, string> negated = {
+        {"<", ">="}, {"<=", ">"}, {">", "<="}, {">=", "<"}, {"==", "!="}, {"!=", "=="} };
+    // The side's instructions with its move made conditional, its jump left out.
+    auto conditional = [](vector<VInstr>& to, vector<VInstr>& side, const CmpJmp& cj, const string& op) {
+        for (auto& instr : side) {
+            if (holds_alternative<Jmp>(instr)) continue;
+            if (auto* m = get_if<Mov>(&instr))
+                to.push_back(CMov{m->dst, m->src, op, cj.lhs, cj.rhs, cj.type, m->type}); // LCOV_EXCL_BR_LINE
+            else
+                to.push_back(move(instr));
+        }
+    };
+
+    for (size_t b = 0; b < func.blocks.size(); b++) {
+        for (;;) {
+            auto& instrs = func.blocks[b].instrs;
+            auto* cj = instrs.empty() ? nullptr : get_if<CmpJmp>(&instrs.back());
+            if (!cj || !isIntType(cj->type)) break;
+            CmpJmp jump = *cj;
+            // The side right after the jump runs when it is not taken.
+            string fallOp = jump.jumpIfFalse ? jump.op : negated.at(jump.op);
+            vector<VInstr> merged(instrs.begin(), instrs.end() - 1);
+            size_t last;
+            bool falls = b + 1 < func.blocks.size() && func.blocks[b + 1].label.empty();
+            if (!falls) break;
+            if (sideMove(b + 1, false) && onlyFrom(b + 2, jump.label)) {
+                conditional(merged, func.blocks[b + 1].instrs, jump, fallOp);
+                last = b + 2;
+            } else if (const Mov* then = sideMove(b + 1, true)) {
+                const string& end = get<Jmp>(func.blocks[b + 1].instrs.back()).label;
+                const Mov* other = onlyFrom(b + 2, jump.label) ? sideMove(b + 2, false) : nullptr;
+                // The other side's move comes first, so it must not change what
+                // the comparison and this side read.
+                VReg x = then->dst;
+                if (!other || other->dst != x || other->type != then->type || !onlyFrom(b + 3, end)
+                        || x == then->src || x == jump.lhs || x == jump.rhs)
+                    break;
+                for (auto& instr : func.blocks[b + 2].instrs) merged.push_back(move(instr));
+                conditional(merged, func.blocks[b + 1].instrs, jump, fallOp);
+                last = b + 3;
+            } else {
+                break;
+            }
+            for (auto& instr : func.blocks[last].instrs) merged.push_back(move(instr));
+            func.blocks[b].instrs = move(merged);
+            func.blocks.erase(func.blocks.begin() + b + 1, func.blocks.begin() + last + 1);
+        }
+    }
+    func.linkBlocks();
+} // LCOV_EXCL_BR_LINE

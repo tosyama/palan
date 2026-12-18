@@ -12,7 +12,7 @@ printf("%d %d\n", x, y);
 
 int8 a; int16 b; uint32 c; flo32 f;
 -3 -> a; 300 -> b; 4000000000 -> c; 1.5 -> f;
-printf("%d %d %u %.1f\n", a + 1, b + 1, c, f * 2.0);
+printf("%d %d %u %.1f\n", int32(a + 1), int32(b + 1), c, f * 2.0);
 
 int32 z;
 set(@!z);
@@ -22,7 +22,7 @@ int32 i = 0;
 while i < 3 {
 	int32 t; int64 u;
 	i * 2 -> t;
-	t + 1 -> u;
+	int64(t) + 1 -> u;
 	printf("%d %ld ", t, u);
 	i + 1 -> i;
 }

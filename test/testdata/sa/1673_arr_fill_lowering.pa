@@ -1,0 +1,4 @@
+int32 n = 3;
+[3]int32 a = 0;
+[n]uint8 b = 1;
+[2]int32 c = n;

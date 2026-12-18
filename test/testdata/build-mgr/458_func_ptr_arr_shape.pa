@@ -2,7 +2,7 @@ cinclude <stdio.h>;
 type P { int32 x; };
 func sum([3]int32 v) -> int32 { return v[0] + v[1] + v[2]; }
 func twice([+]P v) -> [+]P { 2 * v[0].x -> v[0].x; return v; }
-func any(@void p) -> int32 { if p == NULL { return 0; } return 1; }
+func any(@void p) -> int32 { if p == null { return 0; } return 1; }
 func f() {
 	@func([3]int32) -> int32 s = sum;
 	@func([+]P) -> [+]P t = twice;

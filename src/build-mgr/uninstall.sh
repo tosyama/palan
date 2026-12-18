@@ -33,7 +33,13 @@ main() {
 		fi
 	fi
 
-	for dir in "$palan_dir" "$lib_dir" "$root/share/doc/palan" "$root/share/doc" "$root/share" "$root/bin"; do
+	vim_dir="$root/share/vim/vimfiles"
+	if [ -z "$(ls "$palan_dir")" ]; then
+		rm -f "$vim_dir/syntax/palan.vim" "$vim_dir/ftdetect/palan.vim"
+	fi
+
+	for dir in "$palan_dir" "$lib_dir" "$root/share/doc/palan" "$root/share/doc" \
+			"$vim_dir/syntax" "$vim_dir/ftdetect" "$vim_dir" "$root/share/vim" "$root/share" "$root/bin"; do
 		rmdir "$dir" 2>/dev/null
 	done
 	exit 0

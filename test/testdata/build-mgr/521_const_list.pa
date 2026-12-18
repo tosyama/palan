@@ -1,0 +1,8 @@
+cinclude <stdio.h>;
+const W = 640, H = W * 3 / 4,
+      N = 2;
+printf("%ld %ld %ld\n", W, H, N);
+{
+	const X = Y + 1, Y = 2;
+	printf("%ld\n", X);
+}

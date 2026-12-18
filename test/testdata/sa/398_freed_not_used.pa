@@ -6,10 +6,10 @@ P a;
 int32 i = 0;
 // A borrow made again in each iteration.
 while i < 3 { P t; @t -> q; int64 n = q.x; i + 1 -> i; }
-// Rebound, or only compared with NULL, after what it pointed into is freed.
+// Rebound, or only compared with null, after what it pointed into is freed.
 @P r;
 { P t; @t -> r; }
-if r != NULL { }
+if r != null { }
 @a -> r;
 int64 m = r.x;
 // A field that is not a borrow.

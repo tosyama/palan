@@ -45,7 +45,7 @@ printf("%d %d\n", total(@a), total(@b));   // 155 245
 Team c;
 a ->> c;                    // moves: nothing is copied, and a is left empty
 printf("%d\n", total(@c));  // 155
-total(@a);                  // error: 'a' was given away and is NULL here
+total(@a);                  // error: 'a' was given away and is null here
 ```
 
 **C libraries as they are.** `cinclude` reads a C header and makes its functions, types, structs,
@@ -178,6 +178,18 @@ tar -xzf palan-0.3.4-x86_64-linux-gnu.tar.gz -C ~/.local
 It needs `as` and `ld` (binutils), the C headers of libc6-dev and of GCC (gcc), glibc 2.38 or
 newer and the libstdc++ of GCC 13.2 or newer, as on Ubuntu 24.04. `lib/palan/<version>/uninstall`
 removes it, as for a version built and installed from the sources.
+
+### Vim
+
+Every installation puts syntax highlighting for `*.pa` in `<prefix>/share/vim/vimfiles`, which vim
+reads under `/usr`, as the package installs. For another prefix, add it to `~/.vimrc`, then turn
+filetype detection off and on, as the system vimrc has turned it on already:
+
+```vim
+set runtimepath+=~/.local/share/vim/vimfiles
+filetype off
+filetype on
+```
 
 ## Toolchain
 

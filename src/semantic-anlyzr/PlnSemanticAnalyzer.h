@@ -262,7 +262,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// literal gives its values under keys.
 	struct ArrLitLevel { int64_t size; json varr; json dict; };
 	// writtenLeaf: the leaf as written, with its '&', where the target's is known.
-	struct ArrLitShape { vector<ArrLitLevel> levels; json leaf; const StructDef* structDef; json writtenLeaf; };
+	// into: whether a struct element is already there, to be copied into as an assignment does.
+	struct ArrLitShape { vector<ArrLitLevel> levels; json leaf; const StructDef* structDef; json writtenLeaf;
+	                     CopyInto into = CopyInto::New; };
 	// The generated helpers of a fixed array of owned elements elem, which take
 	// the array's length and then those of elem's levels, and of the `[+]T` vt.
 	AllocShapeRef arrShape(const json& elem) { return {AllocFamily::Arr, layoutElem(elem)}; }
@@ -302,7 +304,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void prescanTypes(const json& stmts, const json& funcs);
 	void indexTopDecls(const json& stmts);
 	void indexCopyFuncs(const json& funcs);
-	json loadImportAst(const json& stmt) const;
+	// The module `stmt` imports; null for an import of no Palan module.
+	PlnSemanticAnalyzer* importedContext(const json& stmt);
 	// The imported module's type context, shared program-wide; its types are
 	// resolved only as they are needed.
 	PlnSemanticAnalyzer& importTypeContext(json impAst);
@@ -330,7 +333,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// Runs `f` once every type an allocator's shape may depend on is resolved.
 	void whenShapesKnown(function<void()> f);
 	void sa_import(const json &stmt);
-	PlnSemanticAnalyzer& importModule(const json& stmt, const json& imp_ast);
+	PlnSemanticAnalyzer& importModule(const json& stmt, PlnSemanticAnalyzer& sub);
 	void sa_cinclude(const json &stmt);
 	void registerCIncludeTypes(const json& stmt); // cinclude structs/typedefs only
 	[[noreturn]] void reportDiag(const json& locNode, const SaDiag& diag) const;
@@ -489,7 +492,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// PlnSaExpr.cpp: expressions
 	void   rejectArrowOperand(const json& expr, const string& op) const;
 	json        storageBorrowType(const string& name, const json& varType, bool isMutable) const;
-	json foldConstExpr(const json& expr) override;
+	FoldedExpr foldConstExpr(const json& expr) override;
 	optional<ConstVal> evalConst(const json& expr) override;
 	const json* lenOperand(const json& expr);
 	optional<int64_t> constArrLen(const json& expr);
@@ -517,6 +520,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void checkPtrPermission(const json& locNode, const json& from, const json& to);
 	// Shared narrowing rule for every binding site.
 	json convertForBinding(const json& locNode, json value, const PlnType* toType, const json& toTypeJson);
+	bool isNarrowArithWiden(const json& value, const PlnType* toType);
+	void rejectNarrowArithWiden(const json& locNode, const json& value, const PlnType* toType);
 	// forWrite: the result is written through (store, '@!', or a field write
 	// below it), so every hop back to the chain's root must be writable --
 	// the same rule resolveObjectChain applies to struct field chains.
@@ -758,17 +763,31 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_struct_lit(const json& item, const StructDef& def);
 	json sa_field_lit_value(const string& structName, const FieldLayout& f, const json& v);
 	void emitStructLitAssigns(const json& objAst, const StructDef& def, const json& values, json& out);
+	// The fields of a struct just made at `steps` that hold null: those starting
+	// null, given nothing (`values` null) or null by a literal's `values`.
+	void noteStartsNull(vector<string> steps, const StructDef& def, const json* values);
 	string arrLitDimSize(const json& stmt, const string& name, json& sizeExpr, size_t count);
 	string fillArrLitSizes(const json& stmt, const string& name, json& varType, const json& items);
 	json   strLitAsBytes(const json& value, const json& astType, const string& name);
 	// varrTop: saType itself may be a `[+]T` or a `[""]T`, the first level.
-	ArrLitShape arrLitShape(const json& locNode, const string& name, const json& saType, bool varrTop = false);
+	// anySize: a level may have a size known only at run time (-1), as an
+	// array filled with one value may.
+	ArrLitShape arrLitShape(const json& locNode, const string& name, const json& saType, bool varrTop = false,
+	                        bool anySize = false);
 	json sa_arr_lit_values(const json& lit, const ArrLitShape& shape, const string& name, size_t depth = 0);
 	void checkArrLitCount(const json& locNode, const json& items, const string& name,
 	                      const ArrLitShape& shape, size_t depth = 0);
 	// sized: a `[+]T` array already has the literal's length, as a declared
 	// variable does; otherwise it is resized to it first.
 	void emitArrLitElem(const json& elemAst, const ArrLitShape& shape, const json& value, json& out, size_t depth);
+	void emitArrFill(const json& arrAst, const ArrLitShape& shape, const json& values, json& out, size_t depth);
+	json bindFillStruct(const json& value, const ArrLitShape& shape, json& body);
+	json arrFillStmt(const json& stmt, const json& targetType, json& analyzed);
+	enum class FillLeaf { Value, Pointer, Struct };
+	FillLeaf fillLeaf(const json& saType) const;
+	FillLeaf fillLeafOfWritten(const json& astType) const;
+	void checkArrFillLength(const json& stmt, const string& name, const json& varType);
+	bool zeroFillByCalloc(json& decl, const string& name, const json& value);
 	void emitArrLitAssigns(const json& arrAst, const ArrLitShape& shape, const json& values, json& out,
 	                       bool sized = true, size_t depth = 0);
 	bool staticArrLitData(json& decl, const string& name, const ArrLitShape& shape, const json& values);

@@ -150,6 +150,8 @@ src/
 │   └── PlnCodeGen.h     Abstract base class
 ├── common/          Shared utilities (PlnProcess — argv-based child process spawning; PlnInterface — writes a module's interface; PlnStrLit — the text a string literal's value travels as)
 └── std/             The standard library, in Palan (CMakeLists.txt lists its public mains)
+editor/
+└── vim/             Syntax highlighting and filetype detection for vim (installed as the vim component)
 tools/
 └── gen-unicode-data.py  Generates std's Unicode property tables (grapheme clusters, case mapping, normalization) and their conformance test data
 test/

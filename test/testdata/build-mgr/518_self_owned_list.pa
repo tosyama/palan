@@ -1,0 +1,39 @@
+// A list long enough that freeing or copying it by recursion would overflow the stack.
+cinclude <stdio.h>;
+type Item { int64 v; Item next = null; };
+
+func build(int64 n) -> Item {
+	Item head = {v: 0};
+	int64 i = 1;
+	while i < n {
+		Item it = {v: i};
+		head ->> it.next;
+		it ->> head;
+		i + 1 -> i;
+	}
+	return head;
+}
+func sum(@Item h) -> int64 s, int64 n {
+	0 -> s; 0 -> n;
+	@Item c = h;
+	while true {
+		s + c.v -> s; n + 1 -> n;
+		if c.next == null { break; }
+		@c.next -> c;
+	}
+}
+
+Item a = build(1000000);
+Item b = a;
+Item c = build(3);
+Item d = build(5);
+a -> c;
+c -> d;
+Item e = build(4);
+Item one = {v: 7};
+one -> e;
+int64 s; int64 n;
+sum(@a) -> (s, n); printf("%ld %ld\n", s, n);
+sum(@b) -> (s, n); printf("%ld %ld\n", s, n);
+sum(@d) -> (s, n); printf("%ld %ld\n", s, n);
+sum(@e) -> (s, n); printf("%ld %ld\n", s, n);

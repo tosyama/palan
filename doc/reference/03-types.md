@@ -29,6 +29,20 @@
 - A `bool` can be an `if`/`while` condition. Comparisons and logical operators yield `bool`.
 - A C `_Bool` parameter or field (e.g. ncurses' `keypad`) is a `bool`.
 
+## null
+
+`null` (a reserved word) is the empty value. A pointer or borrow can be given `null`, to point to
+nothing, and any of them can be compared with it (`==`/`!=`), C function results and struct
+pointer fields included. An owned array or struct given away holds `null`, which a comparison
+tells (see [Using a Variable After It Is Given Away](11-ownership.md#using-a-variable-after-it-is-given-away)).
+It needs no `cinclude`; C's `NULL` is the same value.
+
+```palan
+type P { int32 x; };
+@P p = null;
+if p == null { }
+```
+
 ## enum
 
 ```palan
@@ -115,7 +129,7 @@ cinclude <stdlib.h>;
 A value is never cast into an owned type — a cast never creates ownership — and a struct value
 can't be cast into a pointer: take its address first (`@!s as @!uint8`).
 
-`as` binds tighter than every binary operator and looser than a unary one: `p as @!int32 == NULL`
+`as` binds tighter than every binary operator and looser than a unary one: `p as @!int32 == null`
 compares the cast pointer, `a + b as int64` casts only `b`, and `-x as uint32` casts `-x`.
 Indexing binds tighter than `as`, so index a cast pointer as `(p as @!int32)[0]`. A cast result
 can be indexed, have its fields accessed, and be written through like a variable of that type:
@@ -139,6 +153,24 @@ these rules, in order:
 
 Unlike C, there is **no integer promotion to a machine word**: `int8 + int8` stays `int8`,
 preserving that width's own wraparound rather than promoting to a wider type first.
+To compute in a wider type, widen the first operand: with `[3]uint8 a`, `int32(a[0]) + a[1] + a[2]`
+is computed in `int32`, while `int32(a[0] + a[1] + a[2])` only widens a result already computed
+in `uint8`.
+
+So that a result which may have wrapped is not widened unnoticed, an integer `+`, `-`, `*` or `<<`
+never widens implicitly: storing it, passing it (to a C variadic parameter too) or combining it
+with a wider operand, into a wider integer or, below 64 bits, into a float, is a compile error
+that says to widen the first operand. A literal operand takes the other operand's type, so
+`x + 1` is computed in `x`'s type; an expression of constants only is a literal itself and widens
+freely, as does an operation compared with a literal (`i + 1 < n`, the literal being `int64` only
+by default). To keep the wrapped result, cast the whole expression:
+
+```palan
+int8 x = 100;
+int32 n = x + 100;          // error: computed in 'int8'
+int32 m = int32(x) + 100;   // 200
+int32 w = int32(x + 100);   // -56
+```
 
 This rule governs binary arithmetic, bitwise operators ([Expressions](05-expressions.md)), and comparisons only — it is
 **more permissive** than the rule for a binding site (a variable initializer, a plain or array
@@ -154,7 +186,7 @@ adopts the destination's type instead of being checked for narrowing (this is wh
 
 A pointer or struct operand has no common type with anything under this rule: using one with
 `+ - * / % & | ^` is a compile error (Palan has no pointer arithmetic). A comparison of pointers
-is valid and leaves both operands unconverted (`p == NULL`); a comparison with a struct operand is
+is valid and leaves both operands unconverted (`p == null`); a comparison with a struct operand is
 a call of the type's comparison function (see [Operator Functions](07-functions.md#operator-functions)). A
 comparison's result is always `bool` regardless of operand type.
 

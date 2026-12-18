@@ -252,6 +252,29 @@ TEST(regalloc, callee_saved_pressure_keeps_most_used) {
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RBX);
 }
 
+// A value read only after a loop gives its caller-saved register up to one
+// the loop reads, though no callee-saved register is free either.
+TEST(regalloc, caller_saved_pressure_keeps_loop_value) {
+    const PlnTarget oneCallerSaved = {
+        { X86Reg::RDI, X86Reg::RSI }, {}, {}, {}, {}, {}, x86RetRegs, x86Clobbers,
+        { X86Reg::RCX }
+    };
+    VFunc func;
+    func.emit(MovImm{0, VRegType::Int64, kWide});
+    func.emit(MovImm{1, VRegType::Int64, kWide});
+    func.label("top");
+    func.emit(Add{2, 1, 1, VRegType::Int64});
+    func.emit(Mov{1, 2, VRegType::Int64});
+    func.emit(CondJmp{"top", 1, false});
+    func.emit(Add{3, 0, 0, VRegType::Int64});
+    func.emit(DerefStore{9, 0, 3, VRegType::Int64});
+
+    auto r = allocate(func, oneCallerSaved);
+
+    EXPECT_TRUE(r.regMap.at(0).isStack());
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RCX);
+}
+
 // Convert src: has last_any_use but no call_uses → allocCalleeSavedOrStack path
 TEST(regalloc, convert_src_uses_callee_saved) {
     // r0 is used only as Convert source, not directly by a call.
@@ -1420,4 +1443,333 @@ TEST(regalloc, live_around_back_edge) {
     auto r = allocate(func, callerPhys);
 
     EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RBX);
+}
+
+// -------- Conditional moves --------
+
+static int countCMov(const VFunc& f)
+{
+    int n = 0;
+    for (auto& i : code(f)) n += holds_alternative<CMov>(i);
+    return n;
+}
+
+// if a == b { 0 -> x; }: the side runs when the jump is not taken.
+TEST(select_moves, one_side) {
+    VFunc func;
+    func.emit(InitVar{0, VRegType::Int32, 1});
+    func.emit(CmpJmp{"end", "<", 1, 2, VRegType::Int64, false});
+    func.emit(BlockEnter{});
+    func.emit(MovImm{3, VRegType::Int32, 0});
+    func.emit(Mov{0, 3, VRegType::Int32});
+    func.emit(BlockLeave{});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int32}});
+
+    selectMoves(func);
+
+    ASSERT_EQ(func.blocks.size(), 1u);
+    const CMov* c = nullptr;
+    for (auto& i : code(func)) {
+        EXPECT_FALSE(holds_alternative<CmpJmp>(i));
+        if (auto* p = get_if<CMov>(&i)) c = p;
+    }
+    ASSERT_NE(c, nullptr);
+    EXPECT_EQ(c->dst, 0);
+    EXPECT_EQ(c->src, 3);
+    EXPECT_EQ(c->op, ">=");
+}
+
+// if a > b { a -> x; } else { b -> x; }: x = b first, then a when a > b.
+TEST(select_moves, both_sides) {
+    VFunc func;
+    func.emit(DeclVar{0, VRegType::Int64});
+    func.emit(CmpJmp{"else", ">", 1, 2, VRegType::Int64, true});
+    func.emit(Mov{0, 1, VRegType::Int64});
+    func.emit(Jmp{"end"});
+    func.label("else");
+    func.emit(Mov{0, 2, VRegType::Int64});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int64}});
+
+    selectMoves(func);
+
+    vector<VInstr> c = code(func);
+    ASSERT_EQ(func.blocks.size(), 1u);
+    ASSERT_EQ(c.size(), 4u);
+    auto* m = get_if<Mov>(&c[1]);
+    auto* cm = get_if<CMov>(&c[2]);
+    ASSERT_TRUE(m && cm);
+    EXPECT_EQ(m->src, 2);
+    EXPECT_EQ(cm->src, 1);
+    EXPECT_EQ(cm->op, ">");
+}
+
+TEST(select_moves, join_reached_from_elsewhere) {
+    VFunc func;
+    func.emit(InitVar{0, VRegType::Int32, 1});
+    func.emit(CondJmp{"end", 4, true});
+    func.emit(CmpJmp{"end", "==", 1, 2, VRegType::Int64, true});
+    func.emit(Mov{0, 1, VRegType::Int32});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int32}});
+
+    selectMoves(func);
+
+    EXPECT_EQ(countCMov(func), 0);
+}
+
+// The other side's move would change what the comparison reads.
+TEST(select_moves, both_sides_writing_an_operand) {
+    VFunc func;
+    func.emit(DeclVar{0, VRegType::Int64});
+    func.emit(CmpJmp{"else", ">", 0, 2, VRegType::Int64, true});
+    func.emit(Mov{0, 1, VRegType::Int64});
+    func.emit(Jmp{"end"});
+    func.label("else");
+    func.emit(Mov{0, 2, VRegType::Int64});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int64}});
+
+    selectMoves(func);
+
+    EXPECT_EQ(countCMov(func), 0);
+}
+
+// No conditional move for floats on x86.
+TEST(select_moves, float_side) {
+    VFunc func;
+    func.emit(DeclVar{0, VRegType::Float64});
+    func.emit(CmpJmp{"end", "<", 1, 2, VRegType::Int64, true});
+    func.emit(Mov{0, 1, VRegType::Float64});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Float64}});
+
+    selectMoves(func);
+
+    EXPECT_EQ(countCMov(func), 0);
+}
+
+// An inlined `return c;` leaves the block after its jump, reached by nothing.
+TEST(select_moves, both_sides_after_inlined_return) {
+    VFunc func;
+    func.emit(DeclVar{0, VRegType::Int32});
+    func.emit(CmpJmp{"else", "<", 1, 2, VRegType::Int32, true});
+    func.emit(Mov{0, 1, VRegType::Int32});
+    func.emit(Jmp{"end"});
+    func.emit(BlockLeave{});
+    func.label("else");
+    func.emit(Mov{0, 2, VRegType::Int32});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int32}});
+
+    dropUnreachableBlocks(func);
+    selectMoves(func);
+
+    EXPECT_EQ(func.blocks.size(), 1u);
+    EXPECT_EQ(countCMov(func), 1);
+}
+
+// -------- Narrow comparisons --------
+
+static const Cmp* onlyCmp(const VFunc& f)
+{
+    for (auto& b : f.blocks)
+        for (auto& i : b.instrs)
+            if (auto* c = get_if<Cmp>(&i)) return c;
+    return nullptr;
+}
+
+// i <= 16000 with int32 i, widened to int64 by palan-sa: compared at 32 bits.
+TEST(narrow_compares, widened_against_constant) {
+    for (auto [from, to, value, narrowed] : {
+            tuple{VRegType::Int32, VRegType::Int64, 16000LL, true},
+            tuple{VRegType::Uint32, VRegType::Int64, 16000LL, true},
+            tuple{VRegType::Int32, VRegType::Int64, 1LL << 40, false},   // the narrow type does not hold it
+            tuple{VRegType::Int32, VRegType::Uint64, 16000LL, false}}) { // negatives would order after it
+        VFunc func;
+        func.params = {{0, from}};
+        func.emit(Convert{1, 0, from, to});
+        func.emit(MovImm{2, to, value});
+        func.emit(Cmp{3, "<=", 1, 2, to});
+        func.emit(RetPln{{3}, {VRegType::Uint8}});
+
+        narrowCompares(func);
+
+        const Cmp* c = onlyCmp(func);
+        ASSERT_NE(c, nullptr);
+        EXPECT_EQ(c->type, narrowed ? from : to) << value;
+        EXPECT_EQ(c->lhs, narrowed ? 0 : 1) << value;
+    }
+}
+
+// -------- A value moved into a variable --------
+
+// i + 1 -> i: the sum takes i's register, so the move goes away.
+TEST(regalloc, moved_value_takes_variable_register) {
+    for (bool readBetween : {false, true}) {
+        VFunc func;
+        func.emit(InitVar{0, VRegType::Int64, 0});
+        func.label("top");
+        func.emit(Add{1, 0, 0, VRegType::Int64});
+        if (readBetween) func.emit(DerefStore{9, 0, 0, VRegType::Int64});
+        func.emit(Mov{0, 1, VRegType::Int64});
+        func.emit(DerefStore{9, 8, 0, VRegType::Int64});
+        func.emit(Jmp{"top"});
+
+        auto r = allocate(func, x86Target);
+
+        ASSERT_FALSE(r.regMap.at(0).isStack());
+        EXPECT_EQ(r.regMap.at(1).reg == r.regMap.at(0).reg, !readBetween) << readBetween;
+    }
+}
+
+// -------- Common computations --------
+
+static int countOf(const VFunc& f, size_t kind)
+{
+    int n = 0;
+    for (auto& b : f.blocks)
+        for (auto& i : b.instrs) n += i.index() == kind;
+    return n;
+}
+
+// a + b and b + a in one block are one sum, unless a changes between them.
+TEST(common_exprs, block_repeats_a_sum) {
+    for (bool written : {false, true}) {
+        VFunc func;
+        func.params = {{0, VRegType::Int64}, {1, VRegType::Int64}};
+        func.emit(Add{2, 0, 1, VRegType::Int64});
+        if (written) func.emit(Mov{0, 2, VRegType::Int64});
+        func.emit(Add{3, 1, 0, VRegType::Int64});
+        func.emit(Mul{4, 2, 3, VRegType::Int64});
+        func.emit(RetPln{{4}, {VRegType::Int64}});
+
+        eliminateCommonExprs(func);
+
+        EXPECT_EQ(countOf(func, VInstr(Add{}).index()), written ? 2 : 1) << written;
+        const Mul* m = nullptr;
+        for (auto& i : func.blocks[0].instrs) if (auto* x = get_if<Mul>(&i)) m = x;
+        ASSERT_NE(m, nullptr);
+        EXPECT_EQ(m->lhs == m->rhs, !written) << written;
+    }
+}
+
+// k << 9 in a loop over j goes before the loop; j << 9 and k / j stay.
+TEST(hoist_invariants, loop_does_not_change_operand) {
+    VFunc func;
+    func.params = {{0, VRegType::Int64}, {1, VRegType::Int64}};  // k, a pointer
+    func.emit(InitVar{2, VRegType::Int64, 0});                   // j
+    func.emit(Jmp{"start"});
+    func.label("body");
+    func.emit(ShiftImm{3, 0, 9, ShiftOp::Shl, VRegType::Int64});
+    func.emit(ShiftImm{4, 2, 9, ShiftOp::Shl, VRegType::Int64});
+    func.emit(Div{5, 0, 2, VRegType::Int64});
+    func.emit(Add{6, 3, 4, VRegType::Int64});
+    func.emit(Add{7, 6, 5, VRegType::Int64});
+    func.emit(DerefStore{1, 0, 7, VRegType::Int64});
+    func.emit(MovImm{8, VRegType::Int64, 1});
+    func.emit(Add{9, 2, 8, VRegType::Int64});
+    func.emit(Mov{2, 9, VRegType::Int64});
+    func.label("start");
+    func.emit(MovImm{10, VRegType::Int64, 512});
+    func.emit(CmpJmp{"body", "<", 2, 10, VRegType::Int64, false});
+    func.emit(RetPln{{}, {}});
+
+    hoistInvariants(func);
+
+    auto& pre = func.blocks[0].instrs;
+    ASSERT_EQ(pre.size(), 3u);
+    auto* s = get_if<ShiftImm>(&pre[1]);
+    ASSERT_NE(s, nullptr);
+    EXPECT_EQ(s->src, 0);
+    EXPECT_TRUE(holds_alternative<Jmp>(pre[2]));
+    EXPECT_EQ(countOf(func, VInstr(ShiftImm{}).index()), 2);
+    EXPECT_EQ(countOf(func, VInstr(Div{}).index()), 1);
+}
+
+// -------- Constants --------
+
+// rotr32(x, 6) expanded: 32 - n is 26, and both shifts are by an immediate.
+TEST(fold_constants, expanded_rotate) {
+    VFunc func;
+    func.params = {{0, VRegType::Uint32}};
+    func.emit(MovImm{1, VRegType::Int32, 6});
+    func.emit(Copy{2, 1, VRegType::Int32});           // the parameter n
+    func.emit(MovImm{3, VRegType::Int32, 32});
+    func.emit(Sub{4, 3, 2, VRegType::Int32});
+    func.emit(Convert{5, 2, VRegType::Int32, VRegType::Uint32});
+    func.emit(Convert{6, 4, VRegType::Int32, VRegType::Uint32});
+    func.emit(Shift{7, 0, 5, ShiftOp::Shr, VRegType::Uint32});
+    func.emit(Shift{8, 0, 6, ShiftOp::Shl, VRegType::Uint32});
+    func.emit(BitOr{9, 7, 8, VRegType::Uint32});
+    func.emit(RetPln{{9}, {VRegType::Uint32}});
+
+    foldConstants(func);
+
+    auto& c = func.blocks[0].instrs;
+    auto* r = get_if<ShiftImm>(&c[6]);
+    auto* l = get_if<ShiftImm>(&c[7]);
+    ASSERT_NE(r, nullptr);
+    ASSERT_NE(l, nullptr);
+    EXPECT_EQ(r->count, 6);
+    EXPECT_EQ(l->count, 26);
+}
+
+// Constants wrap to their type, and a value assigned again is not one.
+TEST(fold_constants, wraps_and_skips_variables) {
+    VFunc func;
+    func.emit(MovImm{0, VRegType::Uint8, 200});
+    func.emit(MovImm{1, VRegType::Uint8, 100});
+    func.emit(Add{2, 0, 1, VRegType::Uint8});
+    func.emit(Convert{3, 2, VRegType::Uint8, VRegType::Int8});
+    func.emit(Neg{4, 3, VRegType::Int8});
+    func.emit(Convert{5, 4, VRegType::Int8, VRegType::Int64});
+    func.emit(InitVar{6, VRegType::Int64, 1});
+    func.emit(Mov{6, 5, VRegType::Int64});
+    func.emit(Add{7, 6, 5, VRegType::Int64});
+    func.emit(RetPln{{7}, {VRegType::Int64}});
+
+    foldConstants(func);
+
+    auto& c = func.blocks[0].instrs;
+    auto* sum = get_if<MovImm>(&c[2]);
+    auto* wide = get_if<MovImm>(&c[5]);
+    ASSERT_NE(sum, nullptr);
+    ASSERT_NE(wide, nullptr);
+    EXPECT_EQ(sum->value, 44);
+    EXPECT_EQ(wide->value, -44);
+    EXPECT_TRUE(holds_alternative<Add>(c[8]));
+}
+
+// -------- The frame after a quick exit --------
+
+// if n < 2 { return n; } f(n - 1): the rest reads n from a copy made where it starts.
+TEST(defer_frame, entry_branches_to_return) {
+    for (bool exitCalls : {false, true}) {
+        VFunc func;
+        func.params = {{0, VRegType::Int64}};
+        func.emit(MovImm{1, VRegType::Int64, 2});
+        func.emit(CmpJmp{"rest", "<", 0, 1, VRegType::Int64, true});
+        if (exitCalls) func.emit(CallPln{"g", {}, {}, {}});
+        func.emit(RetPln{{0}, {VRegType::Int64}});
+        func.label("rest");
+        func.emit(CallPln{"f", {0}, {2}, {VRegType::Int64}});
+        func.emit(RetPln{{2}, {VRegType::Int64}});
+
+        deferFrame(func);
+
+        if (exitCalls) {
+            EXPECT_EQ(func.framedFrom, -1);
+            continue;
+        }
+        EXPECT_EQ(func.quickExit, 1);
+        ASSERT_EQ(func.framedFrom, 2);
+        auto& rest = func.blocks[2].instrs;
+        auto* c = get_if<Copy>(&rest[0]);
+        ASSERT_NE(c, nullptr);
+        EXPECT_EQ(c->src, 0);
+        EXPECT_EQ(get<CallPln>(rest[1]).args[0], c->dst);
+        EXPECT_EQ(get<RetPln>(func.blocks[1].instrs[0]).rets[0], 0);
+    }
 }

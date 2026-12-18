@@ -137,9 +137,7 @@ building it as a library (see [Building a Library](12-modules.md#building-a-libr
   }
   ```
 
-  `NULL` is a generic pointer value: it is compatible with and can be compared (`==`/`!=`)
-  against any pointer-typed value, including C function return values, `[]T` array
-  pointers, and struct pointer fields.
+  `NULL` folds to the same value as Palan's [`null`](03-types.md#null), so either may be written.
 - A macro constant whose type C leaves open — a plain number such as `#define COLOR_RED 1` or
   `#define ERR (-1)`, or arithmetic over plain numbers like `S_IRWXU` — behaves exactly like an
   integer literal written in Palan: it takes the type its context expects and must fit in it. So
@@ -308,7 +306,7 @@ func cwrite(@!void cookie, @int8 buf, uint64 size) -> int64 n {
 
 cookie_io_functions_t io;
 cwrite -> io.write;
-@!FILE f = fopencookie(NULL, "w", io);
+@!FILE f = fopencookie(null, "w", io);
 fprintf(f, "hello");                 // [hello]
 fclose(f);
 ```
@@ -366,7 +364,7 @@ printf("%d %d %d %d\n", arr[0], arr[1], arr[2], arr[3]);   // 1 3 4 5
 
   int32 miss = 2;
   @!int32 none = bsearch(@miss, arr, uint64(4), uint64(4), cmp);
-  printf("%d\n", none == NULL);   // 1 -- not found
+  printf("%d\n", none == null);   // 1 -- not found
   ```
 
   `void` can only appear as a pointer's pointee (`@void`/`@!void`) — a bare `void x;` variable is
@@ -422,17 +420,17 @@ func worker(@!void arg) -> @!void {
     pthread_mutex_lock(@!sh.m);
     sh.count + 1 -> sh.count;
     pthread_mutex_unlock(@!sh.m);
-    return NULL;
+    return null;
 }
 
 Shared s;
-pthread_mutex_init(@!s.m, NULL);
+pthread_mutex_init(@!s.m, null);
 pthread_t t1;
 pthread_t t2;
-pthread_create(@!t1, NULL, worker, s);
-pthread_create(@!t2, NULL, worker, s);
-pthread_join(t1, NULL);
-pthread_join(t2, NULL);
+pthread_create(@!t1, null, worker, s);
+pthread_create(@!t2, null, worker, s);
+pthread_join(t1, null);
+pthread_join(t2, null);
 pthread_mutex_destroy(@!s.m);
 printf("%ld\n", s.count);    // 2
 ```

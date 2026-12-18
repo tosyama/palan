@@ -1,0 +1,16 @@
+// In a later iteration cur points into what next returns, not into b.
+type P { int32 x; };
+type S { P p; };
+func next(@!S s) -> @!S { return s; }
+func f(@!S other) {
+    S b;
+    P q;
+    @!S cur = @!b;
+    int32 i = 0;
+    while i < 3 {
+        int32 v = cur.p.x;
+        if i == 0 { b.p ->> q; }
+        next(other) -> cur;
+        i + 1 -> i;
+    }
+}

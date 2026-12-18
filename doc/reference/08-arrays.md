@@ -31,7 +31,7 @@ int64 n = 2;
 int64 m = 4;
 [n]int32 a;
 [m]int32 b;
-a ->> b;                    // b takes a's size: len(@b) is 2, and a is now NULL
+a ->> b;                    // b takes a's size: len(@b) is 2, and a is now null
 [m]int32 c;
 b -> c;                     // copies 2 elements, the shorter of the two
 [3][m]int32 mm;
@@ -45,7 +45,7 @@ d as [m]int32 ->> mm[1];    // a row's size cannot change: the cast says d has i
   a cast to the receiver's size, which is not checked.
 - `a as [m]T` gives the array `a` owns other sizes, with the same element type and layout. It is
   written only where the array is given away (`->>`, `<<=`, `>>`, `return`), and `a` becomes
-  NULL as usual.
+  null as usual.
 - `->` copies each level as far as the shorter of the two goes; the receiving array keeps its
   size. Sizes known at compile time on both sides must still be equal.
 - `len` and `for` read the size kept, as for a row of the variable (`len(@m[0])`,
@@ -457,7 +457,7 @@ a -> d;                      // d has 3 elements
 [+]int32 g = grown(v);       // v is copied in, so it keeps its length
 printf("%d %d %ld %ld %ld\n", v[0], c[0], len(@d), len(@v), len(@g));  // 0 1 3 5 6
 [+]int32 m;
-v ->> m;                     // m takes v's array; v is left NULL
+v ->> m;                     // m takes v's array; v is left null
 printf("%ld\n", len(@m));    // 5
 ```
 
@@ -695,11 +695,53 @@ In a comma-separated declaration, each initializer belongs to its own variable:
 - A given dimension, or every size of the target of `->`, must be a compile-time constant that
   matches the literal's element or row count, and every row of a 2D literal must have the same length.
 - A string can be given for a `uint8` array or row (see [String literals](02-lexical-rules.md)).
-- The elements may be numbers, structs or borrows (`[2]@P a = [@x, @y];`, `NULL` included).
+- The elements may be numbers, structs or borrows (`[2]@P a = [@x, @y];`, `null` included).
   Arrays of three or more dimensions cannot be initialized with a literal.
 - A `{name: value}` literal can only be used as a struct value (an element of an array literal, or
   a [struct literal](09-structs.md#struct-literals)).
 - Omitting only the inner dimension (`[2][]T`, `[2]$[]T`) is not supported.
+
+## Filling with One Value
+
+An array declared with one value of its element type, in place of an array literal, starts with
+every element set to that value:
+
+```palan
+cinclude <stdio.h>;
+int64 n = 3;
+[1000]uint32 counts = 0;
+[n][4]flo64 m = 1.5;
+[+8]int32 v = -1;
+printf("%d %.1f %ld %d\n", counts[999], m[2][3], len(@v), v[7]);
+```
+
+Expected output:
+```
+0 1.5 8 -1
+```
+
+- Every element of every level is set, whatever the shape (`$[n]T`, `[m][n]T`, `[n]$[m]T`), and
+  `[+n]T` gets the length `n`. The sizes may be known only at run time. `[]T` and `[+]T`, and an
+  array whose rows are `[+]T`, have no length to fill and are errors.
+- The value is converted to the element type as a scalar variable's initializer is, and is
+  evaluated once, before the array is declared.
+- The elements may be numbers, `bool`s, pointers (`[n]@T p = null;`) or structs. A struct value
+  (a struct literal, a variable or a call) is evaluated once and copied into every element, as
+  `[p, p, p]` would be: what its fields own is copied for each.
+- A zero (`0`, `0.0`, `false` or `null`) allocates a heap array with `calloc`.
+- A declaration, a field's [initializer](09-structs.md#field-initializers) and a struct literal's
+  field value fill an array, and so does a store where an array literal could be stored:
+  `0 -> a`, `0 -> s.buf`, `0 -> m[i]`. An existing `[+]T` keeps its length, and a struct element
+  already there is copied into as an assignment does. `->>` cannot give one value to every
+  element. Elements `resize` adds later are undefined.
+
+```palan
+type P { int32 x; [+]int32 v; };
+P p = {x: 1, v: [2, 3]};
+[3]P a = p;           // three copies of p
+[+]int32 w = [1, 2, 3];
+0 -> w;               // [0, 0, 0]
+```
 
 ## Struct Arrays
 

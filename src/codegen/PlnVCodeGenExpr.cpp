@@ -33,6 +33,19 @@ static int pow2Literal(const Expr& e, VRegType type)
     return k < intWidth(type) * 8 ? k : 0;
 }
 
+// A conversion between integers keeps the low bits, which are all a shift count uses.
+static optional<uint64_t> shiftCountBits(const Expr& e)
+{
+    if (e.kind == ExprKind::Convert) {
+        auto& c = static_cast<const ConvertExpr&>(e);
+        return isFloat(c.from) || isFloat(c.to) ? nullopt : shiftCountBits(*c.src);
+    }
+    if (e.kind != ExprKind::IntLit && e.kind != ExprKind::UintLit) return nullopt;
+    const string& text = e.kind == ExprKind::IntLit ? static_cast<const IntLitExpr&>(e).value
+                                                    : static_cast<const UintLitExpr&>(e).value;
+    return text[0] == '-' ? uint64_t(stoll(text)) : uint64_t(stoull(text));
+}
+
 VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
 {
     switch (expr.kind) {
@@ -175,10 +188,15 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         }
         case ExprKind::Shift: {
             auto& e  = static_cast<const ShiftExpr&>(expr);
+            ShiftOp op = e.isRight ? ShiftOp::Shr : ShiftOp::Shl;
             VReg l   = lowerExpr(*e.left, func);
+            if (auto n = shiftCountBits(*e.right)) {
+                int count = *n & (intWidth(e.type) * 8 - 1);
+                return count ? shiftImm(l, count, op, e.type, func) : l;
+            }
             VReg r   = lowerExpr(*e.right, func);
             VReg dst = allocVReg();
-            func.emit(Shift{dst, l, r, e.isRight ? ShiftOp::Shr : ShiftOp::Shl, e.type});
+            func.emit(Shift{dst, l, r, op, e.type});
             return dst;
         }
         case ExprKind::BitNot: {

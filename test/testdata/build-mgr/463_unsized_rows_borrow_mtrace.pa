@@ -27,10 +27,10 @@ func f() {
     v.push(@a);
     v.push(@dyn);
     [+]@[][]int32 w = v;
-    NULL -> w[0];
+    null -> w[0];
     [""]@[][]int32 d;
     @a -> d["k"];
-    printf("%d %d %d %d\n", v[0][1][2], at(v[1]), d["k"][0][1], w[0] == NULL);
+    printf("%d %d %d %d\n", v[0][1][2], at(v[1]), d["k"][0][1], w[0] == null);
     for copy q in v { printf("%d\n", q[1][2]); }
     @func(@[][]int32) -> int32 g = at;
     printf("%d\n", g(@a));

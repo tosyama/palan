@@ -31,4 +31,4 @@ printf("%ld\n", its.it_value.tv_sec);
 
 // An invalid handle exercises timer_gettime's itimerspec parameter without
 // creating a timer.
-printf("%d\n", timer_gettime(NULL, @!its) != int32(0));
+printf("%d\n", timer_gettime(null, @!its) != int32(0));

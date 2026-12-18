@@ -1,0 +1,2 @@
+type S { int32 x; [""]int32 d; };
+S s = {x: 1, d: 0};

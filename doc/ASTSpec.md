@@ -1,7 +1,7 @@
 Palan Abstract Syntax Tree Json Specification
 ============================================
 
-ver. 0.3.5
+ver. 0.3.6
 
 \* - Required
 
@@ -543,7 +543,8 @@ Statement model
     - name\* - Alias name string
     - export - Boolean, true if declared with `export` (omitted when false)
     - type\* - Aliased type (same Variable type object format)
-  9. const-decl - native constant declaration (`const Name = <literal>;`; consumed by SA, not emitted to sa.json)
+  9. const-decl - native constant declaration (`const Name = <literal>;`; consumed by SA, not emitted to sa.json).
+     `const A = 1, B = 2;` is one const-decl per name, the first located from `const`, each other from its name
     - name\* - Constant name string
     - value\* - Literal expression model (lit-int, lit-uint, lit-flo, or lit-str; see Expression model)
   10. field-assign - struct field assignment (`value -> obj.field` or `value ->> obj.field`)
@@ -648,7 +649,8 @@ Expression model
       `"x\xffy"` and the same bytes written raw are both `x\xFFy`
   2. lit-int - Signed integer literal (corresponds to INT token). A character literal (`'a'`)
     is also emitted as a `lit-int` holding its Unicode code point, with no `value-type`;
-    `true`/`false` are emitted as a `bool`-typed `lit-int`
+    `true`/`false` are emitted as a `bool`-typed `lit-int`, and `null` as the `lit-int` C's
+    `NULL` folds to (value `"0"`, value-type `pntr` to `void`)
     - char - `true` for a character literal (omitted otherwise): one of 128 or more takes only
       an integer type of 32 bits or more, and one with no type to take is an `int32`
     - hex - `true` for a hexadecimal literal without `u` or a minus sign (HEX token; omitted
@@ -657,7 +659,7 @@ Expression model
       substitute's value may exceed int64 when its `value-type` is `uint64`, and one with `hex` may
       be up to 64 bits
     - value-type - Variable type; present only for `true`/`false` (value `"1"`/`"0"`, value-type
-      `bool`) or when this node is gen-ast's in-place substitute
+      `bool`), for `null`, or when this node is gen-ast's in-place substitute
       for a reference to a cinclude'd macro constant that has a `value-type` (see Constant
       definition model above) — a numeric or character literal never carries one. Holds the
       macro's own `value-type` (e.g. `pntr` for `NULL`), unchanged by the substitution; a macro

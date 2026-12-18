@@ -1,2 +1,2 @@
 cinclude <stddef.h>;
-@@[3]int32 p = NULL;
+@@[3]int32 p = null;

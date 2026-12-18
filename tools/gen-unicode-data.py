@@ -251,7 +251,7 @@ def case_kind(name, simple, full, users):
         f"// The code points c maps to, when more than one: from {name}FullPool[{name}FullOffs[i]] up to",
         f"// {name}FullPool[{name}FullOffs[i + 1]], i being {name}Full(c); -1 when c maps to one.",
         f"export func {name}FullAt(int64 i, int64 k) -> int32 {{ return {name}FullPool[{name}FullOffs[i] + k]; }}",
-        f"export func {name}FullLen(int64 i) -> int64 {{ return {name}FullOffs[i + 1] - {name}FullOffs[i]; }}",
+        f"export func {name}FullLen(int64 i) -> int64 {{ return int64({name}FullOffs[i + 1]) - {name}FullOffs[i]; }}",
         "",
     ]
     return out, len(runs)
@@ -370,10 +370,10 @@ def write_norm(ver, ud, dnp, test):
             "// compatibility ones where they differ."]
     out += sequences("canonDecomp", full_canon, ["canonDecompAt", "canonDecompLen"])
     out += ["export func canonDecompAt(int64 i, int64 k) -> int32 { return canonDecompPool[canonDecompOffs[i] + k]; }",
-            "export func canonDecompLen(int64 i) -> int64 { return canonDecompOffs[i + 1] - canonDecompOffs[i]; }", ""]
+            "export func canonDecompLen(int64 i) -> int64 { return int64(canonDecompOffs[i + 1]) - canonDecompOffs[i]; }", ""]
     out += sequences("compatDecomp", full_compat, ["compatDecompAt", "compatDecompLen"])
     out += ["export func compatDecompAt(int64 i, int64 k) -> int32 { return compatDecompPool[compatDecompOffs[i] + k]; }",
-            "export func compatDecompLen(int64 i) -> int64 { return compatDecompOffs[i + 1] - compatDecompOffs[i]; }", ""]
+            "export func compatDecompLen(int64 i) -> int64 { return int64(compatDecompOffs[i + 1]) - compatDecompOffs[i]; }", ""]
     out += ["// The primary composites by their two code points, the first shifted left by 21 bits; Hangul",
             "// syllables are computed."]
     keys = sorted(pairs)

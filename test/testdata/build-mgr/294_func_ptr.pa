@@ -38,8 +38,8 @@ printf("%d %d\n", o.op(4), t1(3));
 @func(flo64, int32) -> flo64 sc = scale;
 printf("%d %.1f %d\n", s(1, 2, 3, 4, 5, 6, 7, 8), sc(1.5, 3), swapcall(sub, 10, 3));
 
-@func(int32) -> int32 n = NULL;
-printf("%d %d\n", n == NULL, g == NULL);
+@func(int32) -> int32 n = null;
+printf("%d %d\n", n == null, g == null);
 
 __compar_fn_t cf = cmp;
 [3]int32 arr = [3, 1, 2];
@@ -51,4 +51,4 @@ p("via puts");
 
 cookie_io_functions_t io;
 myread -> io.read;
-printf("%d\n", int32(io.read(NULL, NULL, uint64(3))));
+printf("%d\n", int32(io.read(null, null, uint64(3))));

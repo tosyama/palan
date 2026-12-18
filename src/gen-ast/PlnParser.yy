@@ -33,6 +33,7 @@ using std::cout;
 using std::cerr;
 using std::endl;
 using std::runtime_error;
+using std::move;
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 
@@ -72,18 +73,47 @@ template <class T> struct PList {
 	}
 };
 
+// A json semantic value, shared rather than copied: a json passed through a
+// chain rule or kept in a GLR stack state was copied there, at every level
+// between a literal and the node holding it. It is copied only to be changed
+// while shared, and once more where a parent node takes it in (to_json).
+class JVal {
+	std::shared_ptr<json> p_;
+	static const json& none() { static const json n; return n; }
+public:
+	JVal() = default;
+	JVal(json j) : p_(std::make_shared<json>(std::move(j))) {} // LCOV_EXCL_BR_LINE
+	JVal(std::initializer_list<nlohmann::detail::json_ref<json>> init) : JVal(json(init)) {} // LCOV_EXCL_BR_LINE
+	const json& operator*() const { return p_ ? *p_ : none(); }
+	const json* operator->() const { return &**this; }
+	operator const json&() const { return **this; }
+	const json& operator[](const char* key) const { return (**this)[key]; }
+	json& operator[](const char* key) { return edit()[key]; }
+	json& edit() {
+		if (!p_) p_ = std::make_shared<json>(); // LCOV_EXCL_BR_LINE
+		else if (p_.use_count() > 1) p_ = std::make_shared<json>(*p_); // LCOV_EXCL_BR_LINE
+		return *p_;
+	}
+};
+inline void to_json(json& j, const JVal& v) { j = *v; }
+inline vector<json> jsonVector(const PList<JVal>& list)
+{
+	vector<JVal> items = list.toVector();
+	return vector<json>(items.begin(), items.end());
+}
+
 // A statement holds its nested blocks by handle and is turned into json once
 // at the end; building json at each reduction would copy a block's contents
 // once per enclosing level.
 struct LazyNode;
 using NodeRef = std::shared_ptr<const LazyNode>;
 struct LazyNode {
-	json self;
+	JVal self;
 	vector<std::pair<string, NodeRef>> nodes;
 	vector<std::pair<string, PList<NodeRef>>> lists;
 
 	json toJson() const {
-		json j = self;
+		json j = *self;
 		for (auto& [key, node] : nodes) j[key] = node->toJson();
 		for (auto& [key, list] : lists) j[key] = toJsonArray(list);
 		return j;
@@ -95,7 +125,7 @@ struct LazyNode {
 	} // LCOV_EXCL_LINE
 };
 
-inline NodeRef leafNode(json j) { return std::make_shared<const LazyNode>(LazyNode{ std::move(j), {}, {} }); } // LCOV_EXCL_BR_LINE
+inline NodeRef leafNode(JVal j) { return std::make_shared<const LazyNode>(LazyNode{ std::move(j), {}, {} }); } // LCOV_EXCL_BR_LINE
 inline NodeRef blockStmtNode(const PList<NodeRef>& body) {
 	return std::make_shared<const LazyNode>(LazyNode{ {{"stmt-type", "block"}}, {}, {{"body", body}} }); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
@@ -108,15 +138,15 @@ inline void addMarks(json& node, const json& marks) {
 }
 inline NodeRef withMarks(const NodeRef& stmt, const json& marks) {
 	LazyNode n = *stmt;
-	addMarks(n.self, marks);
+	addMarks(n.self.edit(), marks);
 	return std::make_shared<const LazyNode>(std::move(n));
 }
 
 // A `global` declaration with a `for` list is two statements (a json array).
-inline PList<NodeRef> pushStmt(const PList<NodeRef>& list, json stmt) {
-	if (!stmt.is_array()) return list.push(leafNode(std::move(stmt)));
+inline PList<NodeRef> pushStmt(const PList<NodeRef>& list, const JVal& stmt) {
+	if (!stmt->is_array()) return list.push(leafNode(stmt));
 	PList<NodeRef> l = list;
-	for (auto& s : stmt) l = l.push(leafNode(std::move(s)));
+	for (auto& s : *stmt) l = l.push(leafNode(s));
 	return l;
 }
 
@@ -236,10 +266,10 @@ struct BodyList {
 
 	// A name without a type takes the type of the last typed one before it;
 	// with none, its type is inferred from its initializer.
-	static json inheritType(const PList<json>& prev, json var)
+	static json inheritType(const PList<JVal>& prev, json var)
 	{
 		if (var.contains("name") && !var.contains("var-type"))
-			if (auto typed = prev.findLast([](const json& v) { return v.contains("var-type"); }))
+			if (auto typed = prev.findLast([](const JVal& v) { return v->contains("var-type"); }))
 				var["var-type"] = (*typed)["var-type"];
 		return var;
 	}
@@ -262,7 +292,7 @@ struct BodyList {
 		return j;
 	} // LCOV_EXCL_BR_LINE
 
-	static json globalPermit(const string& name, const PList<json>& funcs,
+	static json globalPermit(const string& name, const PList<JVal>& funcs,
 	                         const palan::PlnParser::location_type& loc)
 	{
 		json j = {{"stmt-type", "global-permit"}, {"name", name}, {"funcs", funcs.toVector()}}; // LCOV_EXCL_BR_LINE
@@ -456,7 +486,7 @@ struct BodyList {
 
 	// A parameter or return the compiler does not implement stays in the
 	// signature as is, so SA can reject the function where it is defined.
-	static json funcDecl(json& ast, const string& file, bool exported, json fn, const vector<json>& params,
+	static json funcDecl(json& ast, const string& file, bool exported, json fn, const vector<JVal>& params,
 	                     const json& ret, bool release, const palan::PlnParser::location_type& loc,
 	                     bool cExport = false)
 	{
@@ -477,7 +507,7 @@ struct BodyList {
 			}
 			return vars;
 		}; // LCOV_EXCL_BR_LINE
-		fn["parameters"] = rejectUnimplemented(params);
+		fn["parameters"] = rejectUnimplemented(vector<json>(params.begin(), params.end()));
 		if (ret.contains("rets"))
 			fn["rets"] = rejectUnimplemented(ret["rets"].get<vector<json>>());
 		else if (ret.contains("ret-type"))
@@ -550,6 +580,7 @@ struct BodyList {
 %token KW_SIZEOF	"sizeof"
 %token KW_TRUE	"true"
 %token KW_FALSE	"false"
+%token KW_NULL	"null"
 %token OPE_LE	"<="
 %token OPE_GE	">="
 %token DBL_GRTR	">>"
@@ -568,42 +599,42 @@ struct BodyList {
 
 %type <PList<NodeRef>>	statements block
 %type <NodeRef>	block_stmt
-%type <json>	expr_stmt
+%type <JVal>	expr_stmt
 %type <PList<NodeRef>>	stmt_list_e stmt_list_b
 %type <BodyList>	body_list_e body_list_b
-%type <json>	import cinclude import_path
+%type <JVal>	import cinclude import_path
 %type <PList<string>>	import_ids link_libs c_type_names cinclude_export allow_kinds
-%type <json>	check_mark
+%type <JVal>	check_mark
 %type <bool>	strict_mark
 %type <vector<string>>	link_clause
 %type <string>	field_name import_as func_name op_func_name library_decl library_name
-%type <json>	expression value term callee_term store_loc argument
-%type <PList<json>>	arguments
-%type <json>	array_desc array_row dict_desc empty_braces
-%type <PList<json>>	array_rows array_items dict_items
-%type <json>	type_expr fptr_ret
-%type <PList<json>>	fptr_params fptr_param_list
-%type <json>	variadic_type variadic_param
-%type <json>	var_declaration
-%type <PList<json>>	var_declarations global_funcs
-%type <json>	global_func
+%type <JVal>	expression value term callee_term store_loc argument
+%type <PList<JVal>>	arguments
+%type <JVal>	array_desc array_row dict_desc empty_braces
+%type <PList<JVal>>	array_rows array_items dict_items
+%type <JVal>	type_expr fptr_ret
+%type <PList<JVal>>	fptr_params fptr_param_list
+%type <JVal>	variadic_type variadic_param
+%type <JVal>	var_declaration
+%type <PList<JVal>>	var_declarations global_funcs const_defs
+%type <JVal>	global_func
 %type <NodeRef>	func_def func_item syscall_decl
-%type <json>	return_def syscall_ret ret_type
+%type <JVal>	return_def syscall_ret ret_type
 %type <bool>	release_mark func_export
-%type <json>	return
-%type <vector<json>>	paramaters
-%type <PList<json>>	expressions
+%type <JVal>	return
+%type <vector<JVal>>	paramaters
+%type <PList<JVal>>	expressions
 %type <NodeRef>	block_obj standalone_block block_body_items
-%type <json>	tapple_decl receive_target
-%type <PList<json>>	receive_targets
-%type <PList<json>>	tapple_decl_inner
+%type <JVal>	tapple_decl receive_target
+%type <PList<JVal>>	receive_targets
+%type <PList<JVal>>	tapple_decl_inner
 %type <NodeRef>	if_stmt else_stmt while_loop for_loop
-%type <json>	for_elem
-%type <json>		type_decl type_member const_decl
-%type <PList<json>>	type_members enumerators
-%type <json>	enumerator
-%type <json>	variant is_pattern bind_pattern
-%type <PList<json>>	variants
+%type <JVal>	for_elem
+%type <JVal>		type_decl type_member const_decl
+%type <PList<JVal>>	type_members enumerators
+%type <JVal>	enumerator
+%type <JVal>	variant is_pattern bind_pattern
+%type <PList<JVal>>	variants
 %type <PList<string>>	arm_names
 %type <NodeRef>	is_arm
 %type <PList<NodeRef>>	is_arms
@@ -707,8 +738,8 @@ allow_kinds: ID
 expr_stmt: check_mark expr_stmt
 	{
 		$$ = $2;
-		if ($$.is_array()) for (auto& s : $$) addMarks(s, $1); // LCOV_EXCL_BR_LINE
-		else addMarks($$, $1);
+		if ($$->is_array()) for (auto& s : $$.edit()) addMarks(s, $1); // LCOV_EXCL_BR_LINE
+		else addMarks($$.edit(), $1);
 	}
 	| import
 	{
@@ -718,7 +749,7 @@ expr_stmt: check_mark expr_stmt
 	}
 	| KW_EXPORT import
 	{
-		if ($2.contains("alias"))
+		if ($2->contains("alias"))
 			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @$.begin.line, @$.begin.column,
 				PlnGenAstMessage::getMessage(E_ExportImportAlias)));
 		$$ = move($2);
@@ -769,13 +800,13 @@ expr_stmt: check_mark expr_stmt
 		if (c_ast.is_object() && c_ast.contains("ast") && c_ast["ast"].contains("undefined-macros")) {
 			registerUndefinedMacros(macros, c_ast["ast"]["undefined-macros"], $$["loc"]);
 		}
-		if ($$.contains("expandables")) {
+		if ($$->contains("expandables")) {
 			registerExpandableMacros(macros, $$["expandables"], $$["loc"]);
 		}
 	}
 	| var_declarations
 	{
-		vector<json> vars = $1.toVector();
+		vector<json> vars = jsonVector($1);
 		// Detect a tapple-decl emitted by var_declaration
 		if (vars.size() == 1 && vars[0].value("stmt-type", "") == "tapple-decl") { // LCOV_EXCL_BR_LINE
 			$$ = move(vars[0]);
@@ -797,43 +828,42 @@ expr_stmt: check_mark expr_stmt
 	| KW_GLOBAL var_declaration
 	{ $$ = globalDecl($2, @$, lexer.inputFile); }
 	| KW_GLOBAL var_declaration KW_FOR global_funcs
-	{ $$ = json::array({globalDecl($2, @$, lexer.inputFile), globalPermit($2.value("name", ""), $4, @$)}); } // LCOV_EXCL_BR_LINE
+	{ $$ = json::array({globalDecl($2, @$, lexer.inputFile), globalPermit($2->value("name", ""), $4, @$)}); } // LCOV_EXCL_BR_LINE
 	| KW_EXPORT KW_GLOBAL var_declaration
 	{ $$ = globalDecl($3, @$, lexer.inputFile, true); }
 	| KW_EXPORT KW_GLOBAL var_declaration KW_FOR global_funcs
-	{ $$ = json::array({globalDecl($3, @$, lexer.inputFile, true), globalPermit($3.value("name", ""), $5, @$)}); } // LCOV_EXCL_BR_LINE
+	{ $$ = json::array({globalDecl($3, @$, lexer.inputFile, true), globalPermit($3->value("name", ""), $5, @$)}); } // LCOV_EXCL_BR_LINE
 	| KW_GLOBAL ID
-	{ $$ = globalPermit($2, PList<json>(), @$); }
+	{ $$ = globalPermit($2, PList<JVal>(), @$); }
 	| KW_GLOBAL ID KW_FOR global_funcs
 	{ $$ = globalPermit($2, $4, @$); }
 	| KW_GLOBAL ID '.' ID
-	{ $$ = globalPermit($2 + "." + $4, PList<json>(), @$); } // LCOV_EXCL_BR_LINE
+	{ $$ = globalPermit($2 + "." + $4, PList<JVal>(), @$); } // LCOV_EXCL_BR_LINE
 	| KW_GLOBAL ID '.' ID KW_FOR global_funcs
 	{ $$ = globalPermit($2 + "." + $4, $6, @$); } // LCOV_EXCL_BR_LINE
 	| ID STRING
 	{ $$ = interfaceStmt(ast, $1, $2, lexer.inputFile, buildTarget, @$); }
 	| const_decl
-	{ $$ = {{"stmt-type", "const-decl"}, {"name", $1["name"]}, {"value", move($1["value"])}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| type_decl
 	{
-		if ($1.contains("alias-of")) {
+		if ($1->contains("alias-of")) {
 			$$ = {{"stmt-type", "type-alias"}, {"name", $1["name"]}, {"type", move($1["alias-of"])}}; // LCOV_EXCL_BR_LINE
 			LOC($$, @$); // LCOV_EXCL_BR_LINE
-		} else if ($1.contains("opaque")) {
+		} else if ($1->contains("opaque")) {
 			$$ = {{"stmt-type", "opaque-def"}, {"name", $1["name"]}}; // LCOV_EXCL_BR_LINE
 			if (!$1["opaque"].is_null()) $$["contents"] = move($1["opaque"]);
 			LOC($$, @$); // LCOV_EXCL_BR_LINE
-		} else if ($1.contains("variants")) {
+		} else if ($1->contains("variants")) {
 			$$ = {{"stmt-type", "union-def"}, {"name", $1["name"]}, {"variants", move($1["variants"])}}; // LCOV_EXCL_BR_LINE
 			LOC($$, @$); // LCOV_EXCL_BR_LINE
-		} else if ($1.contains("enumerators")) {
+		} else if ($1->contains("enumerators")) {
 			$$ = {{"stmt-type", "enum-def"}, {"name", $1["name"]}, {"enumerators", move($1["enumerators"])}}; // LCOV_EXCL_BR_LINE
 			LOC($$, @$); // LCOV_EXCL_BR_LINE
 		} else {
 			$$ = {{"stmt-type", "struct-def"}, {"name", $1["name"]}, {"fields", move($1["fields"])}}; // LCOV_EXCL_BR_LINE
 			LOC($$, @$); // LCOV_EXCL_BR_LINE
 		}
-		if ($1.contains("export")) $$["export"] = true;
+		if ($1->contains("export")) $$["export"] = true;
 	}
 	| expression
 	{
@@ -847,7 +877,7 @@ expr_stmt: check_mark expr_stmt
 	| return
 	{
 		$$ = {{"stmt-type", "return"}}; // LCOV_EXCL_BR_LINE
-		if ($1.contains("values"))
+		if ($1->contains("values"))
 			$$["values"] = move($1["values"]);
 		LOC($$, @$); // LCOV_EXCL_BR_LINE
 	}
@@ -1077,7 +1107,7 @@ standalone_block: block_obj
 	;
 
 var_declarations: var_declaration
-	{ $$ = PList<json>().push($1); }
+	{ $$ = PList<JVal>().push($1); }
 	| var_declarations ',' var_declaration
 	{ $$ = $1.push(inheritType($1, $3)); }
 	| var_declarations ',' ID
@@ -1085,7 +1115,7 @@ var_declarations: var_declaration
 	;
 
 global_funcs: global_func
-	{ $$ = PList<json>().push($1); }
+	{ $$ = PList<JVal>().push($1); }
 	| global_funcs ',' global_func
 	{ $$ = $1.push($3); }
 	;
@@ -1136,13 +1166,13 @@ var_declaration: type_expr ID
 	;
 
 tapple_decl: '(' tapple_decl_inner ')'
-	{ $$ = $2.toVector(); }
+	{ $$ = json(jsonVector($2)); }
 	;
 
 tapple_decl_inner: type_expr ID
-	{ $$ = PList<json>().push({{"var-name", $2}, {"var-type", $1}}); } // LCOV_EXCL_BR_LINE
+	{ $$ = PList<JVal>().push({{"var-name", $2}, {"var-type", $1}}); } // LCOV_EXCL_BR_LINE
 	| ID
-	{ $$ = PList<json>().push({{"var-name", $1}}); } // LCOV_EXCL_BR_LINE
+	{ $$ = PList<JVal>().push({{"var-name", $1}}); } // LCOV_EXCL_BR_LINE
 	| KW_VOID
 	{ }
 	| tapple_decl_inner ',' type_expr ID
@@ -1158,8 +1188,19 @@ tapple_decl_inner: type_expr ID
 	}
 	;
 
-const_decl: KW_CONST ID '=' expression
-	{ $$ = {{"name", $2}, {"value", move($4)}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+const_decl: KW_CONST const_defs
+	{
+		vector<json> decls = jsonVector($2);
+		decls[0]["loc"][0] = @1.begin.line;
+		decls[0]["loc"][1] = @1.begin.column;
+		$$ = decls.size() == 1 ? move(decls[0]) : json(move(decls)); // LCOV_EXCL_BR_LINE
+	}
+	;
+
+const_defs: ID '=' expression
+	{ JVal d = {{"stmt-type", "const-decl"}, {"name", $1}, {"value", $3}}; LOC(d, @$); $$ = PList<JVal>().push(move(d)); } // LCOV_EXCL_BR_LINE
+	| const_defs ',' ID '=' expression
+	{ JVal d = {{"stmt-type", "const-decl"}, {"name", $3}, {"value", $5}}; LOC_BE(d, @3, @5); $$ = $1.push(move(d)); } // LCOV_EXCL_BR_LINE
 	;
 
 type_decl: KW_TYPE ID '{' type_members '}'
@@ -1189,7 +1230,7 @@ type_decl: KW_TYPE ID '{' type_members '}'
 	;
 
 enumerators: enumerator
-	{ $$ = PList<json>().push($1); }
+	{ $$ = PList<JVal>().push($1); }
 	| enumerators ',' enumerator
 	{ $$ = $1.push($3); }
 	;
@@ -1202,7 +1243,7 @@ enumerator: ID
 
 // A variant's name also names the variable an `is` binds, so it is an identifier.
 variants: variant
-	{ $$ = PList<json>().push($1); }
+	{ $$ = PList<JVal>().push($1); }
 	| variants variant
 	{ $$ = $1.push($2); }
 	;
@@ -1218,7 +1259,7 @@ opt_comma: /* empty */
 	;
 
 type_members: type_member
-	{ $$ = PList<json>().push($1); }
+	{ $$ = PList<JVal>().push($1); }
 	| type_members type_member
 	{ $$ = $1.push($2); }
 	;
@@ -1322,7 +1363,7 @@ expression: term
 	| expression ARROW store_loc
 	{
 		rejectChainAfterReceive(lexer.inputFile, $1, @2);
-		if ($3.value("kind", "") == "call") {
+		if ($3->value("kind", "") == "call") {
 			$$ = {{"expr-type", "chain-call"}, {"value", move($1)}, {"call", move($3["call"])}}; // LCOV_EXCL_BR_LINE
 		} else {
 			$$ = storeStmt(move($3), move($1), false);
@@ -1339,7 +1380,7 @@ expression: term
 	| expression DBL_ARROW store_loc
 	{
 		rejectChainAfterReceive(lexer.inputFile, $1, @2);
-		string kind = $3.value("kind", "");
+		string kind = $3->value("kind", "");
 		if (kind == "var" || kind == "arr-index" || kind == "field") {
 			$$ = storeStmt(move($3), move($1), true);
 		} else if (kind == "call" && !isStoreStmt($1)) { // LCOV_EXCL_BR_LINE
@@ -1356,10 +1397,10 @@ expression: term
 	| expression DBL_ARROW store_loc KW_AS type_expr
 	{
 		rejectChainAfterReceive(lexer.inputFile, $1, @2);
-		string kind = $3.value("kind", "");
+		string kind = $3->value("kind", "");
 		if (kind == "var" || kind == "arr-index" || kind == "field") {
 			$$ = storeStmt(move($3), move($1), true);
-			if ($$.contains("stmt-type")) $$["owner-view-type"] = move($5);
+			if ($$->contains("stmt-type")) $$["owner-view-type"] = move($5);
 		} else if (kind == "call" && !isStoreStmt($1)) { // LCOV_EXCL_BR_LINE
 			json value = {{"expr-type", "transfer"}, {"value", move($1)}, {"op", "->>"}}; // LCOV_EXCL_BR_LINE
 			LOC(value, @1); // LCOV_EXCL_BR_LINE
@@ -1376,14 +1417,14 @@ expression: term
 	;
 
 receive_targets: receive_target ',' receive_target
-	{ $$ = PList<json>().push($1).push($3); }
+	{ $$ = PList<JVal>().push($1).push($3); }
 	| receive_targets ',' receive_target
 	{ $$ = $1.push($3); }
 	;
 
 receive_target: expression
 	{
-		string et = $1.value("expr-type", "");
+		string et = $1->value("expr-type", "");
 		if (et != "id" && et != "arr-index" && et != "field-access")
 			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @1.begin.line, @1.begin.column,
 				PlnGenAstMessage::getMessage(E_ReceiveTarget)));
@@ -1407,6 +1448,8 @@ term: INT
 	{ $$ = boolLiteral("1"); LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| KW_FALSE
 	{ $$ = boolLiteral("0"); LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	| KW_NULL
+	{ $$ = nullLiteral(); LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| KW_SIZEOF '(' type_expr ')'
 	{
 		if (isImplementedTypeExpr($3)) {
@@ -1466,7 +1509,7 @@ callee_term: '(' expression ')'
 arguments: /* empty */
 	{ }
 	| argument
-	{ $$ = PList<json>().push($1); }
+	{ $$ = PList<JVal>().push($1); }
 	| arguments ',' argument
 	{ $$ = $1.push($3); }
 	;
@@ -1488,7 +1531,7 @@ array_desc: array_row
 	;
 
 array_rows: array_row array_row
-	{ $$ = PList<json>().push($1).push($2); }
+	{ $$ = PList<JVal>().push($1).push($2); }
 	| array_rows array_row
 	{ $$ = $1.push($2); }
 	;
@@ -1502,7 +1545,7 @@ array_row: '[' array_items ']'
 	;
 
 array_items: value
-	{ $$ = PList<json>().push($1); }
+	{ $$ = PList<JVal>().push($1); }
 	| array_items ',' value
 	{ $$ = $1.push($3); }
 	;
@@ -1528,7 +1571,7 @@ dict_items: field_name ':' value
 	{
 		json item = {{"name", move($1)}, {"value", move($3)}}; // LCOV_EXCL_BR_LINE
 		LOC(item, @$); // LCOV_EXCL_BR_LINE
-		$$ = PList<json>().push(move(item));
+		$$ = PList<JVal>().push(move(item));
 	}
 	| dict_items ',' field_name ':' value
 	{
@@ -1538,7 +1581,7 @@ dict_items: field_name ':' value
 	}
 	| STRING ':' value
 	{
-		$$ = PList<json>().push(strKeyItem($1, @1, $3, @1, @3));
+		$$ = PList<JVal>().push(strKeyItem($1, @1, $3, @1, @3));
 	}
 	| dict_items ',' STRING ':' value
 	{
@@ -1565,7 +1608,7 @@ store_loc
 	// name or a field from parsing both as itself and as a callee.
 	| store_loc '(' arguments ')'
 	{
-		string kind = $1.value("kind", "");
+		string kind = $1->value("kind", "");
 		json call;
 		if (kind == "var") {
 			if (typeNames.count($1["name"].get<string>()))
@@ -1718,7 +1761,7 @@ syscall_named_rets: type_expr ID
 
 ret_type: type_expr
 	{
-		if ($1.value("type-kind", "") == "embed")
+		if ($1->value("type-kind", "") == "embed")
 			frameParamOrRet(lexer.inputFile, @1);
 		if (isDeclarableVarType($1)) {
 			$$ = move($1);
@@ -1737,7 +1780,7 @@ return: KW_RETURN
 
 for_loop: KW_FOR for_elem KW_IN expression block
 	{
-		json f = $2.value("bare", false) ? keysLoop(lexer.inputFile, $2, $4) // LCOV_EXCL_BR_LINE
+		json f = $2->value("bare", false) ? keysLoop(lexer.inputFile, $2, $4) // LCOV_EXCL_BR_LINE
 			: json{{"stmt-type", "for"}, {"elem", $2}, {"range", $4}}; // LCOV_EXCL_BR_LINE
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
 		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $5}} }); // LCOV_EXCL_BR_LINE
@@ -1853,7 +1896,7 @@ else_stmt: /* empty */
 	;
 
 expressions: value
-	{ $$ = PList<json>().push($1); }
+	{ $$ = PList<JVal>().push($1); }
 	| expressions ',' value
 	{ $$ = $1.push($3); }
 	;
@@ -1871,9 +1914,9 @@ type_expr: ID
 	| AT_EXCL KW_VOID
 	{ $$ = pntrTypeExpr(voidTypeExpr(), true); }
 	| '@' KW_FUNC '(' fptr_params ')' fptr_ret
-	{ $$ = pntrTypeExpr(funcTypeExpr($4.toVector(), move($6)), false); }
+	{ $$ = pntrTypeExpr(funcTypeExpr(jsonVector($4), move($6)), false); }
 	| AT_EXCL KW_FUNC '(' fptr_params ')' fptr_ret
-	{ $$ = pntrTypeExpr(funcTypeExpr($4.toVector(), move($6)), true); }
+	{ $$ = pntrTypeExpr(funcTypeExpr(jsonVector($4), move($6)), true); }
 	| '$' type_expr
 	{ $$ = {{"type-kind","embed"},{"base-type",notGuaranteed(lexer, move($2), @1)}}; } // LCOV_EXCL_BR_LINE
 	| '&' type_expr
@@ -1882,19 +1925,19 @@ type_expr: ID
 	{
 		// `[""]T` is read by this rule: a rule of its own would parse the same
 		// input a second way.
-		if ($2.value("expr-type","") == "lit-str") {
+		if ($2->value("expr-type","") == "lit-str") {
 			if (!$2["value"].get<string>().empty())
 				throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @2.begin.line, @2.begin.column,
 					PlnGenAstMessage::getMessage(E_DictKeyTypeNotEmpty)));
 			$$ = dictTypeExpr($4);
-		} else if ($4.value("type-kind","") == "embed")
+		} else if ($4->value("type-kind","") == "embed")
 			$$ = {{"type-kind","arr"},{"specifier","raw"},{"size-expr",move($2)},{"embedded",true},{"base-type",move($4["base-type"])}}; // LCOV_EXCL_BR_LINE
 		else
 			$$ = {{"type-kind","arr"},{"specifier","raw"},{"size-expr",move($2)},{"base-type",move($4)}}; // LCOV_EXCL_BR_LINE
 	}
 	| '[' ']' type_expr
 	{
-		if ($3.value("type-kind","") == "embed")
+		if ($3->value("type-kind","") == "embed")
 			$$ = {{"type-kind","arr"},{"specifier","raw"},{"size-expr",nullptr},{"embedded",true},{"base-type",move($3["base-type"])}}; // LCOV_EXCL_BR_LINE
 		else
 			$$ = {{"type-kind","arr"},{"specifier","raw"},{"size-expr",nullptr},{"base-type",move($3)}}; // LCOV_EXCL_BR_LINE
@@ -1910,7 +1953,7 @@ fptr_params: /* empty */
 	| fptr_param_list
 	{ $$ = $1; }
 	| variadic_type
-	{ $$ = PList<json>().push({{"var-type", move($1)}}); } // LCOV_EXCL_BR_LINE
+	{ $$ = PList<JVal>().push({{"var-type", move($1)}}); } // LCOV_EXCL_BR_LINE
 	| fptr_param_list ',' variadic_type
 	{ $$ = $1.push({{"var-type", move($3)}}); } // LCOV_EXCL_BR_LINE
 	| variadic_type ',' fptr_param_list
@@ -1920,7 +1963,7 @@ fptr_params: /* empty */
 	;
 
 fptr_param_list: type_expr
-	{ $$ = PList<json>().push({{"var-type", fptrSigType(move($1))}}); } // LCOV_EXCL_BR_LINE
+	{ $$ = PList<JVal>().push({{"var-type", fptrSigType(move($1))}}); } // LCOV_EXCL_BR_LINE
 	| fptr_param_list ',' type_expr
 	{ $$ = $1.push({{"var-type", fptrSigType(move($3))}}); } // LCOV_EXCL_BR_LINE
 	;

@@ -8,13 +8,19 @@ language are the Reference's.
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-12)
-version: 0.3.5 — inlining across modules, case mapping and normalization
+### 2.1 Iteration Goal (2026-12-15)
+version: 0.3.6 — what a benchmark showed missing
 
-- A small function is expanded where it is called, also from another module, so the ray tracer
-  in samples/raytracer comes closer to gcc -O2's build. Which functions are expanded is decided
-  by stated rules.
-- std/utf8 maps text to upper and lower case and normalizes it (3.9).
+- A port of a benchmark of 24 small programs, built by palan and by gcc -O2, shows where the
+  generated code is slower: constant shifts, values kept in registers through loops that do not
+  use them, a value chosen by if, repeated and loop-invariant computations and recursive calls.
+  The code generation of these comes closer to gcc -O2's.
+- Compile time is measured with each of these and weighed against it: an optimization that costs
+  much compile time is done in a release build only. Compile time itself is made shorter.
+- What the port missed in the language: a type owning a value of its own type, and declaring an
+  array filled with zeros. An arithmetic result computed in a narrow type never widens
+  implicitly: an error tells how to compute it in the wider type. Several constants are declared
+  in one `const`, and an array of structs or an existing array is filled with one value.
 
 Out of scope: doc/Issues.md #1, #2.
 
@@ -57,14 +63,22 @@ Generates ast.json from Palan source with a Flex/Bison parser, running palan-c2a
   so a later `cinclude` outside reads the header again. It is restored from a history of
   (location, state) at the block's reduction, since a mid-rule action at `{` adds GLR conflicts.
 - **GLR.** The parser is Bison's `glr2.cc`, which passes `$N` as `const` references shared by split
-  stacks, so actions never move from or modify them. A growing list is a persistent list (`PList`)
-  and nested blocks are held by handle (`LazyNode`), converted to JSON once at the end, so nothing
-  built is copied. The grammar stays GLR rather than LALR(1) so its conflicts (`.` after a term,
+  stacks, so actions never move from or modify them. A growing list is a persistent list (`PList`),
+  nested blocks are held by handle (`LazyNode`), converted to JSON once at the end, and a JSON value
+  is shared (`JVal`), copied only where a node built from it takes it in, so passing a value through
+  rules and stack states copies nothing. The grammar stays GLR rather than LALR(1) so its conflicts (`.` after a term,
   `ID = expr` in a declaration list, `[expr]` as a type or a literal) are resolved by reading on,
   without rules made for the parser; the cost is a depth limit (`YYMAXDEPTH`), since `glr2.cc` frees
   a value twice when its stack grows.
 - The grammar parses forms reserved for a planned feature, for palan-sa to reject as not
   implemented, but no form without a plan: a parsed form nothing uses has let code be ignored silently.
+- **`null`.** The empty value of a pointer, a borrow and an owned value is the keyword `null`, so a
+  file needs no `cinclude` for it. It is emitted as the node C's `NULL` folds to, a `void` pointer
+  `0`, so palan-sa sees one form of either and C's `NULL` still means the same. Before, Palan code
+  borrowed C's `NULL` from a header.
+- **Several consts in one.** `const W = 640, H = 480;` is emitted as one `const-decl` per name, as
+  if each had its own `const`, so palan-sa sees the one form it already checks (order within a block
+  does not matter, a repeated name is the same error). Before: one constant per `const`.
 - A `.pai` is read as an interface (3.7). `--interface` writes a module's own declarations in that
   form. `libpath` is recorded as an absolute path.
 - **`missing ';'`.** On a syntax error the file is parsed again with a `;` before the first token of
@@ -120,6 +134,32 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
 - A string literal where a `uint8` array is expected becomes the array literal of its bytes where it
   meets its target, so the rest of the analysis sees only array literals. A call argument stays a
   borrow of the bytes, so overload resolution does not change.
+- An array initialized with one value of its element type (`[n]uint32 k = 0;`, and a field's
+  initializer) is told from a copy by the value's type. palan-sa evaluates the value once, allocates
+  the array, and fills every leaf element with a loop it writes, so sa.json gains no node. A zero on
+  one heap block allocates it with `__pln_calloc` instead, and a one-level byte array is filled by
+  `memset`. Before: an error.
+- A struct element is filled as `[p, p, p]` would be: the value is copied once into a temp and from
+  there into each element, owned fields deeply. An existing array (`0 -> a`, `0 -> s.buf`,
+  `0 -> m[i]`) is filled where an array literal could be stored, told by the value's type in the same
+  way; a `[+]T` keeps its length, and an element already there is copied into as an assignment does.
+  It goes straight to the literal's store rather than through a temp array, which a `[+]T`'s length
+  could not size. Before: both were errors.
+- An owned struct field initialized with `null` (`T f = null;`) starts empty instead of being
+  allocated with its parent, so it may close a cycle (its own type, or types owning each other), as an
+  empty `[+]T` does; its shape entry says `starts-null`. In a struct just declared or written as a
+  literal, such a field is known empty, as one given away is, until `->>` fills it or a comparison with
+  `null` shows it filled. Before: an owned field was always allocated, and a cycle through one was an
+  error.
+- **Narrow arithmetic results.** An integer `+ - * <<` computed in a narrow type (Palan has no
+  integer promotion) is an error wherever it would widen implicitly: into a wider integer, or into a
+  float from below 64 bits, at a binding, an argument (C variadic promotion included) or an operand
+  of a wider binary operator or comparison. The message says to widen the first operand; casting the
+  whole expression accepts the wrap. Each place that converts implicitly asks one predicate, not
+  `wrapConvert`, which explicit casts and generated code share. A literal operand takes the other
+  operand's type, so `x + 1` counts; an all-constant expression folds to a literal and does not.
+  Before: only a binding that also changed signedness was an error; the rest wrapped silently. Not
+  taken: integer promotion, and a warning instead of an error.
 - A float constant expression is folded in flo80 before its context types it, and a flo32 or flo64
   context rounds again, as a C compiler evaluating in x87 does.
 - **Expandable definitions.** A call to one (ASTSpec.md) is analyzed as its body copied at the call,
@@ -147,7 +187,11 @@ Reads sa.json and emits x86-64 AT&T assembly for `as`. A module's top level is t
   as a pointer to a heap block.
 - A function calling nothing has no frame pointer: its slots are addressed from %rsp, in the red
   zone when they fit. An x87 conversion keeps the frame pointer, as it uses the red zone. Only the
-  callee-saved registers given to a value are saved.
+  callee-saved registers given to a value are saved. In a release build, a function whose entry
+  branches to a return that calls nothing builds its frame on the other path, which copies the
+  parameters it reads where it starts; the entry and the return run before the frame when they use
+  no callee-saved register and no slot (bench.pa's fib: 6.76 s to 5.30 s). Not in a debug build: gdb
+  walks the frame pointers, and a frame not built yet would hide the caller.
 - Only `_start`, module top levels and `export func` are `.globl`.
 
 **Stages.** sa.json → VProg (PlnVCodeGen) → transforms → register allocation (PlnRegAlloc) → the
@@ -178,16 +222,30 @@ a stage comes to ask it something.
 
 **Optimizations.**
 
-- VProg generation: an element at a literal index is a constant offset.
-- Transforms: a constant offset from a pointer made once is folded into its loads, stores and
+- VProg generation: an element at a literal index is a constant offset; a shift by a literal count,
+  and a multiplication by a literal power of two, are a shift by an immediate; a while loop is
+  entered at its test, which follows the body, so an iteration takes one jump.
+- Transforms: a block nothing reaches (what follows a return) is dropped; an integer computed from
+  constants alone (an expanded call's argument bound to its parameter, too) is a constant, and a
+  shift by a constant count shifts by an immediate; a constant offset from a
+  pointer made once is folded into its loads, stores and
   addresses; a frame block's address is recomputed before each use rather than kept across calls; a
-  comparison read only by the next conditional jump becomes compare-and-jump; a frame block whose
+  comparison read only by the next conditional jump becomes compare-and-jump, and one of an integer
+  widened only for it with a constant the narrow type holds is made narrow; an if on an integer
+  comparison whose sides only move a value into one integer variable (one side, or both) becomes a
+  conditional move, as a branch on data it cannot predict costs more (editdist: 2.32 s to 1.66 s;
+  life, whose such branch is almost never taken: 3.64 s to 3.73 s; which one a branch is needs run-time
+  weight, which the rules do not take); a frame block whose
   address does not escape forwards a stored value to a later load in the basic block (two floats
   stored packed, as a struct's eightbyte, to loads of each half), and a block nothing loads from is
   not built; a jump to a conditional jump on a value known on the way (within the basic blocks
   reached only by falling) goes on to where that one leads; a copy, a packing or a setting to a
   constant that no path reads afterwards is dropped (a variable's initialization stays its
-  declaration, which places its home); a copy of a known size up to 256 bytes becomes 16-byte moves;
+  declaration, which places its home); a computation a basic block repeats with the same operands
+  is done once; in a release build, one a loop repeats with operands the loop does not change (a
+  division, which may trap, aside) is done once before it (not in a debug build: a large
+  function's values kept across loops crowd the registers, and its allocation is then often done
+  twice; bench.pa's codegen 0.08 s to 0.10 s); a copy of a known size up to 256 bytes becomes 16-byte moves;
   `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call
   on NaN, so errno is set as C sets it. `fmaxf`/`fminf` stay calls: the target's max and min treat NaN
   and -0 differently.
@@ -195,8 +253,12 @@ a stage comes to ask it something.
   where its arguments point, SASpec `ret-dest`, so a loop storing only there leaves them): it cut
   the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic.
 - Allocation: a value prefers the register a move to or from it would use, where free and not
-  clobbered, and the move goes away. A value loaded and read only by the next instruction is read in
+  clobbered, and the move goes away. A value moved into a variable and read by nothing else takes
+  the variable's register when the variable is not read from the value's definition to the move
+  (`i + 1 -> i` adds in place). A value loaded and read only by the next instruction is read in
   place; when its pointer goes to the stack anyway, the function is allocated again without that fold.
+  A return does not count as overwriting the registers it returns in for values whose range spans it:
+  it reads its own first, and nothing after it reads the others.
   A constant every reader takes in place (an immediate, a float label, a frame slot) takes no register.
 - palan-sa: a struct literal lent to a call, and a struct a multi-value store holds, are built in the
   frame, not on the heap.
@@ -214,9 +276,10 @@ alone, with no written request and no run-time weight (loop depth, call counts).
   variable it does not export). A literal is copied with the body.
 - Expanded at every call: a function of at most 20 virtual instructions, measured after expanding
   what it calls (bottom-up in the call graph) and after the transforms that follow, copies not
-  counted (a struct returned through a frame block goes there, a copy mostly in allocation). Not in
+  counted (a struct returned through a frame block goes there, a copy mostly in allocation). In
   what runs once (a module's top level, and a function only that calls, once), which holds the
-  module's tests: expanding there grew std and the samples' code by a third.
+  module's tests, only in a loop: expanding there everywhere grew std and the samples' code by a
+  third; in loops it grew it by 0.5% (bench.pa's raster 1.72 s to 1.40 s).
 - Expanded and not emitted: a function neither exported nor address-taken, called once in its module,
   whatever its size, as the code does not grow.
 - Another source module's functions: the build manager gives codegen the sa.json of every source
@@ -237,7 +300,9 @@ alone, with no written request and no run-time weight (loop depth, call counts).
   register only if nothing in its live range clobbers it: the one check every placement uses.
 - An integer value used only as a call's argument takes that argument register. Others take a
   caller-saved register (not rax, the emitter's scratch, nor rdx, a C call's second return register),
-  else a callee-saved one, the most accessed values keeping them; the rest take stack slots. A
+  else a callee-saved one; when none is free, the most accessed values (weighted by loop depth) keep
+  registers of either kind, so a value a loop never reads does not hold one through it (life: 6.7 s
+  to 3.7 s); the rest take stack slots. Not taken: splitting a live range at a loop's bounds. A
   parameter moved off its register at entry goes to a callee-saved one, as those moves are not
   ordered.
 - A float takes xmm0-xmm7 where not clobbered, else xmm10-xmm15 (xmm8/9 are scratch) with a home slot
@@ -279,6 +344,8 @@ functions; the rest use `malloc` and `free`.
   arguments for the same reason. Arrays of any element come from one description (`ElemOps`).
 - Field initializers are stored by a function of the struct's module (`__pln_fi_<T>`), which
   `__pln_init_T` calls: the generated module knows only the owned fields.
+- A struct owning a field of its own type releases and copies along the last such field in a loop, so
+  a long chain (a list) does not grow the stack; other fields, and types owning each other, recurse.
 - A struct with initializers or holding a type with its own `->` (3.8) is never reduced to bytes, and
   the latter laid out in another is kept whole (`runs`) so copying around it leaves it alone.
 - A `library` module has allocators of its own (`std.utf8.__allocators`), from its own shapes, so its
@@ -348,7 +415,7 @@ the `.pai` cannot state.
 the same name is not checked against it, as a library reading its own header is the expected use.
 
 **Building a library.** `--lib` builds one main into `<dir>/<identity>.pai`, `.a` and `.inline/`
-(3.5). A module two
+(3.5; a release build only, as only its codegen writes them). A module two
 mains reach is in both archives under one symbol, so every main reaching it must be rebuilt after it
 changes. `--lib` then reads the interface back and compares its symbols with the objects', so an
 interface that lacks something fails here, not at the first user; nothing is written until it passes.
@@ -371,7 +438,7 @@ its elements not looked at. Not taken: ranking by the elements, or priorities on
 
 **Comparison functions.** Only `==` and `<` are defined, so the others agree by construction. Not
 taken: a three-way comparison, which cannot answer `==` from different lengths alone. Structs get no
-default `==`, as how deep it goes differs by type. A comparison with `NULL` stays a pointer one, as the
+default `==`, as how deep it goes differs by type. A comparison with `null` stays a pointer one, as the
 allocators test borrows so.
 
 **Append `<<`.** It returns `@!T` of its own `T`, so it always chains. `[+]T` gets none:
@@ -519,8 +586,8 @@ candidate of every borrowed argument. Not taken: inferring it from the body.
 names when exact, and makes what is below each candidate unknown when not. A call lent storage may read
 the borrows it holds.
 
-**Borrows never NULL (`@&T`).** Given where declared, since a borrow has no value to start from and
-checking a later fill would leave every declaration unchecked until seen. A `@T` global may be NULL in a
+**Borrows never null (`@&T`).** Given where declared, since a borrow has no value to start from and
+checking a later fill would leave every declaration unchecked until seen. A `@T` global may be null in a
 function, as code it does not see may change it.
 
 **Modes.** The default holds every check above: 3–9% of palan-sa, warning nowhere in std or the samples.
@@ -546,7 +613,7 @@ palan-sa marks an expression whose value has, or needs, an owner with a `categor
 
 - A returned struct is written into storage its receiver provides, so it is not copied; elsewhere it
   goes to a frame temp.
-- `v>>` sets `v` to NULL only after all the call's arguments are evaluated, so a later argument can
+- `v>>` sets `v` to null only after all the call's arguments are evaluated, so a later argument can
   borrow from it, as C passes a request and a part of it.
 - A use after a give is found in the one pass: a use is recorded for each loop it reaches from the
   head without a fill, and checked when the loop ends. A give takes effect when its statement ends.
@@ -615,11 +682,14 @@ All tools write errors to **stderr** and exit with **1**. palan-sa writes a warn
     src/std/*.pa, LICENSE-Unicode.txt  for reference; not read when compiling
     uninstall
   share/doc/palan/<version>/
+  share/vim/vimfiles/syntax/palan.vim, ftdetect/palan.vim
 ```
 Every tool finds the others in its own directory, the link resolved, so versions install side by side
-and the root can move. `bin/palan` selects one version. `lib/palan/<version>/<target>` is where `std`
-is found. A target is named `<arch>-<os>-<abi>`; only `x86_64-linux-gnu` is supported. ast.json and
-sa.json record it, as C declarations and the ABI information in them depend on it.
+and the root can move. `bin/palan` selects one version, and so do the vim files (`*.pa` as filetype
+`palan`, from `editor/vim/`; Debian's vim reads them under `/usr`, elsewhere they are added to
+`runtimepath`). `lib/palan/<version>/<target>` is where `std` is found. A target is named
+`<arch>-<os>-<abi>`; only `x86_64-linux-gnu` is supported. ast.json and sa.json record it, as C
+declarations and the ABI information in them depend on it.
 
 ### 6.2 Build Tree, Installation and Release
 - Build tree: `build/` has this layout with `dev` as `<version>`, so paths stay the same when the
@@ -627,10 +697,10 @@ sa.json record it, as C declarations and the ABI information in them depend on i
   public mains in one `--lib` step, rerun when a tool or any `src/std/` source changes, as `--lib`
   does not detect a stale shared module), then the testers. Its work files go in the build tree through
   `PALAN_WORK`.
-- Installation: `cmake --install`, every destination relative to the prefix; `uninstall` and the
-  documents are separate components a package can leave out.
+- Installation: `cmake --install`, every destination relative to the prefix; `uninstall`, the
+  documents and the vim files are separate components a package can leave out.
 - Uninstallation: `lib/palan/<version>/uninstall` removes the version and repoints or removes
-  `bin/palan`; `~/.palan/work/` stays.
+  `bin/palan`, and with the last version the vim files; `~/.palan/work/` stays.
 - Release: a tag `v<version>` (`v<version>-<suffix>` for a trial) runs a CI job that checks
   `PALAN_VERSION`, tests, packs `palan-<version>-<target>.tar.gz` and tests it unpacked
   (`.github/scripts/release.sh`). Run by hand with `publish`, it builds again and attaches the archive

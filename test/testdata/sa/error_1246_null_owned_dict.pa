@@ -1,2 +1,2 @@
 cinclude <stddef.h>;
-[""]int32 d; NULL -> d;
+[""]int32 d; null -> d;

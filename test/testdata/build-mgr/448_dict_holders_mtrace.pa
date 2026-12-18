@@ -13,7 +13,7 @@ func f() {
 	printf("%ld %d %d %d\n", len(@s.d), c.d["a"], c.d["b"], t);
 	[""]int32 out;
 	s.d ->> out;
-	printf("%d %d\n", out["a"], s.d == NULL);
+	printf("%d %d\n", out["a"], s.d == null);
 	{"q": 9} -> c.d;
 	printf("%d %ld\n", c.d["q"], len(@c.d));
 	T u;

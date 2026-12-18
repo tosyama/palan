@@ -1,2 +1,2 @@
 cinclude <stddef.h>;
-func f() -> [+]int32 { return NULL; }
+func f() -> [+]int32 { return null; }

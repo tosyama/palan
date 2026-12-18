@@ -73,7 +73,7 @@ void PlnSaSafety::pushAllow(const json& stmt)
 // any use of it, or of what is below it, is an error until '->>' fills it
 // again. A use a loop's head reaches is checked again when the loop ends,
 // against what its iterations leave.
-void PlnSaSafety::checkNotGiven(const string& path, const json& locNode)
+void PlnSaSafety::checkNotGiven(const string& path, const json& locNode, const Located* at)
 {
 	if (!given_.flow.reachable || path == notUsePath_) return;
 	int since = 0;
@@ -84,7 +84,7 @@ void PlnSaSafety::checkNotGiven(const string& path, const json& locNode)
 		auto st = given_.flow.paths.find(prefix);
 		if (st == given_.flow.paths.end()) continue;
 		if (st->second.given && !isUncertainPath(prefix)) {
-			fail(locNode, PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown));
+			fail(locNode, PlnSaMessage::getMessage(st->second.unfilled ? E_UseUnfilled : E_UseAfterGiven, st->second.shown));
 			break;
 		}
 		since = max(since, st->second.since);
@@ -93,8 +93,14 @@ void PlnSaSafety::checkNotGiven(const string& path, const json& locNode)
 		fail(locNode, PlnSaMessage::getMessage(E_GuaranteedMaybeGiven, st->shown));
 	else if (auto st = metGiven(given_.flow.paths, path, false, false))
 		warn("maybe_empty", locNode, PlnSaMessage::getMessage(W_MaybeGivenElem, st->shown));
+	if (given_.loops.empty()) return;
+	GivenUse use{locNode, allowedWarnings()};
+	if (at && at->written && at->written->key != path) {
+		use.written = at->written->key;
+		use.pointees = stepOrigins(given_.flow, use.written);
+	}
 	for (auto& loop : given_.loops)
-		if (loop.entry > since) exposeUse(loop.exposed, path, GivenUse{locNode, allowedWarnings()});
+		if (loop.entry > since) exposeUse(loop.exposed, path, use);
 }
 
 // The latest loop entry count at which the path, what is above it or what is
@@ -188,7 +194,8 @@ void PlnSaSafety::noteCallOnGlobals(const json& locNode)
 // and constants (the same element while none of them is written), or "[]".
 string PlnSaSafety::givenIndexStep(const json& index, string& shown)
 {
-	json key = q_.foldConstExpr(index);
+	const FoldedExpr keyFolded = q_.foldConstExpr(index);
+	const json& key = *keyFolded;
 	if (key.value("expr-type", "") == "lit-str") {
 		shown = "\"" + key["value"].get<string>() + "\"";
 		return "[" + shown + "]";
@@ -268,7 +275,7 @@ bool PlnSaSafety::valueMayBeEmpty(const json& value, const json* place)
 	string et = value.value("expr-type", "");
 	if (et == "transfer") return valueMayBeEmpty(value["value"], place);
 	if (et == "id" || et == "field-access" || et == "arr-index") return mayBeEmpty(value, place);
-	if (isNullPtrLit(q_.foldConstExpr(value))) return true;
+	if (isNullPtrLit(*q_.foldConstExpr(value))) return true;
 	if (et == "cast") {
 		const json& target = value["target-type"];
 		if (target.value("type-kind", "") != "pntr") return false;
@@ -283,7 +290,7 @@ bool PlnSaSafety::valueMayBeEmpty(const json& value, const json* place)
 void PlnSaSafety::checkGuaranteedGiven(const json& written, const json& value, const json& locNode, const json* place)
 {
 	if (!written.is_object() || !written.value("guaranteed", false) || !given_.flow.reachable) return; // LCOV_EXCL_BR_LINE
-	if (written.value("type-kind", "") == "pntr" && isNullPtrLit(q_.foldConstExpr(value))) { // LCOV_EXCL_BR_LINE
+	if (written.value("type-kind", "") == "pntr" && isNullPtrLit(*q_.foldConstExpr(value))) { // LCOV_EXCL_BR_LINE
 		cerr << q_.locPrefix(value.contains("loc") ? value : locNode) // LCOV_EXCL_BR_LINE
 		     << PlnSaMessage::getMessage(E_NullToGuaranteedBorrow, q_.typeDisplayName(written)) << endl;
 		exit(1);
@@ -404,8 +411,8 @@ void PlnSaSafety::noteNonNull(const json& cond, bool whenTrue)
 	}
 	if (et == "logical-not") return noteNonNull(cond["operand"], !whenTrue);
 	if (et != "cmp" || cond["op"] != (whenTrue ? "!=" : "==")) return;
-	json left = q_.foldConstExpr(cond["left"]), right = q_.foldConstExpr(cond["right"]);
-	const json& tested = isNullPtrLit(left) ? cond["right"] : isNullPtrLit(right) ? cond["left"] : json(); // LCOV_EXCL_BR_LINE
+	const FoldedExpr left = q_.foldConstExpr(cond["left"]), right = q_.foldConstExpr(cond["right"]);
+	const json& tested = isNullPtrLit(*left) ? cond["right"] : isNullPtrLit(*right) ? cond["left"] : json(); // LCOV_EXCL_BR_LINE
 	optional<GivenPath> p = tested.is_null() ? nullopt : givenPath(tested);
 	if (!p) return;
 	GivenState& st = given_.flow.paths[p->key];
@@ -452,6 +459,7 @@ void PlnSaSafety::applyPendingGiven()
 			st.maybe = st.maybeBelow = ev.maybe;
 			st.maybeGuaranteed = false;
 			st.filled = !st.given;
+			st.unfilled = false;
 			if (st.given) st.shown = ev.shown;
 			else st.since = given_.seq;
 		}
@@ -473,6 +481,7 @@ void PlnSaSafety::mergeGivenFlow(GivenFlow& into, const GivenFlow& from)
 		if (!st.given && other.given) st.shown = other.shown;
 		if (!st.maybeGuaranteed && other.maybeGuaranteed && !st.given) st.shown = other.shown;
 		st.guaranteed = (st.given && st.guaranteed) || (other.given && other.guaranteed);
+		st.unfilled = st.given ? st.unfilled && (!other.given || other.unfilled) : other.unfilled;
 		st.given = st.given || other.given;
 		st.since = min(st.since, other.since);
 		st.maybe = st.maybe || other.maybe || (f == from.paths.end() && inheritsMaybe(from.paths, path));
@@ -589,6 +598,18 @@ void PlnSaSafety::noteDeclared(const string& name)
 		given_.declaredMaybe.erase(declared);
 	}
 	st.filled = !st.maybe;
+}
+
+void PlnSaSafety::noteStartsNull(const vector<string>& steps)
+{
+	string key = steps[0], shown = steps[0];
+	for (size_t i = 1; i < steps.size(); i++) {
+		key += string(1, GivenStepSep) + "." + steps[i];
+		shown += "." + steps[i];
+	}
+	GivenState& st = given_.flow.paths[key];
+	st = {true, given_.seq, shown};
+	st.unfilled = true;
 }
 
 bool PlnSaSafety::declaredMaybeEmpty(const string& name) const
@@ -730,6 +751,7 @@ void PlnSaSafety::leaveLoop()
 	}
 	for (auto& [path, use] : loop.exposed) {
 		if (!loop.back.reachable) break;
+		if (!use.written.empty() && stepOrigins(loop.back, use.written) != use.pointees) continue; // LCOV_EXCL_BR_LINE
 		const json& locNode = use.loc;
 		vector<string> steps = givenSteps(path);
 		string prefix;
@@ -737,7 +759,8 @@ void PlnSaSafety::leaveLoop()
 			prefix += (i ? string(1, GivenStepSep) : "") + steps[i]; // LCOV_EXCL_BR_LINE
 			auto st = loop.back.paths.find(prefix);
 			if (st != loop.back.paths.end() && st->second.given && !isUncertainPath(prefix)) {
-				fail(locNode, PlnSaMessage::getMessage(E_UseAfterGiven, st->second.shown), &use.allowed);
+				fail(locNode, PlnSaMessage::getMessage(st->second.unfilled ? E_UseUnfilled : E_UseAfterGiven, st->second.shown),
+				     &use.allowed);
 				break;
 			}
 		}

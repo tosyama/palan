@@ -65,6 +65,7 @@ enum {
 	KW_SIZEOF = PlnParser::token::KW_SIZEOF,
 	KW_TRUE = PlnParser::token::KW_TRUE,
 	KW_FALSE = PlnParser::token::KW_FALSE,
+	KW_NULL = PlnParser::token::KW_NULL,
 	OPE_LE =	PlnParser::token::OPE_LE,
 	OPE_GE =	PlnParser::token::OPE_GE,
 	DBL_GRTR =	PlnParser::token::DBL_GRTR,
@@ -205,6 +206,7 @@ COMMENT1	\/\/[^\n]*\n
 <*>"sizeof" { return KW_SIZEOF; }
 <*>"true" { return KW_TRUE; }
 <*>"false" { return KW_FALSE; }
+<*>"null" { return KW_NULL; }
 <*>{ID} {
 		string id = yytext;
 		lval.build<string>() = move(id);

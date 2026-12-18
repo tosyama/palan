@@ -265,11 +265,15 @@ void PlnVCodeGen::lowerWhileStmt(const WhileStmt& stmt, VFunc& func)
     string startLabel = ".Lwhile" + to_string(idx) + "_start";
     string endLabel   = ".Lwhile" + to_string(idx) + "_end";
 
+    string bodyLabel  = ".Lwhile" + to_string(idx) + "_body";
+
+    // The test comes after the body, so an iteration takes one jump, not two.
     loopStack_.push_back({startLabel, endLabel});
-    func.label(startLabel);
-    lowerBranchCond(*stmt.cond, func, endLabel);
-    lowerStmt(*stmt.body, func);
     func.emit(Jmp{startLabel});
+    func.label(bodyLabel);
+    lowerStmt(*stmt.body, func);
+    func.label(startLabel);
+    lowerBranchCondTrue(*stmt.cond, func, bodyLabel);
     func.label(endLabel);
     loopStack_.pop_back();
 } // LCOV_EXCL_BR_LINE

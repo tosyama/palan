@@ -253,6 +253,28 @@ TEST(inline_, called_once_from_top_level) {
     EXPECT_EQ(count<CallPln>(*find(p, "m..main")), 2);
 }
 
+// What runs once expands a small function in a loop: there it runs many times.
+TEST(inline_, top_level_loop_expands_small_calls) {
+    VProg p;
+    p.funcs.push_back(adder("g", 0, true));
+    VFunc m;
+    m.name = "m..main";
+    m.emit(MovImm{100, I64, 0});
+    m.emit(CallPln{"g", {100}, {101}, {I64}});
+    m.emit(Jmp{"start"});
+    m.label("body");
+    m.emit(CallPln{"g", {100}, {102}, {I64}});
+    m.label("start");
+    m.emit(CondJmp{"body", 101, false});
+    m.emit(RetPln{{}, {}});
+    m.linkBlocks();
+    p.funcs.push_back(m);
+    inlineCalls(p);
+    const VFunc* main = find(p, "m..main");
+    ASSERT_EQ(count<CallPln>(*main), 1);
+    EXPECT_EQ(std::get<CallPln>(main->blocks[0].instrs[1]).dsts[0], 101);
+}
+
 // Another module's function is expanded with its literals copied under labels
 // of their own, unless it names a function or static variable that module
 // does not export.

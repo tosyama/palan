@@ -1,0 +1,29 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+type Node { int32 key; Node left = null; };
+type A { int32 v; B b = null; };
+type B { int32 w; A a = null; };
+
+func make(int32 k) -> Node { return {key: k, left: {key: k + 1, left: {key: k + 2}}}; }
+func depth(@Node n) -> int32 {
+	int32 d = 1;
+	if n.left != null { d + depth(@n.left) -> d; }
+	return d;
+}
+mtrace();
+{
+	Node t = {key: 1, left: {key: 2}};
+	Node p = [1, [2, [3, null]]];
+	A x = {v: 1, b: {w: 2, a: {v: 3, b: {w: 4}}}};
+	Node q = {key: 5, left: p};
+	printf("%d %d %d %d %d\n", t.left.key, p.left.left.key, x.b.a.b.w, q.left.left.key, depth(@q));
+	{key: 8, left: {key: 9}} -> t;
+	{key: 10, left: {key: 11, left: {key: 12}}} -> t;
+	printf("%d %d\n", t.left.key, depth(@t));
+	{key: 13, left: null} -> t;
+	if t.left == null { printf("null\n"); }
+	Node m = make(20);
+	[2]Node ns = [{key: 30, left: {key: 31}}, [32, [33, null]]];
+	[2]Node fs = {key: 40, left: {key: 41}};
+	printf("%d %d %d %d %d\n", m.left.left.key, depth(@make(1)), ns[0].left.key, ns[1].left.key, fs[1].left.key);
+}

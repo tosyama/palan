@@ -126,6 +126,8 @@ struct CondJmp    { string label; VReg cond; bool jumpIfZero; }; // testl+je/jne
 // Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true.
 struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; };
 struct Mov        { VReg dst; VReg src; VRegType type; };        // dst = src (variable update)
+// dst = src when (lhs op rhs), an integer comparison; dst keeps its value otherwise.
+struct CMov       { VReg dst; VReg src; string op; VReg lhs; VReg rhs; VRegType cmpType; VRegType type; };
 struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (defines dst)
 // Moves register allocation adds: a float value kept in a register across a
 // call between its register and its home slot, and a parameter off its
@@ -146,7 +148,7 @@ using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, De
                              BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
-                             Jmp, CondJmp, CmpJmp, Mov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
+                             Jmp, CondJmp, CmpJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
                              DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr,
                              SaveHome, LoadHome, ParamIn>;
 
@@ -203,6 +205,7 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<CondJmp>(&instr))     return O{{i->cond}, {}};
     if (auto* i = std::get_if<CmpJmp>(&instr))      return O{{i->lhs, i->rhs}, {}};
     if (auto* i = std::get_if<Mov>(&instr))         return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<CMov>(&instr))        return O{{i->src, i->lhs, i->rhs, i->dst}, {{i->dst, i->type}}};
     if (auto* i = std::get_if<Copy>(&instr))        return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<DerefLoadIdx>(&instr))  return bin(i->dst, i->base, i->idx, i->type);
     if (auto* i = std::get_if<DerefStoreIdx>(&instr)) return O{{i->base, i->idx, i->src}, {}};
@@ -315,6 +318,11 @@ struct VFunc {
     vector<FrameBlock> frameBlocks;   // stack-frame storage of `$` variables, indexed by FrameAddr::block
     bool           isExport = false;  // true for export func
     vector<std::pair<VReg, VRegType>> params;  // (vreg, type) in arg order
+    // The entry branches to a block that returns calling nothing (quickExit)
+    // and to one only it reaches (framedFrom), whose start may build the frame
+    // instead of the entry. -1: none.
+    int            framedFrom = -1;
+    int            quickExit = -1;
 
     // Appends an instruction, in a new block after a jump or a return.
     void emit(VInstr instr)

@@ -758,18 +758,18 @@ static const set<string> foldableOps = {
 
 // A folded result is untyped like a source literal, so the context types it
 // and checkIntLiteralRange rejects what does not fit there.
-json PlnSemanticAnalyzer::foldConstExpr(const json& expr)
+FoldedExpr PlnSemanticAnalyzer::foldConstExpr(const json& expr)
 {
 	string et = expr.value("expr-type", "");
 	json lit;
 	if (et == "id") {
 		string name = expr["name"].get<string>();
 		auto cit = constDecls_.find(name);
-		if (cit == constDecls_.end()) return expr;
+		if (cit == constDecls_.end()) return FoldedExpr(expr);
 		lit = cit->second;
 	} else if (foldableOps.count(et) || et == "call" || et == "chain-call") {
 		optional<ConstVal> v = evalConst(expr);
-		if (!v) return expr;
+		if (!v) return FoldedExpr(expr);
 		switch (v->kind) {
 			case ConstVal::Kind::Int:
 				if (v->hex) {
@@ -788,10 +788,10 @@ json PlnSemanticAnalyzer::foldConstExpr(const json& expr)
 			}
 		}
 	} else {
-		return expr;
+		return FoldedExpr(expr);
 	}
 	if (expr.contains("loc")) lit["loc"] = expr["loc"];
-	return lit;
+	return FoldedExpr::literal(move(lit));
 } // LCOV_EXCL_BR_LINE
 
 // The array of `len(@a)`, `len(h)` of a borrow h, or `a -> len()`, when it is a
@@ -945,7 +945,8 @@ optional<ConstVal> PlnSemanticAnalyzer::evalConst(const json& expr)
 		return ConstVal{K::Int, *n};
 	}
 	if (et == "id") {
-		json lit = foldConstExpr(expr);
+		const FoldedExpr litFolded = foldConstExpr(expr);
+		const json& lit = *litFolded;
 		if (lit.value("expr-type", "") == "id" || lit.value("expr-type", "") == "lit-str") return nullopt;
 		return evalConst(lit);
 	}
@@ -1090,8 +1091,9 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 	}
 	if (rawExpr.value("expr-type", "") == "pinned")
 		return rawExpr["sa"];
-	const json expr = foldConstExpr(rawExpr);
-	json sa_expr = expr;
+	const FoldedExpr folded = foldConstExpr(rawExpr);
+	const json& expr = *folded;
+	json sa_expr;
 	string expr_type = expr["expr-type"];
 	// A literal bound to an enum takes the base type, so the binding still
 	// rejects it as needing Name(x) instead of silently labeling it.
@@ -1114,6 +1116,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 	}
 
 	if (expr_type == "lit-int") {
+		sa_expr = expr;
 		// A lit-int already carrying a value-type is a macro constant folded
 		// in by gen-ast (a plain source literal never has one) -- its type
 		// was fixed by the C declaration, not by this expression's context,
@@ -1138,6 +1141,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		}
 
 	} else if (expr_type == "lit-uint") {
+		sa_expr = expr;
 		if (expectedType && expectedType->kind == PlnType::Kind::Prim) {
 			auto pn = static_cast<const PrimType*>(expectedType)->name;
 			if (pn == PrimType::Name::Uint8  || pn == PrimType::Name::Uint16 ||
@@ -1156,6 +1160,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 			checkIntLiteralRange(sa_expr);
 
 	} else if (expr_type == "lit-flo") {
+		sa_expr = expr;
 		if (isFloatPrim(expectedType)) {
 			sa_expr["value-type"] = registry_.toJson(expectedType);
 		} else {
@@ -1163,6 +1168,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		}
 
 	} else if (expr_type == "lit-str") {
+		sa_expr = expr;
 		string value = expr["value"];
 		if (!strLiteralLabels.count(value)) {
 			string label = ".str" + to_string(strLiteralLabels.size());
@@ -1174,6 +1180,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		sa_expr["value-type"] = strLitType();
 
 	} else if (expr_type == "id") {
+		sa_expr = expr;
 		const string& name = expr["name"].get_ref<const string&>();
 		const json* varType = expr.contains("c-name") ? lookupCGlobal(name, expr) : lookupVar(name, expr);
 		if (varType != nullptr) {
@@ -1208,8 +1215,9 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		if (isStructPntr(operand["value-type"]))
 			return sa_operator_call(expr, "-", {&expr["operand"]}, {move(operand)}); // LCOV_EXCL_BR_LINE
 		operand = promoteOperand(move(operand));
-		sa_expr["operand"]    = operand;
+		sa_expr = withoutChildren(expr, {"operand"});
 		sa_expr["value-type"] = operand["value-type"];
+		sa_expr["operand"]    = move(operand);
 
 	} else if (expr_type == "bitnot") {
 		json operand = promoteOperand(sa_expression(expr["operand"], expectedType));
@@ -1218,8 +1226,9 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 			cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_BitwiseOpNotInteger) << endl;
 			exit(1);
 		}
-		sa_expr["operand"]    = operand;
+		sa_expr = withoutChildren(expr, {"operand"});
 		sa_expr["value-type"] = operand["value-type"];
+		sa_expr["operand"]    = move(operand);
 
 	} else if (expr_type == "cmp") {
 		return sa_expr_cmp(expr);
@@ -1235,6 +1244,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 				exit(1);
 			}
 		}
+		sa_expr = withoutChildren(expr, {"left", "right"});
 		sa_expr["left"]       = left;
 		sa_expr["right"]      = right;
 		sa_expr["value-type"] = {{"type-kind", "prim"}, {"type-name", "bool"}}; // LCOV_EXCL_BR_LINE
@@ -1246,7 +1256,8 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 			cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_LogicalOpNotInteger) << endl;
 			exit(1);
 		}
-		sa_expr["operand"]    = operand;
+		sa_expr = withoutChildren(expr, {"operand"});
+		sa_expr["operand"]    = move(operand);
 		sa_expr["value-type"] = {{"type-kind", "prim"}, {"type-name", "bool"}}; // LCOV_EXCL_BR_LINE
 
 	} else if (expr_type == "cast") {
@@ -1331,7 +1342,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		safety_.checkLocation(expr, &elem["_place"], true, &elem["value-type"], true);
 		return elem;
 	}
-	return sa_expr;
+	return sa_expr.is_null() ? json(expr) : move(sa_expr);
 } // LCOV_EXCL_BR_LINE
 
 // The count does not join the usual arithmetic conversions, so the result
@@ -1349,10 +1360,10 @@ json PlnSemanticAnalyzer::sa_expr_shift(const json& expr, const PlnType* expecte
 		exit(1);
 	}
 	if (rightType != leftType) right = wrapConvert(right, left["value-type"]);
-	json sa_expr = expr;
-	sa_expr["left"]       = left;
-	sa_expr["right"]      = right;
+	json sa_expr = withoutChildren(expr, {"left", "right"});
 	sa_expr["value-type"] = left["value-type"];
+	sa_expr["left"]       = move(left);
+	sa_expr["right"]      = move(right);
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE
 
@@ -1363,7 +1374,8 @@ static const set<string> arithOps = {"add", "sub", "mul", "div", "mod", "bitand"
 // to a literal.
 bool PlnSemanticAnalyzer::takesExpectedType(const json& rawExpr)
 {
-	const json expr = foldConstExpr(rawExpr);
+	const FoldedExpr folded = foldConstExpr(rawExpr);
+	const json& expr = *folded;
 	string et = expr.value("expr-type", "");
 	if (et == "lit-int") return !expr.contains("value-type");
 	if (et == "lit-uint" || et == "lit-flo") return true;
@@ -1441,7 +1453,8 @@ json PlnSemanticAnalyzer::knownValueType(const json& expr)
 // analyzing it has no effect but its type.
 bool PlnSemanticAnalyzer::isPureOperand(const json& rawExpr)
 {
-	const json expr = foldConstExpr(rawExpr);
+	const FoldedExpr folded = foldConstExpr(rawExpr);
+	const json& expr = *folded;
 	string et = expr.value("expr-type", "");
 	if (et == "lit-int" || et == "lit-uint" || et == "lit-flo") return true;
 	if (et == "id") return findVar(expr["name"].get<string>()) != nullptr;
@@ -1456,7 +1469,8 @@ bool PlnSemanticAnalyzer::isPureOperand(const json& rawExpr)
 // take evaluating more than literals and variables.
 json PlnSemanticAnalyzer::literalDefaultType(const json& rawExpr)
 {
-	const json expr = foldConstExpr(rawExpr);
+	const FoldedExpr folded = foldConstExpr(rawExpr);
+	const json& expr = *folded;
 	string et = expr.value("expr-type", "");
 	if (et == "lit-int") return registry_.toJson(registry_.prim(PrimType::Name::Int64));
 	if (et == "lit-uint") return registry_.toJson(registry_.prim(PrimType::Name::Uint64));
@@ -1472,17 +1486,18 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 {
 	rejectArrowOperand(expr, expr["op"].get<string>());
 	json probes[2];
-	json folded[2] = {foldConstExpr(expr["left"]), foldConstExpr(expr["right"])}; // LCOV_EXCL_BR_LINE
-	bool structOperand = false, nullOperand = isNullPtrLit(folded[0]) || isNullPtrLit(folded[1]);
+	const FoldedExpr foldedOps[2] = {foldConstExpr(expr["left"]), foldConstExpr(expr["right"])}; // LCOV_EXCL_BR_LINE
+	const json* folded[2] = {&*foldedOps[0], &*foldedOps[1]};
+	bool structOperand = false, nullOperand = isNullPtrLit(*folded[0]) || isNullPtrLit(*folded[1]);
 	string op = expr["op"];
 	// An undefined name may be the NULL that would make the other operand's
 	// comparison no use of it, so it is reported first.
 	auto undefinedName = [&](const json& e) {
 		return e.value("expr-type", "") == "id" && !findVar(e["name"].get<string>()); // LCOV_EXCL_BR_LINE
 	};
-	bool rightFirst = undefinedName(folded[1]) && !undefinedName(folded[0]);
+	bool rightFirst = undefinedName(*folded[1]) && !undefinedName(*folded[0]);
 	for (int i : {rightFirst ? 1 : 0, rightFirst ? 0 : 1}) {
-		const json& operand = folded[i];
+		const json& operand = *folded[i];
 		if (isAggregateLit(operand) || operand.value("expr-type", "") == "lit-int" || isUntypedIntLit(operand)) continue; // LCOV_EXCL_BR_LINE
 		// Whether a variable is NULL may be asked after it gave its value away.
 		bool tested = nullOperand && (op == "==" || op == "!=");
@@ -1500,16 +1515,16 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 	// so that comparing with what was assigned to a variable is true.
 	auto operand = [&](int i, const json& other) {
 		const PlnType* type = nullptr;
-		if (isUntypedIntLit(folded[i])) {
+		if (isUntypedIntLit(*folded[i])) {
 			const PlnType* t = registry_.fromJson(promoteOperand(other)["value-type"]);
-			if (isFloatPrim(t) || (isUntypedHexLit(folded[i]) && isIntegerPrim(t)
-			    && intLiteralFitsBits(folded[i]["value"], intTypeBits(static_cast<const PrimType*>(t)->name), false))) // LCOV_EXCL_BR_LINE
+			if (isFloatPrim(t) || (isUntypedHexLit(*folded[i]) && isIntegerPrim(t)
+			    && intLiteralFitsBits((*folded[i])["value"], intTypeBits(static_cast<const PrimType*>(t)->name), false))) // LCOV_EXCL_BR_LINE
 				type = t;
 		}
 		return sa_expression(expr[i ? "right" : "left"], type);
 	};
 	json left, right;
-	if (isUntypedIntLit(folded[0])) {
+	if (isUntypedIntLit(*folded[0])) {
 		right = probes[1].is_null() ? sa_expression(expr["right"]) : move(probes[1]);
 		left  = operand(0, right);
 	} else {
@@ -1529,19 +1544,21 @@ json PlnSemanticAnalyzer::sa_expr_cmp(const json& expr)
 	// to convert to.
 	const PlnType* promoted = usualArithConv(leftType, rightType);
 	if (promoted) {
+		// A literal compared is int64 only by default, not a width the writer chose.
+		if (!isUntypedIntLit(*folded[1])) rejectNarrowArithWiden(expr, left, promoted);
+		if (!isUntypedIntLit(*folded[0])) rejectNarrowArithWiden(expr, right, promoted);
 		if (leftType != promoted)  left  = wrapConvert(left,  registry_.toJson(promoted));
 		if (rightType != promoted) right = wrapConvert(right, registry_.toJson(promoted));
 	}
-	json sa_expr = expr;
-	sa_expr["left"]       = left;
-	sa_expr["right"]      = right;
+	json sa_expr = withoutChildren(expr, {"left", "right"});
+	sa_expr["left"]       = move(left);
+	sa_expr["right"]      = move(right);
 	sa_expr["value-type"] = {{"type-kind", "prim"}, {"type-name", "bool"}}; // LCOV_EXCL_BR_LINE
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::sa_expr_arith(const json& expr, const PlnType* expectedType)
 {
-	json sa_expr = expr;
 	string expr_type = expr["expr-type"];
 
 	// A lit-int operand takes the other operand's type, which takes
@@ -1617,17 +1634,38 @@ json PlnSemanticAnalyzer::sa_expr_arith(const json& expr, const PlnType* expecte
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_ArithOpNotNumeric) << endl;
 		exit(1);
 	}
+	rejectNarrowArithWiden(expr, left, promoted);
+	rejectNarrowArithWiden(expr, right, promoted);
 	if (leftType != promoted)  left  = wrapConvert(left,  registry_.toJson(promoted));
 	if (rightType != promoted) right = wrapConvert(right, registry_.toJson(promoted));
 	if (expr_type == "mod" && isFloatPrim(promoted)) {
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_FloatModulo) << endl;
 		exit(1);
 	}
-	sa_expr["left"]       = left;
-	sa_expr["right"]      = right;
+	json sa_expr = withoutChildren(expr, {"left", "right"});
+	sa_expr["left"]       = move(left);
+	sa_expr["right"]      = move(right);
 	sa_expr["value-type"] = registry_.toJson(promoted);
 	return sa_expr;
 } // LCOV_EXCL_BR_LINE
+
+// Palan has no integer promotion, so these operators may already have wrapped
+// in their own type; widening the result implicitly would hide that. Only an
+// explicit cast, of the first operand or of the whole, widens one.
+bool PlnSemanticAnalyzer::isNarrowArithWiden(const json& value, const PlnType* toType)
+{
+	const string& et = value["expr-type"].get_ref<const string&>();
+	if (et != "add" && et != "sub" && et != "mul" && et != "shl") return false;
+	return widensNarrowInteger(registry_.fromJson(value["value-type"]), toType);
+}
+
+void PlnSemanticAnalyzer::rejectNarrowArithWiden(const json& locNode, const json& value, const PlnType* toType)
+{
+	if (!isNarrowArithWiden(value, toType)) return;
+	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_NarrowArithConv,
+		typeDisplayName(value["value-type"]), typeDisplayName(registry_.toJson(toType))) << endl;
+	exit(1);
+}
 
 // Shared narrowing rule for every binding site. An integer/uint literal is
 // exempt from the ExplicitCast rejection below, since its width/sign was
@@ -1641,6 +1679,7 @@ json PlnSemanticAnalyzer::convertForBinding(const json& locNode, json value,
 	if (value["value-type"] == toTypeJson) return value;
 	const PlnType* fromType = registry_.fromJson(value["value-type"]);
 	TypeCompat compat = typeCompat(fromType, toType, registry_);
+	rejectNarrowArithWiden(locNode, value, toType);
 	if (compat == TypeCompat::ImplicitWiden) {
 		value = wrapConvert(value, toTypeJson);
 	} else if (compat == TypeCompat::ExplicitCast) {
@@ -2190,7 +2229,7 @@ json PlnSemanticAnalyzer::sa_index_base(const json& arr, bool forWrite)
 json PlnSemanticAnalyzer::keyByName(const json& keyAst)
 {
 	// LCOV_EXCL_BR_START
-	json keyArg = foldConstExpr(keyAst);
+	json keyArg = foldConstExpr(keyAst).copy();
 	if (isLocationExpr(keyArg)) {
 		json kt = operandValueType(keyArg);
 		if ((isArrLevel(kt) || isVarrPntr(kt)) && !isArrBorrowVar(kt))
@@ -2246,7 +2285,7 @@ json PlnSemanticAnalyzer::sa_expr_arr_index(const json& expr, bool forWrite, jso
 // `place`: the array's, which a call given the array as its argument keeps.
 json PlnSemanticAnalyzer::indexElem(const json& expr, bool forWrite, json sa_array, const json& place)
 {
-	json sa_expr = expr;
+	json sa_expr = withoutChildren(expr, {"array", "index"});
 	const json& arr = expr["array"];
 	json sa_index;
 	if (isDictPntr(sa_array["value-type"])) {

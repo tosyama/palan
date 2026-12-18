@@ -1,0 +1,24 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+type P { int32 x; [+]int32 v; };
+type Q { int32 x; int32 y; };
+func mk(int32 k) -> P r { k -> r.x; push(@!r.v, k); }
+func mq(@!int32 c) -> Q r { c[0] + 1 -> c[0]; 6 -> r.x; 7 -> r.y; }
+mtrace();
+{
+    P p;
+    5 -> p.x; push(@!p.v, 1); push(@!p.v, 2);
+    [3]P a = p;
+    [2]P b = {x: 7, v: [4, 5, 6]};
+    [2]P c = mk(9);
+    int64 n = 2;
+    [n]$Q d = {x: 3, y: 4};
+    int32 calls = 0;
+    [3]$Q e = mq(@!calls);
+    2 -> a[0].v[0];
+    [2]P g = a[1];
+    printf("%d %d %d %ld %d\n", a[2].x, a[1].v[1], a[0].v[0], len(@a[2].v), p.v[0]);
+    printf("%d %ld %d %d\n", b[1].x, len(@b[0].v), c[1].x, c[0].v[0]);
+    printf("%d %d %d %d %d %d\n", d[1].x, d[1].y, e[2].x, e[0].y, calls, g[1].v[1]);
+}
+muntrace();

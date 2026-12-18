@@ -24,7 +24,7 @@ mtrace();
 	int32 c3 = c[3];
 	int32 total = 0;
 	c as [4]int32 ->> sum4() -> total;
-	printf("%d %d %d %d\n", b == NULL, c3, d[2], total);
+	printf("%d %d %d %d\n", b == null, c3, d[2], total);
 
 	[n]S s;
 	0 -> i;

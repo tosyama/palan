@@ -291,7 +291,7 @@ TEST(sa_error, arr_borrow)
 TEST(sa_error, copy)
 {
 	const pair<string, string> cases[] = {
-		{"error_207_arr_var_init_not_literal.pa", ":1:1: error: cannot copy 'int64' into '[3]int32'"},
+		{"error_207_arr_var_init_not_literal.pa", ":1:1: error: cannot copy 'int64' into '[\"\"]int32'"},
 		{"error_296_copy_size_mismatch.pa", ":3:1: error: cannot copy '[4]int32' into '[3]int32'"},
 		{"error_655_copy_unsized_row_call_target.pa", ":4:2: error: cannot copy '@!int32' into '[2]int32'"},
 		{"error_298_copy_elem_type.pa", ":2:1: error: cannot copy '[3]int32' into '[3]int64'"},
@@ -588,7 +588,7 @@ TEST(sa_error, run_size_move)
 
 TEST(sa_error, use_after_given)
 {
-	const string given = " error: 'a' was given away and is NULL here; fill it with '->>' before using it.";
+	const string given = " error: 'a' was given away and is null here; fill it with '->>' before using it.";
 	const pair<string, string> cases[] = {
 		{"error_1106_given_len.pa", ":4:16:" + given},
 		{"error_1107_given_read.pa", ":4:11:" + given},
@@ -621,7 +621,7 @@ TEST(sa_error, use_after_given)
 TEST(sa_error, use_after_given_path)
 {
 	auto given = [](const string& path) {
-		return " error: '" + path + "' was given away and is NULL here; fill it with '->>' before using it.";
+		return " error: '" + path + "' was given away and is null here; fill it with '->>' before using it.";
 	};
 	const pair<string, string> cases[] = {
 		{"error_1456_given_field.pa", ":5:1:" + given("s.p")},
@@ -665,7 +665,7 @@ TEST(sa_error, use_after_given_path)
 TEST(sa_error, guaranteed_left_empty)
 {
 	auto left = [](const string& path) {
-		return " error: '" + path + "' is marked '&' but was given away and is NULL here; "
+		return " error: '" + path + "' is marked '&' but was given away and is null here; "
 		       "fill it with '->>' before what holds it can be seen from outside.";
 	};
 	auto maybe = [](const string& path) {
@@ -690,7 +690,7 @@ TEST(sa_error, guaranteed_left_empty)
 		{"error_1512_guaranteed_elem_next_iteration.pa", ":10:8:" + maybe("a[i]")},
 		// Giving '&' an empty value is a use of it.
 		{"error_1479_guaranteed_param_given.pa",
-		 ":5:3: error: 'q' was given away and is NULL here; fill it with '->>' before using it."},
+		 ":5:3: error: 'q' was given away and is null here; fill it with '->>' before using it."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -709,10 +709,10 @@ TEST(sa, maybe_empty_warning)
 		return at + ": warning: " + message + " [maybe_empty]";
 	};
 	auto elem = [](const string& path) {
-		return "this may be '" + path + "', which was given away and is NULL until filled with '->>'.";
+		return "this may be '" + path + "', which was given away and is null until filled with '->>'.";
 	};
-	const string required = "a value that may be NULL is given where '&P' requires one; compare it with NULL or fill it first.";
-	const string lent = "'x.slots' was lent as '@!' without its elements' '&', so they may be NULL here.";
+	const string required = "a value that may be null is given where '&P' requires one; compare it with null or fill it first.";
+	const string lent = "'x.slots' was lent as '@!' without its elements' '&', so they may be null here.";
 	const pair<string, string> cases[] = {
 		{"368_warn_elem.pa", warning(":6:6", elem("a[i]"))},
 		// The loop's index is written by its body, so it may come back to an element.
@@ -729,7 +729,7 @@ TEST(sa, maybe_empty_warning)
 		{"1648_warn_lent_in_else.pa", warning(":8:4", lent)},
 		// Filling a[i].p may leave a[1].p empty; a[0].p and a[i].r are other places.
 		{"1649_warn_elem_field_fill.pa", warning(":10:6", elem("a[1].p"))},
-		{"1650_warn_lent_elem_field.pa", warning(":7:4", "'x[1].slots' was lent as '@!' without its elements' '&', so they may be NULL here.")},
+		{"1650_warn_lent_elem_field.pa", warning(":7:4", "'x[1].slots' was lent as '@!' without its elements' '&', so they may be null here.")},
 		// '<<=' from an element whose index calls a function: the element is pinned first.
 		{"1608_pinned_take_over_given.pa", warning(":6:11", elem("hh.a[...]"))},
 	};
@@ -748,8 +748,8 @@ TEST(sa, maybe_empty_warning)
 // A value below a part of a part, in each place one is given where '&' is required.
 TEST(sa, maybe_empty_nested_part)
 {
-	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; "
-	                        "compare it with NULL or fill it first. [maybe_empty]";
+	const string required = ": warning: a value that may be null is given where '@&P' requires one; "
+	                        "compare it with null or fill it first. [maybe_empty]";
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1603_nested_part_maybe_empty.pa -o out/test.ast.json"), "");
 	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
@@ -853,7 +853,7 @@ TEST(sa, given_unreachable)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
-// A '@T' is NULL unless the flow shows what it was given.
+// A '@T' is null unless the flow shows what it was given.
 TEST(sa, borrow_guaranteed)
 {
 	cleanTestEnv();
@@ -863,8 +863,8 @@ TEST(sa, borrow_guaranteed)
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1556_warn_borrow_guaranteed.pa -o out/test.ast.json"), "");
 	string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
-	const string required = ": warning: a value that may be NULL is given where '@&P' requires one; compare it "
-		"with NULL or fill it first. [maybe_empty]";
+	const string required = ": warning: a value that may be null is given where '@&P' requires one; compare it "
+		"with null or fill it first. [maybe_empty]";
 	for (auto at : {":5:25", ":6:28", ":7:26", ":11:7"})
 		EXPECT_NE(sa.find(at + required), string::npos) << at << ": " << sa;
 	EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), 4) << sa;
@@ -880,8 +880,8 @@ TEST(sa, borrow_guaranteed)
 TEST(sa, borrow_guaranteed_global_c_field)
 {
 	auto required = [](const string& type) {
-		return ": warning: a value that may be NULL is given where '" + type + "' requires one; compare it "
-		       "with NULL or fill it first. [maybe_empty]";
+		return ": warning: a value that may be null is given where '" + type + "' requires one; compare it "
+		       "with null or fill it first. [maybe_empty]";
 	};
 	const tuple<string, string, string> cases[] = {
 		{"1590_warn_global_field_in_func.pa", ":5:19", "@&P"},
@@ -924,12 +924,12 @@ TEST(sa, unsafe_silenced)
 TEST(sa_error, unsafe_outside)
 {
 	const pair<string, string> cases[] = {
-		{"error_1610_unsafe_given_used_outside.pa", ":5:11: error: 'a' was given away and is NULL here; fill it with '->>' before using it."},
+		{"error_1610_unsafe_given_used_outside.pa", ":5:11: error: 'a' was given away and is null here; fill it with '->>' before using it."},
 		{"error_1611_unsafe_stored_used_outside.pa", ":5:11: error: 'p' points into 's', freed at the end of its scope."},
-		{"error_1612_unsafe_null_guaranteed.pa", ":3:17: error: NULL is given where '@&P' requires a value."},
+		{"error_1612_unsafe_null_guaranteed.pa", ":3:17: error: null is given where '@&P' requires a value."},
 		// The loop's first use is in '#unsafe'; the one after it is checked again.
-		{"error_1613_unsafe_loop_use_outside.pa", ":7:12: error: 'a' was given away and is NULL here; fill it with '->>' before using it."},
-		{"error_1614_unsafe_guaranteed_outside.pa", ":3:1: error: 'b.p' is marked '&' but was given away and is NULL here; "
+		{"error_1613_unsafe_loop_use_outside.pa", ":7:12: error: 'a' was given away and is null here; fill it with '->>' before using it."},
+		{"error_1614_unsafe_guaranteed_outside.pa", ":3:1: error: 'b.p' is marked '&' but was given away and is null here; "
 		                                            "fill it with '->>' before what holds it can be seen from outside."},
 	};
 	for (auto& [file, expected] : cases) {
@@ -1055,7 +1055,7 @@ TEST(sa_error, dict)
 		{"error_1242_func_cast_elems_owner.pa", "error: cannot cast '@func([3]@P)' to '@func([3]P)'"},
 		{"error_1243_func_cast_varr_elems_owner.pa", "error: cannot cast '@func([+]@P)' to '@func([+]P)'"},
 		{"error_1244_func_cast_owned_kind.pa", "error: cannot cast '@func(Q)' to '@func(P)'"},
-		{"error_1245_null_owned_varr.pa", "error: cannot copy '[?]void' into '[+]int32'"},
+		{"error_1245_null_owned_varr.pa", ":2:1: error: cannot copy '[?]void' into '[+]int32'"},
 		{"error_1246_null_owned_dict.pa", "error: cannot copy '[?]void' into '[\"\"]int32'"},
 		{"error_1247_null_owned_arg.pa", "error: cannot convert '[?]void' to '[+]int32'"},
 		{"error_1248_null_owned_ret.pa", "error: cannot convert '[?]void' to '[+]int32'"},
@@ -1264,6 +1264,34 @@ TEST(sa_error, str_lit_read_only) {
 		{"error_1437_str_lit_mutable_rebind.pa", ":3:1: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_1438_str_lit_non_const_c_param.pa", ":2:1: error: cannot pass read-only pointer '@T' to non-const parameter '__s' of C function 'strtok'"},
 		{"error_1439_str_const_as_struct.pa", ":3:10: error: cannot cast to 'text'"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa_error, arr_fill)
+{
+	const pair<string, string> cases[] = {
+		{"error_1676_arr_fill_varr_no_length.pa", ":1:1: error: array 'v' has no length to fill with one value; give its size."},
+		{"error_1677_arr_fill_unsized.pa", ":1:1: error: array 'a' has no length to fill with one value; give its size."},
+		{"error_1678_arr_fill_varr_rows.pa", ":1:1: error: array 'a' has no length to fill with one value; give its size."},
+		{"error_1679_arr_fill_varr_field.pa", ":1:24: error: array 'f' has no length to fill with one value; give its size."},
+		{"error_1680_arr_fill_struct_mismatch.pa", ":4:11: error: cannot copy 'Q' into 'P': both need the same element type and layout, and sizes, the same where both are known at compile time."},
+		// One value stored into an existing array fills it only where an array literal could be stored.
+		{"error_1700_arr_fill_store_borrow_var.pa", ":3:1: error: an array literal cannot be given to the borrowed array 'b'"},
+		{"error_1701_arr_fill_store_transfer.pa", ":3:1: error: '->>' needs a source that owns its value"},
+		{"error_1702_arr_fill_store_varr_rows.pa", ":2:1: error: array 'v' has no length to fill with one value; give its size."},
+		{"error_1703_arr_fill_store_dict.pa", ":2:1: error: cannot copy 'int64' into '[\"\"]int32'"},
+		{"error_1704_arr_fill_dict_field.pa", ":2:17: error: array 'd' has no length to fill with one value; give its size."},
+		{"error_1681_arr_fill_narrowing.pa", ":2:13: error: Implicit conversion from 'int32' to 'int8' is not allowed"},
+		// The value is analyzed before the array is declared.
+		{"error_1682_arr_fill_self_ref.pa", ":1:14: error: Undefined variable 'a'."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

@@ -998,10 +998,10 @@ TEST(sa, c_global_followed)
 {
 	const pair<string, string> cases[] = {
 		{"1624_c_global_followed.pa", ":8:11: warning: 'gp' may point into 'n', freed at the end of its scope. [maybe_freed]"},
-		{"1625_c_global_strict.pa", ":5:3: warning: a value that may be NULL is given where '@&int64' requires one; "
-		                            "compare it with NULL or fill it first. [maybe_empty]"},
-		{"1639_c_global_after_call_strict.pa", ":6:31: warning: a value that may be NULL is given where '@&int64' "
-		                                       "requires one; compare it with NULL or fill it first. [maybe_empty]"},
+		{"1625_c_global_strict.pa", ":5:3: warning: a value that may be null is given where '@&int64' requires one; "
+		                            "compare it with null or fill it first. [maybe_empty]"},
+		{"1639_c_global_after_call_strict.pa", ":6:31: warning: a value that may be null is given where '@&int64' "
+		                                       "requires one; compare it with null or fill it first. [maybe_empty]"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

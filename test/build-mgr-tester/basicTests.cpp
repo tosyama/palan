@@ -68,6 +68,12 @@ TEST(build_mgr, const_decl_basic) {
 	ASSERT_EQ(output, "100\n101\nhello\n");
 }
 
+TEST(build_mgr, const_list) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/521_const_list.pa");
+	ASSERT_EQ(output, "640 480 2\n3\n");
+}
+
 TEST(build_mgr, fibonacci) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/006_fibonacci.pa");
@@ -581,7 +587,50 @@ TEST(build_mgr, const_expr) {
 TEST(build_mgr, shift) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/293_shift.pa");
-	ASSERT_EQ(output, "2147483644 144 2 2\n15 40\n-1 -3 -56 -56\n3 5 116\n-64 0 -2305843009213693952\n");
+	ASSERT_EQ(output, "2147483644 144 2 2\n15 40\n2147483644 144 2 2 5 3\n-1 -3 -56 -56\n3 5 116\n-64 0 -2305843009213693952\n");
+}
+
+TEST(build_mgr, select_move) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"),
+		"1 2 1\n200 7\n0 1\n7 100\n250 9\n");
+}
+
+// Release also moves what a loop does not change out of it.
+TEST(build_mgr, common_exprs) {
+	cleanTestEnv();
+	string expected = "56 54 24\n0 0 9\n33\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/512_common_exprs.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/512_common_exprs ../test/testdata/build-mgr/512_common_exprs.pa"), "");
+	ASSERT_EQ(execTestCommand("out/512_common_exprs"), expected);
+}
+
+// Release expands the calls in the loop, and their counts become immediates.
+TEST(build_mgr, fold_constants) {
+	cleanTestEnv();
+	string expected = "1748409635 44 12240\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/513_fold_constants.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/513_fold_constants ../test/testdata/build-mgr/513_fold_constants.pa"), "");
+	ASSERT_EQ(execTestCommand("out/513_fold_constants"), expected);
+}
+
+// Release returns from a base case before building the frame.
+TEST(build_mgr, quick_exit) {
+	cleanTestEnv();
+	string expected = "6765 46 110\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/514_quick_exit.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/514_quick_exit ../test/testdata/build-mgr/514_quick_exit.pa"), "");
+	ASSERT_EQ(execTestCommand("out/514_quick_exit"), expected);
+}
+
+// Where the release transforms must leave the code as it is: a division a loop
+// that runs no times must not do first, among others.
+TEST(build_mgr, transform_guards) {
+	cleanTestEnv();
+	string expected = "5 55 7 6 1 10\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/525_transform_guards.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/525_transform_guards ../test/testdata/build-mgr/525_transform_guards.pa"), "");
+	ASSERT_EQ(execTestCommand("out/525_transform_guards"), expected);
 }
 
 TEST(build_mgr, float_neg_on_stack) {

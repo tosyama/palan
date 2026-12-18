@@ -49,7 +49,10 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     vector<vector<VReg>> reads(code.size()), writes(code.size());
     for (int i = 0; i < (int)code.size(); i++) {
         auto& instr = *code[i];
-        for (auto& reg : target.clobbers(instr)) clobberedAt[reg].push_back(i);
+        // A return reads what it returns first, and a value whose range spans
+        // it only on the page is not live after it.
+        if (!holds_alternative<RetPln>(instr))
+            for (auto& reg : target.clobbers(instr)) clobberedAt[reg].push_back(i);
 
         auto setDef = [&](VReg dst, VRegType type) {
             auto& m = meta[dst];
@@ -102,6 +105,17 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             m.accesses.push_back(i);
             m.writes.push_back(i);
             writes[i].push_back(mv->dst);
+            continue;
+        }
+        if (auto* cm = get_if<CMov>(&instr)) {
+            // Like Mov, but dst's previous value stays when the comparison is false,
+            // so it is read here too.
+            addUse(cm->src);
+            addUse(cm->lhs);
+            addUse(cm->rhs);
+            addUse(cm->dst);
+            meta[cm->dst].writes.push_back(i);
+            writes[i].push_back(cm->dst);
             continue;
         }
         for (auto& [dst, type] : ops.writes) setDef(dst, type);
@@ -439,6 +453,12 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 [&](const BitXor& a) -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
                 [&](const Cmp& c)    -> Ops { return bin(c.lhs, c.rhs, c.type, true, true); },
                 [&](const CmpJmp& c) -> Ops { return bin(c.lhs, c.rhs, c.type, true, true); },
+                [&](const CMov& c)   -> Ops {
+                    Ops r = bin(c.lhs, c.rhs, c.cmpType, true, true);
+                    r.push_back({c.src, imm && same(c.type)});
+                    r.push_back({c.dst, false});
+                    return r;
+                }, // LCOV_EXCL_LINE
                 [&](const Shift& h)  -> Ops { return bin(h.lhs, h.rhs, h.type, imm, imm); },
                 [&](const Neg& n)    -> Ops { return {{n.src, imm && same(n.type)}}; },
                 [&](const BitNot& n) -> Ops { return {{n.src, imm && same(n.type)}}; },
@@ -794,8 +814,8 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // Linear scan: a value takes a caller-saved register of target.intAlloc that
     // nothing in its live range clobbers, else a callee-saved one. A register
     // frees when its value's live range ends, so values that do not overlap
-    // share it. When callee-saved registers run short, the values accessed
-    // most (weighted by loop depth) keep them.
+    // share it. When registers run short, the values accessed most (weighted by
+    // loop depth) keep them.
     vector<PhysReg> usedCallee;
     {
         struct Cand { VReg vr; int start, end; double gain; int reg = -1; bool callee = false; };
@@ -848,8 +868,50 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             return freeFor(callerOwner, r, c) && callerFits(target.intAlloc[r], c);
         };
         auto calleeFree = [&](int r, const Cand& c) { return freeFor(owner, r, c); };
+        map<VReg, int> candOf;
+        for (int k = 0; k < (int)cands.size(); k++) candOf[cands[k].vr] = k;
+        // A value moved into a variable, and read by nothing else, takes the
+        // variable's register when the variable's value is not read from its
+        // definition (but by it, as the operand it may share) to the move: `i + 1 -> i`
+        // adds in place. It holds the register without owning it, the variable
+        // owning it around it.
+        auto partnerOf = [&](const Cand& c) -> int {
+            const VRegMeta& m = meta[c.vr];
+            int def = m.first_def, end = m.live_end;
+            if (def < 0 || m.writes.size() != 1 || m.accesses.size() != 2 || end <= def) return -1;
+            auto* mv = get_if<Mov>(code[end]);
+            if (!mv || mv->src != c.vr || mv->dst == c.vr || !candOf.count(mv->dst)) return -1;
+            if (upper_bound(blockStart.begin(), blockStart.end(), def) != upper_bound(blockStart.begin(), blockStart.end(), end))
+                return -1;
+            // reads, not accesses: a call's arguments are only there.
+            for (int i = def + 1; i < end; i++)
+                if (find(reads[i].begin(), reads[i].end(), mv->dst) != reads[i].end()
+                        || find(writes[i].begin(), writes[i].end(), mv->dst) != writes[i].end())
+                    return -1;
+            if (find(reads[def].begin(), reads[def].end(), mv->dst) != reads[def].end()) {
+                auto [dst, ops] = sharedOperands(def);
+                if (dst != c.vr || find(ops.begin(), ops.end(), mv->dst) == ops.end()) return -1;
+            }
+            return candOf[mv->dst];
+        };
+        map<int, vector<int>> partners;  // a variable's cands index -> those sharing its register
+        auto evict = [&](int o) {
+            assigned.erase(cands[o].vr);
+            cands[o].reg = -1;
+            for (int p : partners[o]) {
+                assigned.erase(cands[p].vr);
+                cands[p].reg = -1;
+            }
+        };
         for (int k = 0; k < (int)cands.size(); k++) {
             Cand& c = cands[k];
+            if (int v = partnerOf(c); v >= 0 && cands[v].reg >= 0) {
+                c.reg = cands[v].reg;
+                c.callee = cands[v].callee;
+                assigned[c.vr] = assigned.at(cands[v].vr);
+                partners[v].push_back(k);
+                continue;
+            }
             int pick = -1;
             bool callee = false;
             for (PhysReg h : hints(c.vr, assigned)) {
@@ -863,12 +925,21 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             for (int r = 0; pick < 0 && r < (int)owner.size(); r++)
                 if (calleeFree(r, c)) { pick = r; callee = true; }
             if (pick < 0) {
+                // A caller-saved register's value would otherwise keep it to its end,
+                // through loops that never read it.
+                auto lighter = [&](const vector<int>& owners, int r) {
+                    return pick < 0 || cands[owners[r]].gain < cands[(callee ? owner : callerOwner)[pick]].gain;
+                };
                 for (int r = 0; r < (int)owner.size(); r++)
-                    if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
-                if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
-                assigned.erase(cands[owner[pick]].vr);
-                cands[owner[pick]].reg = -1;
-                callee = true;
+                    if (lighter(owner, r)) { pick = r; callee = true; }
+                for (int r = 0; r < (int)callerOwner.size(); r++)
+                    if (callerOwner[r] >= 0 && callerFits(target.intAlloc[r], c) && lighter(callerOwner, r)) {
+                        pick = r;
+                        callee = false;
+                    }
+                vector<int>& owners = callee ? owner : callerOwner;
+                if (pick < 0 || cands[owners[pick]].gain >= c.gain) continue;
+                evict(owners[pick]);
             }
             (callee ? owner : callerOwner)[pick] = k;
             c.reg = pick;

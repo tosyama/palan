@@ -2,35 +2,35 @@ cinclude <stdio.h>;
 cinclude <mcheck.h>;
 
 type P { int32 x; };
-type S { @[2]int32 a = NULL; @![+]P v = NULL; @[""]int32 d = NULL; @[]$[3]int32 m = NULL; int32 n; };
+type S { @[2]int32 a = null; @![+]P v = null; @[""]int32 d = null; @[]$[3]int32 m = null; int32 n; };
 
-@[+]int32 g = NULL;
+@[+]int32 g = null;
 
-func sum(@[+]int32 v = NULL) -> int32 {
-    if v == NULL { return -1; }
+func sum(@[+]int32 v = null) -> int32 {
+    if v == null { return -1; }
     int32 s = 0;
     for copy x in v { s + x -> s; }
     return s;
 }
 func first(@[2]int32 a) -> int32 {
-    if a == NULL { return -2; }
+    if a == null { return -2; }
     return a[0];
 }
 func count(@![""]P d) -> int64 {
-    if d == NULL { return -3; }
+    if d == null { return -3; }
     return len(d);
 }
 func rows(@[]$[3]int32 m) -> int32 {
-    if m == NULL { return -4; }
+    if m == null { return -4; }
     return m[0][1];
 }
 func pick(@[+]int32 v, bool yes) -> @[+]int32 {
     if yes { return v; }
-    return NULL;
+    return null;
 }
 func pickd(@[""]int32 d, bool yes) -> @[""]int32 {
     if yes { return d; }
-    return NULL;
+    return null;
 }
 
 func f() {
@@ -38,23 +38,23 @@ func f() {
     [2]int32 a = [7, 8];
     [""]P d = {"k": {x: 4}};
     printf("%d %d %ld\n", sum(@v), first(@a), count(@!d));
-    printf("%d %d\n", sum(pick(@v, true)), pick(@v, false) == NULL);
+    printf("%d %d\n", sum(pick(@v, true)), pick(@v, false) == null);
 
-    @[2]int32 ba = NULL;
-    @![+]int32 bv = NULL;
-    @[""]P bd = NULL;
-    printf("%d %d %d\n", ba == NULL, bv == NULL, bd == NULL);
+    @[2]int32 ba = null;
+    @![+]int32 bv = null;
+    @[""]P bd = null;
+    printf("%d %d %d\n", ba == null, bv == null, bd == null);
     @a -> ba;
     @!v -> bv;
     @d -> bd;
     printf("%d %ld %d\n", ba[1], len(bv), bd["k"].x);
-    NULL -> ba;
-    NULL -> bv;
-    NULL -> bd;
-    printf("%d %d %d\n", ba == NULL, bv == NULL, bd == NULL);
+    null -> ba;
+    null -> bv;
+    null -> bd;
+    printf("%d %d %d\n", ba == null, bv == null, bd == null);
 
     S s = {n: 1};
-    printf("%d %d %d %d\n", s.a == NULL, s.v == NULL, s.d == NULL, s.m == NULL);
+    printf("%d %d %d %d\n", s.a == null, s.v == null, s.d == null, s.m == null);
     [+]P vp;
     vp.push({x: 5});
     [""]int32 di = {"z": 9};
@@ -62,20 +62,20 @@ func f() {
     @!vp -> s.v;
     @di -> s.d;
     S t = s;
-    NULL -> s.a;
-    NULL -> s.v;
-    NULL -> s.d;
-    NULL -> s.m;
-    printf("%d %d %d %d\n", s.a == NULL, s.v == NULL, s.d == NULL, s.m == NULL);
+    null -> s.a;
+    null -> s.v;
+    null -> s.d;
+    null -> s.m;
+    printf("%d %d %d %d\n", s.a == null, s.v == null, s.d == null, s.m == null);
     printf("%d %d %d\n", t.a[0], t.v[0].x, t.d["z"]);
-    S u = {a: NULL, v: NULL, d: NULL, n: 2};
-    printf("%d %d\n", u.a == NULL, pickd(@di, false) == NULL);
+    S u = {a: null, v: null, d: null, n: 2};
+    printf("%d %d\n", u.a == null, pickd(@di, false) == null);
 
     @func(@[+]int32) -> int32 fp = sum;
-    printf("%d %d\n", fp(NULL), fp(@v));
+    printf("%d %d\n", fp(null), fp(@v));
 }
 
 mtrace();
-printf("%d %d %ld %d\n", sum(NULL), first(NULL), count(NULL), rows(NULL));
-printf("%d %d\n", sum(), g == NULL);
+printf("%d %d %ld %d\n", sum(null), first(null), count(null), rows(null));
+printf("%d %d\n", sum(), g == null);
 f();

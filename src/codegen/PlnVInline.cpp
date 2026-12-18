@@ -307,6 +307,17 @@ set<string> inlineCandidates(const VProg& prog, int maxSize)
     return candidates;
 }
 
+// Whether each block is in a loop: between a block a later one jumps back to
+// and that one.
+static vector<bool> inLoops(const VFunc& f)
+{
+    vector<bool> in(f.blocks.size());
+    for (size_t b = 0; b < f.blocks.size(); b++)
+        for (int s : f.blocks[b].succs)
+            for (size_t k = s; k <= b; k++) in[k] = true;
+    return in;
+} // LCOV_EXCL_LINE
+
 void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
 {
     int n = prog.funcs.size();
@@ -336,7 +347,7 @@ void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
     };
 
     // A module's top level runs once and holds its tests, as does what it
-    // alone calls once.
+    // alone calls once: there a small function is expanded only in a loop.
     function<bool(int)> runsOnce = [&](int f) {
         if (prog.funcs[f].name.ends_with("..main")) return true;
         return onlyCallSite(f) && !graph.recursive[f] && runsOnce(callerOf[f]);
@@ -354,26 +365,37 @@ void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
         for (int i : scc) {
             VFunc& f = prog.funcs[i];
             bool changed = false;
+            vector<bool> looped;
+            bool stale = true;  // looped, since the last expansion
+            auto expandsSmall = [&](size_t b) {
+                if (!once[i]) return true;
+                if (stale) {
+                    f.linkBlocks();
+                    looped = inLoops(f);
+                    stale = false;
+                }
+                return (bool)looped[b];
+            };
             for (size_t b = 0; b < f.blocks.size(); b++)
                 for (size_t k = 0; k < f.blocks[b].instrs.size(); k++) {
                     auto* c = get_if<CallPln>(&f.blocks[b].instrs[k]);
                     if (!c) continue;
                     if (!byName.count(c->name)) {
-                        const VFunc* g = once[i] ? nullptr : foreign.callee(c->name);
+                        const VFunc* g = expandsSmall(b) ? foreign.callee(c->name) : nullptr;
                         if (!g) continue;
                         string name = c->name;
                         tie(b, k) = inliner.expand(f, b, k, *g, [&](const string& l) { return foreign.literal(name, l); });
                         k--;
-                        changed = true;
+                        changed = stale = true;
                         continue;
                     }
                     int j = byName[c->name];
                     if (graph.recursive[j]) continue;
                     bool absorb = onlyCallSite(j);
-                    if (!absorb && (once[i] || sizeOf(j) > maxSize)) continue;
+                    if (!absorb && (sizeOf(j) > maxSize || !expandsSmall(b))) continue;
                     tie(b, k) = inliner.expand(f, b, k, prog.funcs[j]);
                     k--;
-                    changed = true;
+                    changed = stale = true;
                     if (absorb) absorbed[j] = true;
                 }
             if (changed) f.linkBlocks();

@@ -4,13 +4,13 @@ cinclude <stdio.h>;
 [16]uint8 s;
 strcpy(s, "hello world");
 
-if (strstr(s, "xyz") == NULL) {
+if (strstr(s, "xyz") == null) {
     printf("strstr: not found\n");
 }
-if (strpbrk(s, "xyz") == NULL) {
+if (strpbrk(s, "xyz") == null) {
     printf("strpbrk: not found\n");
 }
-if (strchrnul(s, 122) != NULL) {
+if (strchrnul(s, 122) != null) {
     printf("strchrnul: not null\n");
 }
 printf("strchrnul: [%s]\n", strchrnul(s, 122));

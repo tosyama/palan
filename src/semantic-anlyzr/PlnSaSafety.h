@@ -19,6 +19,26 @@ using json = nlohmann::json;
 struct StructDef;
 struct ConstVal;
 
+// An expression with its constants folded: the literal it folds to, or the
+// expression itself, which it refers to and so must not outlive. Most
+// expressions fold to nothing, and copying them at every level of an
+// expression made analysis quadratic in its depth.
+class FoldedExpr {
+	optional<json> lit_;
+	const json* expr_ = nullptr;
+	FoldedExpr() = default;
+public:
+	explicit FoldedExpr(const json& expr) : expr_(&expr) {}
+	static FoldedExpr literal(json lit) { FoldedExpr f; f.lit_ = move(lit); return f; }
+	FoldedExpr(const FoldedExpr&) = delete;
+	FoldedExpr& operator=(const FoldedExpr&) = delete;
+	FoldedExpr(FoldedExpr&& o) noexcept : lit_(move(o.lit_)), expr_(o.expr_) {}
+	const json& operator*() const { return lit_ ? *lit_ : *expr_; }
+	const json* operator->() const { return &**this; }
+	const json& operator[](const char* key) const { return (**this)[key]; }
+	json copy() const { return **this; }
+};
+
 // What the checks ask of the analysis.
 class PlnSaSafetyQueries {
 public:
@@ -36,7 +56,7 @@ public:
 	virtual size_t structDefsVersion() const = 0;
 	// Whether every function a call by the name may mean returns a value marked '&'.
 	virtual bool returnsGuaranteed(const string& name) const = 0;
-	virtual json foldConstExpr(const json& expr) = 0;
+	virtual FoldedExpr foldConstExpr(const json& expr) = 0;
 	virtual optional<ConstVal> evalConst(const json& expr) = 0;
 	virtual string typeDisplayName(const json& t) const = 0;
 	virtual string locPrefix(const json& node, const char* severity = "error") const = 0;
@@ -82,10 +102,12 @@ public:
 	// `maybeGuaranteed`, what is below it with '&' may be too, as a writable
 	// borrow without the marks was given it. A path without a record takes
 	// these from the nearest record above it. `filled`: the flow shows it
-	// holds a value (declared, filled, or compared with NULL).
+	// holds a value (declared, filled, or compared with NULL). `unfilled`: what
+	// is given is a field starting null that nothing has filled yet.
 	struct GivenState {
 		bool given = false; int since = 0; string shown; bool guaranteed = false;
 		bool maybe = false, maybeBelow = false, maybeGuaranteed = false, filled = false;
+		bool unfilled = false;
 	};
 	// A storage a borrow may point into: the function's own (a local or an
 	// owned parameter, at `path`), the caller's reached through a parameter,
@@ -122,8 +144,17 @@ public:
 		map<string, int> originsSince;
 	};
 	// A use whose check is repeated when its loop ends, with the warnings
-	// allowed where it is.
-	struct GivenUse { json loc; set<string> allowed; };
+	// allowed where it is. `loc` keeps only the use's location, all a message
+	// needs: the use may be a whole expression, kept once for each loop.
+	// A use reached through a borrow keeps its path as written and what each
+	// step of it pointed to then: a later iteration reaches the same place
+	// only if they still do.
+	struct GivenUse {
+		json loc; set<string> allowed;
+		string written; vector<set<Origin>> pointees;
+		GivenUse(const json& use, set<string> allowed)
+			: loc(use.contains("loc") ? json{{"loc", use["loc"]}} : json::object()), allowed(move(allowed)) {} // LCOV_EXCL_BR_LINE
+	};
 	struct GivenLoop {
 		int entry;
 		map<string, GivenUse> exposed;  // first use reaching the loop's head, by path
@@ -216,6 +247,8 @@ public:
 	// Before a variable is declared: its written type, and whether it, and what is below it, may be empty.
 	void        noteDeclaring(const string& name, const json& written, bool maybe, bool maybeBelow);
 	void        noteDeclared(const string& name);
+	// A field of a struct just made that starts null: `steps` from its variable.
+	void        noteStartsNull(const vector<string>& steps);
 	// Whether the flow shows a variable may hold no value.
 	bool        declaredMaybeEmpty(const string& name) const;
 	// A variable's initializer, given where `written` is declared.
@@ -265,7 +298,7 @@ public:
 	void        noteGivenFrom(const json& location, const json* place = nullptr)
 	{ givenSources_.push_back(storageOriginsAt(location, place)); }
 
-	void        checkNotGiven(const string& path, const json& locNode);
+	void        checkNotGiven(const string& path, const json& locNode) { checkNotGiven(path, locNode, nullptr); }
 	void        checkPathNotGiven(const json& location, const json* place = nullptr);
 	// A location read: checkPathNotGiven, with `filled` checkHolderFilled, and with
 	// `freedType` checkNotFreed, sharing what they find of it.
@@ -340,6 +373,7 @@ private:
 		set<Origin> storages;
 	};
 	Located     locate(const json& location, const json* place);
+	void        checkNotGiven(const string& path, const json& locNode, const Located* at);
 	void        checkPathNotGiven(const Located& at);
 	void        checkHolderFilled(const Located& at);
 	void        checkNotFreed(const Located& at, const json& vt, bool whole);
@@ -404,6 +438,7 @@ private:
 	// The path as written of the location a place's first `levels` levels name.
 	optional<GivenPath> placePath(const json& place, size_t levels);
 	static set<Origin> originsIn(const GivenFlow& flow, const string& path, bool below);
+	static vector<set<Origin>> stepOrigins(const GivenFlow& flow, const string& path);
 	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
 	                                  bool below);
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);

@@ -648,3 +648,22 @@ printf("%d %d\n", f(1), f(2));
 	ASSERT_EQ(execTestCommand("bin/palan -o out/app/main out/app/main.pa"), "");
 	EXPECT_EQ(execTestCommand("out/app/main"), "4 7\n");
 }
+
+// Only a release build's codegen writes what users expand, so a debug library ships none,
+// not even what an earlier release build left.
+TEST(build_mgr, library_debug_without_inline) {
+	cleanTestEnv();
+	writeFile("out/src/arith.pa", "library calc;\nexport func twice(int32 n) -> int32 { return n + n; }\n");
+	ASSERT_EQ(execTestCommand("bin/palan --lib -o out/libs out/src/arith.pa"), "");
+	ASSERT_TRUE(fs::exists("out/libs/calc/arith.inline"));
+	ASSERT_EQ(execTestCommand("bin/palan --debug --lib -o out/libs out/src/arith.pa"), "");
+	EXPECT_TRUE(fs::exists("out/libs/calc/arith.a"));
+	EXPECT_FALSE(fs::exists("out/libs/calc/arith.inline"));
+	writeFile("out/app/main.pa", R"(libpath "../libs";
+import <calc/arith>;
+cinclude <stdio.h>;
+printf("%d\n", twice(4));
+)");
+	ASSERT_EQ(execTestCommand("bin/palan -o out/app/main out/app/main.pa"), "");
+	EXPECT_EQ(execTestCommand("out/app/main"), "8\n");
+}

@@ -1,4 +1,4 @@
 cinclude <stddef.h>;
 type P { int64 x; };
 func f(@&P p) { }
-f(NULL);
+f(null);

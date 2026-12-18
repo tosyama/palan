@@ -11,8 +11,8 @@ uint8 h = 2;
 uint8 i = 15;
 uint8 j = 17;
 
-printf("%d %d %d\n", a * b, c * d, e * f);
-printf("%u %u\n", g * h, i * j);
+printf("%d %d %d\n", int32(a * b), int32(c * d), int32(e * f));
+printf("%u %u\n", uint32(g * h), uint32(i * j));
 
 int8 r1 = 0;
 uint8 r2 = 0;

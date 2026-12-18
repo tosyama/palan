@@ -12,17 +12,17 @@ func worker(@!void arg) -> @!void {
 		pthread_mutex_unlock(@!sh.m);
 		i + 1 -> i;
 	}
-	return NULL;
+	return null;
 }
 
 Shared s;
 0 -> s.count;
-pthread_mutex_init(@!s.m, NULL);
+pthread_mutex_init(@!s.m, null);
 pthread_t t1;
 pthread_t t2;
-pthread_create(@!t1, NULL, worker, s);
-pthread_create(@!t2, NULL, worker, s);
-pthread_join(t1, NULL);
-pthread_join(t2, NULL);
+pthread_create(@!t1, null, worker, s);
+pthread_create(@!t2, null, worker, s);
+pthread_join(t1, null);
+pthread_join(t2, null);
 pthread_mutex_destroy(@!s.m);
 printf("%ld\n", s.count);

@@ -31,6 +31,6 @@ func fill(@![4]int32 arr) {
 fill(buf as @![4]int32);
 [4]int32 copy;
 buf as @[4]int32 -> copy;
-printf("%d %d\n", copy[3], buf as @!int32 == NULL);
+printf("%d %d\n", copy[3], buf as @!int32 == null);
 free(pix);
 free(buf);

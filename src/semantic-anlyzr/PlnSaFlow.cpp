@@ -56,6 +56,15 @@ static void aliasName(json& node, const string& name, const json& elem)
 		if (k != "functions") aliasName(v, name, elem);
 }
 
+// Whether markIsBindings changes `cond`: only then are the condition and the
+// body copied to be rewritten.
+static bool condBinds(const json& cond)
+{
+	string et = cond.value("expr-type", "");
+	if (et == "logical-and") return condBinds(cond["left"]) || condBinds(cond["right"]);
+	return et == "is" && cond.contains("bind");
+}
+
 // Gives each `is` that may bind in `cond` (the whole condition, or an operand
 // of `&&` in it) the names of its hidden variables, and makes each name bound
 // on the left of a `&&` read what it binds on its right. `aliases` gets what
@@ -109,11 +118,16 @@ json PlnSemanticAnalyzer::closeIsScope(IsScope& scope, IsScope* outer, json stmt
 
 json PlnSemanticAnalyzer::sa_if_stmt(const json& stmt)
 {
-	json cond = stmt["cond"];
-	json then = stmt["then"];
+	json boundCond, boundThen;
 	vector<pair<string, json>> aliases;
-	markIsBindings(cond, aliases);
-	for (auto& [name, alias] : aliases) aliasName(then, name, alias);
+	if (condBinds(stmt["cond"])) {
+		boundCond = stmt["cond"];
+		boundThen = stmt["then"];
+		markIsBindings(boundCond, aliases);
+		for (auto& [name, alias] : aliases) aliasName(boundThen, name, alias);
+	}
+	const json& cond = aliases.empty() ? stmt["cond"] : boundCond;
+	const json& then = aliases.empty() ? stmt["then"] : boundThen;
 	IsScope scope;
 	IsScope* outer = isScope_;
 	bool binds = !aliases.empty();
@@ -149,7 +163,8 @@ json PlnSemanticAnalyzer::sa_if_stmt(const json& stmt)
 	safety_.joinFlow(afterThen);
 	if (stmt.contains("loc"))
 		result["loc"] = stmt["loc"];
-	return binds ? closeIsScope(scope, outer, move(result)) : result;
+	if (binds) return closeIsScope(scope, outer, move(result));
+	return result;
 }
 
 // `if x is { ... }`: x is evaluated once, kept in a hidden pointer, and one
@@ -284,11 +299,16 @@ json PlnSemanticAnalyzer::sa_if_is_stmt(const json& stmt)
 
 json PlnSemanticAnalyzer::sa_while_stmt(const json& stmt)
 {
-	json cond = stmt["cond"];
-	json body = stmt["body"];
+	json boundCond, boundBody;
 	vector<pair<string, json>> aliases;
-	markIsBindings(cond, aliases);
-	for (auto& [name, alias] : aliases) aliasName(body, name, alias);
+	if (condBinds(stmt["cond"])) {
+		boundCond = stmt["cond"];
+		boundBody = stmt["body"];
+		markIsBindings(boundCond, aliases);
+		for (auto& [name, alias] : aliases) aliasName(boundBody, name, alias);
+	}
+	const json& cond = aliases.empty() ? stmt["cond"] : boundCond;
+	const json& body = aliases.empty() ? stmt["body"] : boundBody;
 	IsScope scope;
 	IsScope* outer = isScope_;
 	bool binds = !aliases.empty();
@@ -314,7 +334,8 @@ json PlnSemanticAnalyzer::sa_while_stmt(const json& stmt)
 	safety_.leaveLoop();
 	if (stmt.contains("loc"))
 		result["loc"] = stmt["loc"];
-	return binds ? closeIsScope(scope, outer, move(result)) : result;
+	if (binds) return closeIsScope(scope, outer, move(result));
+	return result;
 }
 
 // heads: statements ahead of the body in the loop's scope, their types
@@ -367,7 +388,8 @@ bool PlnSemanticAnalyzer::locationPath(const json& e, vector<string>& path)
 	}
 	if (et == "arr-index" && locationPath(e["array"], path)) {
 		// A dictionary's values at different constant keys are different too.
-		json key = foldConstExpr(e["index"]);
+		const FoldedExpr keyFolded = foldConstExpr(e["index"]);
+		const json& key = *keyFolded;
 		optional<ConstVal> idx = evalConst(e["index"]);
 		if (key.value("expr-type", "") == "lit-str")
 			path.push_back("[\"" + key["value"].get<string>() + "\"]");

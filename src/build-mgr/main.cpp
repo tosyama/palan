@@ -277,7 +277,7 @@ static void installFile(const string& from, const string& to)
 static int buildLibrary(const vector<json>& asts, const string& base, const vector<string>& obj_files,
                         vector<pair<string, string>> members, const set<string>& link_objs,
                         const string& out_dir, const string& exec_path, const string& target,
-                        const vector<string>& library_args)
+                        const vector<string>& library_args, bool with_inline)
 {
 	string main_id = asts[0]["module"];
 	fs::path source = asts[0]["original"].get<string>();
@@ -344,17 +344,22 @@ static int buildLibrary(const vector<json>& asts, const string& base, const vect
 		fs::rename(archive_tmp, archive);
 
 		// What its users need to expand the functions of each module, one file a module.
+		// A debug build has none, and one an earlier release build left would be of other sources.
 		string inline_dir = out_base.string() + ".inline";
-		string inline_tmp = tempNameOf(inline_dir);
-		fs::remove_all(inline_tmp);
-		fs::create_directories(inline_tmp);
-		for (int i = 0; i < asts.size(); i++) {
-			string obj = obj_files[i];
-			fs::copy_file(obj.substr(0, obj.size() - 2) + ".inline.json",
-				inline_tmp + "/" + asts[i]["module"].get<string>() + ".json");
+		if (with_inline) {
+			string inline_tmp = tempNameOf(inline_dir);
+			fs::remove_all(inline_tmp);
+			fs::create_directories(inline_tmp);
+			for (int i = 0; i < asts.size(); i++) {
+				string obj = obj_files[i];
+				fs::copy_file(obj.substr(0, obj.size() - 2) + ".inline.json",
+					inline_tmp + "/" + asts[i]["module"].get<string>() + ".json");
+			}
+			fs::remove_all(inline_dir);
+			fs::rename(inline_tmp, inline_dir);
+		} else {
+			fs::remove_all(inline_dir);
 		}
-		fs::remove_all(inline_dir);
-		fs::rename(inline_tmp, inline_dir);
 		installFile(pai, out_base.string() + ".pai");
 	} // LCOV_EXCL_BR_LINE -- closing brace of a block with local strings/paths; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals
 	return 0;
@@ -616,7 +621,7 @@ int main(int argc, char* argv[])
 	} // LCOV_EXCL_BR_LINE -- closing brace of a loop body with local strings/json; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals
 
 	if (do_lib)
-		return buildLibrary(asts, palan_work_path + target_files[0] + "." + mode, obj_files, lib_members, link_objs, binary_name, exec_path, target, library_args);
+		return buildLibrary(asts, palan_work_path + target_files[0] + "." + mode, obj_files, lib_members, link_objs, binary_name, exec_path, target, library_args, mode == "release");
 
 	// The entry is chosen here, at link time: every module compiles the same
 	// whichever role it plays, and only this stub names the first one's

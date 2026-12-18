@@ -30,7 +30,7 @@ i = 1, int32 j = 2, k = 3;   // i is int64; k inherits int32
   for `[[1, 2], [3, 4]]`); a dictionary literal of numbers is a `[""]T`.
 - A name after a typed one inherits that type, as in any comma-separated declaration; only names
   before the first typed one are inferred.
-- Without a type to take — `NULL`, a struct literal `{x: 1}`, an array literal of anything but
+- Without a type to take — `null`, a struct literal `{x: 1}`, an array literal of anything but
   numbers, a call returning nothing — the type must be written.
 - `x <<= y`, `global x = expr` and a tapple declaration `(a, b) = f()` infer too. A parameter, and
   an `export global`, must have its type written.
@@ -43,7 +43,8 @@ parameter or return value cannot have `$`. See [Stack Arrays](08-arrays.md#stack
 **Initial contents:** A new struct or array starts undefined, as memory from C's `malloc` does:
 its primitive fields and elements, and its pointers (`@T`), hold whatever was there before, so
 write them before reading them. Only what Palan itself releases is set up: an owned field or
-element (`T`, `[n]U`) is allocated with it.
+element (`T`, `[n]U`) is allocated with it. An array declared with one value (`[64]uint8 buf = 0;`)
+starts with every element set to it (see [Filling with One Value](08-arrays.md#filling-with-one-value)).
 
 ## Constant Declarations
 
@@ -57,6 +58,8 @@ type Msg { $[MaxLen]uint8 body; };
 printf("%ld\n", MaxLen);   // 256
 ```
 
+- One `const` may declare several, separated by commas: `const W = 640, H = W * 3 / 4;` is the same
+  as a `const` for each.
 - The value is a literal or a constant expression: literals, consts and `sizeof(type)` combined
   with `+ - * / %`, `& | ^`, `<<< >>>`, unary `-` and `~` (`const W = N * 2 + 1;`). A cast, a variable, an
   enumerator or a call is not constant.

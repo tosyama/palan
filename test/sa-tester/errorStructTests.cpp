@@ -806,10 +806,10 @@ TEST(sa_error, field_init)
 {
 	const pair<string, string> cases[] = {
 		{"error_947_field_init_not_const.pa", ":2:27: error: the initializer of field 'x' must be a compile-time constant."},
-		{"error_948_field_init_ptr_not_null.pa", ":2:17: error: the initializer of pointer field 'p' must be NULL."},
+		{"error_948_field_init_ptr_not_null.pa", ":2:17: error: the initializer of pointer field 'p' must be null."},
 		// Constants fold, but a comparison is not one.
 		{"error_949_field_init_compare.pa", ":1:19: error: the initializer of field 'b' must be a compile-time constant."},
-		{"error_950_field_arr_init_not_lit.pa", ":1:23: error: the array literal's dimensions do not match array 'x'."},
+		{"error_950_field_arr_init_not_lit.pa", ":1:23: error: Implicit conversion from 'flo64' to 'int32' is not allowed"},
 		{"error_1142_field_init_nested_not_const.pa", ":2:21: error: the initializer of field 'a' must be a compile-time constant."},
 	};
 	for (auto& [file, expected] : cases) {
@@ -1255,7 +1255,7 @@ TEST(sa, maybe_freed_warning)
 		for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << file << ": " << sa;
 		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), (long)expected.size()) << file << ": " << sa;
 	}
-	// Reaching an element of a borrow's field, or comparing the field with NULL, uses no
+	// Reaching an element of a borrow's field, or comparing the field with null, uses no
 	// borrow the field holds, through a borrow as directly.
 	for (const char* file : {"398_freed_not_used.pa", "1600_index_read_not_freed.pa",
 	                         "1601_element_through_borrow_not_whole.pa", "1602_null_test_through_borrow.pa"}) {

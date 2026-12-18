@@ -34,6 +34,9 @@ struct FieldLayout {
 	json    type;
 	json    written;   // the type as written and resolved, which alone keeps its '&' marks
 	json    initAst;   // the field's initializer as a literal of typed constants; null when it has none
+	// An owned struct field initialized with `null`: not allocated with the
+	// struct, so its type may be one still being laid out (a cycle).
+	bool    startsNull = false;
 	// "private" or "readonly" toward code outside the module defining the
 	// struct; empty = public.
 	string  access;

@@ -204,6 +204,13 @@ inline json boolLiteral(const char* value)
 	        {"value-type", {{"type-kind", "prim"}, {"type-name", "bool"}}}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
+// The node C's `NULL` macro folds to, so that SA sees one form of it.
+inline json nullLiteral()
+{
+	return {{"expr-type", "lit-int"}, {"value", "0"},
+	        {"value-type", {{"type-kind", "pntr"}, {"base-type", {{"type-kind", "prim"}, {"type-name", "void"}}}}}}; // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
 // Unary minus on an untyped integer literal becomes one negative literal, so
 // SA's range check sees `-128` as a single value (an int8 `neg(128)` operand
 // would be out of range). Negated, a hexadecimal one is a number, no longer

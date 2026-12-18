@@ -7,10 +7,10 @@ Node a, b, c;
 3 -> c.v;
 @!b -> a.next;
 @!c -> b.next;
-NULL -> c.next;
+null -> c.next;
 
 @!Node p = @!a;
-while p.next != NULL {
+while p.next != null {
 	p.next.v * 10 -> p.next.v;
 	p.next -> p;
 }

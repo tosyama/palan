@@ -6,6 +6,7 @@
 #include "PlnX86CodeGen.h"
 #include "PlnX86Internal.h"
 #include "../common/PlnStrLit.h"
+#include <algorithm>
 #include <cstdint>
 
 using namespace std;
@@ -76,8 +77,13 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
 
         emitFuncPrologue(func, ra);
 
-        for (auto& block : func.blocks) {
+        for (size_t bi = 0; bi < func.blocks.size(); bi++) {
+            const VBlock& block = func.blocks[bi];
             if (!block.label.empty()) out << block.label << ":\n";
+            if (quickExitFrameless) {
+                frame.built = bi != 0 && (int)bi != func.quickExit;
+                if ((int)bi == func.framedFrom) emitFrameBuild(ra);
+            }
             for (auto& instr : block.instrs) {
                 if      (auto* i  = std::get_if<LeaLabel> (&instr)) emitInstrLeaLabel(*i, rm);
                 else if (auto* i  = std::get_if<LoadGotAddr>(&instr)) emitInstrLoadGotAddr(*i, rm);
@@ -108,6 +114,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* j  = std::get_if<Jmp>      (&instr)) out << "\tjmp " << j->label << "\n";
                 else if (auto* i  = std::get_if<CondJmp>  (&instr)) emitInstrCondJmp(*i, rm);
                 else if (auto* i  = std::get_if<CmpJmp>   (&instr)) emitInstrCmpJmp(*i, rm);
+                else if (auto* i  = std::get_if<CMov>     (&instr)) emitInstrCMov(*i, rm);
                 else if (auto* i  = std::get_if<Mov>      (&instr)) emitInstrMov(*i, rm);
                 else if (auto* i  = std::get_if<Copy>     (&instr)) emitInstrMov(Mov{i->dst, i->src, i->type}, rm);
                 else if (auto* i  = std::get_if<DerefLoadIdx> (&instr)) emitInstrDerefLoadIdx(*i, rm);
@@ -172,10 +179,52 @@ static bool needsFramePointer(const VFunc& func)
     return false;
 }
 
+// Whether the entry and the quick exit read and write only registers the
+// frame does not save, so they run before it is built.
+static bool frameless(const VFunc& func, const RegAllocResult& ra, const vector<PhysReg>& calleeSaved)
+{
+    if (func.framedFrom < 0) return false;
+    auto saved = [&](PhysReg r) { return std::find(calleeSaved.begin(), calleeSaved.end(), r) != calleeSaved.end(); };
+    for (int b : {0, func.quickExit})
+        for (auto& instr : func.blocks[b].instrs) {
+            if (holds_alternative<SaveHome>(instr) || holds_alternative<LoadHome>(instr) || holds_alternative<Sqrt>(instr)
+                    || holds_alternative<FrameAddr>(instr) || holds_alternative<LeaLocal>(instr))
+                return false;
+            if (auto* c = get_if<Convert>(&instr); c && (isX87(c->from) || isX87(c->to))) return false;
+            VOperands ops = operandsOf(instr);
+            vector<VReg> regs = ops.reads;
+            for (auto& [v, t] : ops.writes) regs.push_back(v);
+            if (auto* p = get_if<ParamIn>(&instr)) regs.push_back(p->dst);
+            for (VReg v : regs) {
+                auto it = ra.regMap.find(v);
+                if (it == ra.regMap.end()) continue;
+                const PhysLoc& loc = it->second;
+                if (loc.memBase != NoReg) {
+                    if (saved(loc.memBase) || (loc.memIndex != NoReg && saved(loc.memIndex))) return false;
+                } else if (loc.isStack()) {
+                    if (!loc.inPlace()) return false;
+                } else if (saved(loc.reg)) {
+                    return false;
+                }
+            }
+        }
+    return true;
+}
+
 void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra)
 {
     frame = {needsFramePointer(func), 0};
     blockOffsets = ra.frameBlockOffsets;
+    quickExitFrameless = frame.hasFramePointer && frameless(func, ra, x86Target.calleeSaved);
+    if (quickExitFrameless) {
+        frame.built = false;
+        return;
+    }
+    emitFrameBuild(ra);
+}
+
+void PlnX86CodeGen::emitFrameBuild(const RegAllocResult& ra)
+{
     if (frame.hasFramePointer) {
         out << "\tpushq %rbp\n";
         out << "\tmovq %rsp, %rbp\n";

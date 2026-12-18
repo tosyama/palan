@@ -7,13 +7,18 @@
 #pragma once
 #include "PlnTarget.h"
 
-void transformFunc(VFunc& func, const PlnTarget& target);
+// release: also what only a release build does.
+void transformFunc(VFunc& func, const PlnTarget& target, bool release);
 
 // A frame block whose address does not escape gives a value stored to it to
 // a later load of the same place and type in the same basic block; a block
 // nothing loads from any more is not built at all.
 // Two floats packed and stored there are read back as the halves.
 void forwardFrameStores(VFunc& func);
+// An integer computed from constants alone is a constant, and a shift by a
+// constant count shifts by an immediate: an expanded call's arguments bind
+// its parameters to them.
+void foldConstants(VFunc& func);
 // A jump to a block that starts with a conditional jump on a value known on
 // the way there (set in the block, or in those it is reached only by falling
 // from) goes straight to where that one leads.
@@ -31,9 +36,28 @@ void expandMathCalls(VFunc& func, const PlnTarget& target);
 // A call to C's memcpy of a constant size up to the target's limit becomes
 // loads and stores, the widest the target moves first.
 void expandCopies(VFunc& func, const PlnTarget& target);
+// A block no jump names that follows a jump or a return is never reached: what
+// is left after a return, which would keep the code around it from the shapes
+// later transforms look for.
+void dropUnreachableBlocks(VFunc& func);
+// An integer widened only to be compared with a constant the narrow type holds
+// is compared narrow, without the extension.
+void narrowCompares(VFunc& func);
+// A computation a loop repeats with operands the loop does not change is done
+// once before the loop; a division, which may trap, is not.
+void hoistInvariants(VFunc& func);
+// A computation a block repeats with the same operands is done once.
+void eliminateCommonExprs(VFunc& func);
+// A function whose entry branches to a return that calls nothing builds its
+// frame on the other path, which reads its parameters from copies made there.
+void deferFrame(VFunc& func);
 // A comparison whose result only the conditional jump right after it reads
 // becomes one compare-and-jump.
 void fuseCmpJmps(VFunc& func);
+// An if whose sides only move a value into one integer variable becomes a
+// conditional move: a branch on data it cannot predict costs more than both
+// sides' moves.
+void selectMoves(VFunc& func);
 // A load, a store or an address at a constant offset from an address that is
 // itself a constant offset from a pointer is at the sum from that pointer,
 // when both are defined once.

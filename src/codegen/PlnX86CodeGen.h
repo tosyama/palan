@@ -16,6 +16,7 @@ struct X86Frame {
     bool hasFramePointer = true;
     int reserved = 0;
     int redZone = 0;  // bytes of the frame below %rsp
+    bool built = true;  // false on a path that returns before the frame is built
     std::string slot(int offset) const
     {
         if (hasFramePointer) return std::to_string(offset) + "(%rbp)";
@@ -26,6 +27,7 @@ struct X86Frame {
 class PlnX86CodeGen : public PlnCodeGen {
     std::ostream& out;
     X86Frame frame;  // the function being emitted
+    bool quickExitFrameless = false;  // its frame is built after the entry
     vector<int> blockOffsets;  // its frame blocks' frame-base offsets
     // Code reached only rarely, placed after the function's own.
     std::ostringstream cold;
@@ -54,6 +56,7 @@ class PlnX86CodeGen : public PlnCodeGen {
 
     // Per-function prologue
     void emitFuncPrologue(const VFunc& func, const RegAllocResult& ra);
+    void emitFrameBuild(const RegAllocResult& ra);
     void emitHomeMove(VReg v, const RegMap& rm, bool store);
     void emitRetMoves(const vector<VReg>& dsts, const vector<VRegType>& types,
                       const vector<PhysReg>& regs, const RegMap& rm);
@@ -83,6 +86,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrSqrt(const Sqrt& i, const RegMap& rm);
     void emitInstrCmp(const Cmp& i, const RegMap& rm);
     void emitInstrCmpJmp(const CmpJmp& i, const RegMap& rm);
+    void emitInstrCMov(const CMov& i, const RegMap& rm);
     string emitCompare(const string& op, VReg lhs, VReg rhs, VRegType type, const RegMap& rm);
     void emitInstrConvert(const Convert& i, const RegMap& rm);
     void emitInstrCallC(const CallC& i, const RegMap& rm);

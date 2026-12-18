@@ -17,6 +17,7 @@ enum PlnSaMessageCode {
 	E_IncompatibleTypeCast,	// arg1: from type, arg2: to type
 	E_UndefinedFunction,	// arg1: function name
 	E_InvalidNarrowingConv,	// arg1: source type name, arg2: target type name
+	E_NarrowArithConv,	// arg1: the type the expression is computed in, arg2: target type name
 	E_ExportInBlock,		// arg1: function name
 	E_ExportInFunction,		// arg1: function name
 	E_UndefinedVariable,	// arg1: variable name
@@ -100,6 +101,8 @@ enum PlnSaMessageCode {
 	E_ArrLitSizeNotConst,	// arg1: variable name
 	E_StrLitTooLong,	// arg1: array name, arg2: array size, arg3: string's byte count
 	E_ArrLitDimMismatch,	// arg1: variable name
+	E_ArrFillNoLength,	// arg1: variable or field name
+	E_UseUnfilled,		// arg1: the field's path
 	E_DictArrLit,		// arg1: dictionary name
 	E_ArrLitElemType,	// arg1: variable name
 	E_ArrLitRowSizeMismatch,	// arg1: variable name, arg2: row size, arg3: the row's element count

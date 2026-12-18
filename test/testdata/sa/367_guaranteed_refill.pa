@@ -17,7 +17,7 @@ func swap(@!S b, &P n) -> P {
 func refillIfEmpty(@!S b) {
 	P q;
 	b.p ->> q;
-	if b.p == NULL { P n; n ->> b.p; }
+	if b.p == null { P n; n ->> b.p; }
 }
 func elems(@![4]&P a, int64 i) {
 	P q;

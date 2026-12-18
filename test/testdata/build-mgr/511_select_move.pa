@@ -1,0 +1,42 @@
+cinclude <stdio.h>;
+
+func min3(int32 a, int32 b, int32 c) -> int32 {
+    int32 m = a;
+    if b < m { b -> m; }
+    if c < m { return c; }
+    return m;
+}
+
+func pick8(uint8 a, uint8 b, int64 k) -> uint8 {
+    uint8 r;
+    if k >= 0 { a -> r; } else { b -> r; }
+    return r;
+}
+
+func cost16(int16 a, int16 b) -> int16 {
+    int16 cost = 1;
+    if a == b { 0 -> cost; }
+    return cost;
+}
+
+// Its address is taken, so the variable lives on the stack.
+func onStack(int64 a, int64 b) -> int64 {
+    int64 x = 0;
+    sscanf("7", "%ld", @!x);
+    if a != b { 100 -> x; }
+    return x;
+}
+
+func narrowFromStack(int32 k) -> uint8 {
+    uint8 v = 0;
+    sscanf("250", "%hhu", @!v);
+    uint8 r = 9;
+    if k > 0 { v -> r; }
+    return r;
+}
+
+printf("%d %d %d\n", min3(3, 1, 2), min3(3, 4, 2), min3(1, 2, 3));
+printf("%u %u\n", pick8(200, 7, 0), pick8(200, 7, -1));
+printf("%d %d\n", cost16(-5, -5), cost16(-5, 5));
+printf("%ld %ld\n", onStack(1, 1), onStack(1, 2));
+printf("%u %u\n", narrowFromStack(1), narrowFromStack(0));

@@ -1,0 +1,7 @@
+type Node { int32 key; Node left = null; };
+Node n;
+int32 k = 0;
+if n.left != null { n.left.key -> k; }
+Node c;
+c ->> n.left;
+n.left.key -> k;

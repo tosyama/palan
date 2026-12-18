@@ -1236,7 +1236,7 @@ TEST(build_mgr, give_take_mtrace) {
 }
 
 TEST(build_mgr, give_then_borrow_mtrace) {
-	// An owner given away with '>>' is set to NULL only just before the call,
+	// An owner given away with '>>' is set to null only just before the call,
 	// so the call's other arguments, before or after it, still see it.
 	expectMtraceRun("384_give_then_borrow_mtrace", "12 1\n26\n60 1\n48\n55\n", 13);
 }
@@ -1578,14 +1578,61 @@ TEST(build_mgr, warning_builds) {
 	cleanTestEnv();
 	string output = execTestCommand("PALAN_WORK=out/work bin/palan ../test/testdata/build-mgr/487_warning_builds.pa");
 	EXPECT_EQ(output.rfind("5\n:", 0), 0u) << output;
-	EXPECT_NE(output.find("487_warning_builds.pa:4:33: warning: a value that may be NULL is given where '&P' "
-	                      "requires one; compare it with NULL or fill it first. [maybe_empty]"), string::npos) << output;
+	EXPECT_NE(output.find("487_warning_builds.pa:4:33: warning: a value that may be null is given where '&P' "
+	                      "requires one; compare it with null or fill it first. [maybe_empty]"), string::npos) << output;
 }
 
 TEST(build_mgr, borrow_guaranteed) {
 	cleanTestEnv();
 	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/491_borrow_guaranteed.pa");
 	ASSERT_EQ(output, "7 3 7 3 3\n");
+}
+
+TEST(build_mgr, null_value) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/517_null.pa");
+	ASSERT_EQ(output, "7 1 1\n");
+}
+
+TEST(build_mgr, self_owned_list) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/518_self_owned_list.pa");
+	ASSERT_EQ(output, "499999500000 1000000\n499999500000 1000000\n499999500000 1000000\n7 1\n");
+}
+
+TEST(build_mgr, self_owned_tree) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/519_self_owned_tree.pa");
+	ASSERT_EQ(output, "20 30 40 50 60 70 80 \n1 | 20 30 40 50 60 70 80 \n1 2 3 1\n2 3\n");
+}
+
+TEST(build_mgr, self_owned_mtrace) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"bin/palan -o /tmp/palan_self_owned_mtrace_bin "
+		"../test/testdata/build-mgr/520_self_owned_mtrace.pa"), "");
+
+	string traceFile = "/tmp/palan_self_owned_mtrace.log";
+	execTestCommand(
+		"env LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libc_malloc_debug.so "
+		"MALLOC_TRACE=" + traceFile + " "
+		"/tmp/palan_self_owned_mtrace_bin");
+
+	auto [allocs, frees] = parseMtraceLog(traceFile);
+	EXPECT_GT(allocs, 0);
+	EXPECT_EQ(allocs, frees)
+		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
+}
+
+TEST(build_mgr, self_owned_embed_mtrace) {
+	// A chain next to an embedded struct with owned fields: copy, assign, and
+	// an assign that cuts the chain.
+	expectMtraceRun("524_self_owned_embed_mtrace", "1 2 9 2 30\ncut\n", 45);
+}
+
+TEST(build_mgr, self_owned_nested_lit_mtrace) {
+	// Literals nested in fields that start empty make the values they fill.
+	expectMtraceRun("526_self_owned_nested_lit_mtrace", "2 3 4 2 4\n11 3\nnull\n22 3 31 33 41\n", 32);
 }
 
 TEST(build_mgr, guaranteed_refill) {

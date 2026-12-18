@@ -6,11 +6,11 @@ type Shared { int64 value; };
 func worker(@!void arg) -> @!void {
 	@!Shared sh = arg;
 	42 -> sh.value;
-	return NULL;
+	return null;
 }
 
 Shared s;
 pthread_t t;
-pthread_create(@!t, NULL, worker, s);
-pthread_join(t, NULL);
+pthread_create(@!t, null, worker, s);
+pthread_join(t, null);
 printf("%ld\n", s.value);

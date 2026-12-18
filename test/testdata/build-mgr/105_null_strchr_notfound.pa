@@ -3,6 +3,6 @@ cinclude <stdio.h>;
 
 [8]uint8 s;
 strcpy(s, "abc");
-if (strchr(s, 122) == NULL) {
+if (strchr(s, 122) == null) {
     printf("not found\n");
 }
