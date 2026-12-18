@@ -8,21 +8,19 @@ language are the Reference's.
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-15)
-version: 0.3.6 — what a benchmark showed missing
+### 2.1 Iteration Goal (2026-12-18)
+version: 0.3.7 — closer to gcc -O2, and a counting loop
 
-- A port of a benchmark of 24 small programs, built by palan and by gcc -O2, shows where the
-  generated code is slower: constant shifts, values kept in registers through loops that do not
-  use them, a value chosen by if, repeated and loop-invariant computations and recursive calls.
-  The code generation of these comes closer to gcc -O2's.
-- Compile time is measured with each of these and weighed against it: an optimization that costs
-  much compile time is done in a release build only. Compile time itself is made shorter.
-- What the port missed in the language: a type owning a value of its own type, and declaring an
-  array filled with zeros. An arithmetic result computed in a narrow type never widens
-  implicitly: an error tells how to compute it in the wider type. Several constants are declared
-  in one `const`, and an array of structs or an existing array is filled with one value.
+- The benchmark of 24 small programs is still slower built by palan than by gcc -O2 (1.48 times in
+  all). Loops and functions start at aligned addresses, so a measurement does not depend on where
+  the code happens to be placed; the remaining difference is then broken down by cause, and the
+  causes the compiler should remove are removed, starting with temporaries spilled to the stack
+  inside a loop.
+- A loop counting a variable up or down to a bound: `for [type] i [= start] <comparison> bound { }`.
+  The start defaults to 0, and the comparison decides whether it counts up or down.
 
-Out of scope: doc/Issues.md #1, #2.
+Out of scope: optimizations a programmer can get by writing the code differently (such as turning
+a recursion into a loop), automatic SIMD vectorization, doc/Issues.md #1, #2.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
