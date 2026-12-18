@@ -1,3 +1,19 @@
+palan (0.3.6-1) noble; urgency=medium
+
+  * Faster code: shifts by a literal count, conditional moves for an if that only selects a
+    value, a repeated or loop-invariant expression computed once, tighter loops, better register
+    choice in loops, and no frame on a recursive function's quick exit.
+  * Faster compiles: palan-sa no longer copies subtrees at each nesting level.
+  * A type can own fields of its own type that start empty ('Node left = null'), for lists and
+    trees; 'null' is Palan's own empty value.
+  * Fill an array with one value: '[100]int32 a = 0;', also arrays of structs and '0 -> a'.
+  * Declare several constants in one 'const'.
+  * A narrow arithmetic result is no longer widened implicitly; the error points at the first
+    operand to widen.
+  * Vim syntax highlighting for *.pa, installed under share/vim/vimfiles.
+
+ -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Fri, 18 Dec 2026 03:33:17 +0000
+
 palan (0.3.5-1) noble; urgency=medium
 
   * Faster code: release builds expand small functions where they are called, those of imported
