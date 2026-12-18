@@ -682,11 +682,14 @@ All tools write errors to **stderr** and exit with **1**. palan-sa writes a warn
     src/std/*.pa, LICENSE-Unicode.txt  for reference; not read when compiling
     uninstall
   share/doc/palan/<version>/
+  share/vim/vimfiles/syntax/palan.vim, ftdetect/palan.vim
 ```
 Every tool finds the others in its own directory, the link resolved, so versions install side by side
-and the root can move. `bin/palan` selects one version. `lib/palan/<version>/<target>` is where `std`
-is found. A target is named `<arch>-<os>-<abi>`; only `x86_64-linux-gnu` is supported. ast.json and
-sa.json record it, as C declarations and the ABI information in them depend on it.
+and the root can move. `bin/palan` selects one version, and so do the vim files (`*.pa` as filetype
+`palan`, from `editor/vim/`; Debian's vim reads them under `/usr`, elsewhere they are added to
+`runtimepath`). `lib/palan/<version>/<target>` is where `std` is found. A target is named
+`<arch>-<os>-<abi>`; only `x86_64-linux-gnu` is supported. ast.json and sa.json record it, as C
+declarations and the ABI information in them depend on it.
 
 ### 6.2 Build Tree, Installation and Release
 - Build tree: `build/` has this layout with `dev` as `<version>`, so paths stay the same when the
@@ -694,10 +697,10 @@ sa.json record it, as C declarations and the ABI information in them depend on i
   public mains in one `--lib` step, rerun when a tool or any `src/std/` source changes, as `--lib`
   does not detect a stale shared module), then the testers. Its work files go in the build tree through
   `PALAN_WORK`.
-- Installation: `cmake --install`, every destination relative to the prefix; `uninstall` and the
-  documents are separate components a package can leave out.
+- Installation: `cmake --install`, every destination relative to the prefix; `uninstall`, the
+  documents and the vim files are separate components a package can leave out.
 - Uninstallation: `lib/palan/<version>/uninstall` removes the version and repoints or removes
-  `bin/palan`; `~/.palan/work/` stays.
+  `bin/palan`, and with the last version the vim files; `~/.palan/work/` stays.
 - Release: a tag `v<version>` (`v<version>-<suffix>` for a trial) runs a CI job that checks
   `PALAN_VERSION`, tests, packs `palan-<version>-<target>.tar.gz` and tests it unpacked
   (`.github/scripts/release.sh`). Run by hand with `publish`, it builds again and attaches the archive

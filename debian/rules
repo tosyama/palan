@@ -14,7 +14,7 @@ TESTERS := c2ast gen-ast sa codegen sa-unit codegen-unit build-mgr std
 
 # The uninstall component is left out: apt removes the package.
 override_dh_auto_install:
-	for c in tools doc; do \
+	for c in tools doc vim; do \
 		DESTDIR=$(CURDIR)/debian/palan cmake --install $(BUILDDIR) --component $$c || exit 1; \
 	done
 

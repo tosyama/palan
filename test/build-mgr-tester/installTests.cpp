@@ -108,6 +108,8 @@ static set<string> expectedFiles()
 		doc + "doc/reference/README.md",
 		doc + "doc/SASpec.md",
 		doc + "doc/SpecAndDesign.md",
+		"share/vim/vimfiles/syntax/palan.vim",
+		"share/vim/vimfiles/ftdetect/palan.vim",
 	};
 }
 
@@ -195,6 +197,7 @@ TEST(install, uninstall_versions) {
 	ASSERT_EQ(uninstall(root, "99.9.11"), "");
 	ASSERT_FALSE(fs::exists(root + "/lib/palan/99.9.11"));
 	ASSERT_FALSE(fs::exists(root + "/share/doc/palan/99.9.11"));
+	ASSERT_TRUE(fs::exists(root + "/share/vim/vimfiles/syntax/palan.vim"));
 	ASSERT_EQ(fs::read_symlink(root + "/bin/palan").string(), linkTo("99.9.10"));
 	ASSERT_EQ(execTestCommand(root + "/bin/palan " + HELLO), "Hello World!\n");
 
@@ -207,6 +210,18 @@ TEST(install, uninstall_versions) {
 
 	ASSERT_EQ(uninstall(root, VERSION), "");
 	ASSERT_TRUE(fs::is_empty(root));
+}
+
+// The vim directories are shared with other plugins: only Palan's files go.
+TEST(install, uninstall_keeps_other_vim_files) {
+	cleanTestEnv();
+	string root = outPath("root");
+	ASSERT_EQ(install(root), 0);
+	string other = root + "/share/vim/vimfiles/syntax/other.vim";
+	ofstream(other) << "\n";
+
+	ASSERT_EQ(uninstall(root, VERSION), "");
+	ASSERT_EQ(filesUnder(root), set<string>{"share/vim/vimfiles/syntax/other.vim"});
 }
 
 TEST(install, uninstall_outside_layout) {

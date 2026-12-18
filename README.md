@@ -179,6 +179,18 @@ It needs `as` and `ld` (binutils), the C headers of libc6-dev and of GCC (gcc), 
 newer and the libstdc++ of GCC 13.2 or newer, as on Ubuntu 24.04. `lib/palan/<version>/uninstall`
 removes it, as for a version built and installed from the sources.
 
+### Vim
+
+Every installation puts syntax highlighting for `*.pa` in `<prefix>/share/vim/vimfiles`, which vim
+reads under `/usr`, as the package installs. For another prefix, add it to `~/.vimrc`, then turn
+filetype detection off and on, as the system vimrc has turned it on already:
+
+```vim
+set runtimepath+=~/.local/share/vim/vimfiles
+filetype off
+filetype on
+```
+
 ## Toolchain
 
 Palan compiles through a pipeline of independent tools that pass JSON between them:
