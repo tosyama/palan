@@ -1,0 +1,2 @@
+uint32 x = 1;
+const K = __rotl(x, 1);

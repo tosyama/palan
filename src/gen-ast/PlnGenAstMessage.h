@@ -24,6 +24,8 @@ enum PlnMessageCode {
 	E_SyscallNamedReturn,
 	E_ForElemNoMode,		// loop variable name
 	E_ExpectedCopyKeyword,	// identifier
+	E_ForCountNoStart,		// loop variable name, comparison
+	E_ForCountNoCompare,	// loop variable name
 	E_InterfaceOnly,		// what was written
 	E_InterfaceOtherVersion,	// the version it records
 	E_InterfaceNoVersion,

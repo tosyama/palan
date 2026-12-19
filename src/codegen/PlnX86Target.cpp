@@ -40,7 +40,7 @@ vector<PhysReg> x86Clobbers(const VInstr& instr)
         regs.insert(regs.end(), syscallArgs.begin(), syscallArgs.begin() + s->args.size());
         return regs;
     }
-    if (holds_alternative<Div>(instr) || holds_alternative<Mod>(instr)) return { RAX, RDX };
+    if (holds_alternative<Div>(instr) || holds_alternative<Mod>(instr) || holds_alternative<MulHigh>(instr)) return { RAX, RDX };
     if (holds_alternative<PackF32x2>(instr)) return { XMM8, XMM9 };
     if (holds_alternative<BlockEnter>(instr) || holds_alternative<Abs>(instr) || holds_alternative<Sqrt>(instr)
             || holds_alternative<BlockLeave>(instr) || holds_alternative<Jmp>(instr)

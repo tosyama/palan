@@ -38,16 +38,77 @@ void PlnX86CodeGen::emitBinArith(const string& op, VReg dst, VReg lhs, VReg rhs,
             out << "\t" << movInstr(type, srcOperand(*first), dst_reg) << " " << srcOperand(*first) << ", " << dst_reg << "\n";
         out << "\t" << op  << " " << srcOperand(*second) << ", " << dst_reg << "\n";
     } else {
-        // Spilled dst: route through scratch to avoid mem-mem.
+        // Spilled dst: route through scratch to avoid mem-mem; a call's value
+        // read in place from the scratch is not overwritten before it is read.
         string scratch = isFloat(type) ? "%xmm8" : sizedRegName("%rax", type);
+        // LCOV_EXCL_START -- right after a call the caller-saved registers are free, so such a sum takes one
+        if (!isFloat(type) && !rhs_loc.isStack() && rhs_loc.reg == X86Reg::RAX) {
+            if (!isCommutative(op)) {
+                out << "\t" << movInstr(type, srcOperand(rhs_loc), "%r11") << " " << scratch << ", " << sizedRegName("%r11", type) << "\n";
+                out << "\t" << movInstr(type, srcOperand(lhs_loc), scratch) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
+                out << "\t" << op  << " " << sizedRegName("%r11", type) << ", " << scratch << "\n";
+            } else {
+                out << "\t" << op  << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
+            }
+            out << "\t" << mov << " " << scratch << ", " << srcOperand(dst_loc) << "\n";
+            return;
+        }
+        // LCOV_EXCL_STOP
         out << "\t" << movInstr(type, srcOperand(lhs_loc), scratch) << " " << srcOperand(lhs_loc) << ", " << scratch << "\n";
         out << "\t" << op  << " " << srcOperand(rhs_loc) << ", " << scratch << "\n";
         out << "\t" << mov << " " << scratch << ", " << srcOperand(dst_loc) << "\n";
     }
 }
 
+// dst = base + index * scale + disp in one lea, where all are registers:
+// whether it was emitted.
+bool PlnX86CodeGen::emitLea(VReg dst, VReg base, VReg index, int scale, long long disp, VRegType type, const RegMap& rm)
+{
+    if (intWidth(type) < 4 || isFloat(type) || isX87(type)) return false;
+    const PhysLoc& d = rm.at(dst);
+    const PhysLoc& b = rm.at(base);
+    if (d.isStack() || b.isStack()) return false;
+    string addr = "(" + x86RegName(b.reg);
+    if (index >= 0) {
+        const PhysLoc& x = rm.at(index);
+        if (x.isStack()) return false;
+        addr += ", " + x86RegName(x.reg);
+        if (scale != 1) addr += ", " + to_string(scale);
+    }
+    addr += ")";
+    out << "\tlea" << (intWidth(type) == 8 ? "q " : "l ") << (disp ? to_string(disp) : "") << addr << ", "
+        << sizedRegName(d.reg, type) << "\n";
+    return true;
+}
+
+void PlnX86CodeGen::emitInstrAdd(const Add& a, const RegMap& rm)
+{
+    if (!rm.count(a.dst)) return;  // dead: result never used
+    const PhysLoc& l = rm.at(a.lhs);
+    const PhysLoc& r = rm.at(a.rhs);
+    const PhysLoc& d = rm.at(a.dst);
+    // In a register an operand is in, the two-address form needs no move.
+    bool apart = d.isStack() || ((l.isStack() || l.reg != d.reg) && (r.isStack() || r.reg != d.reg));
+    if (apart) {
+        bool done = r.isImm ? emitLea(a.dst, a.lhs, -1, 1, r.imm, a.type, rm)
+                  : l.isImm ? emitLea(a.dst, a.rhs, -1, 1, l.imm, a.type, rm)
+                  : emitLea(a.dst, a.lhs, a.rhs, 1, 0, a.type, rm);
+        if (done) return;
+    }
+    emitBinArith(addInstrForType(a.type), a.dst, a.lhs, a.rhs, a.type, rm);
+}
+
 void PlnX86CodeGen::emitInstrMul(const Mul& ml, const RegMap& rm)
 {
+    if (rm.count(ml.dst) && !isFloat(ml.type) && !isX87(ml.type)) {
+        // By 3, 5 or 9: x + x * 2, 4 or 8.
+        const PhysLoc& l = rm.at(ml.lhs);
+        const PhysLoc& r = rm.at(ml.rhs);
+        const PhysLoc& k = r.isImm ? r : l;
+        VReg x = r.isImm ? ml.lhs : ml.rhs;
+        if (k.isImm && (k.imm == 3 || k.imm == 5 || k.imm == 9) && emitLea(ml.dst, x, x, (int)k.imm - 1, 0, ml.type, rm))
+            return;
+    }
     if (isFloat(ml.type) || isX87(ml.type) || intWidth(ml.type) != 1) {
         emitBinArith(mulInstrForType(ml.type), ml.dst, ml.lhs, ml.rhs, ml.type, rm);
         return;
@@ -99,6 +160,20 @@ void PlnX86CodeGen::emitIntDivMod(VReg dst, VReg lhs, VReg rhs, VRegType type, c
     out << "\t" << intMnemonic(sign ? "idiv" : "div", div_type) << " " << rhs_src << "\n";
     if (dst_loc.isStack() || x86RegName(dst_loc.reg) != result_reg)
         out << "\t" << mov << " " << sizedRegName(result_reg, type) << ", " << srcOperand(dst_loc) << "\n";
+}
+
+void PlnX86CodeGen::emitInstrMulHigh(const MulHigh& m, const RegMap& rm)
+{
+    if (!rm.count(m.dst)) return;  // dead: result never used
+    const PhysLoc& rhs_loc = rm.at(m.rhs);
+    const PhysLoc& dst_loc = rm.at(m.dst);
+    // The one-operand form multiplies by %rax, leaving the high half in %rdx.
+    // The rhs, the divisor's magic number, is never in %rax: only a call's
+    // value read by an addition or a bitwise operation is.
+    out << "\tmovq " << srcOperand(rm.at(m.lhs)) << ", %rax\n";
+    out << "\t" << (isSignedInt(m.type) ? "imulq " : "mulq ") << srcOperand(rhs_loc) << "\n";
+    if (dst_loc.isStack() || dst_loc.reg != X86Reg::RDX)
+        out << "\tmovq %rdx, " << srcOperand(dst_loc) << "\n";
 }
 
 void PlnX86CodeGen::emitInstrDiv(const Div& dv, const RegMap& rm)
@@ -173,7 +248,14 @@ void PlnX86CodeGen::emitInstrBitNot(const BitNot& n, const RegMap& rm)
 
 static const char* shiftMnemonic(ShiftOp op)
 {
-    return op == ShiftOp::Shl ? "shl" : op == ShiftOp::Shr ? "shr" : "sar";
+    switch (op) {
+        case ShiftOp::Shl: return "shl";
+        case ShiftOp::Shr: return "shr";
+        case ShiftOp::Sar: return "sar";
+        case ShiftOp::Rol: return "rol";
+        case ShiftOp::Ror: return "ror";
+    }
+    return ""; // LCOV_EXCL_LINE
 }
 
 void PlnX86CodeGen::emitInstrShift(const Shift& s, const RegMap& rm)
@@ -186,9 +268,10 @@ void PlnX86CodeGen::emitInstrShift(const Shift& s, const RegMap& rm)
     out << "\t" << mov << " " << srcOperand(rm.at(s.lhs)) << ", " << val << "\n";
     out << "\tmovq %rcx, %r11\n";
     out << "\t" << mov << " " << srcOperand(rm.at(s.rhs)) << ", " << sizedRegName("%rcx", s.type) << "\n";
-    // x86 takes the count modulo 32 below 64 bits, so 8/16-bit widths mask it themselves.
+    // x86 takes the count modulo 32 below 64 bits, so 8/16-bit widths mask it
+    // themselves; a rotation by 8 or 16 more turns a full circle.
     int w = intWidth(s.type);
-    if (w < 4)
+    if (w < 4 && s.op != ShiftOp::Rol && s.op != ShiftOp::Ror)
         out << "\tandb $" << (w * 8 - 1) << ", %cl\n";
     out << "\t" << intMnemonic(shiftMnemonic(s.op), s.type) << " %cl, " << val << "\n";
     out << "\tmovq %r11, %rcx\n";
@@ -254,6 +337,8 @@ void PlnX86CodeGen::emitInstrSqrt(const Sqrt& sq, const RegMap& rm)
     bool viaScratch = dst.isStack() || (!src.isStack() && src.reg == dst.reg);
     string d = viaScratch ? "%xmm8" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
     string label = ".Lsqrt" + std::to_string(coldLabels++);
+    // Like a conversion, it writes only the low element: see emitConvert.
+    out << "\txorps " << d << ", " << d << "\n";
     out << (f32 ? "\tsqrtss " : "\tsqrtsd ") << srcOperand(src) << ", " << d << "\n";
     out << (f32 ? "\tucomiss " : "\tucomisd ") << d << ", " << d << "\n";
     out << "\tjp " << label << "\n";
@@ -291,7 +376,7 @@ void PlnX86CodeGen::emitInstrSqrt(const Sqrt& sq, const RegMap& rm)
 // unordered float comparison (a NaN) sets ZF, PF and CF, so '<' and '<=' are
 // read as '>' and '>=' with the operands swapped, which CF makes false; '=='
 // and '!=' are left for the reader to check PF too.
-string PlnX86CodeGen::emitCompare(const string& op, VReg lhs, VReg rhs, VRegType type, const RegMap& rm)
+string PlnX86CodeGen::emitCompare(const string& op, VReg lhs, VReg rhs, VRegType type, const RegMap& rm, bool test)
 {
     bool swap = (isFloat(type) || isX87(type)) && (op == "<" || op == "<=");
     const PhysLoc& lhs_loc = rm.at(swap ? rhs : lhs);
@@ -305,6 +390,7 @@ string PlnX86CodeGen::emitCompare(const string& op, VReg lhs, VReg rhs, VRegType
     } else {
         // cmpX %rhs, lhs  →  flags = lhs - rhs
         // x86 disallows two memory operands: load lhs into scratch if spilled
+        // lhs_operand is a register: an immediate, too, is loaded into the scratch.
         string lhs_operand;
         if (lhs_loc.isStack()) {
             string scratch = isFloat(type) ? "%xmm8" : sizedRegName("%rax", type); // LCOV_EXCL_BR_LINE
@@ -313,7 +399,16 @@ string PlnX86CodeGen::emitCompare(const string& op, VReg lhs, VReg rhs, VRegType
         } else {
             lhs_operand = srcOperand(lhs_loc);
         }
-        out << "\t" << cmpInstrForType(type) << " " << srcOperand(rhs_loc) << ", " << lhs_operand << "\n";
+        // test sets the flags a comparison with 0 does: ZF and SF from the
+        // value, CF and OF clear.
+        string cmp = cmpInstrForType(type);
+        string testOp = "test" + cmp.substr(3);
+        if (test)
+            out << "\t" << testOp << " " << srcOperand(rhs_loc) << ", " << lhs_operand << "\n";
+        else if (rhs_loc.isImm && rhs_loc.imm == 0)
+            out << "\t" << testOp << " " << lhs_operand << ", " << lhs_operand << "\n";
+        else
+            out << "\t" << cmp << " " << srcOperand(rhs_loc) << ", " << lhs_operand << "\n";
     }
     return !swap ? op : op == "<" ? ">" : ">=";
 }
@@ -333,7 +428,7 @@ void PlnX86CodeGen::emitInstrCmp(const Cmp& cm, const RegMap& rm)
 
 void PlnX86CodeGen::emitInstrCmpJmp(const CmpJmp& cj, const RegMap& rm)
 {
-    string op = emitCompare(cj.op, cj.lhs, cj.rhs, cj.type, rm);
+    string op = emitCompare(cj.op, cj.lhs, cj.rhs, cj.type, rm, cj.test);
     if ((isFloat(cj.type) || isX87(cj.type)) && (op == "==" || op == "!=")) {
         // Equal is ZF set with PF clear; unordered (PF set) counts as not equal.
         if ((op == "==") != cj.jumpIfFalse)
@@ -419,7 +514,9 @@ void PlnX86CodeGen::emitConvert(const string& dstBase, const PhysLoc& src, VRegT
         } else if (fw == 4 && !isSignedInt(from)) {
             // No movzlq instruction exists: movl into the 32-bit destination
             // register implicitly zero-extends the upper 32 bits of the 64-bit register.
-            out << "\tmovl " << srcAt(from) << ", " << dstAt(VRegType::Int32) << "\n";
+            // A uint32's register is zero-extended already.
+            if (src.isStack() || x86RegName(src.reg) != dstBase)
+                out << "\tmovl " << srcAt(from) << ", " << dstAt(VRegType::Int32) << "\n";
         } else {
             // Widening: extend according to the SOURCE's signedness (C semantics).
             out << "\t" << extendMnemonic(isSignedInt(from), fw, tw)
@@ -447,6 +544,11 @@ void PlnX86CodeGen::emitConvert(const string& dstBase, const PhysLoc& src, VRegT
             << dstAt(use64 ? VRegType::Int64 : VRegType::Int32) << "\n";
         return;
     }
+    // These write only the low element of the destination, so they would wait
+    // for its last writer (in a loop, often the previous iteration's longest
+    // computation); zeroing it first, which the CPU does at no cost, cuts that.
+    if (src.isStack() || x86RegName(src.reg) != dstBase)
+        out << "\txorps " << dstBase << ", " << dstBase << "\n";
     // Float precision conversion
     if (from == VRegType::Float32 && to == VRegType::Float64) {
         out << "\tcvtss2sd " << srcAt(from) << ", " << dstAt(to) << "\n"; return;

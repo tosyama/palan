@@ -269,7 +269,7 @@ void PlnVCodeGen::lowerWhileStmt(const WhileStmt& stmt, VFunc& func)
 
     // The test comes after the body, so an iteration takes one jump, not two.
     loopStack_.push_back({startLabel, endLabel});
-    func.emit(Jmp{startLabel});
+    if (!stmt.enterAtBody) func.emit(Jmp{startLabel});
     func.label(bodyLabel);
     lowerStmt(*stmt.body, func);
     func.label(startLabel);

@@ -166,6 +166,39 @@ for copy c, i in g { printf("%ld:%d ", i, c); }    // 0:10 1:20
   change `s` itself: `->` or `->>` into or out of it, and passing `@!s` (also `s.f()` and
   `s << x`), are compile errors. Reading `s` and writing its fields are fine.
 
+## Counting Loops
+
+`for i < n { body }` runs `body` with `i` counting from 0 up to `n - 1`. A start can be written
+after `=`, and the comparison sets the direction: `<` and `<=` count up by 1, `>` and `>=` count
+down by 1, while the comparison holds.
+
+```palan
+cinclude <stdio.h>;
+
+for i < 3 { printf("%ld ", i); }               // 0 1 2
+for i = 1 <= 3 { printf("%ld ", i); }          // 1 2 3
+for i = 3 > 0 { printf("%ld ", i); }           // 3 2 1
+int64 n = 3;
+for i = n - 1 >= 0 { printf("%ld ", i); }      // 2 1 0
+for uint8 u = 254 <= 255 { printf("%u ", u); } // 254 255
+printf("\n");
+```
+
+- `i` is a new variable of the loop; a name already declared outside is a compile error. It
+  cannot be assigned to.
+- A type can be written before `i`: `for int32 i < n`. The start and the bound are then converted
+  to it as an initialization would be, so a bound of a wider type needs a cast. Without a type,
+  `i` takes the type the comparison of the start and the bound computes in (see [Usual Arithmetic
+  Conversions](03-types.md#usual-arithmetic-conversions-binary-operators-and-comparisons)); an integer literal takes the other side's type, so with a `uint32 n`,
+  `for i < n` counts in `uint32`, and `for i = 1 <= 10` in `int64`. It must be an integer type.
+- The start is evaluated first, then the bound, once each, before the first iteration; changing
+  what the bound was computed from does not change the count.
+- Counting down needs its start: `for i > 0` is a compile error, as starting from 0 would not run.
+- `i` never steps past its last value, so a loop ends as written at its type's ends:
+  `for uint32 u = n - 1 >= 0` reaches 0 and stops, and `<= 255` with a `uint8` stops at 255.
+  When the comparison does not hold for the start, the body does not run.
+- `continue` goes on to the next value of `i`; `break` leaves the loop.
+
 ## break / continue
 
 `break` exits the innermost `while` or `for` loop immediately. `continue` skips the rest of the loop body and goes on to the next iteration. Both are only valid inside a loop; using them outside a loop is a compile error.

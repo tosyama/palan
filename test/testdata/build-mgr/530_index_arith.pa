@@ -1,0 +1,68 @@
+cinclude <stdio.h>;
+
+func fill(@![]int32 a, int32 n) {
+	for int32 j < n { j * j -> a[j]; }
+}
+
+// Constants in the index, loaded and stored, for several index types.
+[10]int32 a;
+fill(@!a, 10);
+int32 s = 0;
+for int32 j = 1 < 9 { s + a[j - 1] * a[j + 1] -> s; }
+for int32 j = 8 > 0 { a[j - 1] + 1 -> a[j + 1]; }
+printf("%d %d %d\n", s, a[9], a[2]);
+uint32 u = 5;
+int8 k = 3;
+int64 w = 6;
+printf("%d %d %d\n", a[u - 1], a[k + 2], a[w - 6]);
+
+// A part of the index the loop does not change.
+const N = 6;
+[N * N]int64 m;
+[N * N]int32 m32;
+for int64 i < N {
+	for int64 j < N { i * 10 + j -> m[i * N + j]; }
+	for int32 j < N { int32(i) * 100 + j -> m32[int32(i) * N + j]; }
+}
+int64 t = 0;
+int32 t32 = 0;
+for int64 i < N {
+	for int64 j = 1 < N { t + m[i * N + j] - m[i * N + j - 1] -> t; }
+	for int32 j < N { t32 + m32[j + int32(i) * N] -> t32; }
+}
+printf("%ld %d\n", t, t32);
+
+// Rows of an array laid out in place.
+[4]$[3]int32 g;
+for int32 i < 4 { for int32 j < 3 { i * 3 + j -> g[i][j]; } }
+int32 r = 0;
+for int32 i < 3 { r + g[i + 1][2] - g[i][0] -> r; }
+printf("%d\n", r);
+
+// Index shapes the folding leaves alone: an unsigned narrow sum, a sum of two
+// variables, a constant out of the displacement's range, and a variable
+// changed between its sum and the access. A constant on the left is folded.
+func shapes(@[]int64 a, uint16 h, uint32 u, int32 i, int64 n) -> int64 {
+	int64 v = a[h + 1] + a[u + 1] + a[1 + i] + a[i + i];
+	if n > 100 { v + a[n + 3000000000] + a[n + 2000000000] -> v; }
+	int32 j = i + 1;
+	0 -> i;
+	return v + a[j] + a[i];
+}
+[8]int64 xs = [1, 2, 4, 8, 16, 32, 64, 128];
+printf("%ld\n", shapes(@xs, 2, 3, 2, 1));
+
+// Released: a part of the index the loop changes subtracted, both parts
+// unchanged, and a sum read also as a value.
+func rows(@[]int64 m, int64 n) -> int64 {
+	int64 t = 0;
+	for int64 i < n {
+		int64 k = 2;
+		for int64 j < n {
+			t + m[i * n - j + n - 1] + m[i * n + k] + m[i * n + j] * (i * n + j) -> t;
+		}
+	}
+	return t;
+}
+[9]int64 mm = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+printf("%ld\n", rows(@mm, 3));

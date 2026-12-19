@@ -208,7 +208,7 @@ struct BitXorExpr : Expr {
 
 struct ShiftExpr : Expr {
     ShiftExpr() : Expr(ExprKind::Shift) {}
-    bool isRight = false;  // '>>>' (logical) rather than '<<<'
+    ShiftOp op = ShiftOp::Shl;  // Shl, Shr (logical), Rol or Ror
     unique_ptr<Expr> left;
     unique_ptr<Expr> right;
     VRegType type = VRegType::Int64;
@@ -367,6 +367,7 @@ struct WhileStmt : Stmt {
     WhileStmt() : Stmt(StmtKind::While) {}
     unique_ptr<Expr> cond;
     unique_ptr<Stmt> body;  // always BlockStmt
+    bool enterAtBody = false;  // palan-sa tested cond before the loop
 };
 
 struct BreakStmt : Stmt {

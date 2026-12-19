@@ -494,6 +494,10 @@ TEST(codegen, while_loop) {
     ASSERT_NE(asm_text.find("\tjmp .Lwhile0_start"), string::npos);
     ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
+    // The function and the loop head start at 16-byte boundaries; the test, reached forward, does not.
+    ASSERT_NE(asm_text.find("\t.p2align 4\n\t.globl"),           string::npos);
+    ASSERT_NE(asm_text.find("\t.p2align 4\n.Lwhile0_body:"),      string::npos);
+    ASSERT_EQ(asm_text.find("\t.p2align 4\n.Lwhile0_start:"),     string::npos);
 }
 
 TEST(codegen, int8_var) {
@@ -769,7 +773,7 @@ TEST(codegen, deref_load_reg_addr) {
 
 TEST(codegen, deref_store_reg_src) {
     // Exercises emitInstrDerefStore when src is in a physical register (not stack).
-    // Uses scale=1 (uint8) to keep vreg count low so src stays in a callee-saved register.
+    // Uses scale=1 (uint8) to keep vreg count low so src stays in a register.
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/042_arr_rw_scale1.sa.json";
     string asmf = "out/042_arr_rw_scale1.s";
@@ -779,7 +783,7 @@ TEST(codegen, deref_store_reg_src) {
 
     string asm_text = readFile(asmf);
     // src comes from the register itself, not the scratch %al
-    ASSERT_NE(asm_text.find("movb %r"), string::npos);
+    ASSERT_NE(asm_text.find("movb %dil, (%rsi)"), string::npos);
 }
 
 TEST(codegen, deref_idx_int32_extend) {
@@ -828,8 +832,9 @@ TEST(codegen, if_not) {
     // No intermediate .Lnot* label: LogicalNot must not be materialized
     ASSERT_EQ(asm_text.find(".Lnot"),            string::npos);
 
-    // if (!x): condition inverted → jne (not je) to if end label
-    ASSERT_NE(asm_text.find("jne .Lif0_end"),    string::npos);
+    // if (!x): condition inverted → jne (not je) past the if, whose end only
+    // jumps on to the loop's test
+    ASSERT_NE(asm_text.find("jne .Lwhile1_start"), string::npos);
     ASSERT_EQ(asm_text.find("je .Lif0_end"),     string::npos);
 
     // while (!x): back to the body while x is zero
@@ -850,8 +855,8 @@ TEST(codegen, if_and) {
     // No .Lland* label: LogicalAnd must not be materialized in branch context
     ASSERT_EQ(asm_text.find(".Lland"), string::npos);
 
-    // if (a && b): both operands jump directly to if end label
-    ASSERT_NE(asm_text.find("je .Lif0_end"),      string::npos);
+    // if (a && b): both operands jump past the if, whose end only jumps on to the loop's test
+    ASSERT_NE(asm_text.find("je .Lwhile1_start\n\ttestq %r12, %r12\n\tje .Lwhile1_start"), string::npos);
 
     // while (a && b): a false leaves the loop, b true goes back to the body
     ASSERT_NE(asm_text.find("je .Land2_skip"),    string::npos);
@@ -872,9 +877,9 @@ TEST(codegen, if_or) {
     // No _true: label: LogicalOr must not be materialized in branch context
     ASSERT_EQ(asm_text.find("_true:"),          string::npos);
 
-    // if (a || b): left true → jne to skip label; right false → je to if end
+    // if (a || b): left true → jne to skip label; right false → je past the if
     ASSERT_NE(asm_text.find("jne .Llor"),       string::npos);
-    ASSERT_NE(asm_text.find("je .Lif0_end"),    string::npos);
+    ASSERT_NE(asm_text.find("je .Lwhile2_start"), string::npos);
 
     // while (a || b): either true goes back to the body
     ASSERT_NE(asm_text.find("testq %rbx, %rbx\n\tjne .Lwhile2_body"), string::npos);
@@ -919,17 +924,16 @@ TEST(codegen, deref_idx_small_types) {
 
     string asm_text = readFile(asmf);
 
-    ASSERT_NE(asm_text.find("movsbq %sil, %r11"),     string::npos);
-    ASSERT_NE(asm_text.find("movsbq -9(%rsp), %r11"), string::npos);
-    ASSERT_NE(asm_text.find("movswq %si, %r11"),      string::npos);
-    ASSERT_NE(asm_text.find("movswq -10(%rsp), %r11"), string::npos);
-    ASSERT_NE(asm_text.find("movzbl %sil, %r11d"),    string::npos);
-    ASSERT_NE(asm_text.find("movzbl -16(%rsp), %r11d"), string::npos);
-    ASSERT_NE(asm_text.find("movzwl %si, %r11d"),     string::npos);
-    ASSERT_NE(asm_text.find("movzwl -16(%rsp), %r11d"), string::npos);
-    // Uint32 needs no dedicated zero-extend mnemonic: x86-64 movl already
-    // clears the upper 32 bits of the destination register.
-    ASSERT_NE(asm_text.find("movl -16(%rsp), %r11d"), string::npos);
+    ASSERT_NE(asm_text.find("movsbq %sil, %r8"),      string::npos);
+    ASSERT_NE(asm_text.find("movsbq -9(%rsp), %rsi"), string::npos);
+    ASSERT_NE(asm_text.find("movswq %si, %r8"),       string::npos);
+    ASSERT_NE(asm_text.find("movswq -10(%rsp), %rsi"), string::npos);
+    ASSERT_NE(asm_text.find("movzbq %sil, %r8"),      string::npos);
+    ASSERT_NE(asm_text.find("movzbq -16(%rsp), %rsi"), string::npos);
+    ASSERT_NE(asm_text.find("movzwq %si, %r8"),       string::npos);
+    ASSERT_NE(asm_text.find("movzwq -16(%rsp), %rsi"), string::npos);
+    // A uint32 is an index as it is: loaded with movl, which clears the upper half.
+    ASSERT_NE(asm_text.find("\tmovl -16(%rsp), %r11d\n\tmovl (%rdi, %r11, 4), %eax\n"), string::npos);
 }
 
 TEST(codegen, embed_arr) {
@@ -1073,7 +1077,7 @@ TEST(codegen, struct_multi_pad) {
     ASSERT_NE(asm_text.find("8(%r"),  string::npos);
 }
 
-// Six struct pointers used alike exhaust the callee-saved registers; p6, the last, spills.
+// Six struct pointers used alike exhaust the callee-saved registers; p1, living longest, spills.
 TEST(codegen, deref_stack_spill) {
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/054_deref_stack_spill.sa.json";
@@ -1083,7 +1087,7 @@ TEST(codegen, deref_stack_spill) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("(%rbp), %r10"), string::npos);  // p6 reloaded before deref
+    ASSERT_NE(asm_text.find("(%rbp), %r10"), string::npos);  // p1 reloaded before deref
     ASSERT_NE(asm_text.find(", (%r10)"),     string::npos);  // DerefStore via reload
     ASSERT_NE(asm_text.find("(%r10),"),      string::npos);  // DerefLoad via reload
 }
@@ -1507,7 +1511,7 @@ TEST(codegen, uint64_float_convert) {
     ASSERT_NE(asm_text.find(".Lf2u3_hi:"), string::npos);
     ASSERT_NE(asm_text.find("cvtsi2sdq"),  string::npos);
     ASSERT_NE(asm_text.find("cvtsi2ssq"),  string::npos);
-    ASSERT_NE(asm_text.find("divq"),       string::npos);
+    ASSERT_NE(asm_text.find("shrq $1"),    string::npos);
     ASSERT_NE(asm_text.find("cvttsd2siq"), string::npos);
     ASSERT_NE(asm_text.find("cvttss2siq"), string::npos);
     ASSERT_NE(asm_text.find("movabsq $-9223372036854775808"), string::npos);
@@ -1569,11 +1573,9 @@ TEST(codegen, bit_field)
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // A store keeps the unit's other bits; a signed read extends the sign, an unsigned one zeros.
-    ASSERT_NE(asm_text.find("shlq $59"), string::npos);
-    ASSERT_NE(asm_text.find("shrq $56"), string::npos);
-    ASSERT_NE(asm_text.find("andq"),     string::npos);
-    ASSERT_NE(asm_text.find("orq"),      string::npos);
+    // A store keeps the unit's other bits, a constant shifted into place at
+    // compile time; a signed read extends the sign, an unsigned one zeros.
+    ASSERT_NE(asm_text.find("\tandq $-249, %rsi\n\torq $232, %rsi\n"), string::npos);
     ASSERT_NE(asm_text.find("sarq $59"), string::npos);
     ASSERT_NE(asm_text.find("shrq $61"), string::npos);
 }
@@ -1629,9 +1631,78 @@ TEST(codegen, leaf_frame) {
     string asmf = "out/085_leaf_frame.s";
     ASSERT_EQ(run_codegen(sa, asmf), "");
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("sum.int64:\n\tsubq $136, %rsp\n\tmovq %rbx, 120(%rsp)\n"), string::npos);
-    ASSERT_NE(asm_text.find("\taddq $136, %rsp\n\tret\n"), string::npos);
+    ASSERT_NE(asm_text.find("sum.int64:\n\tsubq $152, %rsp\n\tmovq %rbx, 136(%rsp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\taddq $152, %rsp\n\tret\n"), string::npos);
     ASSERT_NE(asm_text.find("widen.int64:\n\tpushq %rbp\n"), string::npos);
+}
+
+// A rotation is one instruction, its count in %cl unless constant; an 8-bit
+// rotation needs no mask on the count, turning full circles past 8.
+TEST(codegen, rotate) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/092_rotate.sa.json";
+    string asmf = "out/092_rotate.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("\troll %cl, %r10d\n"), string::npos);
+    ASSERT_NE(asm_text.find("rr.uint64:\n\tmovq %rdi, %rax\n\trorq $7, %rax\n\tret\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovb %sil, %cl\n\trolb %cl, %r10b\n"), string::npos);
+}
+
+TEST(codegen, const_div) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/093_const_div.sa.json";
+    string asmf = "out/093_const_div.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("du.uint32:\n\tmovl %edi, %edi\n\tmovabsq $3435973837, %rsi\n\timulq %rsi, %rdi\n\tshrq $35, %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("dz.uint32:\n\tmovl %edi, %edi\n\tmovabsq $2635249153617166336, %rsi\n\tmovq %rdi, %rax\n\tmulq %rsi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovslq %edi, %rsi\n\tmovabsq $2454267027, %rdi\n\timulq %rdi, %rsi\n\tsarq $34, %rsi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmulq %rsi\n\tmovq %rdx, %r8\n\tsubq %r8, %rdi\n\tshrq $1, %rdi\n\taddq %r8, %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\timulq %rsi\n\tmovq %rdx, %r8\n\tsarq $2, %r8\n"), string::npos);
+    ASSERT_NE(asm_text.find("dp.int32:\n\tmovl %edi, %esi\n\tsarl $31, %esi\n\tshrl $29, %esi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tcltd\n\tidivl %esi\n"), string::npos);
+}
+
+TEST(codegen, index_arith) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/094_index_arith.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/094_index_arith.s"), "");
+    string asm_text = readFile("out/094_index_arith.s");
+    ASSERT_NE(asm_text.find("\tmovslq %esi, %r8\n\tmovl -4(%rdi, %r8, 4), %esi\n\tmovl %esi, %eax\n\taddl 8(%rdi, %r8, 4), %eax\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovq 24(%rdi, %rsi, 8), %rax\n"), string::npos);
+    ASSERT_NE(asm_text.find("wrap.Rint32.uint32:\n\tsubl $1, %esi\n\tmovl (%rdi, %rsi, 4), %eax\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tcall alarm\n\tmovl %eax, %esi\n\tmovl (%rbx, %rsi, 4), %eax\n"), string::npos);
+    // A debug build leaves the loop as written.
+    ASSERT_NE(asm_text.find("\timulq %rdx, %rbx\n\taddq %r9, %rbx\n\taddq (%rdi, %rbx, 8), %r8\n"), string::npos);
+
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/094_release.s"), "");
+    asm_text = readFile("out/094_release.s");
+    ASSERT_NE(asm_text.find("\tleaq (%rdi, %rsi, 8), %rbx\n\t.p2align 4\n.Lwhile1_body:\n\taddq $1, %r9\n\taddq (%rbx, %r9, 8), %r8\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovslq %esi, %rbx\n\tleaq (%rdi, %rbx, 4), %rsi\n\t.p2align 4\n.Lwhile3_body:\n\taddl $1, %r9d\n\tmovslq %r9d, %rdi\n\taddl (%rsi, %rdi, 4), %r8d\n"), string::npos);
+}
+
+TEST(codegen, instr_select) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/095_instr_select.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/095_instr_select.s"), "");
+    string asm_text = readFile("out/095_instr_select.s");
+    ASSERT_NE(asm_text.find("even.int64:\n\ttestq $1, %rdi\n\tjne"), string::npos);
+    ASSERT_NE(asm_text.find("\ttestl %r8d, %r8d\n\tje"), string::npos);
+    ASSERT_NE(asm_text.find("step.int64:\n\tleaq (%rdi, %rdi, 2), %rdi\n\tleaq 1(%rdi), %rax\n"), string::npos);
+    ASSERT_NE(asm_text.find("sum3.int32.int32:\n\tleal (%rdi, %rsi), %eax\n"), string::npos);
+    ASSERT_NE(asm_text.find("negate.int32:\n\tmovl %edi, %eax\n\tnegl %eax\n"), string::npos);
+    ASSERT_NE(asm_text.find("mix.uint32.uint32:\n\txorl %esi, %edi\n\timull $16777619, %edi\n\tmovl %edi, %eax\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tcall _095_instr_select..twice.uint64\n\taddq %rax, %rbx\n"), string::npos);
+    ASSERT_NE(asm_text.find("direct.Rint32.uint32:\n\tmovl %esi, %esi\n"), string::npos);
+    // while true tests nothing; the if's break is its jump negated.
+    ASSERT_NE(asm_text.find("\ttestl %r9d, %r9d\n\tje .Lwhile4_end\n"), string::npos);
+    ASSERT_NE(asm_text.find(".Lwhile4_start:\n\tjmp .Lwhile4_body\n"), string::npos);
+    ASSERT_NE(asm_text.find("addto.Wint32.int64.int32:\n\taddl %edx, (%rdi, %rsi, 4)\n"), string::npos);
+    ASSERT_NE(asm_text.find("subfrom.Wint64.int64.int64:\n\tsubq %rdx, (%rdi, %rsi, 8)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\taddq $5, (%rdi)\n\torl $8, 8(%rdi)\n"), string::npos);
+    ASSERT_NE(asm_text.find("half.int32:\n\txorps %xmm0, %xmm0\n\tcvtsi2sdl %edi, %xmm0\n"), string::npos);
+    ASSERT_NE(asm_text.find("\txorps %xmm2, %xmm2\n\tsqrtsd %xmm1, %xmm2\n"), string::npos);
 }
 
 // fabs and sqrt become instructions. Only a square root that is NaN calls the

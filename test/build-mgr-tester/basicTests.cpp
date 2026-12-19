@@ -590,6 +590,41 @@ TEST(build_mgr, shift) {
 	ASSERT_EQ(output, "2147483644 144 2 2\n15 40\n2147483644 144 2 2 5 3\n-1 -3 -56 -56\n3 5 116\n-64 0 -2305843009213693952\n");
 }
 
+// The count is taken modulo the width; debug and release agree.
+TEST(build_mgr, rotate) {
+	cleanTestEnv();
+	const string expected = "34567812 78123456\n34567812 78123456 34567812\n12345678 12345678\n3 c0 3\n18 180\n"
+		"9223372036854775807 8000000000000000\n80000000 23456781 45678123\nc0000000 c0000000\n1 -16384\n80000001 40\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/528_rotate.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/rotate_bin ../test/testdata/build-mgr/528_rotate.pa"), "");
+	ASSERT_EQ(execTestCommand("out/rotate_bin"), expected);
+}
+
+TEST(build_mgr, const_div) {
+	cleanTestEnv();
+	const string expected = "0 0 0 0\n0 0 0 0\n-2147483647 0 2147483647 0\n2635249153387078802 1 18446744073709551615\n-42 -2 1\n7 0 9 0\n1.25 3\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/529_const_div.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/const_div_bin ../test/testdata/build-mgr/529_const_div.pa"), "");
+	ASSERT_EQ(execTestCommand("out/const_div_bin"), expected);
+}
+
+// Debug and release, which also moves the part of an index a loop does not change out of it.
+TEST(build_mgr, index_arith) {
+	cleanTestEnv();
+	const string expected = "8372 50 1\n5 10 0\n30 9090\n15\n57\n339\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/530_index_arith.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/index_arith_bin ../test/testdata/build-mgr/530_index_arith.pa"), "");
+	ASSERT_EQ(execTestCommand("out/index_arith_bin"), expected);
+}
+
+TEST(build_mgr, instr_select) {
+	cleanTestEnv();
+	const string expected = "1 0 1 0\n-1 0 1 22\n42 41 -12 3826002220\n70 7 2\n16 14 -24 4 14 10 3\n6 10 254\n1 3 5 7\n108\n49155 3.5 8\nup 4000000000 9 7\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/531_instr_select.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/instr_select_bin ../test/testdata/build-mgr/531_instr_select.pa"), "");
+	ASSERT_EQ(execTestCommand("out/instr_select_bin"), expected);
+}
+
 TEST(build_mgr, select_move) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"),

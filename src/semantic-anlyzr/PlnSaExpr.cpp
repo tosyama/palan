@@ -1264,6 +1264,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		return sa_expr_cast(expr, false);
 
 	} else if (expr_type == "call") {
+		if (isRotateCall(expr)) return sa_expr_rotate(expr, expectedType);
 		if (expr.contains("converts-to")) return sa_expr_call(expr);
 		const string& name = expr["name"].get_ref<const string&>();
 		if (expr.contains("c-name")) {
@@ -1356,15 +1357,43 @@ json PlnSemanticAnalyzer::sa_expr_shift(const json& expr, const PlnType* expecte
 	const PlnType* leftType  = registry_.fromJson(left["value-type"]);
 	const PlnType* rightType = registry_.fromJson(right["value-type"]);
 	if (!isIntegerPrim(leftType) || !isIntegerPrim(rightType)) {
+		if (expr.contains("rotate-name")) {
+			const json& bad = isIntegerPrim(leftType) ? right : left;
+			cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_RotateNotInteger,
+				expr["rotate-name"].get<string>(), typeDisplayName(bad["value-type"])) << endl;
+			exit(1);
+		}
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_BitwiseOpNotInteger) << endl;
 		exit(1);
 	}
 	if (rightType != leftType) right = wrapConvert(right, left["value-type"]);
-	json sa_expr = withoutChildren(expr, {"left", "right"});
+	json sa_expr = withoutChildren(expr, {"left", "right", "rotate-name"});
 	sa_expr["value-type"] = left["value-type"];
 	sa_expr["left"]       = move(left);
 	sa_expr["right"]      = move(right);
 	return sa_expr;
+} // LCOV_EXCL_BR_LINE
+
+bool PlnSemanticAnalyzer::isRotateCall(const json& expr)
+{
+	if (expr.value("expr-type", "") != "call" || expr.contains("c-name")) return false;
+	const string& name = expr["name"].get_ref<const string&>();
+	return name == "__rotl" || name == "__rotr";
+}
+
+// A rotation is typed as a shift is: x's type, with a literal x taking the context's.
+json PlnSemanticAnalyzer::sa_expr_rotate(const json& call, const PlnType* expectedType)
+{
+	const string& name = call["name"].get_ref<const string&>();
+	if (call["args"].size() != 2) {
+		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_ArgCountMismatch, name, "2",
+			to_string(call["args"].size())) << endl;
+		exit(1);
+	}
+	json shift = {{"expr-type", name == "__rotl" ? "rotl" : "rotr"}, {"rotate-name", name},
+	              {"left", call["args"][0]}, {"right", call["args"][1]}};
+	if (call.contains("loc")) shift["loc"] = call["loc"];
+	return sa_expr_shift(shift, expectedType);
 } // LCOV_EXCL_BR_LINE
 
 static const set<string> arithOps = {"add", "sub", "mul", "div", "mod", "bitand", "bitor", "bitxor"};
@@ -1388,6 +1417,7 @@ bool PlnSemanticAnalyzer::takesExpectedType(const json& rawExpr)
 	if (et == "neg") return !structOperand(expr["operand"]) && takesExpectedType(expr["operand"]);
 	if (et == "bitnot") return takesExpectedType(expr["operand"]);
 	if (et == "shl" || et == "shr") return takesExpectedType(expr["left"]);
+	if (isRotateCall(expr) && expr["args"].size() == 2) return takesExpectedType(expr["args"][0]);
 	if (arithOps.count(et)) {
 		if (structOperand(expr["left"]) || structOperand(expr["right"])) return false;
 		// A lit-int operand takes the other operand's type instead.
@@ -1419,6 +1449,8 @@ json PlnSemanticAnalyzer::knownValueType(const json& expr)
 			if (f.name == expr["field"].get<string>() && f.unsupported.empty()) return fieldValueType(f);
 		return json();
 	}
+	if (isRotateCall(expr))
+		return expr["args"].size() == 2 && !takesExpectedType(expr["args"][0]) ? knownValueType(expr["args"][0]) : json();
 	if (et == "call") {
 		const string& name = expr["name"].get<string>();
 		vector<Callee> cands = findCallees(name);
@@ -1461,6 +1493,8 @@ bool PlnSemanticAnalyzer::isPureOperand(const json& rawExpr)
 	if (et == "neg" || et == "bitnot") return isPureOperand(expr["operand"]);
 	if (et == "shl" || et == "shr" || arithOps.count(et))
 		return isPureOperand(expr["left"]) && isPureOperand(expr["right"]);
+	if (isRotateCall(expr) && expr["args"].size() == 2)
+		return isPureOperand(expr["args"][0]) && isPureOperand(expr["args"][1]);
 	return false;
 }
 

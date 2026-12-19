@@ -194,6 +194,8 @@ enum PlnSaMessageCode {
 	E_ChangeForRange,	// arg1: the array iterated over
 	E_ForIndexNotInteger,	// arg1: type display name
 	E_ForIndexTooNarrow,	// arg1: type display name, arg2: the array's length
+	E_ForCountNotInteger,	// arg1: type display name
+	E_RotateNotInteger,	// arg1: function name, arg2: type display name
 	E_ConstUsedBeforeKnown,	// arg1: const name, arg2: the name its value waits for
 	E_GlobalNotTopLevel,
 	E_GlobalPermitUnknownVar,	// arg1: variable name

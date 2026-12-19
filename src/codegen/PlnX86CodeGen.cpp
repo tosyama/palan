@@ -8,6 +8,7 @@
 #include "../common/PlnStrLit.h"
 #include <algorithm>
 #include <cstdint>
+#include <set>
 
 using namespace std;
 
@@ -20,6 +21,26 @@ static bool negatesFloat(const VProg& prog, VRegType type)
                 if (auto* n = std::get_if<Neg>(&instr); n && n->type == type)
                     return true;
     return false;
+}
+
+static const string* jumpTarget(const VInstr& instr)
+{
+    if (auto* j = std::get_if<Jmp>(&instr))     return &j->label;
+    if (auto* j = std::get_if<CondJmp>(&instr)) return &j->label;
+    if (auto* j = std::get_if<CmpJmp>(&instr))  return &j->label;
+    return nullptr;
+}
+
+// The labels a jump from the same or a later block reaches: loop heads.
+static std::set<string> backEdgeTargets(const VFunc& func)
+{
+    std::set<string> seen, targets;
+    for (auto& b : func.blocks) {
+        if (!b.label.empty()) seen.insert(b.label);
+        if (b.instrs.empty()) continue;
+        if (auto* t = jumpTarget(b.instrs.back()); t && seen.count(*t)) targets.insert(*t);
+    }
+    return targets;
 }
 
 void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs)
@@ -71,14 +92,17 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         const RegMap& rm  = ra.regMap;
 
         emitSectionOf(".text", func.name);
+        out << "\t.p2align 4\n";
         if (func.isExport)
             emitGlobal(func.name);
         emitLabel(func.name);
 
         emitFuncPrologue(func, ra);
 
+        std::set<string> loopHeads = backEdgeTargets(func);
         for (size_t bi = 0; bi < func.blocks.size(); bi++) {
             const VBlock& block = func.blocks[bi];
+            if (loopHeads.count(block.label)) out << "\t.p2align 4\n";
             if (!block.label.empty()) out << block.label << ":\n";
             if (quickExitFrameless) {
                 frame.built = bi != 0 && (int)bi != func.quickExit;
@@ -90,9 +114,10 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<MovImm>   (&instr)) emitInstrMovImm(*i, rm);
                 else if (auto* i  = std::get_if<InitVar>  (&instr)) emitInstrInitVar(*i, rm);
                 else if (auto* i  = std::get_if<InitVarF> (&instr)) emitInstrInitVarF(*i, rm);
-                else if (auto* a  = std::get_if<Add>      (&instr)) emitBinArith(addInstrForType(a->type), a->dst, a->lhs, a->rhs, a->type, rm);
+                else if (auto* a  = std::get_if<Add>      (&instr)) emitInstrAdd(*a, rm);
                 else if (auto* s  = std::get_if<Sub>      (&instr)) emitBinArith(subInstrForType(s->type), s->dst, s->lhs, s->rhs, s->type, rm);
                 else if (auto* m  = std::get_if<Mul>      (&instr)) emitInstrMul(*m, rm);
+                else if (auto* i  = std::get_if<MulHigh>  (&instr)) emitInstrMulHigh(*i, rm);
                 else if (auto* i  = std::get_if<Div>      (&instr)) emitInstrDiv(*i, rm);
                 else if (auto* i  = std::get_if<Mod>      (&instr)) emitInstrMod(*i, rm);
                 else if (auto* i  = std::get_if<Neg>      (&instr)) emitInstrNeg(*i, rm);
@@ -120,6 +145,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<DerefLoadIdx> (&instr)) emitInstrDerefLoadIdx(*i, rm);
                 else if (auto* i  = std::get_if<DerefStoreIdx>(&instr)) emitInstrDerefStoreIdx(*i, rm);
                 else if (auto* c  = std::get_if<CalcAddrIdx>  (&instr)) emitInstrCalcAddrIdx(*c, rm);
+                else if (auto* u  = std::get_if<DerefUpdate>  (&instr)) emitInstrDerefUpdate(*u, rm);
                 else if (auto* i  = std::get_if<DerefLoad>    (&instr)) emitInstrDerefLoad(*i,  rm);
                 else if (auto* i  = std::get_if<DerefStore>   (&instr)) emitInstrDerefStore(*i, rm);
                 else if (auto* i  = std::get_if<CalcAddr>     (&instr)) emitInstrCalcAddr(*i, rm);
@@ -160,7 +186,8 @@ void PlnX86CodeGen::emitInstrParamIn(const ParamIn& i, const RegMap& rm)
     const PhysLoc& loc = rm.at(i.dst);
     string src = sizedRegName(i.src, i.type);
     string dst = srcOperand(i.toHome ? PhysLoc{NoReg, i.type, loc.homeOffset} : PhysLoc{loc.reg, i.type, loc.stackOffset});
-    if (src != dst)
+    // movl clears a uint32's upper half, which a C caller leaves undefined.
+    if (src != dst || i.type == VRegType::Uint32)
         out << "\t" << movInstr(i.type, src, dst) << " " << src << ", " << dst << "\n";
 }
 

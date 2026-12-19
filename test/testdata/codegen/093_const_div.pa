@@ -1,0 +1,9 @@
+// The multiplier fits 64 bits, is moved to the high half for 32 bits, needs 65 bits; a power of two;
+// -1 keeps the division.
+func du(uint32 x) -> uint32 { return x / 10; }
+func dz(uint32 x) -> uint32 { return x / 7; }
+func ds(int32 x) -> int32 { return x / 7; }
+func dq(uint64 x) -> uint64 { return x / 7; }
+func mq(int64 x) -> int64 { return x % 10; }
+func dp(int32 x) -> int32 { return x / 8; }
+func dm(int32 x) -> int32 { return x / -1; }

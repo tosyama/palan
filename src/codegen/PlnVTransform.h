@@ -6,6 +6,8 @@
 
 #pragma once
 #include "PlnTarget.h"
+#include <map>
+#include <set>
 
 // release: also what only a release build does.
 void transformFunc(VFunc& func, const PlnTarget& target, bool release);
@@ -17,14 +19,31 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release);
 void forwardFrameStores(VFunc& func);
 // An integer computed from constants alone is a constant, and a shift by a
 // constant count shifts by an immediate: an expanded call's arguments bind
-// its parameters to them.
+// its parameters to them. 0 - x is a negation, and a branch on a constant
+// always goes one way.
 void foldConstants(VFunc& func);
+// An integer division or remainder by a constant is shifts for a power of
+// two, else a multiplication by the divisor's scaled reciprocal and shifts.
+void expandConstDivs(VFunc& func);
+// A constant added to an element's index is in its displacement: a signed
+// index narrower than 64 bits is taken not to leave its range.
+void foldIndexOffsets(VFunc& func);
+// In the loop of blocks first to last, an element whose index adds a value
+// none of variant to one of them is at that value's element of a base made
+// from it, which the loop then does not change. Whether any was. defCount
+// and reads: how many times each VReg is defined and read, kept up to date;
+// next: the first VReg not in use.
+bool splitInvariantIndexes(VFunc& func, size_t first, size_t last, const std::set<VReg>& variant,
+                           std::map<VReg, int>& defCount, std::map<VReg, int>& reads, VReg& next);
+// The first VReg the function does not use.
+VReg nextVReg(const VFunc& func);
 // A jump to a block that starts with a conditional jump on a value known on
 // the way there (set in the block, or in those it is reached only by falling
 // from) goes straight to where that one leads.
 void threadJumps(VFunc& func);
-// A copy, a packing of two floats or a setting to a constant whose value
-// nothing reads on any path after it is dropped; a variable's initialization
+// A copy, a packing of two floats, a setting to a constant or a computation
+// other than a division whose value nothing reads on any path after it is
+// dropped; a variable's initialization
 // keeps the variable declared.
 void removeDeadDefs(VFunc& func);
 
@@ -58,6 +77,14 @@ void fuseCmpJmps(VFunc& func);
 // conditional move: a branch on data it cannot predict costs more than both
 // sides' moves.
 void selectMoves(VFunc& func);
+// A jump to a block that only jumps goes where that one does; a conditional
+// jump over such a block goes there itself with its condition negated; a jump
+// to the block right after it is dropped.
+void straightenJumps(VFunc& func);
+// An integer loaded, added to (or subtracted from, or a bit operation) and
+// stored back to the same place, with nothing writing memory between, is
+// updated there.
+void fuseMemUpdates(VFunc& func);
 // A load, a store or an address at a constant offset from an address that is
 // itself a constant offset from a pointer is at the sum from that pointer,
 // when both are defined once.

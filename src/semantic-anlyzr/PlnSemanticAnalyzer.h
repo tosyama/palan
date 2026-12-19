@@ -421,6 +421,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_while_stmt(const json& stmt);
 	json sa_loop_body(const json& astBody, const json& heads, json step);
 	json sa_for_stmt(const json& stmt);
+	json sa_for_count(const json& stmt);
 	json sa_for_array(const json& stmt, json range);
 	void  holdCallTemps(json& node);
 	json sa_for_struct(const json& stmt, const json& rangeVT, json* rangeSa);
@@ -505,6 +506,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_expr_arith(const json& expr, const PlnType* expectedType);
 	json keyByName(const json& keyAst);
 	json sa_expr_shift(const json& expr, const PlnType* expectedType);
+	json sa_expr_rotate(const json& call, const PlnType* expectedType);
+	static bool isRotateCall(const json& expr);
 	json sa_expr_cmp(const json& expr);
 	void readHexLit(json& lit);
 	void checkIntLiteralRange(const json& lit);

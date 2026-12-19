@@ -1,0 +1,180 @@
+cinclude <stdio.h>;
+
+// Each division by a literal is compared with the same division by the value
+// loaded from an array, which the division instruction computes.
+
+func c_int8(@[]int8 xs, int32 n, @[]int8 ds) -> int32 {
+	int32 bad = 0;
+	for k < n {
+		int8 x = xs[k];
+		if x / 3 != x / ds[0] || x % 3 != x % ds[0] { bad + 1 -> bad; }
+		if x / 7 != x / ds[1] || x % 7 != x % ds[1] { bad + 1 -> bad; }
+		if x / -3 != x / ds[2] || x % -3 != x % ds[2] { bad + 1 -> bad; }
+		if x / -7 != x / ds[3] || x % -7 != x % ds[3] { bad + 1 -> bad; }
+		if x / 10 != x / ds[4] || x % 10 != x % ds[4] { bad + 1 -> bad; }
+		if x / 2 != x / ds[5] || x % 2 != x % ds[5] { bad + 1 -> bad; }
+		if x / 8 != x / ds[6] || x % 8 != x % ds[6] { bad + 1 -> bad; }
+		if x / 64 != x / ds[7] || x % 64 != x % ds[7] { bad + 1 -> bad; }
+		if x / -8 != x / ds[8] || x % -8 != x % ds[8] { bad + 1 -> bad; }
+		if x / -128 != x / ds[9] || x % -128 != x % ds[9] { bad + 1 -> bad; }
+		if x / 127 != x / ds[10] || x % 127 != x % ds[10] { bad + 1 -> bad; }
+	}
+	return bad;
+}
+
+func c_uint8(@[]uint8 xs, int32 n, @[]uint8 ds) -> int32 {
+	int32 bad = 0;
+	for k < n {
+		uint8 x = xs[k];
+		if x / 3 != x / ds[0] || x % 3 != x % ds[0] { bad + 1 -> bad; }
+		if x / 7 != x / ds[1] || x % 7 != x % ds[1] { bad + 1 -> bad; }
+		if x / 10 != x / ds[2] || x % 10 != x % ds[2] { bad + 1 -> bad; }
+		if x / 2 != x / ds[3] || x % 2 != x % ds[3] { bad + 1 -> bad; }
+		if x / 128 != x / ds[4] || x % 128 != x % ds[4] { bad + 1 -> bad; }
+		if x / 200 != x / ds[5] || x % 200 != x % ds[5] { bad + 1 -> bad; }
+		if x / 255 != x / ds[6] || x % 255 != x % ds[6] { bad + 1 -> bad; }
+	}
+	return bad;
+}
+
+func c_int16(@[]int16 xs, int32 n, @[]int16 ds) -> int32 {
+	int32 bad = 0;
+	for k < n {
+		int16 x = xs[k];
+		if x / 3 != x / ds[0] || x % 3 != x % ds[0] { bad + 1 -> bad; }
+		if x / 7 != x / ds[1] || x % 7 != x % ds[1] { bad + 1 -> bad; }
+		if x / -7 != x / ds[2] || x % -7 != x % ds[2] { bad + 1 -> bad; }
+		if x / 10 != x / ds[3] || x % 10 != x % ds[3] { bad + 1 -> bad; }
+		if x / 1000 != x / ds[4] || x % 1000 != x % ds[4] { bad + 1 -> bad; }
+		if x / 4 != x / ds[5] || x % 4 != x % ds[5] { bad + 1 -> bad; }
+		if x / -2 != x / ds[6] || x % -2 != x % ds[6] { bad + 1 -> bad; }
+		if x / -32768 != x / ds[7] || x % -32768 != x % ds[7] { bad + 1 -> bad; }
+		if x / 32767 != x / ds[8] || x % 32767 != x % ds[8] { bad + 1 -> bad; }
+	}
+	return bad;
+}
+
+func c_uint16(@[]uint16 xs, int32 n, @[]uint16 ds) -> int32 {
+	int32 bad = 0;
+	for k < n {
+		uint16 x = xs[k];
+		if x / 3 != x / ds[0] || x % 3 != x % ds[0] { bad + 1 -> bad; }
+		if x / 7 != x / ds[1] || x % 7 != x % ds[1] { bad + 1 -> bad; }
+		if x / 10 != x / ds[2] || x % 10 != x % ds[2] { bad + 1 -> bad; }
+		if x / 1000 != x / ds[3] || x % 1000 != x % ds[3] { bad + 1 -> bad; }
+		if x / 16 != x / ds[4] || x % 16 != x % ds[4] { bad + 1 -> bad; }
+		if x / 40000 != x / ds[5] || x % 40000 != x % ds[5] { bad + 1 -> bad; }
+		if x / 65535 != x / ds[6] || x % 65535 != x % ds[6] { bad + 1 -> bad; }
+	}
+	return bad;
+}
+
+func c_int32(@[]int32 xs, int32 n, @[]int32 ds) -> int32 {
+	int32 bad = 0;
+	for k < n {
+		int32 x = xs[k];
+		if x / 3 != x / ds[0] || x % 3 != x % ds[0] { bad + 1 -> bad; }
+		if x / 7 != x / ds[1] || x % 7 != x % ds[1] { bad + 1 -> bad; }
+		if x / -7 != x / ds[2] || x % -7 != x % ds[2] { bad + 1 -> bad; }
+		if x / 10 != x / ds[3] || x % 10 != x % ds[3] { bad + 1 -> bad; }
+		if x / 641 != x / ds[4] || x % 641 != x % ds[4] { bad + 1 -> bad; }
+		if x / 1000000007 != x / ds[5] || x % 1000000007 != x % ds[5] { bad + 1 -> bad; }
+		if x / 16 != x / ds[6] || x % 16 != x % ds[6] { bad + 1 -> bad; }
+		if x / -16 != x / ds[7] || x % -16 != x % ds[7] { bad + 1 -> bad; }
+		if x / -2147483648 != x / ds[8] || x % -2147483648 != x % ds[8] { bad + 1 -> bad; }
+		if x / 2147483647 != x / ds[9] || x % 2147483647 != x % ds[9] { bad + 1 -> bad; }
+	}
+	return bad;
+}
+
+func c_uint32(@[]uint32 xs, int32 n, @[]uint32 ds) -> int32 {
+	int32 bad = 0;
+	for k < n {
+		uint32 x = xs[k];
+		if x / 3 != x / ds[0] || x % 3 != x % ds[0] { bad + 1 -> bad; }
+		if x / 7 != x / ds[1] || x % 7 != x % ds[1] { bad + 1 -> bad; }
+		if x / 10 != x / ds[2] || x % 10 != x % ds[2] { bad + 1 -> bad; }
+		if x / 641 != x / ds[3] || x % 641 != x % ds[3] { bad + 1 -> bad; }
+		if x / 1000000007 != x / ds[4] || x % 1000000007 != x % ds[4] { bad + 1 -> bad; }
+		if x / 1024 != x / ds[5] || x % 1024 != x % ds[5] { bad + 1 -> bad; }
+		if x / 2147483649 != x / ds[6] || x % 2147483649 != x % ds[6] { bad + 1 -> bad; }
+		if x / 3000000000 != x / ds[7] || x % 3000000000 != x % ds[7] { bad + 1 -> bad; }
+		if x / 4294967295 != x / ds[8] || x % 4294967295 != x % ds[8] { bad + 1 -> bad; }
+	}
+	return bad;
+}
+
+func c_int64(@[]int64 xs, int32 n, @[]int64 ds) -> int32 {
+	int32 bad = 0;
+	for k < n {
+		int64 x = xs[k];
+		if x / 3 != x / ds[0] || x % 3 != x % ds[0] { bad + 1 -> bad; }
+		if x / 7 != x / ds[1] || x % 7 != x % ds[1] { bad + 1 -> bad; }
+		if x / -3 != x / ds[2] || x % -3 != x % ds[2] { bad + 1 -> bad; }
+		if x / -7 != x / ds[3] || x % -7 != x % ds[3] { bad + 1 -> bad; }
+		if x / 10 != x / ds[4] || x % 10 != x % ds[4] { bad + 1 -> bad; }
+		if x / 1000000007 != x / ds[5] || x % 1000000007 != x % ds[5] { bad + 1 -> bad; }
+		if x / 1024 != x / ds[6] || x % 1024 != x % ds[6] { bad + 1 -> bad; }
+		if x / -1024 != x / ds[7] || x % -1024 != x % ds[7] { bad + 1 -> bad; }
+		if x / (-9223372036854775807 - 1) != x / ds[8] || x % (-9223372036854775807 - 1) != x % ds[8] { bad + 1 -> bad; }
+		if x / 9223372036854775807 != x / ds[9] || x % 9223372036854775807 != x % ds[9] { bad + 1 -> bad; }
+		if x / 6148914691236517205 != x / ds[10] || x % 6148914691236517205 != x % ds[10] { bad + 1 -> bad; }
+	}
+	return bad;
+}
+
+func c_uint64(@[]uint64 xs, int32 n, @[]uint64 ds) -> int32 {
+	int32 bad = 0;
+	for k < n {
+		uint64 x = xs[k];
+		if x / 3 != x / ds[0] || x % 3 != x % ds[0] { bad + 1 -> bad; }
+		if x / 7 != x / ds[1] || x % 7 != x % ds[1] { bad + 1 -> bad; }
+		if x / 10 != x / ds[2] || x % 10 != x % ds[2] { bad + 1 -> bad; }
+		if x / 1000000007 != x / ds[3] || x % 1000000007 != x % ds[3] { bad + 1 -> bad; }
+		if x / 4096 != x / ds[4] || x % 4096 != x % ds[4] { bad + 1 -> bad; }
+		if x / 9223372036854775809u != x / ds[5] || x % 9223372036854775809u != x % ds[5] { bad + 1 -> bad; }
+		if x / 10000000000000000000u != x / ds[6] || x % 10000000000000000000u != x % ds[6] { bad + 1 -> bad; }
+		if x / 18446744073709551615u != x / ds[7] || x % 18446744073709551615u != x % ds[7] { bad + 1 -> bad; }
+	}
+	return bad;
+}
+
+[11]int8 x_int8 = [-128, -127, -100, -7, -1, 0, 1, 7, 100, 126, 127];
+[11]int8 d_int8 = [3, 7, -3, -7, 10, 2, 8, 64, -8, -128, 127];
+[9]uint8 x_uint8 = [0, 1, 2, 6, 7, 127, 128, 254, 255];
+[7]uint8 d_uint8 = [3, 7, 10, 2, 128, 200, 255];
+[11]int16 x_int16 = [-32768, -32767, -1000, -7, -1, 0, 1, 7, 999, 32766, 32767];
+[9]int16 d_int16 = [3, 7, -7, 10, 1000, 4, -2, -32768, 32767];
+[8]uint16 x_uint16 = [0, 1, 2, 999, 1000, 32768, 65534, 65535];
+[7]uint16 d_uint16 = [3, 7, 10, 1000, 16, 40000, 65535];
+[11]int32 x_int32 = [-2147483648, -2147483647, -1000000007, -7, -1, 0, 1, 7, 1000000007, 2147483646, 2147483647];
+[10]int32 d_int32 = [3, 7, -7, 10, 641, 1000000007, 16, -16, -2147483648, 2147483647];
+[9]uint32 x_uint32 = [0, 1, 2, 6, 7, 1000000007, 2147483648, 4294967294, 4294967295];
+[9]uint32 d_uint32 = [3, 7, 10, 641, 1000000007, 1024, 2147483649, 3000000000, 4294967295];
+[11]int64 x_int64 = [-9223372036854775807 - 1, -9223372036854775807, -1000000000000000007, -7, -1, 0, 1, 7, 1000000000000000007, 9223372036854775806, 9223372036854775807];
+[11]int64 d_int64 = [3, 7, -3, -7, 10, 1000000007, 1024, -1024, -9223372036854775807 - 1, 9223372036854775807, 6148914691236517205];
+[9]uint64 x_uint64 = [0, 1, 2, 6, 7, 1000000000000000007, 9223372036854775808u, 18446744073709551614u, 18446744073709551615u];
+[8]uint64 d_uint64 = [3, 7, 10, 1000000007, 4096, 9223372036854775809u, 10000000000000000000u, 18446744073709551615u];
+
+printf("%d %d %d %d\n", c_int8(@x_int8, 11, @d_int8), c_uint8(@x_uint8, 9, @d_uint8), c_int16(@x_int16, 11, @d_int16), c_uint16(@x_uint16, 8, @d_uint16));
+printf("%d %d %d %d\n", c_int32(@x_int32, 11, @d_int32), c_uint32(@x_uint32, 9, @d_uint32), c_int64(@x_int64, 11, @d_int64), c_uint64(@x_uint64, 9, @d_uint64));
+
+// 1 gives the dividend; -1 stays a division.
+int32 v = -2147483647;
+printf("%d %d %d %d\n", v / 1, v % 1, v / -1, v % -1);
+uint64 u = 18446744073709551615u;
+printf("%lu %lu %lu\n", u / 7, u % 7, u / 1);
+int8 s = -128;
+printf("%d %d %d\n", s / 3, s % -3, s / -128);
+
+// By 1 the value is x itself, or 0; by 0 the division stays, to trap.
+func by_one(int32 x, uint16 u, int64 n) {
+	printf("%d %d %u %u\n", x / 1, x % 1, u / 1, u % 1);
+	if n > 100 { printf("%d\n", x / 0); }
+}
+by_one(7, 9, 1);
+
+// An x87 division, and a divisor assigned twice, stay divisions.
+func quarter80(flo80 x) -> flo64 { return flo64(x / 4.0); }
+func by_var(int32 x, int64 n) -> int32 { int32 d = 3; if n > 0 { 5 -> d; } return x / d; }
+printf("%.2f %d\n", quarter80(5.0), by_var(17, 1));

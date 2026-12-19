@@ -1436,6 +1436,48 @@ TEST(sa_error, unqualified_enumerator)
 	}
 }
 
+TEST(sa_error, for_count)
+{
+	const pair<string, string> cases[] = {
+		{"error_1706_for_count_float.pa", ":1:1: error: the variable of a counting 'for' loop must be of an integer type, not 'flo64'."},
+		{"error_1707_for_count_float_inferred.pa", ":2:1: error: the variable of a counting 'for' loop must be of an integer type, not 'flo64'."},
+		{"error_1708_for_count_enum.pa", ":2:1: error: the variable of a counting 'for' loop must be of an integer type, not 'Color'."},
+		{"error_1709_for_count_assign.pa", ":1:13: error: cannot assign to 'i': the index or key of a 'for' loop is read-only."},
+		{"error_1710_for_count_shadow.pa", ":2:1: error: Variable 'i' is already declared."},
+		{"error_1711_for_count_narrow_bound.pa", ":2:15: error: Implicit conversion from 'int64' to 'int32' is not allowed"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa_error, rotate)
+{
+	const pair<string, string> cases[] = {
+		{"error_1713_rotate_arg_count.pa", ":2:12: error: function '__rotl' takes 2 argument(s), but 1 given."},
+		{"error_1714_rotate_float.pa", ":2:11: error: '__rotr' rotates an integer by an integer count, not 'flo64'."},
+		{"error_1715_rotate_float_count.pa", ":3:12: error: '__rotl' rotates an integer by an integer count, not 'flo32'."},
+		{"error_1716_rotate_method.pa", ":2:12: error: '__rotl' cannot be called as a method: its first parameter must be a writable borrow ('@!')."},
+		// Constants are folded untyped, and a rotation depends on the width.
+		{"error_1717_rotate_const.pa", ":2:1: error: const 'K' must be initialized with a compile-time constant."},
+		{"error_1718_rotate_arg_count_untyped.pa", ":2:6: error: function '__rotl' takes 2 argument(s), but 1 given."},
+		{"error_1719_rotate_method_rotr.pa", ":2:12: error: '__rotr' cannot be called as a method: its first parameter must be a writable borrow ('@!')."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
 TEST(sa_error, for_struct)
 {
 	const string iterShape = "error: 'for' over 'bag' needs 'func iter(@bag s) -> I' or 'func iter(@!bag s) -> I', "

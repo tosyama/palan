@@ -1197,6 +1197,27 @@ TEST(gen_ast, const_list) {
 	EXPECT_EQ(stmts[3]["name"], "A");
 }
 
+// The outermost comparison after '=' separates the start from the bound;
+// 'for T i <' and 'for copy a in' are told apart by what follows.
+TEST(gen_ast, for_count) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/187_for_count.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json stmts = json::parse(output)["ast"]["statements"];
+	ASSERT_EQ(stmts.size(), 4);
+	EXPECT_EQ(stripLoc(stmts[0]), json::parse(R"({"stmt-type": "for-count", "var": "i", "op": "<",
+		"bound": {"expr-type": "id", "name": "n"}, "body": []})"));
+	EXPECT_EQ(stripLoc(stmts[1]), json::parse(R"({"stmt-type": "for-count", "var": "j", "op": ">=",
+		"var-type": {"type-kind": "prim", "type-name": "int32"},
+		"start": {"expr-type": "sub", "left": {"expr-type": "id", "name": "n"}, "right": {"expr-type": "lit-int", "value": "1"}},
+		"bound": {"expr-type": "lit-int", "value": "0"}, "body": []})"));
+	EXPECT_EQ(stmts[1]["loc"], json::parse("[2, 1, 2, 29]"));
+	EXPECT_EQ(stmts[2]["var-type"]["type-name"], "MyInt");
+	EXPECT_EQ(stmts[2]["op"], ">");
+	EXPECT_EQ(stmts[2]["bound"]["expr-type"], "add");
+	EXPECT_EQ(stmts[3]["stmt-type"], "for");
+}
+
 TEST(gen_ast, linear_parse_time) {
 	cleanTestEnv();
 	const int n = 2000;

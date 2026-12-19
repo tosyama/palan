@@ -1,0 +1,2 @@
+uint32 x = 1;
+uint32 y = x.__rotr(3);

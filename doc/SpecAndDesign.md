@@ -8,21 +8,19 @@ language are the Reference's.
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-15)
-version: 0.3.6 — what a benchmark showed missing
+### 2.1 Iteration Goal (2026-12-18)
+version: 0.3.7 — closer to gcc -O2, and a counting loop
 
-- A port of a benchmark of 24 small programs, built by palan and by gcc -O2, shows where the
-  generated code is slower: constant shifts, values kept in registers through loops that do not
-  use them, a value chosen by if, repeated and loop-invariant computations and recursive calls.
-  The code generation of these comes closer to gcc -O2's.
-- Compile time is measured with each of these and weighed against it: an optimization that costs
-  much compile time is done in a release build only. Compile time itself is made shorter.
-- What the port missed in the language: a type owning a value of its own type, and declaring an
-  array filled with zeros. An arithmetic result computed in a narrow type never widens
-  implicitly: an error tells how to compute it in the wider type. Several constants are declared
-  in one `const`, and an array of structs or an existing array is filled with one value.
+- The benchmark of 24 small programs is still slower built by palan than by gcc -O2 (1.48 times in
+  all). Loops and functions start at aligned addresses, so a measurement does not depend on where
+  the code happens to be placed; the remaining difference is then broken down by cause, and the
+  causes the compiler should remove are removed, starting with temporaries spilled to the stack
+  inside a loop.
+- A loop counting a variable up or down to a bound: `for [type] i [= start] <comparison> bound { }`.
+  The start defaults to 0, and the comparison decides whether it counts up or down.
 
-Out of scope: doc/Issues.md #1, #2.
+Out of scope: optimizations a programmer can get by writing the code differently (such as turning
+a recursion into a loop), automatic SIMD vectorization, doc/Issues.md #1, #2.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -79,6 +77,11 @@ Generates ast.json from Palan source with a Flex/Bison parser, running palan-c2a
 - **Several consts in one.** `const W = 640, H = 480;` is emitted as one `const-decl` per name, as
   if each had its own `const`, so palan-sa sees the one form it already checks (order within a block
   does not matter, a repeated name is the same error). Before: one constant per `const`.
+- **Counting loop.** In `for [T] i = start <op> bound`, what follows `=` is parsed as one expression,
+  whose outermost comparison is split into the start, the direction and the bound (a comparison
+  binds looser than arithmetic, so `n - 1 >= 0` splits as written); anything else after `=` is a
+  syntax error. It is the statement `for-count`, apart from `for … in`, with which it shares only
+  the keyword: GLR tells `for T i <` from `for copy a in` by reading on.
 - A `.pai` is read as an interface (3.7). `--interface` writes a module's own declarations in that
   form. `libpath` is recorded as an absolute path.
 - **`missing ';'`.** On a syntax error the file is parsed again with a `;` before the first token of
@@ -162,6 +165,25 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   taken: integer promotion, and a warning instead of an error.
 - A float constant expression is folded in flo80 before its context types it, and a flo32 or flo64
   context rounds again, as a C compiler evaluating in x87 does.
+- **Counting loop.** `for-count` is lowered as `for … in` is, so sa.json gains no statement: a block
+  with `i` from the start, the bound evaluated once, and, if `i <op> bound` holds, the last value
+  (`bound - 1`, `bound`, `bound + 1` or `bound` for `<`, `<=`, `>`, `>=`, computed only once the
+  test held, so it does not overflow), `i` stepped back by one, then a `while` on `i != last` whose
+  body steps `i` first. All four directions are one form; `continue` reaches the test with the step
+  already done; `i` never steps past the last value, so `>= 0` over an unsigned type and `<=` to a
+  type's maximum end as written (stepping back may wrap and the first step undoes it). The `while`
+  is entered at its body (`enter-at-body`), so the test is not repeated on entry. `i` is read-only,
+  and its type, when not written, is the comparison's common type of start and bound (a literal
+  takes the other's); it must be an integer. A constant bound, and the last value from it, are
+  literals rather than variables, which codegen does not fold and which would take a register through
+  the loop (rle: 0.43 s to 0.45 s). Not taken: stepping after the body (C's `for`), which
+  overflows at a type's end and needs the step before each `continue`.
+- **Rotation.** A call of the built-in `__rotl(x, n)` or `__rotr(x, n)` becomes a `rotl`/`rotr`
+  node typed as a shift is (the result is `x`'s type, `n` is converted to it, a literal `x` takes the
+  context's type), the count taken modulo the width. A function, not an operator: no language writes
+  a rotation as one, and a mark beside `<<<`/`>>>` would not say what it does; the `__` marks the
+  name as the language's. Not a constant expression: constants are folded untyped, and a rotation
+  depends on the width (sha256: 0.87 s to 0.70 s).
 - **Expandable definitions.** A call to one (ASTSpec.md) is analyzed as its body copied at the call,
   its parameters bound to the arguments, so the result is ordinary sa.json. A C macro binds by
   substitution (untyped, evaluated as often as it appears); an inline function would bind each
@@ -220,17 +242,40 @@ a stage comes to ask it something.
 - What allocation adds (a float's store to its home slot, its reload after a call, a parameter's
   move at entry) is inserted into the blocks, so the emitter writes the blocks and nothing else.
 
+**Code alignment.** A function starts at a 16-byte boundary (`.p2align 4`, which aligns its own
+section, so ld places each function at one), and so does a block a back edge jumps to. The emitter
+finds these from the blocks, so a loop of any statement or expanded call is aligned alike. A loop
+is entered by a jump, so its padding never runs; a loop head reached by falling would run it on
+each entry (gcc pads that only up to 10 bytes, `.p2align 4,,10`). Unaligned, where a hot loop crosses
+a 16-byte boundary follows from the size of the code before it: N-Queen's identical machine code
+took 1.62 s to 1.93 s by where the function landed. A debug build is aligned too, so its time
+compares with a release build's.
+
 **Optimizations.**
 
-- VProg generation: an element at a literal index is a constant offset; a shift by a literal count,
-  and a multiplication by a literal power of two, are a shift by an immediate; a while loop is
-  entered at its test, which follows the body, so an iteration takes one jump.
+- VProg generation: an element at a literal index is a constant offset, and a signed index narrower
+  than 64 bits, or one narrower than 32, is widened by a conversion of its own, so a repeated or
+  invariant widening is shared or hoisted like any other. A uint32 is an index as it is: a register
+  holds a uint32 zero-extended (x86's 32-bit writes clear the upper half; a parameter, whose upper
+  half a C caller leaves undefined, is made so at entry when an index or a widening reads it, and a C function's value comes out of its
+  return register by a 32-bit move), so widening one in place takes no instruction; a shift by a literal count,
+  and a multiplication by a literal power of two, are a shift by an immediate; a rotation is a shift
+  operation of its own (`rol`/`ror` on x86; a target without one would expand it to two shifts and an
+  or in a transform); a while loop is
+  entered at its test, which follows the body, so an iteration takes one jump (at its body, when
+  palan-sa has already tested it: `enter-at-body`).
 - Transforms: a block nothing reaches (what follows a return) is dropped; an integer computed from
   constants alone (an expanded call's argument bound to its parameter, too) is a constant, and a
-  shift by a constant count shifts by an immediate; a constant offset from a
+  shift by a constant count shifts by an immediate; `0 - x` is a negation, and a branch on a
+  constant (`while true`) goes one way; an integer division or remainder by a constant
+  is shifts for a power of two, else a multiplication by the divisor's reciprocal scaled to an
+  integer and shifts, exact for every dividend (Granlund–Montgomery, as gcc does; the remainder is
+  `x - (x / d) * d`), with a high-half multiplication at 64 bits; a divisor of 0 or -1 keeps the
+  division, to trap where a division by an unknown does (inputlat: 2.53 s to 2.18 s); a constant offset from a
   pointer made once is folded into its loads, stores and
-  addresses; a frame block's address is recomputed before each use rather than kept across calls; a
-  comparison read only by the next conditional jump becomes compare-and-jump, and one of an integer
+  addresses, and one added to an index (`a[j - 1]`) into the element's displacement; a frame block's address is recomputed before each use rather than kept across calls; a
+  comparison read only by the next conditional jump becomes compare-and-jump (of `x & y` with 0, a
+  test of x by y), and one of an integer
   widened only for it with a constant the narrow type holds is made narrow; an if on an integer
   comparison whose sides only move a value into one integer variable (one side, or both) becomes a
   conditional move, as a branch on data it cannot predict costs more (editdist: 2.32 s to 1.66 s;
@@ -239,23 +284,48 @@ a stage comes to ask it something.
   address does not escape forwards a stored value to a later load in the basic block (two floats
   stored packed, as a struct's eightbyte, to loads of each half), and a block nothing loads from is
   not built; a jump to a conditional jump on a value known on the way (within the basic blocks
-  reached only by falling) goes on to where that one leads; a copy, a packing or a setting to a
-  constant that no path reads afterwards is dropped (a variable's initialization stays its
+  reached only by falling) goes on to where that one leads; a copy, a packing, a setting to a
+  constant or a computation (a division, which may trap, aside) that no path reads afterwards is dropped (a variable's initialization stays its
   declaration, which places its home); a computation a basic block repeats with the same operands
   is done once; in a release build, one a loop repeats with operands the loop does not change (a
-  division, which may trap, aside) is done once before it (not in a debug build: a large
+  division, which may trap, aside; a constant too) is done once before it, as is the part of an
+  element's address from an index the loop does not change (`c[i * N + j]` in a loop on j is
+  `(c + i * N)[j]`), when nothing else reads the index, which would keep both across the loop (not in a debug build: a large
   function's values kept across loops crowd the registers, and its allocation is then often done
   twice; bench.pa's codegen 0.08 s to 0.10 s); a copy of a known size up to 256 bytes becomes 16-byte moves;
   `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call
   on NaN, so errno is set as C sets it. `fmaxf`/`fminf` stay calls: the target's max and min treat NaN
   and -0 differently.
+- An index computed in 32 bits or fewer is taken to stay in its type's range for the displacement
+  and the invariant part: `a[j - 1]` reads the element before `a[j]` even when `j - 1` would wrap,
+  which differs only for an index outside the array or arrays of more than 2^31 elements (as gcc
+  takes signed overflow to be undefined). An unsigned index, whose wrapping is defined, keeps its
+  arithmetic. (life: 3.07 s to 1.91 s; matmul: 0.19 s to 0.12 s; sha256: 0.73 s to 0.65 s; raster:
+  1.16 s to 1.30 s with 19% fewer instructions, a conversion's wait, below, exposed.)
+- Late transforms, after the others: a jump to a block that only jumps goes where that one does, a
+  conditional jump over such a block goes there itself with its condition negated, and a jump to
+  the next block is dropped; an integer loaded, changed by an addition, a subtraction from it or a
+  bit operation, and stored back to the same place with nothing writing memory between is changed
+  in memory (`addq %r12, (%r9, %rbx, 8)`).
+- Emission: a comparison with 0 is a test (the same flags), an addition into a register neither
+  operand is in a lea, as is a multiplication by 3, 5 or 9 (`leaq (%rdi, %rdi, 2)`). (These with the
+  allocation's below: collatz 27% fewer instructions and 3% less time; bench.pa's total the same,
+  32.39 s to 32.36 s, the cut instructions mostly overlapping others.) A conversion to a float and a
+  square root, which write only the low element of their register, zero it first (`xorps`, as gcc
+  does `pxor`): they would otherwise wait for its last writer, in raster's pixel loop the previous
+  iteration's division (1.35 s to 1.12 s).
 - Not taken: hoisting loads through a pointer out of a loop (a function's return storage is not
   where its arguments point, SASpec `ret-dest`, so a loop storing only there leaves them): it cut
-  the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic.
+  the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic. Hoisted
+  by hand, editdist's `A[i - 1]` (1.16 s to 1.15 s), inputlat's `gstart[c]` (2.09 s to 2.10 s) and
+  raster's vertex coordinates (1.32 s to 1.35 s, six more floats kept across the loop) gained nothing
+  either; a store in the loop would also need the arrays told apart.
 - Allocation: a value prefers the register a move to or from it would use, where free and not
   clobbered, and the move goes away. A value moved into a variable and read by nothing else takes
   the variable's register when the variable is not read from the value's definition to the move
-  (`i + 1 -> i` adds in place). A value loaded and read only by the next instruction is read in
+  (`i + 1 -> i` adds in place), a parameter's register too. A call's integer value that only the
+  arithmetic right after it reads is read there from its return register (`addq %rax, %r12`),
+  which the emitter reads before it uses that register as its scratch. A value loaded and read only by the next instruction is read in
   place; when its pointer goes to the stack anyway, the function is allocated again without that fold.
   A return does not count as overwriting the registers it returns in for values whose range spans it:
   it reads its own first, and nothing after it reads the others.
@@ -298,11 +368,15 @@ alone, with no written request and no run-time weight (loop depth, call counts).
 
 - Each instruction declares the registers it clobbers, from the target's table, and a value takes a
   register only if nothing in its live range clobbers it: the one check every placement uses.
-- An integer value used only as a call's argument takes that argument register. Others take a
-  caller-saved register (not rax, the emitter's scratch, nor rdx, a C call's second return register),
-  else a callee-saved one; when none is free, the most accessed values (weighted by loop depth) keep
-  registers of either kind, so a value a loop never reads does not hold one through it (life: 6.7 s
-  to 3.7 s); the rest take stack slots. Not taken: splitting a live range at a loop's bounds. A
+- An integer value takes a caller-saved register (not rax, the emitter's scratch, nor rdx, a C call's
+  second return register), else a callee-saved one, preferring one that saves a move: the register a
+  call returns it in, an operand's it may share, or the argument register a call takes it in (rdx
+  included). When none is free, the values accessed most per instruction of their live range
+  (accesses weighted by loop depth) keep registers of either kind, so a value a loop never reads does
+  not hold one through it (life: 6.7 s to 3.7 s), and one living long does not keep one from the
+  short values of a loop it is read little in (sha256: 2.33 s to 0.89 s); the rest take stack slots.
+  An argument is not bound to its register beforehand: it would hold it from its definition to the
+  call, through loops never reading it. Not taken: splitting a live range at a loop's bounds. A
   parameter moved off its register at entry goes to a callee-saved one, as those moves are not
   ordered.
 - A float takes xmm0-xmm7 where not clobbered, else xmm10-xmm15 (xmm8/9 are scratch) with a home slot

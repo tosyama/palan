@@ -75,6 +75,7 @@ struct DeclVar   { VReg dst; VRegType type; };                     // variable d
 struct Add      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs + rhs
 struct Sub      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs - rhs
 struct Mul      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs * rhs
+struct MulHigh  { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = the high 64 bits of lhs * rhs, type Int64 or Uint64
 struct Div      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs / rhs
 struct Mod      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs % rhs
 struct Neg      { VReg dst; VReg src; VRegType type; };            // dst = -src
@@ -82,7 +83,7 @@ struct BitAnd   { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs &
 struct BitOr    { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs | rhs
 struct BitXor   { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs ^ rhs
 struct BitNot   { VReg dst; VReg src; VRegType type; };            // dst = ~src
-enum class ShiftOp { Shl, Shr, Sar };  // Sar only lowers division and signed bit-fields; Palan has no arithmetic shift
+enum class ShiftOp { Shl, Shr, Sar, Rol, Ror };  // Sar only lowers division and signed bit-fields; Palan has no arithmetic shift
 struct Shift    { VReg dst; VReg lhs; VReg rhs; ShiftOp op; VRegType type; }; // count taken modulo the width
 struct ShiftImm { VReg dst; VReg src; int count; ShiftOp op; VRegType type; }; // 0 < count < width
 struct PackF32x2 { VReg dst; VReg lo; VReg hi; };                               // Float64 dst = lo, hi as its two halves
@@ -123,8 +124,9 @@ struct BlockEnter {};
 struct BlockLeave { vector<VReg> expiredVars; };
 struct Jmp        { string label; };                             // jmp label
 struct CondJmp    { string label; VReg cond; bool jumpIfZero; }; // testl+je/jne
-// Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true.
-struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; };
+// Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true;
+// with test, op is == or != and compares lhs & rhs with 0.
+struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; bool test = false; };
 struct Mov        { VReg dst; VReg src; VRegType type; };        // dst = src (variable update)
 // dst = src when (lhs op rhs), an integer comparison; dst keeps its value otherwise.
 struct CMov       { VReg dst; VReg src; string op; VReg lhs; VReg rhs; VRegType cmpType; VRegType type; };
@@ -135,21 +137,26 @@ struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (d
 struct SaveHome   { VReg v; };
 struct LoadHome   { VReg v; };
 struct ParamIn    { PhysReg src; VReg dst; VRegType type; bool toHome = false; };
-struct DerefLoadIdx  { VReg dst; VReg base; VReg idx; int scale; VRegType type; VRegType idx_type; };  // dst = base[idx*scale]
-struct DerefStoreIdx { VReg base; VReg idx; int scale; VReg src; VRegType type; VRegType idx_type; };  // base[idx*scale] = src
-struct CalcAddrIdx   { VReg dst; VReg base; VReg idx; int scale; VRegType idx_type; };                 // dst = base + idx*scale (no dereference)
+// The index of these is 64 bits wide, or a uint32, which a register holds
+// zero-extended (the target keeps it so where a value comes from C).
+struct DerefLoadIdx  { VReg dst; VReg base; VReg idx; int scale; int offset; VRegType type; };  // dst = *(base + idx*scale + offset)
+struct DerefStoreIdx { VReg base; VReg idx; int scale; int offset; VReg src; VRegType type; };  // *(base + idx*scale + offset) = src
+struct CalcAddrIdx   { VReg dst; VReg base; VReg idx; int scale; int offset; };                  // dst = base + idx*scale + offset (no dereference)
 struct DerefLoad     { VReg dst; VReg ptr; int offset; VRegType type; };                               // dst = *(ptr+offset)
 struct DerefStore    { VReg ptr; int offset; VReg src;  VRegType type; };                              // *(ptr+offset) = src
 struct CalcAddr      { VReg dst; VReg ptr; int offset; };                                              // dst = ptr + offset (no dereference)
 struct LeaLocal      { VReg dst; VReg local; };                                                        // dst = &local (local's own stack slot address)
 struct FrameAddr     { VReg dst; int block; };                                                         // dst = address of VFunc::frameBlocks[block]
+// *(ptr + idx*scale + offset) op= src, an integer; idx is -1 for none.
+enum class UpdateOp { Add, Sub, And, Or, Xor };
+struct DerefUpdate   { VReg ptr; VReg idx; int scale; int offset; VReg src; UpdateOp op; VRegType type; };
 
-using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, Div, Mod, Neg,
+using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, MulHigh, Div, Mod, Neg,
                              BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
                              Jmp, CondJmp, CmpJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
-                             DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr,
+                             DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr, DerefUpdate,
                              SaveHome, LoadHome, ParamIn>;
 
 // The VRegs an instruction reads, and those it writes with their types. Mov
@@ -184,6 +191,7 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<Add>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Sub>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Mul>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<MulHigh>(&instr))     return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Div>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Mod>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Neg>(&instr))         return un(i->dst, i->src, i->type);
@@ -215,6 +223,10 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<CalcAddr>(&instr))    return un(i->dst, i->ptr, VRegType::Ptr64);
     if (auto* i = std::get_if<LeaLocal>(&instr))    return un(i->dst, i->local, VRegType::Ptr64);
     if (auto* i = std::get_if<FrameAddr>(&instr))   return def(i->dst, VRegType::Ptr64);
+    if (auto* i = std::get_if<DerefUpdate>(&instr)) {
+        if (i->idx < 0) return O{{i->ptr, i->src}, {}};
+        return O{{i->ptr, i->idx, i->src}, {}};
+    }
     return {};
 } // LCOV_EXCL_BR_LINE
 
