@@ -75,6 +75,7 @@ struct DeclVar   { VReg dst; VRegType type; };                     // variable d
 struct Add      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs + rhs
 struct Sub      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs - rhs
 struct Mul      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs * rhs
+struct MulHigh  { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = the high 64 bits of lhs * rhs, type Int64 or Uint64
 struct Div      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs / rhs
 struct Mod      { VReg dst; VReg lhs; VReg rhs; VRegType type; }; // dst = lhs % rhs
 struct Neg      { VReg dst; VReg src; VRegType type; };            // dst = -src
@@ -144,7 +145,7 @@ struct CalcAddr      { VReg dst; VReg ptr; int offset; };                       
 struct LeaLocal      { VReg dst; VReg local; };                                                        // dst = &local (local's own stack slot address)
 struct FrameAddr     { VReg dst; int block; };                                                         // dst = address of VFunc::frameBlocks[block]
 
-using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, Div, Mod, Neg,
+using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, MulHigh, Div, Mod, Neg,
                              BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
@@ -184,6 +185,7 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<Add>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Sub>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Mul>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
+    if (auto* i = std::get_if<MulHigh>(&instr))     return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Div>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Mod>(&instr))         return bin(i->dst, i->lhs, i->rhs, i->type);
     if (auto* i = std::get_if<Neg>(&instr))         return un(i->dst, i->src, i->type);

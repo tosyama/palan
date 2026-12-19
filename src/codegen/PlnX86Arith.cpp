@@ -101,6 +101,23 @@ void PlnX86CodeGen::emitIntDivMod(VReg dst, VReg lhs, VReg rhs, VRegType type, c
         out << "\t" << mov << " " << sizedRegName(result_reg, type) << ", " << srcOperand(dst_loc) << "\n";
 }
 
+void PlnX86CodeGen::emitInstrMulHigh(const MulHigh& m, const RegMap& rm)
+{
+    if (!rm.count(m.dst)) return;  // dead: result never used
+    const PhysLoc& rhs_loc = rm.at(m.rhs);
+    const PhysLoc& dst_loc = rm.at(m.dst);
+    // The one-operand form multiplies by %rax, leaving the high half in %rdx.
+    string rhs_src = srcOperand(rhs_loc);
+    if (!rhs_loc.isStack() && rhs_loc.reg == X86Reg::RAX) {
+        out << "\tmovq %rax, %r10\n";
+        rhs_src = "%r10";
+    }
+    out << "\tmovq " << srcOperand(rm.at(m.lhs)) << ", %rax\n";
+    out << "\t" << (isSignedInt(m.type) ? "imulq " : "mulq ") << rhs_src << "\n";
+    if (dst_loc.isStack() || dst_loc.reg != X86Reg::RDX)
+        out << "\tmovq %rdx, " << srcOperand(dst_loc) << "\n";
+}
+
 void PlnX86CodeGen::emitInstrDiv(const Div& dv, const RegMap& rm)
 {
     if (isX87(dv.type)) {

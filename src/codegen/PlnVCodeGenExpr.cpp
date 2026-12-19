@@ -137,8 +137,6 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         }
         case ExprKind::Div: {
             auto& e  = static_cast<const DivExpr&>(expr);
-            if (int k = pow2Literal(*e.right, e.type))
-                return lowerPow2DivMod(lowerExpr(*e.left, func), k, false, e.type, func);
             VReg l   = lowerExpr(*e.left, func);
             VReg r   = lowerExpr(*e.right, func);
             VReg dst = allocVReg();
@@ -147,8 +145,6 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         }
         case ExprKind::Mod: {
             auto& e  = static_cast<const ModExpr&>(expr);
-            if (int k = pow2Literal(*e.right, e.type))
-                return lowerPow2DivMod(lowerExpr(*e.left, func), k, true, e.type, func);
             VReg l   = lowerExpr(*e.left, func);
             VReg r   = lowerExpr(*e.right, func);
             VReg dst = allocVReg();
@@ -381,32 +377,6 @@ void PlnVCodeGen::storeBitField(VReg ptr, const FieldAssignStmt& s, VReg src, VF
     func.emit(BitOr{merged, kept, bits, VRegType::Uint64});
     VReg out = convertWidth(merged, VRegType::Uint64, unitType, func);
     func.emit(DerefStore{ptr, s.offset, out, unitType});
-}
-
-// Division by 2^k truncates toward zero, while an arithmetic shift rounds
-// toward negative infinity: a negative dividend first gets 2^k - 1 added.
-// The remainder then follows from the quotient, keeping the dividend's sign.
-VReg PlnVCodeGen::lowerPow2DivMod(VReg x, int k, bool isMod, VRegType type, VFunc& func)
-{
-    if (!isSignedInt(type)) {
-        if (!isMod) return shiftImm(x, k, ShiftOp::Shr, type, func);
-        VReg mask = allocVReg();
-        func.emit(MovImm{mask, type, (long long)((1ULL << k) - 1)});
-        VReg dst = allocVReg();
-        func.emit(BitAnd{dst, x, mask, type});
-        return dst;
-    }
-    int bits = intWidth(type) * 8;
-    VReg sign = shiftImm(x, bits - 1, ShiftOp::Sar, type, func);
-    VReg bias = shiftImm(sign, bits - k, ShiftOp::Shr, type, func);
-    VReg adj = allocVReg();
-    func.emit(Add{adj, x, bias, type});
-    VReg q = shiftImm(adj, k, ShiftOp::Sar, type, func);
-    if (!isMod) return q;
-    VReg back = shiftImm(q, k, ShiftOp::Shl, type, func);
-    VReg dst = allocVReg();
-    func.emit(Sub{dst, x, back, type});
-    return dst;
 }
 
 // SSE converts only cover the signed int64 range, so values with the top bit

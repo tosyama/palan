@@ -25,6 +25,7 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release)
     foldAddrOffsets(func);
     forwardFrameStores(func);
     foldConstants(func);
+    expandConstDivs(func);
     threadJumps(func);
     removeDeadDefs(func);
     // Values kept across a loop crowd its registers, and a large function

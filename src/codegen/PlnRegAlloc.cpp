@@ -159,6 +159,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 [&](const Add& a)     { return bin(a.lhs, a.rhs, a.type); },
                 [&](const Sub& a)     { return bin(a.lhs, a.rhs, a.type); },
                 [&](const Mul& a)     { return bin(a.lhs, a.rhs, a.type); },
+                [&](const MulHigh& a) { return bin(a.lhs, a.rhs, a.type); },
                 [&](const Div& a)     { return bin(a.lhs, a.rhs, a.type); },
                 [&](const Mod& a)     { return bin(a.lhs, a.rhs, a.type); },
                 [&](const BitAnd& a)  { return bin(a.lhs, a.rhs, a.type); },
@@ -448,6 +449,8 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 [&](const Mul& a)    -> Ops { bool ok = !imm || intWidth(a.type) > 1; return bin(a.lhs, a.rhs, a.type, ok, ok); },
                 // An integer divisor is an operand no immediate may be; a narrow dividend is extended.
                 [&](const Div& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, !imm || intWidth(a.type) >= 4, !imm); },
+                // The multiplier is an operand no immediate may be.
+                [&](const MulHigh& a) -> Ops { return bin(a.lhs, a.rhs, a.type, true, !imm); },
                 [&](const Mod& a)    -> Ops { return bin(a.lhs, a.rhs, a.type, !imm || intWidth(a.type) >= 4, !imm); },
                 [&](const BitAnd& a) -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },
                 [&](const BitOr& a)  -> Ops { return bin(a.lhs, a.rhs, a.type, true, true); },

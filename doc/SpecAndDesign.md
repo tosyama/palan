@@ -261,7 +261,11 @@ compares with a release build's.
   palan-sa has already tested it: `enter-at-body`).
 - Transforms: a block nothing reaches (what follows a return) is dropped; an integer computed from
   constants alone (an expanded call's argument bound to its parameter, too) is a constant, and a
-  shift by a constant count shifts by an immediate; a constant offset from a
+  shift by a constant count shifts by an immediate; an integer division or remainder by a constant
+  is shifts for a power of two, else a multiplication by the divisor's reciprocal scaled to an
+  integer and shifts, exact for every dividend (Granlund–Montgomery, as gcc does; the remainder is
+  `x - (x / d) * d`), with a high-half multiplication at 64 bits; a divisor of 0 or -1 keeps the
+  division, to trap where a division by an unknown does (inputlat: 2.53 s to 2.18 s); a constant offset from a
   pointer made once is folded into its loads, stores and
   addresses; a frame block's address is recomputed before each use rather than kept across calls; a
   comparison read only by the next conditional jump becomes compare-and-jump, and one of an integer

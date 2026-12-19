@@ -19,6 +19,9 @@ void forwardFrameStores(VFunc& func);
 // constant count shifts by an immediate: an expanded call's arguments bind
 // its parameters to them.
 void foldConstants(VFunc& func);
+// An integer division or remainder by a constant is shifts for a power of
+// two, else a multiplication by the divisor's scaled reciprocal and shifts.
+void expandConstDivs(VFunc& func);
 // A jump to a block that starts with a conditional jump on a value known on
 // the way there (set in the block, or in those it is reached only by falling
 // from) goes straight to where that one leads.

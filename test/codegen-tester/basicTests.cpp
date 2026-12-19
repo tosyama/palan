@@ -1511,7 +1511,7 @@ TEST(codegen, uint64_float_convert) {
     ASSERT_NE(asm_text.find(".Lf2u3_hi:"), string::npos);
     ASSERT_NE(asm_text.find("cvtsi2sdq"),  string::npos);
     ASSERT_NE(asm_text.find("cvtsi2ssq"),  string::npos);
-    ASSERT_NE(asm_text.find("divq"),       string::npos);
+    ASSERT_NE(asm_text.find("shrq $1"),    string::npos);
     ASSERT_NE(asm_text.find("cvttsd2siq"), string::npos);
     ASSERT_NE(asm_text.find("cvttss2siq"), string::npos);
     ASSERT_NE(asm_text.find("movabsq $-9223372036854775808"), string::npos);
@@ -1647,6 +1647,21 @@ TEST(codegen, rotate) {
     ASSERT_NE(asm_text.find("\troll %cl, %r10d\n"), string::npos);
     ASSERT_NE(asm_text.find("rr.uint64:\n\tmovq %rdi, %rax\n\trorq $7, %rax\n\tret\n"), string::npos);
     ASSERT_NE(asm_text.find("\tmovb %sil, %cl\n\trolb %cl, %r10b\n"), string::npos);
+}
+
+TEST(codegen, const_div) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/093_const_div.sa.json";
+    string asmf = "out/093_const_div.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("du.uint32:\n\tmovl %edi, %esi\n\tmovabsq $3435973837, %rdi\n\timulq %rdi, %rsi\n\tshrq $35, %rsi\n"), string::npos);
+    ASSERT_NE(asm_text.find("dz.uint32:\n\tmovl %edi, %esi\n\tmovabsq $2635249153617166336, %rdi\n\tmovq %rsi, %rax\n\tmulq %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovslq %edi, %rsi\n\tmovabsq $2454267027, %rdi\n\timulq %rdi, %rsi\n\tsarq $34, %rsi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmulq %rsi\n\tmovq %rdx, %r8\n\tsubq %r8, %rdi\n\tshrq $1, %rdi\n\taddq %r8, %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\timulq %rsi\n\tmovq %rdx, %r8\n\tsarq $2, %r8\n"), string::npos);
+    ASSERT_NE(asm_text.find("dp.int32:\n\tmovl %edi, %esi\n\tsarl $31, %esi\n\tshrl $29, %esi\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tcltd\n\tidivl %esi\n"), string::npos);
 }
 
 // fabs and sqrt become instructions. Only a square root that is NaN calls the

@@ -600,6 +600,14 @@ TEST(build_mgr, rotate) {
 	ASSERT_EQ(execTestCommand("out/rotate_bin"), expected);
 }
 
+TEST(build_mgr, const_div) {
+	cleanTestEnv();
+	const string expected = "0 0 0 0\n0 0 0 0\n-2147483647 0 2147483647 0\n2635249153387078802 1 18446744073709551615\n-42 -2 1\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/529_const_div.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/const_div_bin ../test/testdata/build-mgr/529_const_div.pa"), "");
+	ASSERT_EQ(execTestCommand("out/const_div_bin"), expected);
+}
+
 TEST(build_mgr, select_move) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"),
