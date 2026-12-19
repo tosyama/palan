@@ -126,6 +126,15 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 			BOOST_ASSERT(arg1 != "\x01");
 			return "Expected 'copy', '@' or '@!' before the loop variable, but found '" + arg1 + "'.";
 
+		case E_ForCountNoStart:
+			BOOST_ASSERT(arg2 != "\x01");
+			return "A loop counting down needs its start: 'for " + arg1 + " = start " + arg2 + " bound'.";
+
+		case E_ForCountNoCompare:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "Expected a comparison '<', '<=', '>' or '>=' after 'for " + arg1
+			       + " = start', as in 'for " + arg1 + " = 1 <= n'.";
+
 		case E_CharLitSeveralCodePoints:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "Character literal " + arg1 + " holds more than one code point; write it as a string literal.";

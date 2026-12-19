@@ -693,6 +693,121 @@ json PlnSemanticAnalyzer::sa_for_stmt(const json& stmt)
 	return sa_for_array(stmt, move(rangeSa));
 } // LCOV_EXCL_BR_LINE
 
+// `for T i = s <op> b { }` becomes, in a block of its own,
+//   T i = s; T __for_end = b;
+//   if i <op> __for_end { T last = ...; i -/+ 1 -> i;
+//       while(entered at its body) i != last { i +/- 1 -> i; ... } }
+// so i never steps past its last value, and a 'continue' finds the step done.
+json PlnSemanticAnalyzer::sa_for_count(const json& stmt)
+{
+	// LCOV_EXCL_BR_START
+	const json& loc = stmt["loc"];
+	auto id = [&](const string& name) { return json{{"expr-type","id"},{"name",name},{"loc",loc}}; };
+	auto one = [&]() { return json{{"expr-type","lit-int"},{"value","1"},{"loc",loc}}; };
+	const string& var = stmt["var"];
+	const string& op = stmt["op"];
+	bool up = op[0] == '<';
+	json startAst = stmt.contains("start") ? stmt["start"] : json{{"expr-type","lit-int"},{"value","0"},{"loc",loc}};
+	const json& boundAst = stmt["bound"];
+
+	// Without a written type, i takes the comparison's common type, a literal
+	// taking the other side's.
+	json startInit = startAst, boundInit = boundAst;
+	json varType;
+	if (stmt.contains("var-type")) {
+		varType = resolveKnownType(stmt, stmt["var-type"]);
+	} else {
+		bool startLit = isUntypedIntLit(*foldConstExpr(startAst));
+		bool boundLit = isUntypedIntLit(*foldConstExpr(boundAst));
+		json startSa, boundSa;
+		if (!startLit) startSa = sa_expression(startAst);
+		if (!boundLit) boundSa = sa_expression(boundAst);
+		if (startLit && boundLit) varType = {{"type-kind","prim"},{"type-name","int64"}};
+		else if (startLit) varType = boundSa["value-type"];
+		else if (boundLit) varType = startSa["value-type"];
+		else {
+			const PlnType* common = usualArithConv(registry_.fromJson(startSa["value-type"]),
+			                                       registry_.fromJson(boundSa["value-type"]));
+			varType = common ? registry_.toJson(common) : startSa["value-type"];
+		}
+		if (!startLit) startInit = {{"expr-type","pinned"},{"sa",move(startSa)},{"loc",startAst.value("loc", loc)}};
+		if (!boundLit) boundInit = {{"expr-type","pinned"},{"sa",move(boundSa)},{"loc",boundAst.value("loc", loc)}};
+	}
+	const PlnType* t = registry_.fromJson(varType);
+	if (!isIntegerPrim(t) || isBoolPrim(t)) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ForCountNotInteger, typeDisplayName(varType)) << endl;
+		exit(1);
+	}
+	auto decl = [&](const string& name, json init, const json& at) {
+		return json{{"stmt-type","var-decl"},{"loc",at},
+		            {"vars",json::array({{{"name",name},{"var-type",varType},{"init",move(init)}}})}};
+	};
+
+	// A constant bound is compared as a literal, as a while loop would compare
+	// it: a variable holding it would take a register through the loop.
+	json boundLit, lastLit;
+	optional<ConstVal> bc = evalConst(boundAst);
+	if (bc && bc->kind != ConstVal::Kind::Flo && !bc->hex) {
+		__int128 b = bc->kind == ConstVal::Kind::Int ? (__int128)bc->i : (__int128)bc->u;
+		__int128 l = op == "<" ? b - 1 : op == ">" ? b + 1 : b;
+		auto text = [](__int128 v) {
+			string digits = v == 0 ? "0" : "";
+			for (__int128 a = v < 0 ? -v : v; a > 0; a /= 10) digits.insert(digits.begin(), char('0' + int(a % 10)));
+			return v < 0 ? "-" + digits : digits;
+		};
+		auto lit = [&](__int128 v) {
+			return json{{"expr-type", v > INT64_MAX ? "lit-uint" : "lit-int"},{"value",text(v)},{"loc",loc}};
+		};
+		PrimType::Name pn = static_cast<const PrimType*>(t)->name;
+		if (intLiteralFits(text(b), pn) && intLiteralFits(text(l), pn)) {
+			boundLit = lit(b);
+			lastLit = lit(l);
+		}
+	}
+
+	enterScope();
+	json block = json::array();
+	for (auto& s : sa_var_decl(decl(var, move(startInit), loc))) block.push_back(move(s));
+	string end;
+	if (boundLit.is_null()) {
+		end = "__for_end_" + to_string(tempVarCounter_++);
+		for (auto& s : sa_var_decl(decl(end, move(boundInit), boundAst.value("loc", loc)))) block.push_back(move(s));
+	}
+	auto endExpr = [&]() { return boundLit.is_null() ? id(end) : boundLit; };
+	json test = sa_expression({{"expr-type","cmp"},{"op",op},{"left",id(var)},{"right",endExpr()},{"loc",loc}});
+
+	// The last value is computed only once the test held, so it cannot overflow.
+	json then = json::array();
+	json lastExpr = boundLit.is_null() ? id(end) : lastLit;
+	if (op.size() == 1 && boundLit.is_null()) {
+		string last = "__for_last_" + to_string(tempVarCounter_++);
+		json lastVal = {{"expr-type",up ? "sub" : "add"},{"left",id(end)},{"right",one()},{"loc",loc}};
+		for (auto& s : sa_var_decl(decl(last, move(lastVal), loc))) then.push_back(move(s));
+		lastExpr = id(last);
+	}
+	auto stepped = [&](bool forward) {
+		json v = {{"expr-type",forward == up ? "add" : "sub"},{"left",id(var)},{"right",one()},{"loc",loc}};
+		return json{{"stmt-type","assign"},{"name",var},{"value",sa_expression(v)}};
+	};
+	then.push_back(stepped(false));
+	json cond = sa_expression({{"expr-type","cmp"},{"op","!="},{"left",id(var)},{"right",move(lastExpr)},{"loc",loc}});
+
+	forIndexVars_.insert(var);
+	safety_.enterLoop({var}, var);
+	json body = sa_loop_body(stmt["body"], json::array(), json::array());
+	safety_.leaveLoop();
+	forIndexVars_.erase(var);
+	body.insert(body.begin(), stepped(true));
+	then.push_back({{"stmt-type","while"},{"cond",move(cond)},{"body",move(body)},{"enter-at-body",true},{"loc",loc}});
+	block.push_back({{"stmt-type","if"},{"cond",move(test)},{"then",{{"stmt-type","block"},{"body",move(then)}}},{"loc",loc}});
+
+	size_t scope = arrayScopeVars_.size() - 1;
+	for (auto& s : collectFreeStmts(scope, scope + 1)) block.push_back(move(s));
+	leaveScope();
+	return {{"stmt-type","block"},{"body",move(block)}};
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
 // A typed index `T i` declared from the hidden int64 counter `idx`. Every
 // index of an array of constant size must fit in T; any other length is known
 // only at run time.

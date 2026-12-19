@@ -49,18 +49,15 @@ const height = 768;
 const fov = 1.05;	// 60 degrees field of view in radians
 
 [width*height]color framebuffer;
-int32 pix = 0;
 $vec3 orig = [0, 0, 0]; // camera origin
 
-while pix < width*height { // actual rendering loop
+for int32 pix < width*height { // actual rendering loop
 	flo32 dir_x = (pix % width + 0.5) - width / 2.0;
 	flo32 dir_y = -(pix / width + 0.5) + height / 2.0;
 	flo32 dir_z = -height / (2.0 * tanf(fov / 2.0));
 	$vec3 dir = [dir_x, dir_y, dir_z] -> normalized();
 
 	cast_ray(@orig, @dir, @lights, @spheres, 0) -> framebuffer[pix];
-
-	pix + 1 -> pix;
 }
 
 // save framebuffer to JPEG file
@@ -84,17 +81,13 @@ cinfo.jpeg_stdio_dest(f);
 cinfo.jpeg_start_compress(true);
 
 [1][width*3]JSAMPLE jbuffer;
-int32 i = 0;
-while i < height {
-	int32 j = 0;
-	while j < width {
+for int32 i < height {
+	for int32 j < width {
 		JSAMPLE(fmin(fmax(framebuffer[i*width+j].r, 0),1) * 255) -> jbuffer[0][j*3+0];
 		JSAMPLE(fmin(fmax(framebuffer[i*width+j].g, 0),1) * 255) -> jbuffer[0][j*3+1];
 		JSAMPLE(fmin(fmax(framebuffer[i*width+j].b, 0),1) * 255) -> jbuffer[0][j*3+2];
-		j + 1 -> j;
 	}
 	cinfo.jpeg_write_scanlines(@!jbuffer as JSAMPARRAY, 1);
-	i+1 -> i;
 }
 
 cinfo.jpeg_finish_compress();

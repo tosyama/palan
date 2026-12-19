@@ -257,6 +257,35 @@ struct BodyList {
 		return {{"stmt-type", "for"}, {"index", elem["name"]}, {"range", *d}}; // LCOV_EXCL_BR_LINE
 	} // LCOV_EXCL_BR_LINE
 
+	using Loc = palan::PlnParser::location_type;
+
+	static NodeRef forCount(const string& file, const Loc& loc, const JVal* type, const string& var,
+	                        const JVal* start, const string& op, const JVal& bound, const PList<NodeRef>& body)
+	{
+		// The default start, 0, is for counting up.
+		if (!start && op[0] == '>')
+			throw runtime_error(PlnGenAstMessage::locatedError(file, loc.begin.line, loc.begin.column,
+				PlnGenAstMessage::getMessage(E_ForCountNoStart, var, op)));
+		json f = {{"stmt-type", "for-count"}, {"var", var}, {"op", op}, {"bound", bound}}; // LCOV_EXCL_BR_LINE
+		if (type) f["var-type"] = **type; // LCOV_EXCL_BR_LINE
+		if (start) f["start"] = **start; // LCOV_EXCL_BR_LINE
+		LOC(f, loc); // LCOV_EXCL_BR_LINE
+		return std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", body}} }); // LCOV_EXCL_BR_LINE
+	}
+
+	// `i = n - 1 >= 0` parses as `i = ((n - 1) >= 0)`: its outermost comparison
+	// separates the start from the bound.
+	static NodeRef forCountFrom(const string& file, const Loc& loc, const JVal* type, const string& var,
+	                            const JVal& cmp, const PList<NodeRef>& body)
+	{
+		string op = cmp->value("expr-type", "") == "cmp" ? cmp->value("op", "") : "";
+		if (op != "<" && op != "<=" && op != ">" && op != ">=")
+			throw runtime_error(PlnGenAstMessage::locatedError(file, (*cmp)["loc"][0], (*cmp)["loc"][1],
+				PlnGenAstMessage::getMessage(E_ForCountNoCompare, var)));
+		JVal start = (*cmp)["left"];
+		return forCount(file, loc, type, var, &start, op, (*cmp)["right"], body);
+	}
+
 	static void requireMode(const string& file, const json& elem)
 	{
 		if (elem.value("bare", false))
@@ -607,7 +636,7 @@ struct BodyList {
 %type <JVal>	check_mark
 %type <bool>	strict_mark
 %type <vector<string>>	link_clause
-%type <string>	field_name import_as func_name op_func_name library_decl library_name
+%type <string>	count_cmp field_name import_as func_name op_func_name library_decl library_name
 %type <JVal>	expression value term callee_term store_loc argument
 %type <PList<JVal>>	arguments
 %type <JVal>	array_desc array_row dict_desc empty_braces
@@ -628,7 +657,7 @@ struct BodyList {
 %type <JVal>	tapple_decl receive_target
 %type <PList<JVal>>	receive_targets
 %type <PList<JVal>>	tapple_decl_inner
-%type <NodeRef>	if_stmt else_stmt while_loop for_loop
+%type <NodeRef>	if_stmt else_stmt while_loop for_loop for_count
 %type <JVal>	for_elem
 %type <JVal>		type_decl type_member const_decl
 %type <PList<JVal>>	type_members enumerators
@@ -711,6 +740,8 @@ statements: /* empty */
 block_stmt: standalone_block
 	{ $$ = $1; }
 	| for_loop
+	{ $$ = $1; }
+	| for_count
 	{ $$ = $1; }
 	| while_loop
 	{ $$ = $1; }
@@ -1799,6 +1830,22 @@ for_loop: KW_FOR for_elem KW_IN expression block
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
 		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $8}} }); // LCOV_EXCL_BR_LINE
 	}
+	;
+
+for_count: KW_FOR ID count_cmp expression block
+	{ $$ = forCount(lexer.inputFile, @$, nullptr, $2, nullptr, $3, $4, $5); }
+	| KW_FOR type_expr ID count_cmp expression block
+	{ $$ = forCount(lexer.inputFile, @$, &$2, $3, nullptr, $4, $5, $6); }
+	| KW_FOR ID '=' expression block
+	{ $$ = forCountFrom(lexer.inputFile, @$, nullptr, $2, $4, $5); }
+	| KW_FOR type_expr ID '=' expression block
+	{ $$ = forCountFrom(lexer.inputFile, @$, &$2, $3, $5, $6); }
+	;
+
+count_cmp: '<' { $$ = "<"; }
+	| '>' { $$ = ">"; }
+	| OPE_LE { $$ = "<="; }
+	| OPE_GE { $$ = ">="; }
 	;
 
 // 'copy' stays an identifier elsewhere, like 'in'. A bare loop variable is

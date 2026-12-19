@@ -587,6 +587,10 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "cannot change what a 'for' loop iterates over ('" + arg1 + "').";
 
+		case E_ForCountNotInteger:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "the variable of a counting 'for' loop must be of an integer type, not '" + arg1 + "'.";
+
 		case E_ForIndexNotInteger:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "the index of a 'for' loop must be of an integer type, not '" + arg1 + "'.";

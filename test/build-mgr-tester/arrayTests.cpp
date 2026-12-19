@@ -688,6 +688,15 @@ TEST(build_mgr, for_loop_mtrace) {
 	expectMtraceRun("363_for_mtrace", "(1,2) 7 8 1 2 3\n", 36);
 }
 
+TEST(build_mgr, for_count) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan -o out/for_count_bin ../test/testdata/build-mgr/527_for_count.pa"), "");
+	ASSERT_EQ(execTestCommand("out/for_count_bin"),
+		"\nup: 0 1 2 3 4\nup to: 1 2 3\ndown: 3 2 1\ndown to: 2 1 0"
+		"\nuint8 to 255: 250 251 252 253 254 255\nuint32 down to 0: 2 1 0\nint8 down to -128: -126 -127 -128"
+		"\nnone:\nbound once: 0 1 2\ncontinue break: 1 3 5 254 255\nnested: 02 01 12\n");
+}
+
 TEST(build_mgr, for_loop_index_type) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan -o out/for_idx_bin ../test/testdata/build-mgr/367_for_index_type.pa"), "");

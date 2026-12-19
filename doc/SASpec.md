@@ -1,7 +1,7 @@
 Palan Semantic Analyzer JSON Specification
 ==========================================
 
-ver. 0.3.5
+ver. 0.3.7
 
 Output of palan-sa. Extends the AST JSON format (see ASTSpec.md) with resolved
 type information and pre-collected literal tables.
@@ -839,6 +839,21 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   - stmt-type\*: "while"
   - cond\*: SA-annotated condition expression (value-type present; integer or bool expected)
   - body\*: SA-annotated statement list (raw array; variables declared inside are scoped to the loop body)
+  - enter-at-body: true when the loop is entered at its body, its condition already known true
+    (omitted when false). Only a lowered `for-count` sets it.
+
+- **for-count** - not emitted; SA lowers `for T i = s <op> b { body }` to a `block` holding, in order:
+  - the `var-decl` of `i` from `s` (0 when omitted), and of a hidden variable (`__for_end_N`) from
+    `b`, so `b` is evaluated once. Both take `T`; without one written, the common type of `s` and `b`
+    as a comparison finds it, a literal taking the other's type (`int64` when both are). It must be
+    an integer type (E_ForCountNotInteger).
+  - an `if` on `i <op> __for_end_N` whose then-block holds the last value (`__for_last_N`, the end
+    minus 1 for `<`, plus 1 for `>`; the end itself for `<=` and `>=`), `i` stepped back by one, and
+    a `while` on `i != last` with `enter-at-body`, whose body steps `i` first, then `body`. `i` never
+    steps past the last value; a `continue` reaches the condition with the step done.
+  A constant `b` whose last value fits `T` takes no hidden variable: the test and the condition
+  compare with literals.
+  `i` is read-only (E_AssignToForIndex).
 
 - **for** - not emitted; SA lowers `for copy a, i in arr { body }` to a `block` holding, in order:
   - a `var-decl` of a hidden variable (`__for_N`) bound to `arr`, so `arr` is evaluated once.

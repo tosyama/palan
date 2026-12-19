@@ -1066,6 +1066,35 @@ TEST(sa, for_loop_index_type)
 	ASSERT_EQ(head["init"]["src"]["name"], counter);
 }
 
+// i takes the bound's type from a literal start; the loop is tested once
+// before it and entered at its body, which steps i first.
+TEST(sa, for_count)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1705_for_count.pa");
+	ASSERT_TRUE(jout.is_object());
+	const auto& b = jout["statements"][1]["body"];
+	ASSERT_EQ(b[0]["vars"][0]["name"], "i");
+	ASSERT_EQ(b[0]["vars"][0]["var-type"]["type-name"], "uint32");
+	ASSERT_EQ(b[2]["stmt-type"], "if");
+	ASSERT_EQ(b[2]["cond"]["op"], "<");
+	const auto& then = b[2]["then"]["body"];
+	ASSERT_EQ(then[0]["vars"][0]["init"]["expr-type"], "sub");
+	ASSERT_EQ(then[1]["value"]["expr-type"], "sub");
+	const auto& loop = then[2];
+	ASSERT_EQ(loop["stmt-type"], "while");
+	ASSERT_EQ(loop["enter-at-body"], true);
+	ASSERT_EQ(loop["cond"]["op"], "!=");
+	ASSERT_EQ(loop["body"][0]["value"]["expr-type"], "add");
+	// A constant bound needs no variable; '<=' stops at the bound itself.
+	const auto& b2 = jout["statements"][2]["body"];
+	ASSERT_EQ(b2[0]["vars"][0]["var-type"]["type-name"], "int64");
+	ASSERT_EQ(b2[1]["stmt-type"], "if");
+	ASSERT_EQ(b2[1]["cond"]["right"]["value"], "3");
+	ASSERT_EQ(b2[1]["then"]["body"][0]["stmt-type"], "assign");
+	ASSERT_EQ(b2[1]["then"]["body"][1]["cond"]["right"]["value"], "3");
+}
+
 // A struct is iterated by its type's 'iter' and 'next': the iterator is held
 // in the loop's block, and '@!c' is the element 'next' returns a borrow of.
 // The body may read the struct and write its fields.

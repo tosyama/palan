@@ -1,0 +1,2 @@
+type Color enum { Red, Green };
+for Color e < Color.Green { }

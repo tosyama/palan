@@ -1,7 +1,7 @@
 Palan Abstract Syntax Tree Json Specification
 ============================================
 
-ver. 0.3.6
+ver. 0.3.7
 
 \* - Required
 
@@ -466,7 +466,7 @@ Used in `func-def` bodies and standalone block statements.
 
 Statement model
 ---------------
-- stmt-type\* - Statement type: "import" "cinclude" "expr" "var-decl" "assign" "arr-assign" "struct-def" "type-alias" "const-decl" "field-assign" "return" "tapple-decl" "tapple-assign" "block" "if" "while" "for" "break" "continue" "not-impl" "enum-def" "global-permit" "opaque-def" "union-def" "if-is"
+- stmt-type\* - Statement type: "import" "cinclude" "expr" "var-decl" "assign" "arr-assign" "struct-def" "type-alias" "const-decl" "field-assign" "return" "tapple-decl" "tapple-assign" "block" "if" "while" "for" "for-count" "break" "continue" "not-impl" "enum-def" "global-permit" "opaque-def" "union-def" "if-is"
 - loc\* - Location Array
 - allow - Warning kind string list from `#allow(<kind>, ...)` written before the statement
   (omitted when none); palan-sa checks the kinds and does not emit it. A `#allow` before a
@@ -596,8 +596,8 @@ Statement model
       omitted when not written, and the index is then `int64`
     - range\* - The expression model of the array or struct iterated over
     - body\* - Statement model list (raw array, no block wrapper)
-  18. break - exit the innermost while or for loop (no additional fields)
-  19. continue - skip to next iteration of innermost while or for loop (no additional fields)
+  18. break - exit the innermost while, for or for-count loop (no additional fields)
+  19. continue - skip to next iteration of innermost while, for or for-count loop (no additional fields)
   20. not-impl - a statement the grammar parses but the compiler does not implement (a
       declaration of a type with no declarable form). Rejected by SA.
   21. enum-def - enum type definition (`type Name enum { X, Y = expr, ... }`; consumed by SA, not
@@ -638,6 +638,15 @@ Statement model
       - body\* - Statement model list (raw array, no block wrapper)
       - loc\* - Location Array
     - else - Else-block object, the arm for the variants not listed (omitted when absent)
+  26. for-count - loop counting a new variable to a bound (`for [T] i [= start] op bound { ... }`;
+      SA lowers it to a block holding a while)
+    - var\* - Name string of the loop variable
+    - var-type - Its type model; omitted when not written
+    - start - Start expression model; omitted when not written, and the start is then 0 (only for
+      `<` and `<=`)
+    - op\* - "<" or "<=" (counting up), ">" or ">=" (counting down)
+    - bound\* - Bound expression model
+    - body\* - Statement model list (raw array, no block wrapper)
 
 Expression model
 ----------------

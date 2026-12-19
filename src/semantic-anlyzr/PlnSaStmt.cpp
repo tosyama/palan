@@ -97,6 +97,7 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 		else if (t == "if")       result.push_back(sa_if_stmt(stmt));
 		else if (t == "while")    result.push_back(sa_while_stmt(stmt));
 		else if (t == "for")      result.push_back(sa_for_stmt(stmt));
+		else if (t == "for-count") result.push_back(sa_for_count(stmt));
 		else if (t == "break") {
 			if (!whileScopeStack_.empty()) {
 				json frees = collectFreeStmts(whileScopeStack_.back(), arrayScopeVars_.size());

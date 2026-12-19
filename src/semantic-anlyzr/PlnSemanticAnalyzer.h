@@ -421,6 +421,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_while_stmt(const json& stmt);
 	json sa_loop_body(const json& astBody, const json& heads, json step);
 	json sa_for_stmt(const json& stmt);
+	json sa_for_count(const json& stmt);
 	json sa_for_array(const json& stmt, json range);
 	void  holdCallTemps(json& node);
 	json sa_for_struct(const json& stmt, const json& rangeVT, json* rangeSa);

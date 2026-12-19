@@ -77,6 +77,11 @@ Generates ast.json from Palan source with a Flex/Bison parser, running palan-c2a
 - **Several consts in one.** `const W = 640, H = 480;` is emitted as one `const-decl` per name, as
   if each had its own `const`, so palan-sa sees the one form it already checks (order within a block
   does not matter, a repeated name is the same error). Before: one constant per `const`.
+- **Counting loop.** In `for [T] i = start <op> bound`, what follows `=` is parsed as one expression,
+  whose outermost comparison is split into the start, the direction and the bound (a comparison
+  binds looser than arithmetic, so `n - 1 >= 0` splits as written); anything else after `=` is a
+  syntax error. It is the statement `for-count`, apart from `for … in`, with which it shares only
+  the keyword: GLR tells `for T i <` from `for copy a in` by reading on.
 - A `.pai` is read as an interface (3.7). `--interface` writes a module's own declarations in that
   form. `libpath` is recorded as an absolute path.
 - **`missing ';'`.** On a syntax error the file is parsed again with a `;` before the first token of
@@ -160,6 +165,19 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   taken: integer promotion, and a warning instead of an error.
 - A float constant expression is folded in flo80 before its context types it, and a flo32 or flo64
   context rounds again, as a C compiler evaluating in x87 does.
+- **Counting loop.** `for-count` is lowered as `for … in` is, so sa.json gains no statement: a block
+  with `i` from the start, the bound evaluated once, and, if `i <op> bound` holds, the last value
+  (`bound - 1`, `bound`, `bound + 1` or `bound` for `<`, `<=`, `>`, `>=`, computed only once the
+  test held, so it does not overflow), `i` stepped back by one, then a `while` on `i != last` whose
+  body steps `i` first. All four directions are one form; `continue` reaches the test with the step
+  already done; `i` never steps past the last value, so `>= 0` over an unsigned type and `<=` to a
+  type's maximum end as written (stepping back may wrap and the first step undoes it). The `while`
+  is entered at its body (`enter-at-body`), so the test is not repeated on entry. `i` is read-only,
+  and its type, when not written, is the comparison's common type of start and bound (a literal
+  takes the other's); it must be an integer. A constant bound, and the last value from it, are
+  literals rather than variables, which codegen does not fold and which would take a register through
+  the loop (rle: 0.43 s to 0.45 s). Not taken: stepping after the body (C's `for`), which
+  overflows at a type's end and needs the step before each `continue`.
 - **Expandable definitions.** A call to one (ASTSpec.md) is analyzed as its body copied at the call,
   its parameters bound to the arguments, so the result is ordinary sa.json. A C macro binds by
   substitution (untyped, evaluated as often as it appears); an inline function would bind each
@@ -231,7 +249,8 @@ compares with a release build's.
 
 - VProg generation: an element at a literal index is a constant offset; a shift by a literal count,
   and a multiplication by a literal power of two, are a shift by an immediate; a while loop is
-  entered at its test, which follows the body, so an iteration takes one jump.
+  entered at its test, which follows the body, so an iteration takes one jump (at its body, when
+  palan-sa has already tested it: `enter-at-body`).
 - Transforms: a block nothing reaches (what follows a return) is dropped; an integer computed from
   constants alone (an expanded call's argument bound to its parameter, too) is a constant, and a
   shift by a constant count shifts by an immediate; a constant offset from a

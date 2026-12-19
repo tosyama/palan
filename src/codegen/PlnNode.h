@@ -367,6 +367,7 @@ struct WhileStmt : Stmt {
     WhileStmt() : Stmt(StmtKind::While) {}
     unique_ptr<Expr> cond;
     unique_ptr<Stmt> body;  // always BlockStmt
+    bool enterAtBody = false;  // palan-sa tested cond before the loop
 };
 
 struct BreakStmt : Stmt {

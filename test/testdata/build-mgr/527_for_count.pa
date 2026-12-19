@@ -1,0 +1,43 @@
+cinclude <stdio.h>;
+
+func show(@[]uint8 label) { printf("\n%s:", label); }
+
+show("up");
+for i < 5 { printf(" %ld", i); }
+show("up to");
+for i = 1 <= 3 { printf(" %ld", i); }
+show("down");
+for i = 3 > 0 { printf(" %ld", i); }
+show("down to");
+int64 n = 3;
+for i = n - 1 >= 0 { printf(" %ld", i); }
+
+// i never steps past the last value, so these end at a type's ends.
+show("uint8 to 255");
+for uint8 u = 250 <= 255 { printf(" %u", u); }
+show("uint32 down to 0");
+for uint32 u = 2 >= 0 { printf(" %u", u); }
+show("int8 down to -128");
+for int8 s = -126 >= -128 { printf(" %d", s); }
+
+show("none");
+for i = 5 < 5 { printf(" %ld", i); }
+for i = 0 > 0 { printf(" %ld", i); }
+for i = 4 <= 3 { printf(" %ld", i); }
+for uint8 u < 0 { printf(" %u", u); }
+
+// The bound is evaluated once; i takes its type.
+show("bound once");
+uint16 m = 3;
+for i < m { 10 -> m; printf(" %u", i); }
+
+show("continue break");
+for i < 10 {
+	if i % 2 == 0 { continue; }
+	if i > 6 { break; }
+	printf(" %ld", i);
+}
+for uint8 u = 1 <= 255 { if u < 254 { continue; } printf(" %u", u); }
+show("nested");
+for i < 2 { for int32 j = 2 > int32(i) { printf(" %ld%d", i, j); } }
+printf("\n");

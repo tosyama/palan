@@ -412,6 +412,7 @@ static unique_ptr<Stmt> deserializeStmt(const json& j)
     if (stmt_type == "while") {
         auto s = make_unique<WhileStmt>();
         s->cond = deserializeExpr(j["cond"]);
+        s->enterAtBody = j.value("enter-at-body", false);
         auto body = make_unique<BlockStmt>();
         body->body = deserializeStatements(j["body"]);
         s->body = move(body);
