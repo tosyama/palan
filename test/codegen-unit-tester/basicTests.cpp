@@ -508,9 +508,11 @@ static const PlnTarget x86Phys = {
 
 // CallSys's 6 args use the Linux syscall ABI order: slot 3 (0-based) is %r10,
 // not %rcx (which CallC/CallPln would use). %r10 is also emitter scratch, so
-// that arg must NOT be bound directly to it -- it falls back to callee-saved.
+// that arg must NOT be placed in it.
 TEST(regalloc, callsys_arg_register_table) {
     VFunc func;
+    func.emit(InitVar{10, VRegType::Int64, 7});
+    for (VReg v = 0; v < 6; v++) func.emit(Add{v, 10, 10, VRegType::Int64});
     func.emit(CallSys{1, {0, 1, 2, 3, 4, 5}, {}, {}});
 
     auto r = allocate(func, x86Phys);
@@ -528,6 +530,8 @@ TEST(regalloc, callsys_arg_register_table) {
 // the argument register table is chosen per call-instruction kind, not fixed.
 TEST(regalloc, callc_arg_register_table_uses_rcx) {
     VFunc func;
+    func.emit(InitVar{10, VRegType::Int64, 7});
+    for (VReg v = 0; v < 6; v++) func.emit(Add{v, 10, 10, VRegType::Int64});
     func.emit(CallC{"f", {0, 1, 2, 3, 4, 5}, {}, {}});
 
     auto r = allocate(func, x86Phys);
@@ -748,7 +752,8 @@ TEST(regalloc, float_param_homed) {
 // -------- Preferred registers --------
 
 // A subtraction's result may not share its right operand's register, which it
-// would overwrite before reading; an addition's may, as its operands swap.
+// would overwrite before reading, but may its left one's; an addition's may
+// share either, as its operands swap.
 TEST(regalloc, result_shares_dying_operand_only_where_safe) {
     for (bool commutes : {false, true}) {
         VFunc func;
@@ -761,7 +766,7 @@ TEST(regalloc, result_shares_dying_operand_only_where_safe) {
 
         EXPECT_EQ(r.regMap.at(0).reg, X86Reg::RDI);
         EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RSI);
-        EXPECT_EQ(r.regMap.at(2).reg, commutes ? X86Reg::RDI : X86Reg::RBX);
+        EXPECT_EQ(r.regMap.at(2).reg, commutes ? X86Reg::RDI : X86Reg::RSI);
     }
 }
 

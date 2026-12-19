@@ -773,7 +773,7 @@ TEST(codegen, deref_load_reg_addr) {
 
 TEST(codegen, deref_store_reg_src) {
     // Exercises emitInstrDerefStore when src is in a physical register (not stack).
-    // Uses scale=1 (uint8) to keep vreg count low so src stays in a callee-saved register.
+    // Uses scale=1 (uint8) to keep vreg count low so src stays in a register.
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/042_arr_rw_scale1.sa.json";
     string asmf = "out/042_arr_rw_scale1.s";
@@ -783,7 +783,7 @@ TEST(codegen, deref_store_reg_src) {
 
     string asm_text = readFile(asmf);
     // src comes from the register itself, not the scratch %al
-    ASSERT_NE(asm_text.find("movb %r"), string::npos);
+    ASSERT_NE(asm_text.find("movb %dil, (%rsi)"), string::npos);
 }
 
 TEST(codegen, deref_idx_int32_extend) {
@@ -1077,7 +1077,7 @@ TEST(codegen, struct_multi_pad) {
     ASSERT_NE(asm_text.find("8(%r"),  string::npos);
 }
 
-// Six struct pointers used alike exhaust the callee-saved registers; p6, the last, spills.
+// Six struct pointers used alike exhaust the callee-saved registers; p1, living longest, spills.
 TEST(codegen, deref_stack_spill) {
     cleanTestEnv();
     string sa   = "../test/testdata/codegen/054_deref_stack_spill.sa.json";
@@ -1087,7 +1087,7 @@ TEST(codegen, deref_stack_spill) {
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("(%rbp), %r10"), string::npos);  // p6 reloaded before deref
+    ASSERT_NE(asm_text.find("(%rbp), %r10"), string::npos);  // p1 reloaded before deref
     ASSERT_NE(asm_text.find(", (%r10)"),     string::npos);  // DerefStore via reload
     ASSERT_NE(asm_text.find("(%r10),"),      string::npos);  // DerefLoad via reload
 }
@@ -1633,8 +1633,8 @@ TEST(codegen, leaf_frame) {
     string asmf = "out/085_leaf_frame.s";
     ASSERT_EQ(run_codegen(sa, asmf), "");
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("sum.int64:\n\tsubq $136, %rsp\n\tmovq %rbx, 120(%rsp)\n"), string::npos);
-    ASSERT_NE(asm_text.find("\taddq $136, %rsp\n\tret\n"), string::npos);
+    ASSERT_NE(asm_text.find("sum.int64:\n\tsubq $152, %rsp\n\tmovq %rbx, 136(%rsp)\n"), string::npos);
+    ASSERT_NE(asm_text.find("\taddq $152, %rsp\n\tret\n"), string::npos);
     ASSERT_NE(asm_text.find("widen.int64:\n\tpushq %rbp\n"), string::npos);
 }
 

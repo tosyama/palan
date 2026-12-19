@@ -105,12 +105,6 @@
         },
         {
             "stmt-type": "field-assign",
-            "var": "p1", "offset": 8,
-            "value-type": { "type-kind": "prim", "type-name": "int64" },
-            "value": { "expr-type": "lit-int", "value": "1", "value-type": { "type-kind": "prim", "type-name": "int64" } }
-        },
-        {
-            "stmt-type": "field-assign",
             "var": "p2", "offset": 0,
             "value-type": { "type-kind": "prim", "type-name": "int64" },
             "value": { "expr-type": "lit-int", "value": "2", "value-type": { "type-kind": "prim", "type-name": "int64" } }
@@ -171,7 +165,7 @@
                 "value-type": { "type-kind": "prim", "type-name": "int32" },
                 "args": [
                     { "expr-type": "lit-str", "label": ".Ls0", "value-type": { "type-kind": "pntr", "base-type": { "type-kind": "prim", "type-name": "uint8" } } },
-                    { "expr-type": "field-access", "var": "p6", "offset": 0, "value-type": { "type-kind": "prim", "type-name": "int64" } }
+                    { "expr-type": "field-access", "var": "p1", "offset": 0, "value-type": { "type-kind": "prim", "type-name": "int64" } }
                 ]
             }
         },

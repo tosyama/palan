@@ -324,11 +324,15 @@ alone, with no written request and no run-time weight (loop depth, call counts).
 
 - Each instruction declares the registers it clobbers, from the target's table, and a value takes a
   register only if nothing in its live range clobbers it: the one check every placement uses.
-- An integer value used only as a call's argument takes that argument register. Others take a
-  caller-saved register (not rax, the emitter's scratch, nor rdx, a C call's second return register),
-  else a callee-saved one; when none is free, the most accessed values (weighted by loop depth) keep
-  registers of either kind, so a value a loop never reads does not hold one through it (life: 6.7 s
-  to 3.7 s); the rest take stack slots. Not taken: splitting a live range at a loop's bounds. A
+- An integer value takes a caller-saved register (not rax, the emitter's scratch, nor rdx, a C call's
+  second return register), else a callee-saved one, preferring one that saves a move: the register a
+  call returns it in, an operand's it may share, or the argument register a call takes it in (rdx
+  included). When none is free, the values accessed most per instruction of their live range
+  (accesses weighted by loop depth) keep registers of either kind, so a value a loop never reads does
+  not hold one through it (life: 6.7 s to 3.7 s), and one living long does not keep one from the
+  short values of a loop it is read little in (sha256: 2.33 s to 0.89 s); the rest take stack slots.
+  An argument is not bound to its register beforehand: it would hold it from its definition to the
+  call, through loops never reading it. Not taken: splitting a live range at a loop's bounds. A
   parameter moved off its register at entry goes to a callee-saved one, as those moves are not
   ordered.
 - A float takes xmm0-xmm7 where not clobbered, else xmm10-xmm15 (xmm8/9 are scratch) with a home slot
