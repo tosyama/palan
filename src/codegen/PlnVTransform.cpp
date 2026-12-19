@@ -269,6 +269,22 @@ static long long wrapTo(unsigned long long v, VRegType t)
     return (long long)v;
 }
 
+// v, an integer of type t, shifted or rotated by 0 < count < its width.
+static unsigned long long shifted(ShiftOp op, unsigned long long v, int count, VRegType t)
+{
+    int bits = intWidth(t) * 8;
+    unsigned long long mask = bits == 64 ? ~0ULL : (1ULL << bits) - 1;
+    unsigned long long u = v & mask;
+    switch (op) {
+        case ShiftOp::Shl: return u << count;
+        case ShiftOp::Shr: return u >> count;
+        case ShiftOp::Sar: return (unsigned long long)((long long)v >> count);
+        case ShiftOp::Rol: return (u << count | u >> (bits - count)) & mask;
+        case ShiftOp::Ror: return (u >> count | u << (bits - count)) & mask;
+    }
+    return 0; // LCOV_EXCL_LINE
+}
+
 void foldConstants(VFunc& func)
 {
     map<VReg, int> defs = defCounts(func);
@@ -318,8 +334,17 @@ void foldConstants(VFunc& func)
                 else if constexpr (is_same_v<T, Shift>) {
                     if (auto n = value(i.rhs); n && isNum(i.type)) {
                         int count = *n & (intWidth(i.type) * 8 - 1);
+                        dst = {i.dst, i.type};
+                        auto a = value(i.lhs);
+                        if (a) v = count ? shifted(i.op, *a, count, i.type) : *a;
                         if (count) instr = ShiftImm{i.dst, i.lhs, count, i.op, i.type};
                         else instr = Copy{i.dst, i.lhs, i.type};
+                    }
+                }
+                else if constexpr (is_same_v<T, ShiftImm>) {
+                    if (isNum(i.type)) {
+                        dst = {i.dst, i.type};
+                        if (auto a = value(i.src)) v = shifted(i.op, *a, i.count, i.type);
                     }
                 }
             }, instr);

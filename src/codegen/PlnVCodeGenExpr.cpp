@@ -188,7 +188,7 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         }
         case ExprKind::Shift: {
             auto& e  = static_cast<const ShiftExpr&>(expr);
-            ShiftOp op = e.isRight ? ShiftOp::Shr : ShiftOp::Shl;
+            ShiftOp op = e.op;
             VReg l   = lowerExpr(*e.left, func);
             if (auto n = shiftCountBits(*e.right)) {
                 int count = *n & (intWidth(e.type) * 8 - 1);

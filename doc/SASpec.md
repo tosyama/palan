@@ -1487,6 +1487,12 @@ A shift (`shl`/`shr`) does not take a common type: its `value-type` is the (prom
 operand's, and the count is wrapped in a `convert` to that type when it differs. Both operands
 must be integers (`E_BitwiseOpNotInteger`). Codegen takes the count modulo the width.
 
+A call of the built-in `__rotl(x, n)` or `__rotr(x, n)` is a `rotl` or `rotr` node, with `left`
+(x) and `right` (n) typed as a shift's: the left rotated toward its high or low bits, the count
+modulo the width. It takes two arguments (`E_ArgCountMismatch`), both integers
+(`E_RotateNotInteger`), is not a constant expression, and has no method form
+(`E_MethodNeedsMutableFirstParam`).
+
 A pointer or struct operand (non-Prim) has no common type: `usualArithConv` returns none, and
 an arithmetic operator diagnoses E_ArithOpNotNumeric. A comparison of pointers instead leaves both
 operands unconverted (`p == NULL`); the comparison's own result type is always `bool` regardless.

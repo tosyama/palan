@@ -1,0 +1,23 @@
+cinclude <stdio.h>;
+
+func rot(uint32 v, int32 k) -> uint32 { return __rotr(v, k); }
+
+uint32 x = 0x12345678;
+int32 n = 8;
+printf("%x %x\n", __rotl(x, 8), __rotr(x, 8));
+printf("%x %x %x\n", __rotl(x, n), __rotr(x, n), __rotl(x, 40));
+printf("%x %x\n", __rotl(x, 0), __rotr(x, n - 8));
+uint8 b = 0x81;
+printf("%x %x %x\n", __rotl(b, 1), __rotr(b, 1), __rotl(b, n + 1));
+uint16 h = 0x8001;
+printf("%x %x\n", __rotl(h, 4), __rotr(h, n * 3));
+int64 q = -2;
+printf("%ld %lx\n", __rotr(q, 1), __rotl(uint64(1), 63));
+uint32 y = __rotr(1, 1);
+uint32 z = x -> __rotl(4);
+w = __rotl(x, 12);
+printf("%x %x %x\n", y, z, w);
+printf("%x %x\n", rot(0x80000001, 1), rot(0x80000001, n - 7));
+int8 s = -128;
+printf("%d %d\n", __rotl(s, 1), __rotr(int16(-32767), 1));
+printf("%x %x\n", __rotl(uint32(3), 31), uint8(0x81) >>> 1);

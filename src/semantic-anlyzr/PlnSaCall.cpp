@@ -1836,8 +1836,9 @@ json PlnSemanticAnalyzer::normalizeMethodCall(const json& expr)
 
 	const string& method = expr["method"].get<string>();
 	vector<Callee> cands = findCallees(method);
-	if (!cands.empty() && none_of(cands.begin(), cands.end(),
-	                              [](const Callee& c) { return firstParamMutable(*c.def); })) {
+	bool rotate = method == "__rotl" || method == "__rotr";
+	if (rotate || (!cands.empty() && none_of(cands.begin(), cands.end(),
+	                              [](const Callee& c) { return firstParamMutable(*c.def); }))) {
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_MethodNeedsMutableFirstParam, method) << endl;
 		exit(1);
 	}

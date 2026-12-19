@@ -590,6 +590,16 @@ TEST(build_mgr, shift) {
 	ASSERT_EQ(output, "2147483644 144 2 2\n15 40\n2147483644 144 2 2 5 3\n-1 -3 -56 -56\n3 5 116\n-64 0 -2305843009213693952\n");
 }
 
+// The count is taken modulo the width; debug and release agree.
+TEST(build_mgr, rotate) {
+	cleanTestEnv();
+	const string expected = "34567812 78123456\n34567812 78123456 34567812\n12345678 12345678\n3 c0 3\n18 180\n"
+		"9223372036854775807 8000000000000000\n80000000 23456781 45678123\nc0000000 c0000000\n1 -16384\n80000001 40\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/528_rotate.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/rotate_bin ../test/testdata/build-mgr/528_rotate.pa"), "");
+	ASSERT_EQ(execTestCommand("out/rotate_bin"), expected);
+}
+
 TEST(build_mgr, select_move) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"),

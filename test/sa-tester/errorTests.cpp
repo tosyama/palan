@@ -1456,6 +1456,26 @@ TEST(sa_error, for_count)
 	}
 }
 
+TEST(sa_error, rotate)
+{
+	const pair<string, string> cases[] = {
+		{"error_1713_rotate_arg_count.pa", ":2:12: error: function '__rotl' takes 2 argument(s), but 1 given."},
+		{"error_1714_rotate_float.pa", ":2:11: error: '__rotr' rotates an integer by an integer count, not 'flo64'."},
+		{"error_1715_rotate_float_count.pa", ":3:12: error: '__rotl' rotates an integer by an integer count, not 'flo32'."},
+		{"error_1716_rotate_method.pa", ":2:12: error: '__rotl' cannot be called as a method: its first parameter must be a writable borrow ('@!')."},
+		// Constants are folded untyped, and a rotation depends on the width.
+		{"error_1717_rotate_const.pa", ":2:1: error: const 'K' must be initialized with a compile-time constant."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
 TEST(sa_error, for_struct)
 {
 	const string iterShape = "error: 'for' over 'bag' needs 'func iter(@bag s) -> I' or 'func iter(@!bag s) -> I', "

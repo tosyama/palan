@@ -1095,6 +1095,24 @@ TEST(sa, for_count)
 	ASSERT_EQ(b2[1]["then"]["body"][1]["cond"]["right"]["value"], "3");
 }
 
+// A rotation is typed as a shift: x's type, the count converted to it, and a
+// literal x taking the context's type.
+TEST(sa, rotate)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1712_rotate.pa");
+	ASSERT_TRUE(jout.is_object());
+	const auto& st = jout["statements"];
+	const auto& a = st[2]["vars"][0]["init"];
+	ASSERT_EQ(a["expr-type"], "rotl");
+	ASSERT_EQ(a["value-type"]["type-name"], "uint32");
+	ASSERT_EQ(a["right"]["expr-type"], "convert");
+	ASSERT_EQ(st[3]["vars"][0]["init"]["expr-type"], "rotr");  // x -> __rotr(n)
+	ASSERT_EQ(st[3]["vars"][0]["init"]["left"]["name"], "x");
+	ASSERT_EQ(st[4]["vars"][0]["init"]["left"]["value-type"]["type-name"], "uint32");
+	ASSERT_EQ(st[5]["vars"][0]["var-type"]["type-name"], "uint32");
+}
+
 // A struct is iterated by its type's 'iter' and 'next': the iterator is held
 // in the loop's block, and '@!c' is the element 'next' returns a borrow of.
 // The body may read the struct and write its fields.

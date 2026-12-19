@@ -17,6 +17,7 @@
 | Bitwise NOT | `~expr` | `~a` |
 | Left shift | `expr <<< expr` | `a <<< 3` |
 | Logical right shift | `expr >>> expr` | `a >>> 3` |
+| Rotation | `__rotl(expr, expr)`, `__rotr(expr, expr)` | `__rotr(x, 7)` |
 | Append | `expr << expr` (a struct defines it, see [Operator Functions](07-functions.md#operator-functions)) | `s << "abc" << t` |
 | Grouping | `(expr)` | `-(a + b)` |
 | Comparison | `expr < expr`, `<=`, `>`, `>=`, `==`, `!=` | `x < 10` |
@@ -61,6 +62,25 @@ is `x <<< (3 | y)`.
   shifted by `1`, as in Java and JavaScript.
 - There is no arithmetic (sign-filling) right shift; divide by a power of two instead. A
   multiplication, division or `%` by a power-of-two constant compiles to shifts.
+
+The built-in functions `__rotl(x, n)` and `__rotr(x, n)` rotate `x` left (toward its high bits)
+or right by `n` bits: the bits shifted out at one end come back at the other. Each is one
+instruction. As for a shift, the result has `x`'s type, `n` may be any integer type and is taken
+modulo the width, and a literal `x` takes the type its context gives.
+
+```palan
+uint32 x = 0x12345678;
+printf("%x %x\n", __rotl(x, 8), __rotr(x, 8));   // 34567812 78123456
+printf("%x\n", x -> __rotr(4));                  // 81234567
+uint8 b = 0x81;
+printf("%x\n", __rotl(b, 1));                    // 3
+```
+
+- `x` may be signed; its bits are rotated as they are: for `int8 s = -128;`, `__rotl(s, 1)` is `1`.
+- A rotation is not a constant expression (`const K = __rotl(1, 3);` is an error): constants are
+  computed without a width, and a rotation depends on it.
+- `x.__rotl(n)` is an error, since a method form passes its object as `@!` (see
+  [Chained Calls](07-functions.md#chained-calls)); `x -> __rotl(n)` passes `x`.
 
 Comparison operators produce `bool` (1 if true, 0 if false). Both operands are converted to a
 common type first — see [Usual Arithmetic Conversions](03-types.md) in Type System.

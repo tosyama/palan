@@ -173,7 +173,14 @@ void PlnX86CodeGen::emitInstrBitNot(const BitNot& n, const RegMap& rm)
 
 static const char* shiftMnemonic(ShiftOp op)
 {
-    return op == ShiftOp::Shl ? "shl" : op == ShiftOp::Shr ? "shr" : "sar";
+    switch (op) {
+        case ShiftOp::Shl: return "shl";
+        case ShiftOp::Shr: return "shr";
+        case ShiftOp::Sar: return "sar";
+        case ShiftOp::Rol: return "rol";
+        case ShiftOp::Ror: return "ror";
+    }
+    return ""; // LCOV_EXCL_LINE
 }
 
 void PlnX86CodeGen::emitInstrShift(const Shift& s, const RegMap& rm)
@@ -186,9 +193,10 @@ void PlnX86CodeGen::emitInstrShift(const Shift& s, const RegMap& rm)
     out << "\t" << mov << " " << srcOperand(rm.at(s.lhs)) << ", " << val << "\n";
     out << "\tmovq %rcx, %r11\n";
     out << "\t" << mov << " " << srcOperand(rm.at(s.rhs)) << ", " << sizedRegName("%rcx", s.type) << "\n";
-    // x86 takes the count modulo 32 below 64 bits, so 8/16-bit widths mask it themselves.
+    // x86 takes the count modulo 32 below 64 bits, so 8/16-bit widths mask it
+    // themselves; a rotation by 8 or 16 more turns a full circle.
     int w = intWidth(s.type);
-    if (w < 4)
+    if (w < 4 && s.op != ShiftOp::Rol && s.op != ShiftOp::Ror)
         out << "\tandb $" << (w * 8 - 1) << ", %cl\n";
     out << "\t" << intMnemonic(shiftMnemonic(s.op), s.type) << " %cl, " << val << "\n";
     out << "\tmovq %r11, %rcx\n";

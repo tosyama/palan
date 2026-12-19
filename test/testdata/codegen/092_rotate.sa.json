@@ -1,0 +1,313 @@
+{
+  "alloc-shapes": [],
+  "functions": [
+    {
+      "body": [
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "rotl",
+              "left": {
+                "expr-type": "id",
+                "loc": [
+                  2,
+                  54,
+                  2,
+                  55
+                ],
+                "name": "v",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint32"
+                },
+                "var-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint32"
+                }
+              },
+              "loc": [
+                2,
+                47,
+                2,
+                59
+              ],
+              "right": {
+                "expr-type": "convert",
+                "from-type": {
+                  "type-kind": "prim",
+                  "type-name": "int32"
+                },
+                "src": {
+                  "expr-type": "id",
+                  "loc": [
+                    2,
+                    57,
+                    2,
+                    58
+                  ],
+                  "name": "k",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int32"
+                  },
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "int32"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint32"
+                }
+              },
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "uint32"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        2,
+        1,
+        2,
+        62
+      ],
+      "name": "_092_rotate..rl.uint32.int32",
+      "parameters": [
+        {
+          "name": "v",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "uint32"
+          }
+        },
+        {
+          "name": "k",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "int32"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "uint32"
+      }
+    },
+    {
+      "body": [
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "rotr",
+              "left": {
+                "expr-type": "id",
+                "loc": [
+                  3,
+                  45,
+                  3,
+                  46
+                ],
+                "name": "v",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint64"
+                },
+                "var-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint64"
+                }
+              },
+              "loc": [
+                3,
+                38,
+                3,
+                50
+              ],
+              "right": {
+                "expr-type": "convert",
+                "from-type": {
+                  "type-kind": "prim",
+                  "type-name": "int64"
+                },
+                "src": {
+                  "expr-type": "lit-int",
+                  "loc": [
+                    3,
+                    48,
+                    3,
+                    49
+                  ],
+                  "value": "7",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int64"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint64"
+                }
+              },
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "uint64"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        3,
+        1,
+        3,
+        53
+      ],
+      "name": "_092_rotate..rr.uint64",
+      "parameters": [
+        {
+          "name": "v",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "uint64"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "uint64"
+      }
+    },
+    {
+      "body": [
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "rotl",
+              "left": {
+                "expr-type": "id",
+                "loc": [
+                  4,
+                  52,
+                  4,
+                  53
+                ],
+                "name": "v",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint8"
+                },
+                "var-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint8"
+                }
+              },
+              "loc": [
+                4,
+                45,
+                4,
+                57
+              ],
+              "right": {
+                "expr-type": "id",
+                "loc": [
+                  4,
+                  55,
+                  4,
+                  56
+                ],
+                "name": "k",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint8"
+                },
+                "var-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint8"
+                }
+              },
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "uint8"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        4,
+        1,
+        4,
+        60
+      ],
+      "name": "_092_rotate..rb.uint8.uint8",
+      "parameters": [
+        {
+          "name": "v",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "uint8"
+          }
+        },
+        {
+          "name": "k",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "uint8"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "uint8"
+      }
+    },
+    {
+      "body": [],
+      "export": true,
+      "func-type": "palan",
+      "name": "_092_rotate..init",
+      "parameters": []
+    }
+  ],
+  "init": "_092_rotate..init",
+  "libs": [],
+  "main": {
+    "name": "_092_rotate..main",
+    "parameters": [
+      {
+        "name": "__argc",
+        "var-type": {
+          "type-kind": "prim",
+          "type-name": "int64"
+        }
+      },
+      {
+        "name": "__argv",
+        "var-type": {
+          "base-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "uint8"
+            },
+            "type-kind": "pntr"
+          },
+          "type-kind": "pntr"
+        }
+      }
+    ]
+  },
+  "objs": [],
+  "original": "/test/092_rotate.pa",
+  "statements": [],
+  "str-literals": [],
+  "target": "x86_64-linux-gnu"
+}

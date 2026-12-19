@@ -178,6 +178,12 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   literals rather than variables, which codegen does not fold and which would take a register through
   the loop (rle: 0.43 s to 0.45 s). Not taken: stepping after the body (C's `for`), which
   overflows at a type's end and needs the step before each `continue`.
+- **Rotation.** A call of the built-in `__rotl(x, n)` or `__rotr(x, n)` becomes a `rotl`/`rotr`
+  node typed as a shift is (the result is `x`'s type, `n` is converted to it, a literal `x` takes the
+  context's type), the count taken modulo the width. A function, not an operator: no language writes
+  a rotation as one, and a mark beside `<<<`/`>>>` would not say what it does; the `__` marks the
+  name as the language's. Not a constant expression: constants are folded untyped, and a rotation
+  depends on the width (sha256: 0.87 s to 0.70 s).
 - **Expandable definitions.** A call to one (ASTSpec.md) is analyzed as its body copied at the call,
   its parameters bound to the arguments, so the result is ordinary sa.json. A C macro binds by
   substitution (untyped, evaluated as often as it appears); an inline function would bind each
@@ -248,7 +254,9 @@ compares with a release build's.
 **Optimizations.**
 
 - VProg generation: an element at a literal index is a constant offset; a shift by a literal count,
-  and a multiplication by a literal power of two, are a shift by an immediate; a while loop is
+  and a multiplication by a literal power of two, are a shift by an immediate; a rotation is a shift
+  operation of its own (`rol`/`ror` on x86; a target without one would expand it to two shifts and an
+  or in a transform); a while loop is
   entered at its test, which follows the body, so an iteration takes one jump (at its body, when
   palan-sa has already tested it: `enter-at-body`).
 - Transforms: a block nothing reaches (what follows a return) is dropped; an integer computed from

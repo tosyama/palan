@@ -506,6 +506,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_expr_arith(const json& expr, const PlnType* expectedType);
 	json keyByName(const json& keyAst);
 	json sa_expr_shift(const json& expr, const PlnType* expectedType);
+	json sa_expr_rotate(const json& call, const PlnType* expectedType);
+	static bool isRotateCall(const json& expr);
 	json sa_expr_cmp(const json& expr);
 	void readHexLit(json& lit);
 	void checkIntLiteralRange(const json& lit);

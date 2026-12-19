@@ -1,0 +1,4 @@
+// Counts in %cl, an immediate, and an 8-bit width, which needs no mask.
+func rl(uint32 v, int32 k) -> uint32 { return __rotl(v, k); }
+func rr(uint64 v) -> uint64 { return __rotr(v, 7); }
+func rb(uint8 v, uint8 k) -> uint8 { return __rotl(v, k); }

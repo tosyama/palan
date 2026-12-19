@@ -1573,11 +1573,9 @@ TEST(codegen, bit_field)
     ASSERT_EQ(err, "");
 
     string asm_text = readFile(asmf);
-    // A store keeps the unit's other bits; a signed read extends the sign, an unsigned one zeros.
-    ASSERT_NE(asm_text.find("shlq $59"), string::npos);
-    ASSERT_NE(asm_text.find("shrq $56"), string::npos);
-    ASSERT_NE(asm_text.find("andq"),     string::npos);
-    ASSERT_NE(asm_text.find("orq"),      string::npos);
+    // A store keeps the unit's other bits, a constant shifted into place at
+    // compile time; a signed read extends the sign, an unsigned one zeros.
+    ASSERT_NE(asm_text.find("\tandq $-249, %rsi\n\torq $232, %rsi\n"), string::npos);
     ASSERT_NE(asm_text.find("sarq $59"), string::npos);
     ASSERT_NE(asm_text.find("shrq $61"), string::npos);
 }
@@ -1636,6 +1634,19 @@ TEST(codegen, leaf_frame) {
     ASSERT_NE(asm_text.find("sum.int64:\n\tsubq $152, %rsp\n\tmovq %rbx, 136(%rsp)\n"), string::npos);
     ASSERT_NE(asm_text.find("\taddq $152, %rsp\n\tret\n"), string::npos);
     ASSERT_NE(asm_text.find("widen.int64:\n\tpushq %rbp\n"), string::npos);
+}
+
+// A rotation is one instruction, its count in %cl unless constant; an 8-bit
+// rotation needs no mask on the count, turning full circles past 8.
+TEST(codegen, rotate) {
+    cleanTestEnv();
+    string sa   = "../test/testdata/codegen/092_rotate.sa.json";
+    string asmf = "out/092_rotate.s";
+    ASSERT_EQ(run_codegen(sa, asmf), "");
+    string asm_text = readFile(asmf);
+    ASSERT_NE(asm_text.find("\troll %cl, %r10d\n"), string::npos);
+    ASSERT_NE(asm_text.find("rr.uint64:\n\tmovq %rdi, %rax\n\trorq $7, %rax\n\tret\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovb %sil, %cl\n\trolb %cl, %r10b\n"), string::npos);
 }
 
 // fabs and sqrt become instructions. Only a square root that is NaN calls the

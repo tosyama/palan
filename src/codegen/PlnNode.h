@@ -208,7 +208,7 @@ struct BitXorExpr : Expr {
 
 struct ShiftExpr : Expr {
     ShiftExpr() : Expr(ExprKind::Shift) {}
-    bool isRight = false;  // '>>>' (logical) rather than '<<<'
+    ShiftOp op = ShiftOp::Shl;  // Shl, Shr (logical), Rol or Ror
     unique_ptr<Expr> left;
     unique_ptr<Expr> right;
     VRegType type = VRegType::Int64;

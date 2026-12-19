@@ -208,9 +208,10 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->type  = j.contains("value-type") ? toVRegType(j["value-type"]) : VRegType::Int64;
         return e;
     }
-    if (expr_type == "shl" || expr_type == "shr") {
+    if (expr_type == "shl" || expr_type == "shr" || expr_type == "rotl" || expr_type == "rotr") {
         auto e = make_unique<ShiftExpr>();
-        e->isRight = expr_type == "shr";
+        e->op = expr_type == "shl" ? ShiftOp::Shl : expr_type == "shr" ? ShiftOp::Shr
+              : expr_type == "rotl" ? ShiftOp::Rol : ShiftOp::Ror;
         e->left  = deserializeExpr(j["left"]);
         e->right = deserializeExpr(j["right"]);
         e->type  = j.contains("value-type") ? toVRegType(j["value-type"]) : VRegType::Int64;
