@@ -50,3 +50,22 @@ P p;
 update(@!a, @!b, @!p, 6);
 printf("%ld %ld %ld %ld %ld %ld %u\n", a[0], a[1], a[2], a[3], a[4], a[5], b[1]);
 printf("%ld %d %u\n", p.x, p.n, p.b);
+
+// Parameters past the sixth stay on the stack: the update loads its value and
+// its base first.
+func upd(int64 n, @![]int64 a0, int64 k0, @![]int64 a1, int64 k1, @![]int64 a2, int64 k2, @![]int64 a3, int64 k3) {
+	for i < n { a0[i] + k0 -> a0[i]; a1[i] + k1 -> a1[i]; a2[i] + k2 -> a2[i]; a3[i] + k3 -> a3[i]; }
+}
+[2]int64 u0 = [0, 0], u1 = [1, 1], u2 = [2, 2], u3 = [3, 3];
+upd(2, @!u0, 1, @!u1, 2, @!u2, 3, @!u3, 4);
+printf("%ld %ld %ld %ld\n", u0[1], u1[1], u2[1], u3[1]);
+
+// Released, the divisor's constant leaves the loop and the element is loaded
+// straight into the multiplication.
+func divs(@[]uint64 a, int64 n) -> uint64 {
+	uint64 s = 0;
+	for i < n { s + a[i] / 10 -> s; }
+	return s;
+}
+[3]uint64 dv = [70, 15, 1000];
+printf("%lu\n", divs(@dv, 3));

@@ -480,7 +480,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                     Ops r{{d.ptr, false}, {d.src, imm && same(d.type)}};
                     if (d.idx >= 0) r.push_back({d.idx, false});
                     return r;
-                },
+                }, // LCOV_EXCL_LINE -- only exception cleanup is attributed here
                 [&](const CallC& c)  -> Ops {
                     Ops r = all(c.args, true);
                     if (c.callee) r.push_back({*c.callee, false});
@@ -661,8 +661,10 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         if (def < 0 || m.writes.size() != 1 || m.accesses.size() != 2 || m.live_end != def + 1
                 || isFloat(m.type) || isX87(m.type) || !m.call_uses.empty() || m.isRetValue)
             continue;
+        // Not reached today, as a call's value crossing a block boundary is first
+        // moved into a variable; another path into the block would find %rax broken.
         if (upper_bound(blockStart.begin(), blockStart.end(), def) != upper_bound(blockStart.begin(), blockStart.end(), def + 1))
-            continue;
+            continue; // LCOV_EXCL_LINE
         auto* c = get_if<CallPln>(code[def]);
         auto* cc = get_if<CallC>(code[def]);
         if ((c ? c->dsts.size() : cc ? cc->dsts.size() : 0) != 1) continue;

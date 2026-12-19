@@ -542,6 +542,7 @@ TEST(gen_ast_error, for_count) {
 		{"error_059_for_count_down_no_start.pa", ":1:1: error: A loop counting down needs its start: 'for i = start > bound'."},
 		{"error_060_for_count_no_compare.pa", ":1:9: error: Expected a comparison '<', '<=', '>' or '>=' after 'for i = start', as in 'for i = 1 <= n'."},
 		{"error_061_for_count_no_bound.pa", ":1:9: error: Expected a comparison '<', '<=', '>' or '>=' after 'for i = start'"},
+		{"error_062_for_count_down_no_start_ge.pa", ":1:1: error: A loop counting down needs its start: 'for i = start >= bound'."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

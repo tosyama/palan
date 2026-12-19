@@ -168,13 +168,10 @@ void PlnX86CodeGen::emitInstrMulHigh(const MulHigh& m, const RegMap& rm)
     const PhysLoc& rhs_loc = rm.at(m.rhs);
     const PhysLoc& dst_loc = rm.at(m.dst);
     // The one-operand form multiplies by %rax, leaving the high half in %rdx.
-    string rhs_src = srcOperand(rhs_loc);
-    if (!rhs_loc.isStack() && rhs_loc.reg == X86Reg::RAX) {
-        out << "\tmovq %rax, %r10\n";
-        rhs_src = "%r10";
-    }
+    // The rhs, the divisor's magic number, is never in %rax: only a call's
+    // value read by an addition or a bitwise operation is.
     out << "\tmovq " << srcOperand(rm.at(m.lhs)) << ", %rax\n";
-    out << "\t" << (isSignedInt(m.type) ? "imulq " : "mulq ") << rhs_src << "\n";
+    out << "\t" << (isSignedInt(m.type) ? "imulq " : "mulq ") << srcOperand(rhs_loc) << "\n";
     if (dst_loc.isStack() || dst_loc.reg != X86Reg::RDX)
         out << "\tmovq %rdx, " << srcOperand(dst_loc) << "\n";
 }

@@ -251,7 +251,7 @@ static long long wrapTo(unsigned long long v, VRegType t)
 }
 
 // v, an integer of type t, shifted or rotated by 0 < count < its width.
-static unsigned long long shifted(ShiftOp op, unsigned long long v, int count, VRegType t)
+static optional<unsigned long long> shifted(ShiftOp op, unsigned long long v, int count, VRegType t)
 {
     int bits = intWidth(t) * 8;
     unsigned long long mask = bits == 64 ? ~0ULL : (1ULL << bits) - 1;
@@ -259,11 +259,13 @@ static unsigned long long shifted(ShiftOp op, unsigned long long v, int count, V
     switch (op) {
         case ShiftOp::Shl: return u << count;
         case ShiftOp::Shr: return u >> count;
-        case ShiftOp::Sar: return (unsigned long long)((long long)v >> count);
         case ShiftOp::Rol: return (u << count | u >> (bits - count)) & mask;
         case ShiftOp::Ror: return (u >> count | u << (bits - count)) & mask;
+        case ShiftOp::Sar: break;
     }
-    return 0; // LCOV_EXCL_LINE
+    // An arithmetic right shift is not folded: one reaches folding only from a
+    // signed bit-field's read, of memory, and constant divisions expand later.
+    return nullopt; // LCOV_EXCL_LINE
 }
 
 void foldConstants(VFunc& func)
@@ -319,7 +321,7 @@ void foldConstants(VFunc& func)
                         int count = *n & (intWidth(i.type) * 8 - 1);
                         dst = {i.dst, i.type};
                         auto a = value(i.lhs);
-                        if (a) v = count ? shifted(i.op, *a, count, i.type) : *a;
+                        if (a) v = count ? shifted(i.op, *a, count, i.type) : optional(*a);
                         if (count) instr = ShiftImm{i.dst, i.lhs, count, i.op, i.type};
                         else instr = Copy{i.dst, i.lhs, i.type};
                     }

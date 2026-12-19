@@ -1,6 +1,10 @@
+cinclude <stdio.h>;
 uint32 x = 0x12345678;
 int8 n = 3;
 uint32 a = __rotl(x, n);
 uint32 b = x -> __rotr(n);
 uint32 c = __rotr(1, 1);
 d = __rotl(x, 4);
+// An operand of a minus and a C variadic argument find the type before it is checked.
+uint32 e = -__rotl(x, 1);
+printf("%lu\n", __rotl(1, 3));
