@@ -1,3 +1,15 @@
+palan (0.3.7-1) noble; urgency=medium
+
+  * Faster code: a division by a constant becomes a multiplication, loops and functions start on
+    aligned addresses, registers go to the values used most in a loop, array indexes fold their
+    offsets, and a float conversion no longer waits on its register's old value. The benchmark
+    suite runs at 1.29 times gcc -O2's time, from 1.48.
+  * Counting loops: 'for i < n { }' counts i from 0 to n - 1; 'for i = s >= 0 { }' counts down.
+    The bound is evaluated once and i cannot be changed in the body.
+  * Built-in functions __rotl and __rotr rotate an integer's bits.
+
+ -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Sat, 19 Dec 2026 22:41:49 +0000
+
 palan (0.3.6-1) noble; urgency=medium
 
   * Faster code: shifts by a literal count, conditional moves for an if that only selects a
