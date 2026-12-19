@@ -69,3 +69,22 @@ func divs(@[]uint64 a, int64 n) -> uint64 {
 }
 [3]uint64 dv = [70, 15, 1000];
 printf("%lu\n", divs(@dv, 3));
+
+// A narrow rotation by a variable count, a conversion of a parameter on the
+// stack, and a shift by a count known to be 64, taken modulo the width as 0.
+func narrow(uint8 b, uint16 w, int32 c) -> uint32 { return uint32(__rotl(b, c)) + __rotr(w, c); }
+func seventh(int64 a1, int64 a2, int64 a3, int64 a4, int64 a5, int64 a6, int32 a7) -> flo64 { return flo64(a7) / 2.0; }
+func shift64(int64 v) -> int64 { int64 c = 64; int64 k = 3; return (v <<< c) + (k <<< c); }
+printf("%u %.1f %ld\n", narrow(0x81, 0x8001, 1), seventh(1, 2, 3, 4, 5, 6, 7), shift64(5));
+
+// uint32 parameters a call outlives, read in full as a store's index, a row's
+// index and widened: each is moved at entry with its upper half cleared.
+func up(@![]int64 a, uint32 u, uint32 w, @![]$[2]int64 g, uint32 r) -> int64 {
+	printf("up ");
+	9 -> a[u];
+	7 -> g[r][1];
+	return int64(w);
+}
+[3]int64 ua = [1, 2, 3];
+[2]$[2]int64 ug;
+printf("%ld %ld %ld\n", up(@!ua, 1, 4000000000, @!ug, 1), ua[1], ug[1][1]);

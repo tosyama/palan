@@ -166,3 +166,10 @@ uint64 u = 18446744073709551615u;
 printf("%lu %lu %lu\n", u / 7, u % 7, u / 1);
 int8 s = -128;
 printf("%d %d %d\n", s / 3, s % -3, s / -128);
+
+// By 1 the value is x itself, or 0; by 0 the division stays, to trap.
+func by_one(int32 x, uint16 u, int64 n) {
+	printf("%d %d %u %u\n", x / 1, x % 1, u / 1, u % 1);
+	if n > 100 { printf("%d\n", x / 0); }
+}
+by_one(7, 9, 1);

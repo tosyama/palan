@@ -256,15 +256,15 @@ static optional<unsigned long long> shifted(ShiftOp op, unsigned long long v, in
     int bits = intWidth(t) * 8;
     unsigned long long mask = bits == 64 ? ~0ULL : (1ULL << bits) - 1;
     unsigned long long u = v & mask;
-    switch (op) {
+    switch (op) { // LCOV_EXCL_BR_LINE -- Sar does not come: see below
         case ShiftOp::Shl: return u << count;
         case ShiftOp::Shr: return u >> count;
         case ShiftOp::Rol: return (u << count | u >> (bits - count)) & mask;
         case ShiftOp::Ror: return (u >> count | u << (bits - count)) & mask;
-        case ShiftOp::Sar: break;
+        // An arithmetic right shift is not folded: one reaches folding only from a
+        // signed bit-field's read, of memory, and constant divisions expand later.
+        case ShiftOp::Sar: break; // LCOV_EXCL_LINE
     }
-    // An arithmetic right shift is not folded: one reaches folding only from a
-    // signed bit-field's read, of memory, and constant divisions expand later.
     return nullopt; // LCOV_EXCL_LINE
 }
 

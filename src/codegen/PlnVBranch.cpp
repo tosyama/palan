@@ -210,7 +210,7 @@ void selectMoves(VFunc& func)
         return mov;
     };
     static const map<string, string> negated = {
-        {"<", ">="}, {"<=", ">"}, {">", "<="}, {">=", "<"}, {"==", "!="}, {"!=", "=="} };
+        {"<", ">="}, {"<=", ">"}, {">", "<="}, {">=", "<"}, {"==", "!="}, {"!=", "=="} }; // LCOV_EXCL_BR_LINE
     // The side's instructions with its move made conditional, its jump left out.
     auto conditional = [](vector<VInstr>& to, vector<VInstr>& side, const CmpJmp& cj, const string& op) {
         for (auto& instr : side) {

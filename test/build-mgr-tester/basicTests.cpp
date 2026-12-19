@@ -602,7 +602,7 @@ TEST(build_mgr, rotate) {
 
 TEST(build_mgr, const_div) {
 	cleanTestEnv();
-	const string expected = "0 0 0 0\n0 0 0 0\n-2147483647 0 2147483647 0\n2635249153387078802 1 18446744073709551615\n-42 -2 1\n";
+	const string expected = "0 0 0 0\n0 0 0 0\n-2147483647 0 2147483647 0\n2635249153387078802 1 18446744073709551615\n-42 -2 1\n7 0 9 0\n";
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/529_const_div.pa"), expected);
 	ASSERT_EQ(execTestCommand("bin/palan -o out/const_div_bin ../test/testdata/build-mgr/529_const_div.pa"), "");
 	ASSERT_EQ(execTestCommand("out/const_div_bin"), expected);
@@ -611,7 +611,7 @@ TEST(build_mgr, const_div) {
 // Debug and release, which also moves the part of an index a loop does not change out of it.
 TEST(build_mgr, index_arith) {
 	cleanTestEnv();
-	const string expected = "8372 50 1\n5 10 0\n30 9090\n15\n";
+	const string expected = "8372 50 1\n5 10 0\n30 9090\n15\n57\n339\n";
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/530_index_arith.pa"), expected);
 	ASSERT_EQ(execTestCommand("bin/palan -o out/index_arith_bin ../test/testdata/build-mgr/530_index_arith.pa"), "");
 	ASSERT_EQ(execTestCommand("out/index_arith_bin"), expected);
@@ -619,7 +619,7 @@ TEST(build_mgr, index_arith) {
 
 TEST(build_mgr, instr_select) {
 	cleanTestEnv();
-	const string expected = "1 0 1 0\n-1 0 1 22\n42 41 -12 3826002220\n70 7 2\n16 14 -24 4 14 10 3\n6 10 254\n1 3 5 7\n108\n";
+	const string expected = "1 0 1 0\n-1 0 1 22\n42 41 -12 3826002220\n70 7 2\n16 14 -24 4 14 10 3\n6 10 254\n1 3 5 7\n108\n49155 3.5 8\nup 4000000000 9 7\n";
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/531_instr_select.pa"), expected);
 	ASSERT_EQ(execTestCommand("bin/palan -o out/instr_select_bin ../test/testdata/build-mgr/531_instr_select.pa"), "");
 	ASSERT_EQ(execTestCommand("out/instr_select_bin"), expected);

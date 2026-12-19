@@ -1465,6 +1465,8 @@ TEST(sa_error, rotate)
 		{"error_1716_rotate_method.pa", ":2:12: error: '__rotl' cannot be called as a method: its first parameter must be a writable borrow ('@!')."},
 		// Constants are folded untyped, and a rotation depends on the width.
 		{"error_1717_rotate_const.pa", ":2:1: error: const 'K' must be initialized with a compile-time constant."},
+		{"error_1718_rotate_arg_count_untyped.pa", ":2:6: error: function '__rotl' takes 2 argument(s), but 1 given."},
+		{"error_1719_rotate_method_rotr.pa", ":2:12: error: '__rotr' cannot be called as a method: its first parameter must be a writable borrow ('@!')."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

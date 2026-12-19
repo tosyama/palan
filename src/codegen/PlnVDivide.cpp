@@ -67,10 +67,11 @@ VReg unsignedQuotient(VReg x, uint64_t d, VRegType t, Emitter& e)
         return l ? e.shift(h, l, ShiftOp::Shr, u64) : h;
     }
     // m has 65 bits: x * (m - 2^64) is added to x, halving first so it does not overflow.
+    // m was not halved above, as it would then be below 2^64, so l >= 2 (d >= 3).
     VReg h = e.mulHigh(x, e.imm(u64, (long long)(uint64_t)(m - ((u128)1 << 64))), u64);
     VReg half = e.shift(e.sub(x, h, u64), 1, ShiftOp::Shr, u64);
     VReg q = e.add(half, h, u64);
-    return l > 1 ? e.shift(q, l - 1, ShiftOp::Shr, u64) : q;
+    return e.shift(q, l - 1, ShiftOp::Shr, u64);
 }
 
 struct SignedMagic { long long m; int s; };

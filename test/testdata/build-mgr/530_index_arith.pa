@@ -38,3 +38,31 @@ for int32 i < 4 { for int32 j < 3 { i * 3 + j -> g[i][j]; } }
 int32 r = 0;
 for int32 i < 3 { r + g[i + 1][2] - g[i][0] -> r; }
 printf("%d\n", r);
+
+// Index shapes the folding leaves alone: an unsigned narrow sum, a sum of two
+// variables, a constant out of the displacement's range, and a variable
+// changed between its sum and the access. A constant on the left is folded.
+func shapes(@[]int64 a, uint16 h, uint32 u, int32 i, int64 n) -> int64 {
+	int64 v = a[h + 1] + a[u + 1] + a[1 + i] + a[i + i];
+	if n > 100 { v + a[n + 3000000000] + a[n + 2000000000] -> v; }
+	int32 j = i + 1;
+	0 -> i;
+	return v + a[j] + a[i];
+}
+[8]int64 xs = [1, 2, 4, 8, 16, 32, 64, 128];
+printf("%ld\n", shapes(@xs, 2, 3, 2, 1));
+
+// Released: a part of the index the loop changes subtracted, both parts
+// unchanged, and a sum read also as a value.
+func rows(@[]int64 m, int64 n) -> int64 {
+	int64 t = 0;
+	for int64 i < n {
+		int64 k = 2;
+		for int64 j < n {
+			t + m[i * n - j + n - 1] + m[i * n + k] + m[i * n + j] * (i * n + j) -> t;
+		}
+	}
+	return t;
+}
+[9]int64 mm = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+printf("%ld\n", rows(@mm, 3));

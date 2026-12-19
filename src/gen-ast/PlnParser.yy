@@ -271,14 +271,14 @@ struct BodyList {
 		if (start) f["start"] = **start; // LCOV_EXCL_BR_LINE
 		LOC(f, loc); // LCOV_EXCL_BR_LINE
 		return std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", body}} }); // LCOV_EXCL_BR_LINE
-	}
+	} // LCOV_EXCL_BR_LINE
 
 	// `i = n - 1 >= 0` parses as `i = ((n - 1) >= 0)`: its outermost comparison
 	// separates the start from the bound.
 	static NodeRef forCountFrom(const string& file, const Loc& loc, const JVal* type, const string& var,
 	                            const JVal& cmp, const PList<NodeRef>& body)
 	{
-		string op = cmp->value("expr-type", "") == "cmp" ? cmp->value("op", "") : "";
+		string op = cmp->value("expr-type", "") == "cmp" ? cmp->value("op", "") : ""; // LCOV_EXCL_BR_LINE
 		if (op != "<" && op != "<=" && op != ">" && op != ">=")
 			throw runtime_error(PlnGenAstMessage::locatedError(file, (*cmp)["loc"][0], (*cmp)["loc"][1],
 				PlnGenAstMessage::getMessage(E_ForCountNoCompare, var)));
