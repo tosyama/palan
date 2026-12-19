@@ -476,6 +476,11 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 [&](const Copy& m)   -> Ops { return {{m.src, same(m.type)}}; },
                 [&](const DerefStore& d) -> Ops { return {{d.ptr, false}, {d.src, same(d.type)}}; },
                 [&](const DerefStoreIdx& d) -> Ops { return {{d.base, false}, {d.idx, false}, {d.src, same(d.type)}}; },
+                [&](const DerefUpdate& d) -> Ops {
+                    Ops r{{d.ptr, false}, {d.src, imm && same(d.type)}};
+                    if (d.idx >= 0) r.push_back({d.idx, false});
+                    return r;
+                },
                 [&](const CallC& c)  -> Ops {
                     Ops r = all(c.args, true);
                     if (c.callee) r.push_back({*c.callee, false});
@@ -606,6 +611,16 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // sequence (SysV), overflow of either class to the caller's stack in order.
     // A parameter whose argument register is clobbered within its live range
     // moves to a callee-saved register or the stack at entry.
+    auto readsUpperHalf = [&](VReg v) {
+        for (int i = 0; i < (int)code.size(); i++) {
+            const VInstr& instr = *code[i];
+            if (auto* l = get_if<DerefLoadIdx>(&instr); l && l->idx == v) return true;
+            if (auto* st = get_if<DerefStoreIdx>(&instr); st && st->idx == v) return true;
+            if (auto* c = get_if<CalcAddrIdx>(&instr); c && c->idx == v) return true;
+            if (auto* c = get_if<Convert>(&instr); c && c->src == v && intWidth(c->to) == 8) return true;
+        }
+        return false;
+    };
     vector<tuple<PhysReg, VReg, VRegType>> pendingParamCopies;
     map<VReg, PhysReg> floatParamRegs;  // float params arriving in XMM arg regs
     vector<VRegType> paramTypes;
@@ -632,9 +647,32 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             pendingParamCopies.push_back({argReg, vreg, type});
         } else {
             result[vreg] = PhysLoc{argReg, type}; // LCOV_EXCL_BR_LINE
-            // A C caller leaves the upper half of a uint32's register undefined.
-            if (type == VRegType::Uint32) pendingParamCopies.push_back({argReg, vreg, type});
+            // A C caller leaves the upper half of a uint32's register undefined;
+            // only an index and a widening read it, a 32-bit move clearing it elsewhere.
+            if (type == VRegType::Uint32 && readsUpperHalf(vreg)) pendingParamCopies.push_back({argReg, vreg, type});
         }
+    }
+
+    // A call's integer value read only by the arithmetic right after it is read
+    // there from the register it came back in, which the emitter reads before
+    // it uses that register as its scratch.
+    for (auto& [vreg, m] : meta) {
+        int def = m.first_def;
+        if (def < 0 || m.writes.size() != 1 || m.accesses.size() != 2 || m.live_end != def + 1
+                || isFloat(m.type) || isX87(m.type) || !m.call_uses.empty() || m.isRetValue)
+            continue;
+        if (upper_bound(blockStart.begin(), blockStart.end(), def) != upper_bound(blockStart.begin(), blockStart.end(), def + 1))
+            continue;
+        auto* c = get_if<CallPln>(code[def]);
+        auto* cc = get_if<CallC>(code[def]);
+        if ((c ? c->dsts.size() : cc ? cc->dsts.size() : 0) != 1) continue;
+        const VInstr& next = *code[def + 1];
+        if (!holds_alternative<Add>(next) && !holds_alternative<Sub>(next) && !holds_alternative<BitAnd>(next)
+                && !holds_alternative<BitOr>(next) && !holds_alternative<BitXor>(next))
+            continue;
+        PhysReg r = resultReg(vreg);
+        if (find(target.intAlloc.begin(), target.intAlloc.end(), r) != target.intAlloc.end()) continue;
+        result[vreg] = PhysLoc{r, m.type}; // LCOV_EXCL_BR_LINE
     }
 
     // Float VRegs take XMM registers where estimated cheaper than the stack:
@@ -854,13 +892,13 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         // variable's register when the variable's value is not read from its
         // definition (but by it, as the operand it may share) to the move: `i + 1 -> i`
         // adds in place. It holds the register without owning it, the variable
-        // owning it around it.
-        auto partnerOf = [&](const Cand& c) -> int {
+        // owning it around it; a parameter bound to its register owns it throughout.
+        auto movedInto = [&](const Cand& c) -> VReg {
             const VRegMeta& m = meta[c.vr];
             int def = m.first_def, end = m.live_end;
             if (def < 0 || m.writes.size() != 1 || m.accesses.size() != 2 || end <= def) return -1;
             auto* mv = get_if<Mov>(code[end]);
-            if (!mv || mv->src != c.vr || mv->dst == c.vr || !candOf.count(mv->dst)) return -1;
+            if (!mv || mv->src != c.vr || mv->dst == c.vr) return -1;
             if (upper_bound(blockStart.begin(), blockStart.end(), def) != upper_bound(blockStart.begin(), blockStart.end(), end))
                 return -1;
             // reads, not accesses: a call's arguments are only there.
@@ -872,7 +910,23 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 auto [dst, ops] = sharedOperands(def);
                 if (dst != c.vr || find(ops.begin(), ops.end(), mv->dst) == ops.end()) return -1;
             }
-            return candOf[mv->dst];
+            return mv->dst;
+        };
+        auto partnerOf = [&](const Cand& c) -> int {
+            VReg v = movedInto(c);
+            return v >= 0 && candOf.count(v) ? candOf[v] : -1;
+        };
+        // The register of a bound variable c may share, as partnerOf's do.
+        auto boundPartnerReg = [&](const Cand& c) -> int {
+            VReg v = movedInto(c);
+            if (v < 0 || candOf.count(v) || !assigned.count(v)) return -1;
+            PhysReg reg = assigned.at(v);
+            int r = indexOf(callerRegs, reg);
+            int to = readsFirst(c.end) ? c.end : c.end + 1;
+            if (r < 0 || clobbered(reg, c.start, to)) return -1;
+            for (VReg b : bound[reg])
+                if (b != v && !apart(b, c.vr)) return -1;
+            return r;
         };
         map<int, vector<int>> partners;  // a variable's cands index -> those sharing its register
         auto evict = [&](int o) {
@@ -890,6 +944,11 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 c.callee = cands[v].callee;
                 assigned[c.vr] = assigned.at(cands[v].vr);
                 partners[v].push_back(k);
+                continue;
+            }
+            if (int r = boundPartnerReg(c); r >= 0) {
+                c.reg = r;
+                assigned[c.vr] = callerRegs[r];
                 continue;
             }
             int pick = -1;

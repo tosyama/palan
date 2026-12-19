@@ -19,7 +19,8 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release);
 void forwardFrameStores(VFunc& func);
 // An integer computed from constants alone is a constant, and a shift by a
 // constant count shifts by an immediate: an expanded call's arguments bind
-// its parameters to them.
+// its parameters to them. 0 - x is a negation, and a branch on a constant
+// always goes one way.
 void foldConstants(VFunc& func);
 // An integer division or remainder by a constant is shifts for a power of
 // two, else a multiplication by the divisor's scaled reciprocal and shifts.
@@ -76,6 +77,14 @@ void fuseCmpJmps(VFunc& func);
 // conditional move: a branch on data it cannot predict costs more than both
 // sides' moves.
 void selectMoves(VFunc& func);
+// A jump to a block that only jumps goes where that one does; a conditional
+// jump over such a block goes there itself with its condition negated; a jump
+// to the block right after it is dropped.
+void straightenJumps(VFunc& func);
+// An integer loaded, added to (or subtracted from, or a bit operation) and
+// stored back to the same place, with nothing writing memory between, is
+// updated there.
+void fuseMemUpdates(VFunc& func);
 // A load, a store or an address at a constant offset from an address that is
 // itself a constant offset from a pointer is at the sum from that pointer,
 // when both are defined once.

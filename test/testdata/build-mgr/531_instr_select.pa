@@ -1,0 +1,52 @@
+cinclude <stdio.h>;
+
+type P { int64 x; int32 n; uint8 b; };
+
+func even(int64 x) -> int64 { if x & 1 == 0 { return 1; } return 0; }
+func negbit(int32 x) -> int32 { if x & -2147483648 != 0 { return 1; } return 0; }
+func sign(int64 x) -> int64 { if x < 0 { return -1; } if x > 0 { return 1; } return 0; }
+func step(int64 n) -> int64 { return 3 * n + 1; }
+func mul59(int32 a) -> int32 { return a * 5 + a * 9; }
+func sum3(int32 a, int32 b) -> int32 { int32 c = a + b; return c * a + b; }
+func negate(int32 x) -> int32 { return 0 - x; }
+func mix(uint32 h, uint32 x) -> uint32 { h ^ x -> h; h * 16777619 -> h; return h; }
+func twice(uint64 x) -> uint64 { return x * 2; }
+func calls(uint32 n) -> uint64 {
+	uint64 c = 0;
+	for uint32 i < n { c + twice(i) -> c; c - twice(1) -> c; }
+	return c;
+}
+func direct(@[]int32 a, uint32 j) -> int32 { return a[j]; }
+func first0(@[]int32 a) -> int32 {
+	int32 i = 0;
+	while true {
+		if a[i] == 0 { break; }
+		i + 1 -> i;
+	}
+	return i;
+}
+func update(@![]int64 a, @![]uint8 b, @!P p, int64 v) {
+	a[0] + v -> a[0];
+	a[1] - v -> a[1];
+	v - a[2] -> a[2];
+	a[3] & v -> a[3];
+	a[4] | v -> a[4];
+	a[5] ^ v -> a[5];
+	b[1] + 250 -> b[1];
+	p.x + 5 -> p.x;
+	p.n | 8 -> p.n;
+	p.b - 3 -> p.b;
+}
+
+[4]int32 z = [3, 1, 0, 7];
+printf("%ld %ld %d %d\n", even(6), even(7), negbit(-5), negbit(5));
+printf("%ld %ld %ld %ld\n", sign(-9), sign(0), sign(9), step(7));
+printf("%d %d %d %u\n", mul59(3), sum3(4, 5), negate(12), mix(2166136261, 97));
+printf("%lu %d %d\n", calls(10), direct(@z, 3), first0(@z));
+[6]int64 a = [10, 20, 30, 12, 12, 12];
+[2]uint8 b = [0, 9];
+P p;
+1 -> p.x; 2 -> p.n; 1 -> p.b;
+update(@!a, @!b, @!p, 6);
+printf("%ld %ld %ld %ld %ld %ld %u\n", a[0], a[1], a[2], a[3], a[4], a[5], b[1]);
+printf("%ld %d %u\n", p.x, p.n, p.b);

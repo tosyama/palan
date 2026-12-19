@@ -90,6 +90,36 @@ void PlnX86CodeGen::emitInstrDerefStoreIdx(const DerefStoreIdx& ds, const RegMap
     }
 }
 
+void PlnX86CodeGen::emitInstrDerefUpdate(const DerefUpdate& du, const RegMap& rm)
+{
+    static const char* names[] = { "add", "sub", "and", "or", "xor" };
+    const PhysLoc& src_loc = rm.at(du.src);
+    string src;
+    if (src_loc.isImm) {
+        src = srcOperand(src_loc);
+    } else if (!src_loc.isStack()) {
+        src = sizedRegName(src_loc.reg, du.type);
+    } else {
+        src = sizedRegName("%rax", du.type);
+        out << "\t" << movInstrForType(du.type) << " " << srcOperand(src_loc) << ", " << src << "\n";
+    }
+    string addr;
+    if (du.idx < 0) {
+        addr = derefAddr(rm.at(du.ptr), du.offset);
+    } else {
+        const PhysLoc& base_loc = rm.at(du.ptr);
+        string base_reg;
+        if (!base_loc.isStack()) {
+            base_reg = x86RegName(base_loc.reg);
+        } else {
+            out << "\tmovq " << frame.slot(base_loc.stackOffset) << ", %r10\n";
+            base_reg = "%r10";
+        }
+        addr = indexedAddr(out, base_reg, idxReg(out, rm.at(du.idx), frame), du.scale, du.offset);
+    }
+    out << "\t" << names[(int)du.op] << widthSuffix(intWidth(du.type)) << " " << src << ", " << addr << "\n";
+}
+
 void PlnX86CodeGen::emitInstrCalcAddrIdx(const CalcAddrIdx& ca, const RegMap& rm)
 {
     if (!rm.count(ca.dst) || !rm.count(ca.base) || !rm.count(ca.idx)) return;

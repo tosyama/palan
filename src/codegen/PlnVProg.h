@@ -124,8 +124,9 @@ struct BlockEnter {};
 struct BlockLeave { vector<VReg> expiredVars; };
 struct Jmp        { string label; };                             // jmp label
 struct CondJmp    { string label; VReg cond; bool jumpIfZero; }; // testl+je/jne
-// Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true.
-struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; };
+// Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true;
+// with test, op is == or != and compares lhs & rhs with 0.
+struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; bool test = false; };
 struct Mov        { VReg dst; VReg src; VRegType type; };        // dst = src (variable update)
 // dst = src when (lhs op rhs), an integer comparison; dst keeps its value otherwise.
 struct CMov       { VReg dst; VReg src; string op; VReg lhs; VReg rhs; VRegType cmpType; VRegType type; };
@@ -146,13 +147,16 @@ struct DerefStore    { VReg ptr; int offset; VReg src;  VRegType type; };       
 struct CalcAddr      { VReg dst; VReg ptr; int offset; };                                              // dst = ptr + offset (no dereference)
 struct LeaLocal      { VReg dst; VReg local; };                                                        // dst = &local (local's own stack slot address)
 struct FrameAddr     { VReg dst; int block; };                                                         // dst = address of VFunc::frameBlocks[block]
+// *(ptr + idx*scale + offset) op= src, an integer; idx is -1 for none.
+enum class UpdateOp { Add, Sub, And, Or, Xor };
+struct DerefUpdate   { VReg ptr; VReg idx; int scale; int offset; VReg src; UpdateOp op; VRegType type; };
 
 using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, MulHigh, Div, Mod, Neg,
                              BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
                              Jmp, CondJmp, CmpJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
-                             DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr,
+                             DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr, DerefUpdate,
                              SaveHome, LoadHome, ParamIn>;
 
 // The VRegs an instruction reads, and those it writes with their types. Mov
@@ -219,6 +223,10 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<CalcAddr>(&instr))    return un(i->dst, i->ptr, VRegType::Ptr64);
     if (auto* i = std::get_if<LeaLocal>(&instr))    return un(i->dst, i->local, VRegType::Ptr64);
     if (auto* i = std::get_if<FrameAddr>(&instr))   return def(i->dst, VRegType::Ptr64);
+    if (auto* i = std::get_if<DerefUpdate>(&instr)) {
+        if (i->idx < 0) return O{{i->ptr, i->src}, {}};
+        return O{{i->ptr, i->idx, i->src}, {}};
+    }
     return {};
 } // LCOV_EXCL_BR_LINE
 

@@ -75,6 +75,9 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrInitVar(const InitVar& i, const RegMap& rm);
     void emitInstrInitVarF(const InitVarF& i, const RegMap& rm);
     void emitInstrMul(const Mul& i, const RegMap& rm);
+    void emitInstrAdd(const Add& i, const RegMap& rm);
+    void emitInstrDerefUpdate(const DerefUpdate& i, const RegMap& rm);
+    bool emitLea(VReg dst, VReg base, VReg index, int scale, long long disp, VRegType type, const RegMap& rm);
     void emitInstrMulHigh(const MulHigh& i, const RegMap& rm);
     void emitInstrDiv(const Div& i, const RegMap& rm);
     void emitInstrMod(const Mod& i, const RegMap& rm);
@@ -88,7 +91,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrCmp(const Cmp& i, const RegMap& rm);
     void emitInstrCmpJmp(const CmpJmp& i, const RegMap& rm);
     void emitInstrCMov(const CMov& i, const RegMap& rm);
-    string emitCompare(const string& op, VReg lhs, VReg rhs, VRegType type, const RegMap& rm);
+    string emitCompare(const string& op, VReg lhs, VReg rhs, VRegType type, const RegMap& rm, bool test = false);
     void emitInstrConvert(const Convert& i, const RegMap& rm);
     void emitInstrCallC(const CallC& i, const RegMap& rm);
     void emitInstrCallPln(const CallPln& i, const RegMap& rm);

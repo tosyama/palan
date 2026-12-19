@@ -617,6 +617,14 @@ TEST(build_mgr, index_arith) {
 	ASSERT_EQ(execTestCommand("out/index_arith_bin"), expected);
 }
 
+TEST(build_mgr, instr_select) {
+	cleanTestEnv();
+	const string expected = "1 0 1 0\n-1 0 1 22\n42 41 -12 3826002220\n70 7 2\n16 14 -24 4 14 10 3\n6 10 254\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/531_instr_select.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/instr_select_bin ../test/testdata/build-mgr/531_instr_select.pa"), "");
+	ASSERT_EQ(execTestCommand("out/instr_select_bin"), expected);
+}
+
 TEST(build_mgr, select_move) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"),

@@ -1,0 +1,33 @@
+type P { int64 x; int32 n; };
+
+// A comparison with 0 is a test; one of x & y only, a test of x by y.
+func even(int64 x) -> int64 { if x & 1 == 0 { return 1; } return 0; }
+func nonzero(@[]int32 a, int64 i) -> int32 { if a[i] != 0 { return 1; } return 0; }
+// An addition into a third register, and a multiplication by 3, 5 or 9, is a lea.
+func step(int64 n) -> int64 { return 3 * n + 1; }
+func sum3(int32 a, int32 b) -> int32 { return a + b; }
+func negate(int32 x) -> int32 { return 0 - x; }
+// A value moved into a parameter takes the parameter's register.
+func mix(uint32 h, uint32 x) -> uint32 { h ^ x -> h; h * 16777619 -> h; return h; }
+// A call's value added right after the call is read from its return register.
+func twice(uint64 x) -> uint64 { return x * 2; }
+func calls(uint32 n) -> uint64 {
+	uint64 c = 0;
+	for uint32 i < n { c + twice(i) -> c; }
+	return c;
+}
+// A uint32 parameter is zero-extended at entry only when its upper half is read.
+func direct(@[]int32 a, uint32 j) -> int32 { return a[j]; }
+// A branch on a constant goes one way; a branch over a jump is that jump negated.
+func first0(@[]int32 a) -> int32 {
+	int32 i = 0;
+	while true {
+		if a[i] == 0 { break; }
+		i + 1 -> i;
+	}
+	return i;
+}
+// A value loaded, changed and stored back is updated in memory.
+func addto(@![]int32 a, int64 i, int32 v) { a[i] + v -> a[i]; }
+func subfrom(@![]int64 a, int64 i, int64 v) { a[i] - v -> a[i]; }
+func bump(@!P p) { p.x + 5 -> p.x; p.n | 8 -> p.n; }

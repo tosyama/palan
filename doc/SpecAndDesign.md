@@ -257,7 +257,7 @@ compares with a release build's.
   than 64 bits, or one narrower than 32, is widened by a conversion of its own, so a repeated or
   invariant widening is shared or hoisted like any other. A uint32 is an index as it is: a register
   holds a uint32 zero-extended (x86's 32-bit writes clear the upper half; a parameter, whose upper
-  half a C caller leaves undefined, is made so at entry, and a C function's value comes out of its
+  half a C caller leaves undefined, is made so at entry when an index or a widening reads it, and a C function's value comes out of its
   return register by a 32-bit move), so widening one in place takes no instruction; a shift by a literal count,
   and a multiplication by a literal power of two, are a shift by an immediate; a rotation is a shift
   operation of its own (`rol`/`ror` on x86; a target without one would expand it to two shifts and an
@@ -266,14 +266,16 @@ compares with a release build's.
   palan-sa has already tested it: `enter-at-body`).
 - Transforms: a block nothing reaches (what follows a return) is dropped; an integer computed from
   constants alone (an expanded call's argument bound to its parameter, too) is a constant, and a
-  shift by a constant count shifts by an immediate; an integer division or remainder by a constant
+  shift by a constant count shifts by an immediate; `0 - x` is a negation, and a branch on a
+  constant (`while true`) goes one way; an integer division or remainder by a constant
   is shifts for a power of two, else a multiplication by the divisor's reciprocal scaled to an
   integer and shifts, exact for every dividend (Granlund–Montgomery, as gcc does; the remainder is
   `x - (x / d) * d`), with a high-half multiplication at 64 bits; a divisor of 0 or -1 keeps the
   division, to trap where a division by an unknown does (inputlat: 2.53 s to 2.18 s); a constant offset from a
   pointer made once is folded into its loads, stores and
   addresses, and one added to an index (`a[j - 1]`) into the element's displacement; a frame block's address is recomputed before each use rather than kept across calls; a
-  comparison read only by the next conditional jump becomes compare-and-jump, and one of an integer
+  comparison read only by the next conditional jump becomes compare-and-jump (of `x & y` with 0, a
+  test of x by y), and one of an integer
   widened only for it with a constant the narrow type holds is made narrow; an if on an integer
   comparison whose sides only move a value into one integer variable (one side, or both) becomes a
   conditional move, as a branch on data it cannot predict costs more (editdist: 2.32 s to 1.66 s;
@@ -300,13 +302,24 @@ compares with a release build's.
   takes signed overflow to be undefined). An unsigned index, whose wrapping is defined, keeps its
   arithmetic. (life: 3.07 s to 1.91 s; matmul: 0.19 s to 0.12 s; sha256: 0.73 s to 0.65 s; raster:
   1.16 s to 1.30 s with 19% fewer instructions, its row variable now on the stack.)
+- Late transforms, after the others: a jump to a block that only jumps goes where that one does, a
+  conditional jump over such a block goes there itself with its condition negated, and a jump to
+  the next block is dropped; an integer loaded, changed by an addition, a subtraction from it or a
+  bit operation, and stored back to the same place with nothing writing memory between is changed
+  in memory (`addq %r12, (%r9, %rbx, 8)`).
+- Emission: a comparison with 0 is a test (the same flags), an addition into a register neither
+  operand is in a lea, as is a multiplication by 3, 5 or 9 (`leaq (%rdi, %rdi, 2)`). (These with the
+  allocation's below: collatz 27% fewer instructions and 3% less time; bench.pa's total the same,
+  32.39 s to 32.36 s, the cut instructions mostly overlapping others.)
 - Not taken: hoisting loads through a pointer out of a loop (a function's return storage is not
   where its arguments point, SASpec `ret-dest`, so a loop storing only there leaves them): it cut
   the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic.
 - Allocation: a value prefers the register a move to or from it would use, where free and not
   clobbered, and the move goes away. A value moved into a variable and read by nothing else takes
   the variable's register when the variable is not read from the value's definition to the move
-  (`i + 1 -> i` adds in place). A value loaded and read only by the next instruction is read in
+  (`i + 1 -> i` adds in place), a parameter's register too. A call's integer value that only the
+  arithmetic right after it reads is read there from its return register (`addq %rax, %r12`),
+  which the emitter reads before it uses that register as its scratch. A value loaded and read only by the next instruction is read in
   place; when its pointer goes to the stack anyway, the function is allocated again without that fold.
   A return does not count as overwriting the registers it returns in for values whose range spans it:
   it reads its own first, and nothing after it reads the others.

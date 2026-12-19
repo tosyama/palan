@@ -5,6 +5,7 @@
 
 #include "PlnVTransform.h"
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -36,6 +37,8 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release)
     narrowCompares(func);
     fuseCmpJmps(func);
     selectMoves(func);
+    straightenJumps(func);
+    fuseMemUpdates(func);
     rematFrameAddrs(func);
     if (release) deferFrame(func);
 }
@@ -193,6 +196,36 @@ void fuseCmpJmps(VFunc& func)
         b.instrs.pop_back();
         b.instrs.back() = move(cj);
     }
+
+    // x & y compared with 0, and read by nothing else, is a test of x by y.
+    map<VReg, int> defs = defCounts(func);
+    set<VReg> zero;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* m = get_if<MovImm>(&instr); m && m->value == 0 && defs[m->dst] == 1) zero.insert(m->dst);
+    for (auto& b : func.blocks) {
+        auto* cj = b.instrs.empty() ? nullptr : get_if<CmpJmp>(&b.instrs.back());
+        if (!cj || (cj->op != "==" && cj->op != "!=") || !isIntType(cj->type) || !zero.count(cj->rhs)
+                || reads[cj->lhs] != 1)
+            continue;
+        size_t k = b.instrs.size() - 1;
+        auto writesLhs = [&](const VInstr& i) {
+            for (auto& [v, t] : operandsOf(i).writes) if (v == cj->lhs) return true;
+            return false;
+        };
+        while (k-- > 0 && !writesLhs(b.instrs[k])) {}
+        if (k == SIZE_MAX || !holds_alternative<BitAnd>(b.instrs[k])) continue;
+        BitAnd a = get<BitAnd>(b.instrs[k]);
+        // What it tests must still hold the values it was anded from.
+        bool changed = false;
+        for (size_t i = k + 1; i + 1 < b.instrs.size(); i++)
+            for (auto& [v, t] : operandsOf(b.instrs[i]).writes) changed |= v == a.lhs || v == a.rhs;
+        if (changed) continue;
+        cj->lhs = a.lhs;
+        cj->rhs = a.rhs;
+        cj->test = true;
+        b.instrs.erase(b.instrs.begin() + k);
+    }
 }
 
 void expandCopies(VFunc& func, const PlnTarget& target)
@@ -331,6 +364,8 @@ void foldConstants(VFunc& func)
                             else if constexpr (is_same_v<T, BitOr>) v = *a | *c;
                             else v = *a ^ *c;
                         }
+                        if constexpr (is_same_v<T, Sub>)
+                            if (a && *a == 0 && !c) instr = Neg{i.dst, i.rhs, i.type};
                     }
                 }
                 else if constexpr (is_same_v<T, Shift>) {
@@ -355,6 +390,18 @@ void foldConstants(VFunc& func)
             known[dst->first] = w;
             instr = MovImm{dst->first, dst->second, w};
         }
+    // A branch on a constant (`while true`) always goes one way.
+    bool relink = false;
+    for (auto& b : func.blocks) {
+        auto* cj = b.instrs.empty() ? nullptr : get_if<CondJmp>(&b.instrs.back());
+        if (!cj) continue;
+        auto c = value(cj->cond);
+        if (!c) continue;
+        if ((*c == 0) == cj->jumpIfZero) b.instrs.back() = Jmp{cj->label};
+        else b.instrs.pop_back();
+        relink = true;
+    }
+    if (relink) func.linkBlocks();
 }
 
 void forwardFrameStores(VFunc& func)
@@ -908,6 +955,144 @@ void deferFrame(VFunc& func)
     func.quickExit = exit;
 }
 
+void straightenJumps(VFunc& func)
+{
+    auto labelOf = [](VInstr& instr) -> string* {
+        if (auto* j = get_if<Jmp>(&instr)) return &j->label;
+        if (auto* c = get_if<CondJmp>(&instr)) return &c->label;
+        if (auto* c = get_if<CmpJmp>(&instr)) return &c->label;
+        return nullptr;
+    };
+    auto& blocks = func.blocks;
+    map<string, size_t> at;
+    for (size_t b = 0; b < blocks.size(); b++)
+        if (!blocks[b].label.empty()) at[blocks[b].label] = b;
+    // A block that does nothing but jump: a scope's markers emit nothing, and
+    // with no variables ending it frees no stack slot either.
+    auto onlyJmp = [&](size_t b) -> Jmp* {
+        if (b == 0 || b >= blocks.size() || blocks[b].instrs.empty()) return nullptr;
+        auto& instrs = blocks[b].instrs;
+        for (size_t k = 0; k + 1 < instrs.size(); k++) {
+            auto* l = get_if<BlockLeave>(&instrs[k]);
+            if (!holds_alternative<BlockEnter>(instrs[k]) && (!l || !l->expiredVars.empty())) return nullptr;
+        }
+        return get_if<Jmp>(&instrs.back());
+    };
+    map<string, int> refs;
+    for (auto& blk : blocks) {
+        string* l = blk.instrs.empty() ? nullptr : labelOf(blk.instrs.back());
+        if (!l) continue;
+        // A cycle of jumps only would run forever as written; it stays.
+        for (size_t n = 0; n < blocks.size(); n++) {
+            Jmp* j = onlyJmp(at.at(*l));
+            if (!j || j->label == *l) break;
+            *l = j->label;
+        }
+        refs[*l]++;
+    }
+    // A conditional jump over a block that only jumps goes there itself, negated.
+    for (size_t b = 0; b + 2 < blocks.size(); b++) {
+        if (blocks[b].instrs.empty()) continue;
+        VInstr& last = blocks[b].instrs.back();
+        auto* c = get_if<CondJmp>(&last);
+        auto* cj = get_if<CmpJmp>(&last);
+        if (!c && !cj) continue;
+        Jmp* over = onlyJmp(b + 1);
+        string& label = *labelOf(last);
+        if (!over || (!blocks[b + 1].label.empty() && refs[blocks[b + 1].label]) || blocks[b + 2].label != label)
+            continue;
+        if (c) c->jumpIfZero = !c->jumpIfZero;
+        else cj->jumpIfFalse = !cj->jumpIfFalse;
+        refs[label]--;
+        label = over->label;
+        blocks.erase(blocks.begin() + b + 1);
+    }
+    for (size_t b = 0; b + 1 < blocks.size(); b++) {
+        auto* j = blocks[b].instrs.empty() ? nullptr : get_if<Jmp>(&blocks[b].instrs.back());
+        if (j && blocks[b + 1].label == j->label) blocks[b].instrs.pop_back();
+    }
+    func.linkBlocks();
+}
+
+void fuseMemUpdates(VFunc& func)
+{
+    map<VReg, int> reads;
+    set<VReg> frameAddrs;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs) {
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+            if (auto* f = get_if<FrameAddr>(&instr)) frameAddrs.insert(f->dst);
+        }
+    struct Place { VReg ptr, idx; int scale, offset; VRegType type; };
+    auto stored = [](const VInstr& i) -> optional<pair<Place, VReg>> {
+        if (auto* s = get_if<DerefStore>(&i)) return {{{s->ptr, -1, 1, s->offset, s->type}, s->src}};
+        if (auto* s = get_if<DerefStoreIdx>(&i)) return {{{s->base, s->idx, s->scale, s->offset, s->type}, s->src}};
+        return nullopt;
+    };
+    auto loaded = [](const VInstr& i) -> optional<pair<Place, VReg>> {
+        if (auto* l = get_if<DerefLoad>(&i)) return {{{l->ptr, -1, 1, l->offset, l->type}, l->dst}};
+        if (auto* l = get_if<DerefLoadIdx>(&i)) return {{{l->base, l->idx, l->scale, l->offset, l->type}, l->dst}};
+        return nullopt;
+    };
+    auto writesMemory = [](const VInstr& i) {
+        return holds_alternative<DerefStore>(i) || holds_alternative<DerefStoreIdx>(i) || holds_alternative<DerefUpdate>(i)
+            || holds_alternative<CallC>(i) || holds_alternative<CallPln>(i) || holds_alternative<CallSys>(i);
+    };
+    for (auto& b : func.blocks) {
+        auto& instrs = b.instrs;
+        // The latest instruction before k writing v, or -1.
+        auto writer = [&](VReg v, size_t k) -> long {
+            while (k-- > 0)
+                for (auto& [w, t] : operandsOf(instrs[k]).writes)
+                    if (w == v) return (long)k;
+            return -1;
+        };
+        auto writes = [&](VReg v, size_t from, size_t to) {
+            return v >= 0 && writer(v, to) >= (long)from;
+        };
+        for (size_t k3 = 0; k3 < instrs.size(); k3++) {
+            auto st = stored(instrs[k3]);
+            if (!st || !isIntType(st->first.type) || reads[st->second] != 1 || frameAddrs.count(st->first.ptr)) continue;
+            Place at = st->first;
+            long k2 = writer(st->second, k3);
+            if (k2 < 0) continue;
+            optional<UpdateOp> op;
+            VReg lhs, rhs;
+            visit([&](auto& i) {
+                using T = decay_t<decltype(i)>;
+                if constexpr (is_same_v<T, Add> || is_same_v<T, Sub> || is_same_v<T, BitAnd>
+                              || is_same_v<T, BitOr> || is_same_v<T, BitXor>) {
+                    if (i.type != at.type) return;
+                    op = is_same_v<T, Add> ? UpdateOp::Add : is_same_v<T, Sub> ? UpdateOp::Sub
+                       : is_same_v<T, BitAnd> ? UpdateOp::And : is_same_v<T, BitOr> ? UpdateOp::Or : UpdateOp::Xor;
+                    lhs = i.lhs;
+                    rhs = i.rhs;
+                }
+            }, instrs[k2]);
+            if (!op) continue;
+            // Which operand is the place's value: the left one of a subtraction.
+            for (int side = 0; side < (*op == UpdateOp::Sub ? 1 : 2); side++) {
+                VReg t = side ? rhs : lhs, v = side ? lhs : rhs;
+                if (t == v || reads[t] != 1) continue;
+                long k1 = writer(t, k2);
+                if (k1 < 0) continue;
+                auto ld = loaded(instrs[k1]);
+                if (!ld || ld->first.ptr != at.ptr || ld->first.idx != at.idx || ld->first.scale != at.scale
+                        || ld->first.offset != at.offset || ld->first.type != at.type)
+                    continue;
+                bool apart = writes(v, k2, k3) || writes(at.ptr, k1, k3) || writes(at.idx, k1, k3);
+                for (size_t i = k1 + 1; i < k3 && !apart; i++) apart = writesMemory(instrs[i]);
+                if (apart) continue;
+                instrs[k3] = DerefUpdate{at.ptr, at.idx, at.scale, at.offset, v, *op, at.type};
+                instrs.erase(instrs.begin() + k2);
+                instrs.erase(instrs.begin() + k1);
+                k3 -= 2;
+                break;
+            }
+        }
+    }
+}
+
 void selectMoves(VFunc& func)
 {
     map<string, int> jumpsTo;
@@ -964,7 +1149,7 @@ void selectMoves(VFunc& func)
         for (;;) {
             auto& instrs = func.blocks[b].instrs;
             auto* cj = instrs.empty() ? nullptr : get_if<CmpJmp>(&instrs.back());
-            if (!cj || !isIntType(cj->type)) break;
+            if (!cj || !isIntType(cj->type) || cj->test) break;
             CmpJmp jump = *cj;
             // The side right after the jump runs when it is not taken.
             string fallOp = jump.jumpIfFalse ? jump.op : negated.at(jump.op);

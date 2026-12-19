@@ -114,7 +114,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<MovImm>   (&instr)) emitInstrMovImm(*i, rm);
                 else if (auto* i  = std::get_if<InitVar>  (&instr)) emitInstrInitVar(*i, rm);
                 else if (auto* i  = std::get_if<InitVarF> (&instr)) emitInstrInitVarF(*i, rm);
-                else if (auto* a  = std::get_if<Add>      (&instr)) emitBinArith(addInstrForType(a->type), a->dst, a->lhs, a->rhs, a->type, rm);
+                else if (auto* a  = std::get_if<Add>      (&instr)) emitInstrAdd(*a, rm);
                 else if (auto* s  = std::get_if<Sub>      (&instr)) emitBinArith(subInstrForType(s->type), s->dst, s->lhs, s->rhs, s->type, rm);
                 else if (auto* m  = std::get_if<Mul>      (&instr)) emitInstrMul(*m, rm);
                 else if (auto* i  = std::get_if<MulHigh>  (&instr)) emitInstrMulHigh(*i, rm);
@@ -145,6 +145,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<DerefLoadIdx> (&instr)) emitInstrDerefLoadIdx(*i, rm);
                 else if (auto* i  = std::get_if<DerefStoreIdx>(&instr)) emitInstrDerefStoreIdx(*i, rm);
                 else if (auto* c  = std::get_if<CalcAddrIdx>  (&instr)) emitInstrCalcAddrIdx(*c, rm);
+                else if (auto* u  = std::get_if<DerefUpdate>  (&instr)) emitInstrDerefUpdate(*u, rm);
                 else if (auto* i  = std::get_if<DerefLoad>    (&instr)) emitInstrDerefLoad(*i,  rm);
                 else if (auto* i  = std::get_if<DerefStore>   (&instr)) emitInstrDerefStore(*i, rm);
                 else if (auto* i  = std::get_if<CalcAddr>     (&instr)) emitInstrCalcAddr(*i, rm);
