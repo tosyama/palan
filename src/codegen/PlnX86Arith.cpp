@@ -390,6 +390,7 @@ string PlnX86CodeGen::emitCompare(const string& op, VReg lhs, VReg rhs, VRegType
     } else {
         // cmpX %rhs, lhs  →  flags = lhs - rhs
         // x86 disallows two memory operands: load lhs into scratch if spilled
+        // lhs_operand is a register: an immediate, too, is loaded into the scratch.
         string lhs_operand;
         if (lhs_loc.isStack()) {
             string scratch = isFloat(type) ? "%xmm8" : sizedRegName("%rax", type); // LCOV_EXCL_BR_LINE
@@ -404,7 +405,7 @@ string PlnX86CodeGen::emitCompare(const string& op, VReg lhs, VReg rhs, VRegType
         string testOp = "test" + cmp.substr(3);
         if (test)
             out << "\t" << testOp << " " << srcOperand(rhs_loc) << ", " << lhs_operand << "\n";
-        else if (rhs_loc.isImm && rhs_loc.imm == 0 && lhs_operand[0] == '%')
+        else if (rhs_loc.isImm && rhs_loc.imm == 0)
             out << "\t" << testOp << " " << lhs_operand << ", " << lhs_operand << "\n";
         else
             out << "\t" << cmp << " " << srcOperand(rhs_loc) << ", " << lhs_operand << "\n";

@@ -173,3 +173,8 @@ func by_one(int32 x, uint16 u, int64 n) {
 	if n > 100 { printf("%d\n", x / 0); }
 }
 by_one(7, 9, 1);
+
+// An x87 division, and a divisor assigned twice, stay divisions.
+func quarter80(flo80 x) -> flo64 { return flo64(x / 4.0); }
+func by_var(int32 x, int64 n) -> int32 { int32 d = 3; if n > 0 { 5 -> d; } return x / d; }
+printf("%.2f %d\n", quarter80(5.0), by_var(17, 1));
