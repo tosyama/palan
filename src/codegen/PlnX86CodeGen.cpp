@@ -185,7 +185,8 @@ void PlnX86CodeGen::emitInstrParamIn(const ParamIn& i, const RegMap& rm)
     const PhysLoc& loc = rm.at(i.dst);
     string src = sizedRegName(i.src, i.type);
     string dst = srcOperand(i.toHome ? PhysLoc{NoReg, i.type, loc.homeOffset} : PhysLoc{loc.reg, i.type, loc.stackOffset});
-    if (src != dst)
+    // movl clears a uint32's upper half, which a C caller leaves undefined.
+    if (src != dst || i.type == VRegType::Uint32)
         out << "\t" << movInstr(i.type, src, dst) << " " << src << ", " << dst << "\n";
 }
 

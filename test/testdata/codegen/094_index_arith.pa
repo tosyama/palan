@@ -1,0 +1,22 @@
+cinclude <unistd.h>;
+
+// A constant added to a signed or 64-bit index is the displacement; an unsigned
+// 32-bit index keeps its arithmetic, which may wrap.
+func prev(@[]int32 a, int32 j) -> int32 { return a[j - 1] + a[j + 2]; }
+func far(@[]int64 a, int64 j) -> int64 { return a[j + 3]; }
+func wrap(@[]int32 a, uint32 j) -> int32 { return a[j - 1]; }
+// A uint32 is an index as it is, its upper half cleared where it comes from C:
+// the value a C function returns, and a parameter, which a C caller may pass.
+func fromC(@[]int32 a) -> int32 { return a[alarm(0)]; }
+
+// In release, the part of the index the loop does not change is in the base.
+func rowsum(@[]int64 m, int64 i, int64 n) -> int64 {
+	int64 s = 0;
+	for j < n { s + m[i * n + j] -> s; }
+	return s;
+}
+func rowsum32(@[]int32 m, int32 i, int32 n) -> int32 {
+	int32 s = 0;
+	for j < n { s + m[i * n + j] -> s; }
+	return s;
+}

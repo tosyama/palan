@@ -444,7 +444,9 @@ void PlnX86CodeGen::emitConvert(const string& dstBase, const PhysLoc& src, VRegT
         } else if (fw == 4 && !isSignedInt(from)) {
             // No movzlq instruction exists: movl into the 32-bit destination
             // register implicitly zero-extends the upper 32 bits of the 64-bit register.
-            out << "\tmovl " << srcAt(from) << ", " << dstAt(VRegType::Int32) << "\n";
+            // A uint32's register is zero-extended already.
+            if (src.isStack() || x86RegName(src.reg) != dstBase)
+                out << "\tmovl " << srcAt(from) << ", " << dstAt(VRegType::Int32) << "\n";
         } else {
             // Widening: extend according to the SOURCE's signedness (C semantics).
             out << "\t" << extendMnemonic(isSignedInt(from), fw, tw)

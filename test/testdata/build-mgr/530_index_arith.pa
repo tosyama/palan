@@ -1,0 +1,40 @@
+cinclude <stdio.h>;
+
+func fill(@![]int32 a, int32 n) {
+	for int32 j < n { j * j -> a[j]; }
+}
+
+// Constants in the index, loaded and stored, for several index types.
+[10]int32 a;
+fill(@!a, 10);
+int32 s = 0;
+for int32 j = 1 < 9 { s + a[j - 1] * a[j + 1] -> s; }
+for int32 j = 8 > 0 { a[j - 1] + 1 -> a[j + 1]; }
+printf("%d %d %d\n", s, a[9], a[2]);
+uint32 u = 5;
+int8 k = 3;
+int64 w = 6;
+printf("%d %d %d\n", a[u - 1], a[k + 2], a[w - 6]);
+
+// A part of the index the loop does not change.
+const N = 6;
+[N * N]int64 m;
+[N * N]int32 m32;
+for int64 i < N {
+	for int64 j < N { i * 10 + j -> m[i * N + j]; }
+	for int32 j < N { int32(i) * 100 + j -> m32[int32(i) * N + j]; }
+}
+int64 t = 0;
+int32 t32 = 0;
+for int64 i < N {
+	for int64 j = 1 < N { t + m[i * N + j] - m[i * N + j - 1] -> t; }
+	for int32 j < N { t32 + m32[j + int32(i) * N] -> t32; }
+}
+printf("%ld %d\n", t, t32);
+
+// Rows of an array laid out in place.
+[4]$[3]int32 g;
+for int32 i < 4 { for int32 j < 3 { i * 3 + j -> g[i][j]; } }
+int32 r = 0;
+for int32 i < 3 { r + g[i + 1][2] - g[i][0] -> r; }
+printf("%d\n", r);

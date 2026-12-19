@@ -136,9 +136,11 @@ struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (d
 struct SaveHome   { VReg v; };
 struct LoadHome   { VReg v; };
 struct ParamIn    { PhysReg src; VReg dst; VRegType type; bool toHome = false; };
-struct DerefLoadIdx  { VReg dst; VReg base; VReg idx; int scale; VRegType type; VRegType idx_type; };  // dst = base[idx*scale]
-struct DerefStoreIdx { VReg base; VReg idx; int scale; VReg src; VRegType type; VRegType idx_type; };  // base[idx*scale] = src
-struct CalcAddrIdx   { VReg dst; VReg base; VReg idx; int scale; VRegType idx_type; };                 // dst = base + idx*scale (no dereference)
+// The index of these is 64 bits wide, or a uint32, which a register holds
+// zero-extended (the target keeps it so where a value comes from C).
+struct DerefLoadIdx  { VReg dst; VReg base; VReg idx; int scale; int offset; VRegType type; };  // dst = *(base + idx*scale + offset)
+struct DerefStoreIdx { VReg base; VReg idx; int scale; int offset; VReg src; VRegType type; };  // *(base + idx*scale + offset) = src
+struct CalcAddrIdx   { VReg dst; VReg base; VReg idx; int scale; int offset; };                  // dst = base + idx*scale + offset (no dereference)
 struct DerefLoad     { VReg dst; VReg ptr; int offset; VRegType type; };                               // dst = *(ptr+offset)
 struct DerefStore    { VReg ptr; int offset; VReg src;  VRegType type; };                              // *(ptr+offset) = src
 struct CalcAddr      { VReg dst; VReg ptr; int offset; };                                              // dst = ptr + offset (no dereference)

@@ -6,6 +6,8 @@
 
 #pragma once
 #include "PlnTarget.h"
+#include <map>
+#include <set>
 
 // release: also what only a release build does.
 void transformFunc(VFunc& func, const PlnTarget& target, bool release);
@@ -22,12 +24,25 @@ void foldConstants(VFunc& func);
 // An integer division or remainder by a constant is shifts for a power of
 // two, else a multiplication by the divisor's scaled reciprocal and shifts.
 void expandConstDivs(VFunc& func);
+// A constant added to an element's index is in its displacement: a signed
+// index narrower than 64 bits is taken not to leave its range.
+void foldIndexOffsets(VFunc& func);
+// In the loop of blocks first to last, an element whose index adds a value
+// none of variant to one of them is at that value's element of a base made
+// from it, which the loop then does not change. Whether any was. defCount
+// and reads: how many times each VReg is defined and read, kept up to date;
+// next: the first VReg not in use.
+bool splitInvariantIndexes(VFunc& func, size_t first, size_t last, const std::set<VReg>& variant,
+                           std::map<VReg, int>& defCount, std::map<VReg, int>& reads, VReg& next);
+// The first VReg the function does not use.
+VReg nextVReg(const VFunc& func);
 // A jump to a block that starts with a conditional jump on a value known on
 // the way there (set in the block, or in those it is reached only by falling
 // from) goes straight to where that one leads.
 void threadJumps(VFunc& func);
-// A copy, a packing of two floats or a setting to a constant whose value
-// nothing reads on any path after it is dropped; a variable's initialization
+// A copy, a packing of two floats, a setting to a constant or a computation
+// other than a division whose value nothing reads on any path after it is
+// dropped; a variable's initialization
 // keeps the variable declared.
 void removeDeadDefs(VFunc& func);
 

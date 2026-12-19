@@ -181,11 +181,8 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             if (auto* l = get_if<DerefLoad>(code[i])) {
                 v = l->dst; t = l->type; f = {l->ptr, -1, 1, l->offset};
             } else if (auto* l = get_if<DerefLoadIdx>(code[i])) {
-                // The index is an address register as it is: 64 bits wide.
-                bool wide = l->idx_type == VRegType::Int64 || l->idx_type == VRegType::Uint64
-                         || l->idx_type == VRegType::Ptr64;
-                if (!wide || (l->scale != 1 && l->scale != 2 && l->scale != 4 && l->scale != 8)) continue;
-                v = l->dst; t = l->type; f = {l->base, l->idx, l->scale, 0};
+                if (l->scale != 1 && l->scale != 2 && l->scale != 4 && l->scale != 8) continue;
+                v = l->dst; t = l->type; f = {l->base, l->idx, l->scale, l->offset};
             } else continue;
             const VRegMeta& m = meta[v];
             // An address-taken variable's address register is on the stack
@@ -332,6 +329,11 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
             [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
             [](const Abs& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.src}}; },
+            // In place, widening a uint32 takes no instruction.
+            [](const Convert& c)  -> pair<VReg, vector<VReg>> {
+                if (c.from == VRegType::Uint32 && intWidth(c.to) == 8 && !isFloat(c.to)) return {c.dst, {c.src}};
+                return {-1, {}};
+            },
             [](const auto&)       -> pair<VReg, vector<VReg>> { return {-1, {}}; },
         }, *code[i]);
     };
@@ -630,6 +632,8 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             pendingParamCopies.push_back({argReg, vreg, type});
         } else {
             result[vreg] = PhysLoc{argReg, type}; // LCOV_EXCL_BR_LINE
+            // A C caller leaves the upper half of a uint32's register undefined.
+            if (type == VRegType::Uint32) pendingParamCopies.push_back({argReg, vreg, type});
         }
     }
 

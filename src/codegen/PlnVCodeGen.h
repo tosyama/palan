@@ -59,6 +59,7 @@ class PlnVCodeGen {
     void lowerVarDeclStmt(const VarDeclStmt& stmt, VFunc& func);
     void lowerAssignStmt(const AssignStmt& stmt, VFunc& func);
     VReg lowerU64FloatConvert(VReg src, VRegType from, VRegType to, VFunc& func);
+    VReg widenIndex(VReg idx, VRegType type, VFunc& func);
     VReg shiftImm(VReg src, int count, ShiftOp op, VRegType type, VFunc& func);
     VReg lowerArrIndexExpr(const ArrIndexExpr& expr, VFunc& func);
     void lowerArrAssignStmt(const ArrAssignStmt& stmt, VFunc& func);

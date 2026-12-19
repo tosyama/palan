@@ -858,15 +858,6 @@ TEST(regalloc, load_not_folded) {
         func.emit(RetPln{{3}, {VRegType::Int64}});
         EXPECT_FALSE(allocate(func, testPhys).regMap.at(1).isLoadedFrom());
     }
-    // An index narrower than an address register.
-    {
-        VFunc func;
-        func.params = {{0, VRegType::Ptr64}, {1, VRegType::Int32}};
-        func.emit(DerefLoadIdx{2, 0, 1, 4, VRegType::Int32, VRegType::Int32});
-        func.emit(Add{3, 2, 2, VRegType::Int32});
-        func.emit(RetPln{{3}, {VRegType::Int32}});
-        EXPECT_FALSE(allocate(func, testPhys).regMap.at(2).isLoadedFrom());
-    }
     // Read by an instruction that needs it in a register.
     {
         VFunc func;
@@ -882,7 +873,7 @@ TEST(regalloc, indexed_load_stays_in_memory) {
     VFunc func;
     func.params = {{0, VRegType::Ptr64}, {1, VRegType::Int64}, };
     func.emit(MovImm{2, VRegType::Int32, 1});
-    func.emit(DerefLoadIdx{3, 0, 1, 4, VRegType::Int32, VRegType::Int64});
+    func.emit(DerefLoadIdx{3, 0, 1, 4, -4, VRegType::Int32});
     func.emit(Add{4, 2, 3, VRegType::Int32});
     func.emit(RetPln{{4}, {VRegType::Int32}});
 
@@ -893,6 +884,7 @@ TEST(regalloc, indexed_load_stays_in_memory) {
     EXPECT_EQ(v.memBase, X86Reg::RDI);
     EXPECT_EQ(v.memIndex, X86Reg::RSI);
     EXPECT_EQ(v.memScale, 4);
+    EXPECT_EQ(v.memOffset, -4);
 }
 
 TEST(x86, operand_where_loaded_from) {
@@ -1683,12 +1675,15 @@ TEST(hoist_invariants, loop_does_not_change_operand) {
 
     hoistInvariants(func);
 
+    // The constants go too.
     auto& pre = func.blocks[0].instrs;
-    ASSERT_EQ(pre.size(), 3u);
+    ASSERT_EQ(pre.size(), 5u);
     auto* s = get_if<ShiftImm>(&pre[1]);
     ASSERT_NE(s, nullptr);
     EXPECT_EQ(s->src, 0);
-    EXPECT_TRUE(holds_alternative<Jmp>(pre[2]));
+    EXPECT_TRUE(holds_alternative<MovImm>(pre[2]));
+    EXPECT_TRUE(holds_alternative<MovImm>(pre[3]));
+    EXPECT_TRUE(holds_alternative<Jmp>(pre[4]));
     EXPECT_EQ(countOf(func, VInstr(ShiftImm{}).index()), 2);
     EXPECT_EQ(countOf(func, VInstr(Div{}).index()), 1);
 }

@@ -253,7 +253,12 @@ compares with a release build's.
 
 **Optimizations.**
 
-- VProg generation: an element at a literal index is a constant offset; a shift by a literal count,
+- VProg generation: an element at a literal index is a constant offset, and a signed index narrower
+  than 64 bits, or one narrower than 32, is widened by a conversion of its own, so a repeated or
+  invariant widening is shared or hoisted like any other. A uint32 is an index as it is: a register
+  holds a uint32 zero-extended (x86's 32-bit writes clear the upper half; a parameter, whose upper
+  half a C caller leaves undefined, is made so at entry, and a C function's value comes out of its
+  return register by a 32-bit move), so widening one in place takes no instruction; a shift by a literal count,
   and a multiplication by a literal power of two, are a shift by an immediate; a rotation is a shift
   operation of its own (`rol`/`ror` on x86; a target without one would expand it to two shifts and an
   or in a transform); a while loop is
@@ -267,7 +272,7 @@ compares with a release build's.
   `x - (x / d) * d`), with a high-half multiplication at 64 bits; a divisor of 0 or -1 keeps the
   division, to trap where a division by an unknown does (inputlat: 2.53 s to 2.18 s); a constant offset from a
   pointer made once is folded into its loads, stores and
-  addresses; a frame block's address is recomputed before each use rather than kept across calls; a
+  addresses, and one added to an index (`a[j - 1]`) into the element's displacement; a frame block's address is recomputed before each use rather than kept across calls; a
   comparison read only by the next conditional jump becomes compare-and-jump, and one of an integer
   widened only for it with a constant the narrow type holds is made narrow; an if on an integer
   comparison whose sides only move a value into one integer variable (one side, or both) becomes a
@@ -277,16 +282,24 @@ compares with a release build's.
   address does not escape forwards a stored value to a later load in the basic block (two floats
   stored packed, as a struct's eightbyte, to loads of each half), and a block nothing loads from is
   not built; a jump to a conditional jump on a value known on the way (within the basic blocks
-  reached only by falling) goes on to where that one leads; a copy, a packing or a setting to a
-  constant that no path reads afterwards is dropped (a variable's initialization stays its
+  reached only by falling) goes on to where that one leads; a copy, a packing, a setting to a
+  constant or a computation (a division, which may trap, aside) that no path reads afterwards is dropped (a variable's initialization stays its
   declaration, which places its home); a computation a basic block repeats with the same operands
   is done once; in a release build, one a loop repeats with operands the loop does not change (a
-  division, which may trap, aside) is done once before it (not in a debug build: a large
+  division, which may trap, aside; a constant too) is done once before it, as is the part of an
+  element's address from an index the loop does not change (`c[i * N + j]` in a loop on j is
+  `(c + i * N)[j]`), when nothing else reads the index, which would keep both across the loop (not in a debug build: a large
   function's values kept across loops crowd the registers, and its allocation is then often done
   twice; bench.pa's codegen 0.08 s to 0.10 s); a copy of a known size up to 256 bytes becomes 16-byte moves;
   `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call
   on NaN, so errno is set as C sets it. `fmaxf`/`fminf` stay calls: the target's max and min treat NaN
   and -0 differently.
+- An index computed in 32 bits or fewer is taken to stay in its type's range for the displacement
+  and the invariant part: `a[j - 1]` reads the element before `a[j]` even when `j - 1` would wrap,
+  which differs only for an index outside the array or arrays of more than 2^31 elements (as gcc
+  takes signed overflow to be undefined). An unsigned index, whose wrapping is defined, keeps its
+  arithmetic. (life: 3.07 s to 1.91 s; matmul: 0.19 s to 0.12 s; sha256: 0.73 s to 0.65 s; raster:
+  1.16 s to 1.30 s with 19% fewer instructions, its row variable now on the stack.)
 - Not taken: hoisting loads through a pointer out of a loop (a function's return storage is not
   where its arguments point, SASpec `ret-dest`, so a loop storing only there leaves them): it cut
   the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic.

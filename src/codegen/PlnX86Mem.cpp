@@ -11,44 +11,26 @@
 
 using namespace std;
 
-// The memory operand of base[idx*scale]. SIB scales stop at 8, so a wider
-// stride (a flo80's 16) is computed into %r11 first.
-static string indexedAddr(ostream& out, const string& base_reg, const string& idx_reg, int scale)
+// The memory operand of base + idx*scale + offset. SIB scales stop at 8, so a
+// wider stride (a flo80's 16) is computed into %r11 first.
+static string indexedAddr(ostream& out, const string& base_reg, const string& idx_reg, int scale, int offset)
 {
-    if (scale <= 8)
-        return "(" + base_reg + ", " + idx_reg + ", " + std::to_string(scale) + ")";
+    string disp = offset ? std::to_string(offset) : "";
+    if (scale == 1 || scale == 2 || scale == 4 || scale == 8)
+        return disp + "(" + base_reg + ", " + idx_reg + ", " + std::to_string(scale) + ")";
     out << "\timulq $" << scale << ", " << idx_reg << ", %r11\n";
     out << "\taddq " << base_reg << ", %r11\n";
-    return "(%r11)";
+    return disp + "(%r11)";
 }
 
-// Emits sign/zero-extend instruction to load index into %r11.
-// For Int64/Uint64/Ptr64/Uint32 in a physical register, returns the register directly (no instruction).
-static string loadIdxR11(ostream& out, VRegType idx_type, const PhysLoc& loc, const X86Frame& frame)
+// The index's register, or %r11 loaded from its stack slot.
+static string idxReg(ostream& out, const PhysLoc& loc, const X86Frame& frame)
 {
-    if (loc.isStack()) {
-        string slot = frame.slot(loc.stackOffset);
-        switch (idx_type) {
-            case VRegType::Int8:   out << "\tmovsbq " << slot << ", %r11\n"; break;
-            case VRegType::Int16:  out << "\tmovswq " << slot << ", %r11\n"; break;
-            case VRegType::Int32:  out << "\tmovslq " << slot << ", %r11\n"; break;
-            case VRegType::Uint8:  out << "\tmovzbl " << slot << ", %r11d\n"; break;
-            case VRegType::Uint16: out << "\tmovzwl " << slot << ", %r11d\n"; break;
-            case VRegType::Uint32: out << "\tmovl "   << slot << ", %r11d\n"; break;
-            default:               out << "\tmovq "   << slot << ", %r11\n"; break;
-        }
-        return "%r11";
-    }
-    const string& reg = x86RegName(loc.reg);
-    switch (idx_type) {
-        case VRegType::Int8:   out << "\tmovsbq " << sizedRegName(reg, VRegType::Int8)   << ", %r11\n";  break;
-        case VRegType::Int16:  out << "\tmovswq " << sizedRegName(reg, VRegType::Int16)  << ", %r11\n";  break;
-        case VRegType::Int32:  out << "\tmovslq " << sizedRegName(reg, VRegType::Int32)  << ", %r11\n";  break;
-        case VRegType::Uint8:  out << "\tmovzbl " << sizedRegName(reg, VRegType::Uint8)  << ", %r11d\n"; break;
-        case VRegType::Uint16: out << "\tmovzwl " << sizedRegName(reg, VRegType::Uint16) << ", %r11d\n"; break;
-        default:
-            return reg;  // Uint32/Int64/Uint64/Ptr64: x86-64 guarantees upper bits valid
-    }
+    if (!loc.isStack()) return x86RegName(loc.reg);
+    if (loc.type == VRegType::Uint32)
+        out << "\tmovl " << frame.slot(loc.stackOffset) << ", %r11d\n";
+    else
+        out << "\tmovq " << frame.slot(loc.stackOffset) << ", %r11\n";
     return "%r11";
 }
 
@@ -69,9 +51,7 @@ void PlnX86CodeGen::emitInstrDerefLoadIdx(const DerefLoadIdx& dl, const RegMap& 
         base_reg = "%r10";
     }
 
-    string idx_reg = loadIdxR11(out, dl.idx_type, idx_loc, frame);
-
-    string addr = indexedAddr(out, base_reg, idx_reg, dl.scale);
+    string addr = indexedAddr(out, base_reg, idxReg(out, idx_loc, frame), dl.scale, dl.offset);
     if (!dst_loc.isStack()) {
         out << "\t" << mov << " " << addr << ", "
             << sizedRegName(dst_loc.reg, dl.type) << "\n";
@@ -99,9 +79,7 @@ void PlnX86CodeGen::emitInstrDerefStoreIdx(const DerefStoreIdx& ds, const RegMap
         base_reg = "%r10";
     }
 
-    string idx_reg = loadIdxR11(out, ds.idx_type, idx_loc, frame);
-
-    string addr = indexedAddr(out, base_reg, idx_reg, ds.scale);
+    string addr = indexedAddr(out, base_reg, idxReg(out, idx_loc, frame), ds.scale, ds.offset);
     if (!src_loc.isStack() || src_loc.isImm) {
         string src = src_loc.isImm ? srcOperand(src_loc) : sizedRegName(src_loc.reg, ds.type);
         out << "\t" << mov << " " << src << ", " << addr << "\n";
@@ -127,17 +105,13 @@ void PlnX86CodeGen::emitInstrCalcAddrIdx(const CalcAddrIdx& ca, const RegMap& rm
         base_reg = "%r10";
     }
 
-    // Sign/zero-extend index into idx_reg (%r11 or original register for 64-bit types).
-    string idx_reg = loadIdxR11(out, ca.idx_type, idx_loc, frame);
-
-    // SIB byte only allows scale 1/2/4/8; use imulq for arbitrary strides (e.g. 16).
-    out << "\timulq $" << ca.scale << ", " << idx_reg << ", %r11\n";
-    out << "\taddq " << base_reg << ", %r11\n";
-
-    if (!dst_loc.isStack())
-        out << "\tmovq %r11, " << x86RegName(dst_loc.reg) << "\n";
-    else
+    string addr = indexedAddr(out, base_reg, idxReg(out, idx_loc, frame), ca.scale, ca.offset);
+    if (!dst_loc.isStack()) {
+        out << "\tleaq " << addr << ", " << x86RegName(dst_loc.reg) << "\n";
+    } else {
+        out << "\tleaq " << addr << ", %r11\n";
         out << "\tmovq %r11, " << frame.slot(dst_loc.stackOffset) << "\n";
+    }
 }
 
 void PlnX86CodeGen::emitInstrDerefLoad(const DerefLoad& dl, const RegMap& rm)

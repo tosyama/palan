@@ -288,23 +288,16 @@ VReg PlnVCodeGen::lowerArrIndexExpr(const ArrIndexExpr& e, VFunc& func)
         // Variable inner dim: runtime stride = scale_expr (e.g. __mat_d1 * sizeof(T))
         VReg stride = lowerExpr(*e.scale_expr, func);
         VReg offset = allocVReg();
-        // Widen idx to Int64 before the 64-bit multiply; a narrower spilled vreg
-        // would be read as 8 bytes by emitBinArith, corrupting the result.
-        VReg idx64 = idx;
-        if (e.idx_type != VRegType::Int64 && e.idx_type != VRegType::Uint64) {
-            idx64 = allocVReg();
-            func.emit(Convert{idx64, idx, e.idx_type, VRegType::Int64});
-        }
-        func.emit(Mul{offset, idx64, stride, VRegType::Uint64});
+        func.emit(Mul{offset, widenIndex(idx, e.idx_type, func), stride, VRegType::Uint64});
         // A size known only at run time is a row's, laid out in place: an address.
         BOOST_ASSERT(e.addrOnly);
         func.emit(Add{dst, base, offset, VRegType::Ptr64});
     } else if (e.addrOnly) {
         // Constant-stride row access on embedded 2D array: compute address without dereference.
-        func.emit(CalcAddrIdx{dst, base, idx, e.scale, e.idx_type});
+        func.emit(CalcAddrIdx{dst, base, widenIndex(idx, e.idx_type, func), e.scale, 0});
     } else {
         // Ordinary element access (1D or 2D element via row pointer).
-        func.emit(DerefLoadIdx{dst, base, idx, e.scale, e.type, e.idx_type});
+        func.emit(DerefLoadIdx{dst, base, widenIndex(idx, e.idx_type, func), e.scale, 0, e.type});
     }
     return dst;
 }
@@ -317,9 +310,18 @@ void PlnVCodeGen::lowerArrAssignStmt(const ArrAssignStmt& s, VFunc& func)
         func.emit(DerefStore{base, *off, src, s.type});
         return;
     }
-    VReg idx  = lowerExpr(*s.index, func);
+    VReg idx  = widenIndex(lowerExpr(*s.index, func), s.idx_type, func);
     VReg src  = lowerExpr(*s.value, func);
-    func.emit(DerefStoreIdx{base, idx, s.scale, src, s.type, s.idx_type});
+    func.emit(DerefStoreIdx{base, idx, s.scale, 0, src, s.type});
+}
+
+// A uint32's register holds it zero-extended, as a 64-bit index.
+VReg PlnVCodeGen::widenIndex(VReg idx, VRegType type, VFunc& func)
+{
+    if (intWidth(type) == 8 || type == VRegType::Uint32) return idx;
+    VReg wide = allocVReg();
+    func.emit(Convert{wide, idx, type, isSignedInt(type) ? VRegType::Int64 : VRegType::Uint64});
+    return wide;
 }
 
 VReg PlnVCodeGen::shiftImm(VReg src, int count, ShiftOp op, VRegType type, VFunc& func)

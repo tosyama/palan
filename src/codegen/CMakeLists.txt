@@ -9,6 +9,7 @@ add_executable(palan-codegen
 	PlnVCodeGenCall.cpp
 	PlnVTransform.cpp
 	PlnVDivide.cpp
+	PlnVIndex.cpp
 	PlnVInline.cpp
 	PlnRegAlloc.cpp
 	PlnX86CodeGen.cpp

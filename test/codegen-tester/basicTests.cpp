@@ -923,17 +923,16 @@ TEST(codegen, deref_idx_small_types) {
 
     string asm_text = readFile(asmf);
 
-    ASSERT_NE(asm_text.find("movsbq %sil, %r11"),     string::npos);
-    ASSERT_NE(asm_text.find("movsbq -9(%rsp), %r11"), string::npos);
-    ASSERT_NE(asm_text.find("movswq %si, %r11"),      string::npos);
-    ASSERT_NE(asm_text.find("movswq -10(%rsp), %r11"), string::npos);
-    ASSERT_NE(asm_text.find("movzbl %sil, %r11d"),    string::npos);
-    ASSERT_NE(asm_text.find("movzbl -16(%rsp), %r11d"), string::npos);
-    ASSERT_NE(asm_text.find("movzwl %si, %r11d"),     string::npos);
-    ASSERT_NE(asm_text.find("movzwl -16(%rsp), %r11d"), string::npos);
-    // Uint32 needs no dedicated zero-extend mnemonic: x86-64 movl already
-    // clears the upper 32 bits of the destination register.
-    ASSERT_NE(asm_text.find("movl -16(%rsp), %r11d"), string::npos);
+    ASSERT_NE(asm_text.find("movsbq %sil, %r8"),      string::npos);
+    ASSERT_NE(asm_text.find("movsbq -9(%rsp), %rsi"), string::npos);
+    ASSERT_NE(asm_text.find("movswq %si, %r8"),       string::npos);
+    ASSERT_NE(asm_text.find("movswq -10(%rsp), %rsi"), string::npos);
+    ASSERT_NE(asm_text.find("movzbq %sil, %r8"),      string::npos);
+    ASSERT_NE(asm_text.find("movzbq -16(%rsp), %rsi"), string::npos);
+    ASSERT_NE(asm_text.find("movzwq %si, %r8"),       string::npos);
+    ASSERT_NE(asm_text.find("movzwq -16(%rsp), %rsi"), string::npos);
+    // A uint32 is an index as it is: loaded with movl, which clears the upper half.
+    ASSERT_NE(asm_text.find("\tmovl -16(%rsp), %r11d\n\tmovl (%rdi, %r11, 4), %eax\n"), string::npos);
 }
 
 TEST(codegen, embed_arr) {
@@ -1655,13 +1654,31 @@ TEST(codegen, const_div) {
     string asmf = "out/093_const_div.s";
     ASSERT_EQ(run_codegen(sa, asmf), "");
     string asm_text = readFile(asmf);
-    ASSERT_NE(asm_text.find("du.uint32:\n\tmovl %edi, %esi\n\tmovabsq $3435973837, %rdi\n\timulq %rdi, %rsi\n\tshrq $35, %rsi\n"), string::npos);
-    ASSERT_NE(asm_text.find("dz.uint32:\n\tmovl %edi, %esi\n\tmovabsq $2635249153617166336, %rdi\n\tmovq %rsi, %rax\n\tmulq %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("du.uint32:\n\tmovl %edi, %edi\n\tmovabsq $3435973837, %rsi\n\timulq %rsi, %rdi\n\tshrq $35, %rdi\n"), string::npos);
+    ASSERT_NE(asm_text.find("dz.uint32:\n\tmovl %edi, %edi\n\tmovabsq $2635249153617166336, %rsi\n\tmovq %rdi, %rax\n\tmulq %rsi\n"), string::npos);
     ASSERT_NE(asm_text.find("\tmovslq %edi, %rsi\n\tmovabsq $2454267027, %rdi\n\timulq %rdi, %rsi\n\tsarq $34, %rsi\n"), string::npos);
     ASSERT_NE(asm_text.find("\tmulq %rsi\n\tmovq %rdx, %r8\n\tsubq %r8, %rdi\n\tshrq $1, %rdi\n\taddq %r8, %rdi\n"), string::npos);
     ASSERT_NE(asm_text.find("\timulq %rsi\n\tmovq %rdx, %r8\n\tsarq $2, %r8\n"), string::npos);
     ASSERT_NE(asm_text.find("dp.int32:\n\tmovl %edi, %esi\n\tsarl $31, %esi\n\tshrl $29, %esi\n"), string::npos);
     ASSERT_NE(asm_text.find("\tcltd\n\tidivl %esi\n"), string::npos);
+}
+
+TEST(codegen, index_arith) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/094_index_arith.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/094_index_arith.s"), "");
+    string asm_text = readFile("out/094_index_arith.s");
+    ASSERT_NE(asm_text.find("\tmovslq %esi, %r8\n\tmovl -4(%rdi, %r8, 4), %esi\n\tmovl %esi, %eax\n\taddl 8(%rdi, %r8, 4), %eax\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovq 24(%rdi, %rsi, 8), %rax\n"), string::npos);
+    ASSERT_NE(asm_text.find("wrap.Rint32.uint32:\n\tmovl %esi, %esi\n\tsubl $1, %esi\n\tmovl (%rdi, %rsi, 4), %eax\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tcall alarm\n\tmovl %eax, %esi\n\tmovl (%rbx, %rsi, 4), %eax\n"), string::npos);
+    // A debug build leaves the loop as written.
+    ASSERT_NE(asm_text.find("\timulq %rdx, %rbx\n\taddq %r9, %rbx\n\taddq (%rdi, %rbx, 8), %r8\n"), string::npos);
+
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/094_release.s"), "");
+    asm_text = readFile("out/094_release.s");
+    ASSERT_NE(asm_text.find("\tleaq (%rdi, %rsi, 8), %rbx\n\t.p2align 4\n.Lwhile1_body:\n\taddq $1, %r9\n\taddq (%rbx, %r9, 8), %r8\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovslq %esi, %rbx\n\tleaq (%rdi, %rbx, 4), %rsi\n\t.p2align 4\n.Lwhile3_body:\n\taddl $1, %r9d\n\tmovslq %r9d, %rdi\n\taddl (%rsi, %rdi, 4), %r8d\n"), string::npos);
 }
 
 // fabs and sqrt become instructions. Only a square root that is NaN calls the

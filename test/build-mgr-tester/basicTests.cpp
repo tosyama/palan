@@ -608,6 +608,15 @@ TEST(build_mgr, const_div) {
 	ASSERT_EQ(execTestCommand("out/const_div_bin"), expected);
 }
 
+// Debug and release, which also moves the part of an index a loop does not change out of it.
+TEST(build_mgr, index_arith) {
+	cleanTestEnv();
+	const string expected = "8372 50 1\n5 10 0\n30 9090\n15\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/530_index_arith.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/index_arith_bin ../test/testdata/build-mgr/530_index_arith.pa"), "");
+	ASSERT_EQ(execTestCommand("out/index_arith_bin"), expected);
+}
+
 TEST(build_mgr, select_move) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"),
