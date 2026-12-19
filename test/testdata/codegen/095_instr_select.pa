@@ -1,3 +1,5 @@
+cinclude <math.h>;
+
 type P { int64 x; int32 n; };
 
 // A comparison with 0 is a test; one of x & y only, a test of x by y.
@@ -31,3 +33,7 @@ func first0(@[]int32 a) -> int32 {
 func addto(@![]int32 a, int64 i, int32 v) { a[i] + v -> a[i]; }
 func subfrom(@![]int64 a, int64 i, int64 v) { a[i] - v -> a[i]; }
 func bump(@!P p) { p.x + 5 -> p.x; p.n | 8 -> p.n; }
+// A conversion to a float, and a square root, write only the low element: the
+// destination is zeroed first, so they do not wait for its last writer.
+func half(int32 i) -> flo64 { return flo64(i) + 0.5; }
+func root(flo64 x, flo64 y) -> flo64 { return sqrt(y) + x; }

@@ -340,6 +340,8 @@ void PlnX86CodeGen::emitInstrSqrt(const Sqrt& sq, const RegMap& rm)
     bool viaScratch = dst.isStack() || (!src.isStack() && src.reg == dst.reg);
     string d = viaScratch ? "%xmm8" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
     string label = ".Lsqrt" + std::to_string(coldLabels++);
+    // Like a conversion, it writes only the low element: see emitConvert.
+    out << "\txorps " << d << ", " << d << "\n";
     out << (f32 ? "\tsqrtss " : "\tsqrtsd ") << srcOperand(src) << ", " << d << "\n";
     out << (f32 ? "\tucomiss " : "\tucomisd ") << d << ", " << d << "\n";
     out << "\tjp " << label << "\n";
@@ -544,6 +546,11 @@ void PlnX86CodeGen::emitConvert(const string& dstBase, const PhysLoc& src, VRegT
             << dstAt(use64 ? VRegType::Int64 : VRegType::Int32) << "\n";
         return;
     }
+    // These write only the low element of the destination, so they would wait
+    // for its last writer (in a loop, often the previous iteration's longest
+    // computation); zeroing it first, which the CPU does at no cost, cuts that.
+    if (src.isStack() || x86RegName(src.reg) != dstBase)
+        out << "\txorps " << dstBase << ", " << dstBase << "\n";
     // Float precision conversion
     if (from == VRegType::Float32 && to == VRegType::Float64) {
         out << "\tcvtss2sd " << srcAt(from) << ", " << dstAt(to) << "\n"; return;

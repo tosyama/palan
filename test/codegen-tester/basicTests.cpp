@@ -1701,6 +1701,8 @@ TEST(codegen, instr_select) {
     ASSERT_NE(asm_text.find("addto.Wint32.int64.int32:\n\taddl %edx, (%rdi, %rsi, 4)\n"), string::npos);
     ASSERT_NE(asm_text.find("subfrom.Wint64.int64.int64:\n\tsubq %rdx, (%rdi, %rsi, 8)\n"), string::npos);
     ASSERT_NE(asm_text.find("\taddq $5, (%rdi)\n\torl $8, 8(%rdi)\n"), string::npos);
+    ASSERT_NE(asm_text.find("half.int32:\n\txorps %xmm0, %xmm0\n\tcvtsi2sdl %edi, %xmm0\n"), string::npos);
+    ASSERT_NE(asm_text.find("\txorps %xmm2, %xmm2\n\tsqrtsd %xmm1, %xmm2\n"), string::npos);
 }
 
 // fabs and sqrt become instructions. Only a square root that is NaN calls the

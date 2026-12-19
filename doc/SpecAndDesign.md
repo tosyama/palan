@@ -301,7 +301,7 @@ compares with a release build's.
   which differs only for an index outside the array or arrays of more than 2^31 elements (as gcc
   takes signed overflow to be undefined). An unsigned index, whose wrapping is defined, keeps its
   arithmetic. (life: 3.07 s to 1.91 s; matmul: 0.19 s to 0.12 s; sha256: 0.73 s to 0.65 s; raster:
-  1.16 s to 1.30 s with 19% fewer instructions, its row variable now on the stack.)
+  1.16 s to 1.30 s with 19% fewer instructions, a conversion's wait, below, exposed.)
 - Late transforms, after the others: a jump to a block that only jumps goes where that one does, a
   conditional jump over such a block goes there itself with its condition negated, and a jump to
   the next block is dropped; an integer loaded, changed by an addition, a subtraction from it or a
@@ -310,7 +310,10 @@ compares with a release build's.
 - Emission: a comparison with 0 is a test (the same flags), an addition into a register neither
   operand is in a lea, as is a multiplication by 3, 5 or 9 (`leaq (%rdi, %rdi, 2)`). (These with the
   allocation's below: collatz 27% fewer instructions and 3% less time; bench.pa's total the same,
-  32.39 s to 32.36 s, the cut instructions mostly overlapping others.)
+  32.39 s to 32.36 s, the cut instructions mostly overlapping others.) A conversion to a float and a
+  square root, which write only the low element of their register, zero it first (`xorps`, as gcc
+  does `pxor`): they would otherwise wait for its last writer, in raster's pixel loop the previous
+  iteration's division (1.35 s to 1.12 s).
 - Not taken: hoisting loads through a pointer out of a loop (a function's return storage is not
   where its arguments point, SASpec `ret-dest`, so a loop storing only there leaves them): it cut
   the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic. Hoisted
