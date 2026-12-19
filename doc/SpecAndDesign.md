@@ -313,7 +313,10 @@ compares with a release build's.
   32.39 s to 32.36 s, the cut instructions mostly overlapping others.)
 - Not taken: hoisting loads through a pointer out of a loop (a function's return storage is not
   where its arguments point, SASpec `ret-dest`, so a loop storing only there leaves them): it cut
-  the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic.
+  the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic. Hoisted
+  by hand, editdist's `A[i - 1]` (1.16 s to 1.15 s), inputlat's `gstart[c]` (2.09 s to 2.10 s) and
+  raster's vertex coordinates (1.32 s to 1.35 s, six more floats kept across the loop) gained nothing
+  either; a store in the loop would also need the arrays told apart.
 - Allocation: a value prefers the register a move to or from it would use, where free and not
   clobbered, and the move goes away. A value moved into a variable and read by nothing else takes
   the variable's register when the variable is not read from the value's definition to the move
