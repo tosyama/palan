@@ -4,23 +4,6 @@ Open issues and topics for future consideration.
 
 ---
 
-## 1. A C Function Keeping a Borrow Where No Argument Shows It
-
-**Summary:** palan-sa takes a call given `@!h` to possibly store in `h` a borrow given to the same call, and any call to possibly store one in a global (v0.3.2; Language Reference, Borrow Lifetimes). A C function may also keep a pointer in its own storage, a library's internal state or a handle's user data, which no argument and no global of the program shows, and give it back later, to a callback or from another call. Such a borrow is not followed, so a use of it after what it points into is freed is not detected:
-
-```
-cinclude <uv.h>;
-{
-    Conn c;
-    uv_handle_set_data(@!handle, @c);   // the library keeps a pointer to c
-}
-// a callback reading uv_handle_get_data(handle) reaches freed c; not detected
-```
-
-Following it needs a C function's declaration to say what it keeps, which a C header does not. It is not checked in any mode, `#strict` included (v0.3.3); the Language Reference's Ownership Across C Functions states how to give C what it keeps.
-
----
-
 ## 3. A Value Written in One Iteration Read Again from Memory in the Next
 
 **Summary:** In bench.pa's editdist, `cur[j - 1]`, written in the previous iteration, is loaded again; gcc -O2 keeps it in a register across the iteration. Doing so needs knowing that nothing else writes the element between the store and the load (scalar replacement across iterations), which palan-codegen does not track. Measured against gcc -O2 in v0.3.7, it is one of several differences in editdist's inner loop.

@@ -320,9 +320,12 @@ func alloc_buffer(@!uv_handle_t handle, uint64 size, @!uv_buf_t buf)
 ```
 
 - Whether a pointer really points to a `T` that Palan can free is not checked, as in C.
-- A borrow a C function keeps where no argument or global shows it (in the library's own state,
-  a handle's user data) is not followed in any mode, `#strict` included, so a use of it after its
-  storage ends is not detected. Give such a function what it keeps as above, owned, not a borrow.
+- A handle C keeps a borrow in is followed as a writable borrow given to the call is (see
+  [Borrow Lifetimes](#borrow-lifetimes)); a struct whose contents C does not show (`typedef
+  struct conn_s conn_t;`) may hold a borrow of anything. A borrow C keeps where no argument shows
+  it (in the library's own state) is not followed in any mode, `#strict` included, as a C
+  declaration does not say what a function keeps; a use of it after its storage ends is not
+  detected. Give such a function what it keeps as above, owned, not a borrow.
 - A Palan function owning a parameter frees what it owns inside it; C's `free` does not, so give
   C's `free` only a struct or array that owns nothing further.
 - Giving C's `free` or `realloc` storage Palan frees itself is an error: an owner (`free(q)`), or a

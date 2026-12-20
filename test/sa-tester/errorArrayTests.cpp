@@ -854,6 +854,8 @@ TEST(sa, call_stores_borrow_unknown)
 	const pair<string, vector<string>> cases[] = {
 		{"1729_call_stores_borrow_unknown.pa", {freed(":8:11", "hp.p", "s"), freed(":9:16", "hp", "s")}},
 		{"1730_c_stores_borrow_unknown.pa", {freed(":5:17", "hp", "c"), freed(":6:11", "p", "c")}},
+		// What C does not show of a struct may hold a borrow of anything.
+		{"1731_c_stores_borrow_opaque.pa", {freed(":5:18", "c", "s"), freed(":6:11", "p", "s")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

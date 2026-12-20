@@ -120,6 +120,12 @@ void PlnSaSafety::borrowSlots(const json& vt, const string& at, vector<pair<stri
 	const string& name = vt["type-name"].get_ref<const string&>();
 	const StructDef* def = q_.findStructDef(name);
 	if (!def || !open.insert(name).second) return; // LCOV_EXCL_BR_LINE
+	// What C does not show of a struct may be a 'void *', which holds a borrow of anything.
+	if (!def->isComplete) {
+		out.push_back({at + GivenStepSep + ".", {{"type-kind","prim"},{"type-name","void"}}});
+		open.erase(name);
+		return;
+	}
 	for (auto& f : def->fields) {
 		if (!f.unsupported.empty() || f.typeKind == "prim") continue;
 		string below = at + GivenStepSep + "." + f.name;
@@ -376,7 +382,7 @@ bool PlnSaSafety::structMayHoldBorrow(const string& name, set<string>& seen) con
 	const StructDef* def = q_.findStructDef(name);
 	BOOST_ASSERT(def);
 	if (!seen.insert(name).second) return false;
-	bool first = seen.size() == 1, holds = false;
+	bool first = seen.size() == 1, holds = !def->isComplete;
 	for (auto& f : def->fields)
 		if (f.unsupported.empty() && f.typeKind != "prim" && mayHoldBorrowIn(fieldValueType(f), seen)) {
 			holds = true;
