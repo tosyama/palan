@@ -302,7 +302,12 @@ compares with a release build's.
   1.16 s to 1.30 s with 19% fewer instructions, a conversion's wait, below, exposed.)
 - Late transforms, after the others: a jump to a block that only jumps goes where that one does, a
   conditional jump over such a block goes there itself with its condition negated, and a jump to
-  the next block is dropped; an integer loaded, changed by an addition, a subtraction from it or a
+  the next block is dropped; a jump to a loop's tail, a few instructions falling to the
+  conditional jump back to the loop's head (what follows an if/else at the end of a loop body, or
+  the test a loop is entered at), is
+  a copy of the tail and a jump to what follows the loop, so the branch that jumped takes only the
+  conditional jump, as gcc's tail duplication does (collatz: 1.30 s to 0.96 s); a loop then
+  has a back edge for each copy; an integer loaded, changed by an addition, a subtraction from it or a
   bit operation, and stored back to the same place with nothing writing memory between is changed
   in memory (`addq %r12, (%r9, %rbx, 8)`).
 - Emission: a comparison with 0 is a test (the same flags), an addition into a register neither

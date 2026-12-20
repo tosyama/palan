@@ -718,6 +718,14 @@ TEST(build_mgr, chain_tapple_mtrace) {
 	expectMtraceRun("497_chain_tapple_mtrace", "1 3\n5 3\n9 4\n1 2\n5 3\n", 3);
 }
 
+// A loop's tail copied into the branch that jumped to it gives what the loop did.
+TEST(build_mgr, loop_tail) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/535_loop_tail.pa"), "441\n");
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/535_loop_tail ../test/testdata/build-mgr/535_loop_tail.pa"), "");
+	ASSERT_EQ(execTestCommand("out/535_loop_tail"), "441\n");
+}
+
 // A release build expands calls; the program prints what a debug build does.
 TEST(build_mgr, inline_release) {
 	cleanTestEnv();

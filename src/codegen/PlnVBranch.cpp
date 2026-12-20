@@ -170,6 +170,87 @@ void straightenJumps(VFunc& func)
     func.linkBlocks();
 }
 
+void duplicateLoopTails(VFunc& func)
+{
+    // A copy saves one jump each time the branch runs; a larger tail would
+    // cost more in code than the jump does.
+    const size_t maxTail = 4;
+    auto& blocks = func.blocks;
+    map<string, size_t> at;
+    for (size_t b = 0; b < blocks.size(); b++)
+        if (!blocks[b].label.empty()) at[blocks[b].label] = b;
+    auto backTo = [&](const VInstr& last, size_t from) -> bool {
+        const string* l = nullptr;
+        if (auto* c = get_if<CondJmp>(&last)) l = &c->label;
+        else if (auto* c = get_if<CmpJmp>(&last)) l = &c->label;
+        return l && at.count(*l) && at.at(*l) <= from;
+    };
+    // A value the tail defines and reads alone is the copy's own: allocation
+    // takes a value defined once to the variable it is moved into.
+    map<VReg, int> defs = defCounts(func), reads;
+    VReg next = 0;
+    for (auto& [v, t] : func.params) next = max(next, v + 1);
+    for (auto& blk : blocks)
+        for (auto& i : blk.instrs) {
+            VOperands ops = operandsOf(i);
+            for (VReg v : ops.reads) { reads[v]++; next = max(next, v + 1); }
+            for (auto& [v, t] : ops.writes) next = max(next, v + 1);
+        }
+    auto ownCopy = [&](size_t first, size_t last, vector<VInstr>& copy) {
+        map<VReg, int> inTail;
+        for (size_t t = first; t <= last; t++)
+            for (auto& i : blocks[t].instrs)
+                for (VReg v : operandsOf(i).reads) inTail[v]++;
+        map<VReg, VReg> to;
+        for (auto& i : copy) {
+            renameReads(i, to);
+            if (holds_alternative<Mov>(i) || holds_alternative<CMov>(i)) continue;
+            visit([&](auto& x) {
+                if constexpr (requires { x.dst = 0; })
+                    if (defs[x.dst] == 1 && reads[x.dst] == inTail[x.dst]) x.dst = to[x.dst] = next++;
+            }, i);
+        }
+    };
+    int added = 0;
+    for (size_t b = 0; b < blocks.size(); b++) {
+        if (blocks[b].instrs.empty()) continue;
+        auto* j = get_if<Jmp>(&blocks[b].instrs.back());
+        if (!j || !at.count(j->label)) continue;
+        size_t first = at.at(j->label), last = first, size = 0;
+        bool found = false;
+        for (; last < blocks.size() && size <= maxTail; last++) {
+            for (auto& i : blocks[last].instrs)
+                if (!holds_alternative<BlockEnter>(i) && !holds_alternative<BlockLeave>(i)) size++;
+            const auto& instrs = blocks[last].instrs;
+            if (!instrs.empty() && endsBlock(instrs.back())) {
+                found = backTo(instrs.back(), first);
+                break;
+            }
+        }
+        // The jumping block in the tail would copy itself; past the end nothing follows.
+        if (!found || size > maxTail || (b >= first && b <= last) || last + 1 >= blocks.size()) continue;
+        string& exit = blocks[last + 1].label;
+        if (exit.empty()) {
+            exit = ".Ltail." + func.name + "." + to_string(added++);
+            at[exit] = last + 1;
+        }
+        string exitLabel = exit;
+        vector<VInstr> copy;
+        for (size_t t = first; t <= last; t++)
+            copy.insert(copy.end(), blocks[t].instrs.begin(), blocks[t].instrs.end());
+        ownCopy(first, last, copy);
+        auto& instrs = blocks[b].instrs;
+        instrs.pop_back();
+        instrs.insert(instrs.end(), copy.begin(), copy.end());
+        // Its conditional jump ends the block; leaving the loop takes a block of its own.
+        blocks.insert(blocks.begin() + b + 1, VBlock{"", {Jmp{exitLabel}}, {}});
+        for (auto& [label, index] : at)
+            if (index > b) index++;
+        b++;
+    }
+    func.linkBlocks();
+}
+
 void selectMoves(VFunc& func)
 {
     map<string, int> jumpsTo;

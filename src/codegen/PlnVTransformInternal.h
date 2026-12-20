@@ -17,3 +17,5 @@ inline bool isIntType(VRegType t)
 std::map<VReg, int> defCounts(const VFunc& func);
 // The locals whose address is taken, read and written through the address too.
 std::set<VReg> addrTakenLocals(const VFunc& func);
+// The instruction reading `to`'s values in place of its keys.
+void renameReads(VInstr& instr, const std::map<VReg, VReg>& to);

@@ -33,6 +33,7 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release)
     fuseCmpJmps(func);
     selectMoves(func);
     straightenJumps(func);
+    duplicateLoopTails(func);
     fuseMemUpdates(func);
     rematFrameAddrs(func);
     if (release) deferFrame(func);
@@ -626,7 +627,7 @@ void removeDeadDefs(VFunc& func)
     }
 }
 
-static void renameReads(VInstr& instr, const map<VReg, VReg>& to)
+void renameReads(VInstr& instr, const map<VReg, VReg>& to)
 {
     auto r = [&](VReg& v) {
         if (auto it = to.find(v); it != to.end()) v = it->second;

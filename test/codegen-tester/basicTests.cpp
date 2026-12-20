@@ -490,8 +490,9 @@ TEST(codegen, while_loop) {
     // while loop: start/end labels
     ASSERT_NE(asm_text.find(".Lwhile0_start:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lwhile0_end:"),        string::npos);
-    // rotated: the loop enters at its test, which jumps back to the body when true
-    ASSERT_NE(asm_text.find("\tjmp .Lwhile0_start"), string::npos);
+    // rotated: the loop's test follows the body and jumps back to it when true; entered
+    // with a copy of the test, which jumps over the loop when false
+    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n\tjmp .Lwhile0_end\n"), string::npos);
     ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
     // The function and the loop head start at 16-byte boundaries; the test, reached forward, does not.
