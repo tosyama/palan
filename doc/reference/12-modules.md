@@ -248,7 +248,9 @@ close(g>>);                       // released now, and not again
   parameter is released as the contents when it ends. A type has at most one; without one, the
   contents are released as they would be by themselves.
 - A [library](#building-a-library) may publish an opaque type whose contents are a type of another
-  of its files. Its interface writes `export type Handle = opaque;`.
+  of its files. Its interface writes `export type Handle = opaque;`, or `opaque @;` when the
+  contents may hold a borrow, so that a borrow a call may store in one is followed (see
+  [Borrow Lifetimes](11-ownership.md#borrow-lifetimes)) without the contents being known.
 - `opaque` and `release` are reserved words.
 
 ## Module Names (`library`)

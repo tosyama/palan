@@ -84,6 +84,11 @@ public:
 	// `for` reads and a `[]T` points to. A change of the array moves them, but no
 	// change of an element is one of them.
 	static constexpr const char* ValuesStep = "#";
+	// The step below a struct whose contents C does not show: what it may hold.
+	// It is shown as the struct itself.
+	static constexpr const char* UnshownStep = ".";
+	// In the types a value reaches: what is not shown, which may be any type.
+	static constexpr const char* UnshownReach = "?";
 	static string paramStorage(const string& name);
 	static string pathVar(const string& path);
 

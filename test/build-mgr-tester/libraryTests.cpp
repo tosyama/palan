@@ -402,6 +402,55 @@ type Peer { Sock s; int32 id; };
 		"copy.pa:4:1: error: a copy needs the contents of the opaque type 'Sock'"), string::npos);
 }
 
+// An interface leaves an opaque type's contents out but says whether they may
+// hold a borrow, so a borrow a call may store in one is followed only then.
+TEST(build_mgr, library_opaque_holds_borrow) {
+	cleanTestEnv();
+	writeFile("out/src/hb.pa", R"(library hb;
+export type P { int32 x; };
+type R { @P p; };
+export type Ref = opaque R;
+export type Log = opaque [+]int32;
+export func ref() -> Ref { R r; return r as Ref; }
+export func keep(@!Ref r, @P p) { p -> (r as @!R).p; }
+export func log() -> Log { [+]int32 v; return v as Log; }
+export func add(@!Log l, @[]int32 a) { (l as @![+]int32).push(a[0]); }
+)");
+	ASSERT_EQ(execTestCommand("bin/palan --lib -o out/libs out/src/hb.pa"), "");
+	fs::remove_all("out/src");
+	string pai = fileText("out/libs/hb/hb.pai");
+	EXPECT_NE(pai.find("export type Ref = opaque @;\nexport type Log = opaque;\n"), string::npos) << pai;
+
+	writeFile("out/app/main.pa", R"(libpath "../libs";
+import <hb/hb>;
+Ref r = ref();
+Log l = log();
+{
+	P s;
+	keep(@!r, @s);
+	[1]int32 a = [3];
+	add(@!l, @a);
+}
+keep(@!r, null);
+[1]int32 b = [4];
+add(@!l, @b);
+)");
+	string out = execTestCommand("bin/palan -o out/p out/app/main.pa");
+	EXPECT_NE(out.find("main.pa:11:6: warning: 'r' may point into 's', freed at the end of its scope. [maybe_freed]\n"),
+		string::npos) << out;
+	EXPECT_EQ(count(out.begin(), out.end(), '\n'), 1) << out;
+}
+
+// An imported opaque type carries from its module whether its contents may hold a borrow.
+// A fresh work directory, as a build reusing the module's analysis does not show the warning again.
+TEST(build_mgr, opaque_import_holds_borrow) {
+	cleanTestEnv();
+	string out = execTestCommand("PALAN_WORK=out/work bin/palan -o out/p ../test/testdata/build-mgr/534_opaque_import_borrow.pa");
+	EXPECT_NE(out.find("534_opaque_import_borrow.pa:10:6: warning: 'r' may point into 's', freed at the end of its scope. [maybe_freed]\n"),
+		string::npos) << out;
+	EXPECT_EQ(count(out.begin(), out.end(), '\n'), 1) << out;
+}
+
 // Two libraries each export a Point, with its own layout, allocators and '->'.
 TEST(build_mgr, libraries_exporting_one_type_name) {
 	cleanTestEnv();

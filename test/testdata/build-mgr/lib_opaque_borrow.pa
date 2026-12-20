@@ -1,0 +1,9 @@
+export type P { int32 x; };
+type R { @P p; };
+type F { int32 fd; [+]int32 log; };
+export type Ref = opaque R;
+export type Fd = opaque F;
+export func ref() -> Ref { R r; return r as Ref; }
+export func keep(@!Ref r, @P p) { p -> (r as @!R).p; }
+export func fd(int32 n) -> Fd { F f; n -> f.fd; return f as Fd; }
+export func add(@!Fd f, @[]int32 a) { (f as @!F).log.push(a[0]); }

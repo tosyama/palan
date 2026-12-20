@@ -1881,7 +1881,16 @@ json PlnSemanticAnalyzer::sa_opaque_def(const json& stmt)
 		def.contents = move(resolved);
 		def.contentsOwned = move(owned);
 	}
+	def.holdsBorrow = stmt.value("holds-borrow", false);
+	json contentsOwned = def.contentsOwned;
 	setStructDef(name, move(def));
+	// Found once the type is there, as its contents may hold it again; that adds nothing.
+	if (!contentsOwned.is_null() && safety_.mayHoldBorrow(contentsOwned)) {
+		StructDef held = structDefs_.at(name);
+		held.holdsBorrow = true;
+		setStructDef(name, move(held));
+		opaquesHoldingBorrow_.push_back(written);
+	}
 	return json::array();
 } // LCOV_EXCL_BR_LINE
 

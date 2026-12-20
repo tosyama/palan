@@ -242,6 +242,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// library named by two cinclude statements is emitted once, and the
 	// ordering makes the sa.json "libs" section deterministic.
 	set<string>            linkLibs_;
+	// The opaque types this module declares whose contents may hold a borrow,
+	// by the name written.
+	vector<string> opaquesHoldingBorrow_;
 	set<string>            linkObjs_;  // absolute paths, resolved by gen-ast
 	// ensureTypeName for every type and const name `node` refers to.
 	// How a type reaches a struct it names: by its layout, or only by its name,

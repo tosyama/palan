@@ -46,6 +46,9 @@ Root
 - objs\* - Absolute object file path list from `link` clauses, collected like `libs` (sorted,
   deduplicated; empty array when none). Each file must exist (`E_LinkObjNotFound`). The build
   manager unions it across modules and passes each path to `ld` after the program's own objects.
+- opaque-holds-borrow\* - Names, as written, of the opaque types this module declares whose
+  contents may hold a borrow; empty array when none. A library's interface leaves the contents
+  out, so the build manager marks these there (`opaque @`).
 - alloc-shapes\* - List of shape descriptors for arrays and structs requiring custom allocators.
   Empty array when no qualifying var-decls are present.
   Six entry kinds: struct, bytes, opaque, arr, varr and dict.

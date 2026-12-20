@@ -622,6 +622,8 @@ Statement model
     - export - Boolean, true if declared with `export` (omitted when false)
     - contents - The type it holds (same Variable type object format); omitted in a `.pai`, which
       writes `type Name = opaque;`
+    - holds-borrow - Boolean, true when the contents may hold a borrow (omitted when false); only
+      in a `.pai` without the contents, which writes `type Name = opaque @;`
   24. union-def - tagged union definition (`type Name union { Null; int64 i; ... };`; consumed by SA,
       not emitted to sa.json)
     - name\* - Type name string

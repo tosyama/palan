@@ -47,8 +47,8 @@ bool PlnSaSafety::reachesPointee(const BorrowSource& source, const json& pointee
 	const json* t = &pointee;
 	while (t->contains("base-type")) t = &(*t)["base-type"];
 	string key = t->value("type-kind", "") + " " + t->value("type-name", "");
-	// C's untyped pointer holds a borrow of anything.
-	return key == "prim void" ? !source.reach.empty() : source.reach.count(key) > 0;
+	// C's untyped pointer holds a borrow of anything, and what is not shown may be anything.
+	return key == "prim void" ? !source.reach.empty() : source.reach.count(key) > 0 || source.reach.count(UnshownReach) > 0;
 }
 
 // A call may store a borrow it is given wherever it can write one: below an
@@ -120,12 +120,8 @@ void PlnSaSafety::borrowSlots(const json& vt, const string& at, vector<pair<stri
 	const string& name = vt["type-name"].get_ref<const string&>();
 	const StructDef* def = q_.findStructDef(name);
 	if (!def || !open.insert(name).second) return; // LCOV_EXCL_BR_LINE
-	// What C does not show of a struct may be a 'void *', which holds a borrow of anything.
-	if (!def->isComplete) {
-		out.push_back({at + GivenStepSep + ".", {{"type-kind","prim"},{"type-name","void"}}});
-		open.erase(name);
-		return;
-	}
+	// What is not shown may be a 'void *', which holds a borrow of anything.
+	if (def->unshown()) out.push_back({at + GivenStepSep + UnshownStep, {{"type-kind","prim"},{"type-name","void"}}});
 	for (auto& f : def->fields) {
 		if (!f.unsupported.empty() || f.typeKind == "prim") continue;
 		string below = at + GivenStepSep + "." + f.name;
@@ -167,6 +163,7 @@ void PlnSaSafety::structReachable(const string& name, set<string>& out, set<stri
 	out.insert("struct " + name);
 	const StructDef* def = q_.findStructDef(name);
 	if (!seen.insert(name).second || !def) return; // LCOV_EXCL_BR_LINE
+	if (def->unshown()) out.insert(UnshownReach);
 	for (auto& f : def->fields)
 		if (f.unsupported.empty()) reachableTypes(fieldValueType(f), out, seen);
 }
@@ -382,7 +379,8 @@ bool PlnSaSafety::structMayHoldBorrow(const string& name, set<string>& seen) con
 	const StructDef* def = q_.findStructDef(name);
 	BOOST_ASSERT(def);
 	if (!seen.insert(name).second) return false;
-	bool first = seen.size() == 1, holds = !def->isComplete;
+	bool first = seen.size() == 1;
+	bool holds = def->unshown();
 	for (auto& f : def->fields)
 		if (f.unsupported.empty() && f.typeKind != "prim" && mayHoldBorrowIn(fieldValueType(f), seen)) {
 			holds = true;
@@ -1202,7 +1200,8 @@ void PlnSaSafety::checkKeptOrigins(const json& locNode)
 			if (path != at && !isBelowPath(path, at)) continue;
 			vector<string> steps = givenSteps(path);
 			string shown = pathVar(path);
-			for (size_t i = 1; i < steps.size(); i++) shown += steps[i] == "[]" ? "[...]" : steps[i];
+			for (size_t i = 1; i < steps.size(); i++)
+				shown += steps[i] == "[]" ? "[...]" : steps[i] == UnshownStep ? "" : steps[i];
 			if (judgeOutlived(origins, shown, locNode, [&](const string& var) {
 				return PlnSaMessage::getMessage(E_KeptOwnBorrow, shown, var);
 			}, false)) break;

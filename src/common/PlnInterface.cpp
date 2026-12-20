@@ -185,7 +185,8 @@ string Writer::statement(const json& s) const
 	if (kind == "const-decl") return "const " + name + " = " + expr(s["value"]) + ";\n";
 	if (kind == "type-alias") return exported + "type " + name + " = " + type(s["type"]) + ";\n";
 	if (kind == "opaque-def")
-		return exported + "type " + name + " = opaque" + (s.contains("contents") ? " " + type(s["contents"]) : "") + ";\n";
+		return exported + "type " + name + " = opaque"
+			+ (s.contains("contents") ? " " + type(s["contents"]) : s.value("holds-borrow", false) ? " @" : "") + ";\n";
 	if (kind == "enum-def") {
 		string out = exported + "type " + name + " enum {\n";
 		for (auto& e : s["enumerators"]) {

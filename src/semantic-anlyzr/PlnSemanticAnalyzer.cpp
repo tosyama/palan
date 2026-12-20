@@ -1092,6 +1092,7 @@ void PlnSemanticAnalyzer::beginModule(const json& ast)
 	sa["alloc-shapes"]  = json::array();
 	sa["libs"]          = json::array();
 	sa["objs"]          = json::array();
+	sa["opaque-holds-borrow"] = json::array();
 	program_->modules[moduleId_] = this;
 	moduleAstRoot_ = &ast;
 	enterScope();
@@ -1540,6 +1541,8 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	//    steps 2-3 since a cinclude may sit inside a block or function body.
 	for (auto& lib : linkLibs_) sa["libs"].push_back(lib);
 	for (auto& obj : linkObjs_) sa["objs"].push_back(obj);
+	// A library's interface leaves the contents out, so it tells this instead.
+	for (auto& written : opaquesHoldingBorrow_) sa["opaque-holds-borrow"].push_back(written);
 	leaveScope();
 	// What a call keeps for the analysis (keepResultOrigins), and the places of
 	// locations and of what '@' borrows, are not for codegen.
