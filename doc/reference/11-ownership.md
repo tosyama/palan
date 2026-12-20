@@ -395,8 +395,9 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
   q.x -> n;           // warning: 'q' may point into 's' or 't' [maybe_freed]
   ```
 
-- A call given `@!h` may store in it a borrow given to the same call, and any call may store one
-  in a global. A borrow below `h` or a global, in its fields and elements, that points to a type
+- A call given `@!h`, or a writable borrow by name, may store in what it points to a borrow given
+  to the same call, and any call may store one in a global. Where a borrow points is not always
+  known (one a C function returned); what is stored is then followed below the borrow itself. A borrow below `h` or a global, in its fields and elements, that points to a type
   another argument points to, or reaches through what it owns or its borrows, may then point into
   that argument or where its borrows point, so using it after those end is `maybe_freed`. This
   holds for a C function too; C's `void *` can hold a borrow of anything. A builtin (`push` and

@@ -35,7 +35,7 @@ vector<PlnSaSafety::BorrowSource> PlnSaSafety::borrowSources(
 		set<string> seen;
 		reachableTypes(p.pointee, s.reach, seen);
 		for (auto& o : p.storages) s.candidates.insert({o.kind, o.path, true, true});
-		for (auto& path : storagePaths(p.storages))
+		for (auto& path : p.paths)
 			for (auto& o : originsIn(given_.flow, path, true)) s.candidates.insert({o.kind, o.path, true, true});
 		sources.push_back(move(s));
 	}
@@ -71,7 +71,7 @@ void PlnSaSafety::noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& 
 	};
 	for (size_t i = 0; i < pointing.size(); i++) {
 		if (!pointing[i].writable) continue;
-		for (auto& path : storagePaths(pointing[i].storages))
+		for (auto& path : pointing[i].paths)
 			store(path, pointing[i].pointee, pointing[i].elements, i);
 	}
 	for (auto& name : given_.globals) {
@@ -424,6 +424,17 @@ set<PlnSaSafety::Origin> PlnSaSafety::argOriginsOf(const json& argAst, const jso
 	set<Origin> origins = keptOrigins(saArg["value"]);
 	origins.insert({Origin::Kind::Temp});
 	return origins;
+} // LCOV_EXCL_BR_LINE
+
+// The storage an argument points into, by its path; a borrow given by name
+// whose storage is not known is recorded below the borrow itself, as a store
+// through it ('@x -> b.p') is.
+vector<string> PlnSaSafety::pointedPaths(const json& argAst, const set<Origin>& storages, const json* place)
+{
+	vector<string> paths = storagePaths(storages);
+	if (!paths.empty() || argAst.value("expr-type", "") == "addr-of") return paths;
+	if (optional<GivenPath> at = givenPath(argAst, true, place)) paths.push_back(at->key);
+	return paths;
 } // LCOV_EXCL_BR_LINE
 
 // The origins of a call's result are known only where its arguments are bound
@@ -913,23 +924,25 @@ set<PlnSaSafety::Origin> PlnSaSafety::originsThrough(const GivenFlow& flow, cons
 
 // A call lent storage may read the borrows it holds, as a copy of it does;
 // one lent writable may also put others there first.
-void PlnSaSafety::checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType,
-                                 bool writable)
+void PlnSaSafety::checkLentHolds(const CallArgOrigins::Pointing& p)
 {
-	json lent = borrowType;
+	const json& argAst = p.arg;
+	const set<Origin>& storages = p.storages;
+	bool writable = p.writable;
+	json lent = p.borrowType;
 	lent.erase("mutable");
 	if (!given_.flow.reachable || !mayHoldBorrow(lent)) return;
 	const json& loc = argAst.value("expr-type", "") == "addr-of" ? argAst["object"] : argAst;
-	optional<GivenPath> p = givenPath(loc, true);
-	if (!p) return;
+	optional<GivenPath> at = givenPath(loc, true);
+	if (!at) return;
 	bool exact = exactStorage(storages).has_value();
 	set<Origin> origins;
-	for (auto& path : storagePaths(storages))
+	for (auto& path : p.paths)
 		for (Origin o : originsIn(given_.flow, path, true)) {
 			o.maybe = o.maybe || !exact || writable;
 			origins.insert(o);
 		}
-	judgeFreed(origins, p->shown, argAst, allowedWarnings());
+	judgeFreed(origins, at->shown, argAst, allowedWarnings());
 }
 
 // Every storage the borrow may point into freed is an error; some of them, or
@@ -1223,7 +1236,7 @@ void PlnSaSafety::noteCall(json& call, const json& locNode, const json& params, 
 		noteCallStoresBorrows(args.pointing);
 	}
 	if (!kind.builtin && !kind.subscript)
-		for (auto& p : args.pointing) checkLentHolds(p.arg, p.storages, p.borrowType, p.writable);
+		for (auto& p : args.pointing) checkLentHolds(p);
 	keepResultOrigins(call, params, kind.retParam, args);
 	if (kind.pushArgs) notePushedOrigins(*kind.pushArgs, call["args"], kind.pushElemType, args.places);
 	endChangedByCall(params, args.byArg, kind.builtin);

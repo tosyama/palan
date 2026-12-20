@@ -844,6 +844,26 @@ TEST(sa, call_stores_borrow)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// A borrow given by name whose storage is not known, as C's handle is, holds
+// what the call stores below it.
+TEST(sa, call_stores_borrow_unknown)
+{
+	auto freed = [](const string& at, const string& path, const string& var) {
+		return at + ": warning: '" + path + "' may point into '" + var + "', freed at the end of its scope. [maybe_freed]";
+	};
+	const pair<string, vector<string>> cases[] = {
+		{"1729_call_stores_borrow_unknown.pa", {freed(":8:11", "hp.p", "s"), freed(":9:16", "hp", "s")}},
+		{"1730_c_stores_borrow_unknown.pa", {freed(":5:17", "hp", "c"), freed(":6:11", "p", "c")}},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), (long)expected.size()) << file << ": " << sa;
+	}
+}
+
 // Nothing after a return is reached, so it neither reads a global nor stores a borrow.
 TEST(sa, given_unreachable)
 {

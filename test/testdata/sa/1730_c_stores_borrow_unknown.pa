@@ -1,0 +1,6 @@
+cinclude "1730_c_stores_borrow_unknown.h";
+type P { int64 x; };
+@!handle_t hp = new_handle();
+{ P c; set_data(hp, @!c); }
+@P p = get_data(hp) as @P;
+int64 n = p.x;
