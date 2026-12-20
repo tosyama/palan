@@ -8,19 +8,17 @@ language are the Reference's.
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-18)
-version: 0.3.7 — closer to gcc -O2, and a counting loop
+### 2.1 Iteration Goal (2026-12-20)
+version: 0.3.8 — the open issues resolved
 
-- The benchmark of 24 small programs is still slower built by palan than by gcc -O2 (1.48 times in
-  all). Loops and functions start at aligned addresses, so a measurement does not depend on where
-  the code happens to be placed; the remaining difference is then broken down by cause, and the
-  causes the compiler should remove are removed, starting with temporaries spilled to the stack
-  inside a loop.
-- A loop counting a variable up or down to a bound: `for [type] i [= start] <comparison> bound { }`.
-  The start defaults to 0, and the comparison decides whether it counts up or down.
-
-Out of scope: optimizations a programmer can get by writing the code differently (such as turning
-a recursion into a loop), automatic SIMD vectorization, doc/Issues.md #1, #2.
+- Every item of doc/Issues.md is resolved:
+  - A borrow of a sized array (`@[n]T`) can be an array's or a dictionary's element and what a
+    pointer points to, as `@[]T` can.
+  - A borrow a C function keeps where no argument shows it is either followed, or the reason it
+    cannot be is settled and stated.
+  - In palan-codegen: the loop's test copied into the branches of an if/else ending a loop, a
+    computation repeated in a later basic block done once, and a value stored in one iteration of
+    a loop and loaded in the next kept in a register.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
