@@ -625,7 +625,8 @@ TEST(sa, arr_borrow)
 	ASSERT_EQ(arg["expr-type"], "id");
 	ASSERT_EQ(arg["value-type"]["mutable"], true);
 	ASSERT_EQ(arg["value-type"]["arr-size"], 2);
-	ASSERT_EQ(arg["value-type"]["base-type"]["mutable"], true);
+	// A row is the borrowed storage: the permission is the borrow's only.
+	ASSERT_FALSE(arg["value-type"]["base-type"].contains("mutable"));
 	ASSERT_EQ(arg["value-type"]["base-type"]["arr-size"], 3);
 
 	const auto& pt = jout["functions"][0]["parameters"][0]["var-type"];
@@ -633,6 +634,26 @@ TEST(sa, arr_borrow)
 	ASSERT_EQ(pt["arr-size"], 2);
 	ASSERT_EQ(pt["base-type"]["arr-size"], 3);
 	ASSERT_EQ(pt["base-type"]["base-type"]["type-name"], "int32");
+}
+
+// A sized `@[n]T` as an element or a pointee is a borrowed array variable's
+// type; a row taken from an owned array is no borrow.
+TEST(sa, arr_borrow_elem)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1728_arr_borrow_elem.pa");
+	ASSERT_TRUE(jout.is_object());
+	const auto& stmts = jout["statements"];
+	const auto& elem = stmts[1]["vars"][0]["var-type"]["base-type"];
+	ASSERT_EQ(elem["mutable"], false);
+	ASSERT_EQ(elem["arr-size"], 3);
+	ASSERT_EQ(elem["base-type"]["type-name"], "int32");
+	const auto& pointee = stmts[2]["vars"][0]["var-type"]["base-type"];
+	ASSERT_EQ(pointee, elem);
+	const auto& store = stmts[3];
+	ASSERT_EQ(store["stmt-type"], "arr-assign");
+	ASSERT_EQ(store["value"]["expr-type"], "arr-index");
+	ASSERT_FALSE(store["value"]["array"]["value-type"]["base-type"].contains("mutable"));
 }
 
 TEST(sa, arr_lit_assign)

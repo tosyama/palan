@@ -403,6 +403,43 @@ TEST(build_mgr, varr_borrow_mtrace) {
 		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
 }
 
+// An element borrowing a sized array holds only the address, whatever holds it.
+TEST(build_mgr, arr_borrow_elem) {
+	cleanTestEnv();
+	string output = execTestCommand("bin/palan ../test/testdata/build-mgr/532_arr_borrow_elem.pa");
+	ASSERT_EQ(output, "21\n6 2\n5\n10\n9\n6\n");
+}
+
+TEST(build_mgr, arr_borrow_elem_mtrace) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand(
+		"bin/palan -o /tmp/palan_arr_borrow_elem_mtrace_bin "
+		"../test/testdata/build-mgr/533_arr_borrow_elem_mtrace.pa"), "");
+
+	string traceFile = "/tmp/palan_arr_borrow_elem_mtrace.log";
+	execTestCommand(
+		"env LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libc_malloc_debug.so "
+		"MALLOC_TRACE=" + traceFile + " "
+		"/tmp/palan_arr_borrow_elem_mtrace_bin");
+
+	string catResult = execTestCommand("cat " + traceFile);
+	int allocs = 0, frees = 0;
+	size_t pos = 0;
+	while ((pos = catResult.find("@ ", pos)) != string::npos) {
+		size_t eol = catResult.find('\n', pos);
+		string line = catResult.substr(pos, eol - pos);
+		bool fromSharedLib = line.find(".so.") != string::npos;
+		if (!fromSharedLib && line.find(" + ") != string::npos) allocs++;
+		if (!fromSharedLib && line.find(" - ") != string::npos) frees++;
+		pos = (eol == string::npos) ? string::npos : eol + 1;
+	}
+	// a, x, s, and the copies of x and s given by value: copying a borrow
+	// element copies the address, not the array it points to.
+	EXPECT_EQ(allocs, 5) << "expected 5 allocs, got " << allocs;
+	EXPECT_EQ(allocs, frees)
+		<< "malloc/free not balanced: " << allocs << " allocs, " << frees << " frees";
+}
+
 TEST(build_mgr, cond_return_owned_mtrace) {
 	// A variable returned on one path is still freed on the others.
 	cleanTestEnv();

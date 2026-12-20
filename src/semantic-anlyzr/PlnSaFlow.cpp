@@ -193,7 +193,7 @@ json PlnSemanticAnalyzer::sa_if_is_stmt(const json& stmt)
 		}
 		if (a.contains("bind")) {
 			boundContents(def, a["variants"][0], a["bind"]);
-			if (a["bind"]["borrow"] && a["bind"]["mutable"] && !isWritableThrough(saX["value-type"])) {
+			if (a["bind"]["borrow"] && a["bind"]["mutable"] && !isWritablePath(saX)) {
 				cerr << locPrefix(a["bind"]) << PlnSaMessage::getMessage(E_PtrMutabilityUpgrade) << endl;
 				exit(1);
 			}
@@ -467,7 +467,6 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 		            {"vars",json::array({{{"name",name},{"var-type",type},{"init",move(init)}}})}};
 	};
 	const json i64 = {{"type-kind","prim"},{"type-name","int64"}};
-	// A read-only view of a `[m][n]T` makes its rows read-only too, as a borrow does.
 	auto readOnly = [](json t) {
 		if (isArrLevel(t)) return withArrPermission(move(t), false);
 		t["mutable"] = false;
@@ -495,7 +494,7 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	} else {
 		safety_.checkTempNotKept(range, stmt["range"]);
 		// Through a read-only '@a', the range is only read.
-		if (isWritableThrough(arrType) && !(elem["borrow"] && !elem["mutable"])) arrType["mutable"] = true;
+		if (isWritablePath(range) && !(elem["borrow"] && !elem["mutable"])) arrType["mutable"] = true;
 		else arrType = readOnly(move(arrType));
 		declareVar(arr, arrType);
 		// `arr` points into the range, or where the range points.
@@ -981,7 +980,7 @@ json PlnSemanticAnalyzer::bindRunLens(const string& name, const json& location)
 	const json& at = location["expr-type"] == "addr-of" ? location["object"] : location;
 	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}}; // LCOV_EXCL_BR_LINE
 	size_t k = 0;
-	for (const json* t = &at["value-type"]; isArrLevel(*t); t = &(*t)["base-type"], k++) {
+	for (const json* t = arrTop(at["value-type"]); t; t = rowBelow(*t), k++) {
 		if (!t->value("run-size", false)) continue;
 		auto [root, depth] = arrRoot(at);
 		string lenName = "__" + name + "_d" + to_string(k);

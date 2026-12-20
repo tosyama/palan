@@ -1,7 +1,7 @@
 Palan Semantic Analyzer JSON Specification
 ==========================================
 
-ver. 0.3.7
+ver. 0.3.8
 
 Output of palan-sa. Extends the AST JSON format (see ASTSpec.md) with resolved
 type information and pre-collected literal tables.
@@ -787,9 +787,13 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
 
   **`@[n]T` / `@![n]T` (borrowed array):** In a parameter, a return type or a local variable declaration, a
   `pntr` whose `base-type` is an `arr` is normalized to the array's own pntr chain, with
-  `arr-size` on every level and `mutable` (`false` for `@`, `true` for `@!`) on every level down
-  to the elements — `@[n][m]T` becomes `pntr(pntr(T, mutable, arr-size:m), mutable, arr-size:n)`,
-  `@[n]$[m]T` becomes `pntr(pntr(T, mutable, arr-size:m), mutable, embedded:true, stride, arr-size:n)`. For a struct
+  `arr-size` on every level and `mutable` (`false` for `@`, `true` for `@!`) on the outermost
+  level only — `@[n][m]T` becomes `pntr(pntr(T, arr-size:m), mutable, arr-size:n)`,
+  `@[n]$[m]T` becomes `pntr(pntr(T, arr-size:m), mutable, embedded:true, stride, arr-size:n)`.
+  A row is part of the borrowed storage, typed as the owned array's row is: it has no permission
+  of its own, and a write into it, its elements or what it holds is checked against the
+  permission of the level it is indexed from, as a struct element's is. So `mutable` on an array
+  level always marks a borrow. For a struct
   `T` in `@[n]T` / `@[n][m]T`, the element is `pntr(struct(T))` without `mutable`, the same
   as in the owned array: it is the struct's storage, and a field write through it is checked
   against the permission of the array level it is indexed from. `@[n]$T` takes the contiguous
@@ -801,15 +805,14 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   other than a primitive's under it is `struct(T)`, its layout not needed. A `pntr` with
   `mutable` and none of `arr-size`, `embedded` and `unsized` is a `@T`/`@!T` pointer, never an
   array level. A borrowed level without `arr-size` has `"unsized": true` beside its `mutable`, so
-  that it stays an array level: `@name` of an array whose size is known only at run time, and the
-  rows of a read-only `@[][]T`.
+  that it stays an array level: `@name` of an array whose size is known only at run time.
   Without the outer size, `@[]T` / `@![]T` becomes the element type of a `[n]@[]T` / `[n]@![]T`
-  slot, `pntr(T, mutable)` (a row keeping `mutable: false` on each level when read-only), so it
-  is the same type as `@T` / `@!T`. Every other size must be constant
+  slot, `pntr(T, mutable)`, so it is the same type as `@T` / `@!T`. Every other size must be constant
   (`E_ArrBorrowSizeNotConst`) and `T` primitive, struct or a pointer to one, with neither a
   struct nor a pointer inside a `$[m]` row (`E_ArrBorrowUnsupportedElem`). An `@[n]T` with a
-  size, as an element or what a pointer points to (`[2]@[3]T`, `@@[3]T`), is E_NestedArrBorrow: as
-  an element it would be typed as a borrowed array's row is. At a call argument, a
+  size, as an element or what a pointer points to (`[2]@[3]T`, `[+]@[3]T`, `@@[3]T`), is typed as
+  a borrowed array variable is, `pntr(T, mutable, arr-size:3)`: a borrow, which `->` rebinds and
+  whose origins are followed, as a `[n]@[]T` slot's. At a call argument, a
   local's initializer, or an assignment to such a destination, the source must be written as
   `@x`/`@!x` (`E_ArrBorrowNeedsAddrOf`) and its value-type must match depth, `embedded`,
   every `arr-size`, whether the element is a stored struct or a pointer, and a
@@ -817,8 +820,7 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   shape of what that element points to (`E_ArrBorrowShapeMismatch`). A destination without a size
   (`@[][]T`, `@@T`, a `[k]@[]T` slot) takes a source whose outermost level agrees in `embedded`
   when its elements are rows or pointers, and whose elements match in the same way
-  (`E_ArrElemShapeMismatch`). A row read through an
-  embedded borrow inherits its `mutable`.
+  (`E_ArrElemShapeMismatch`).
 
   Scope-exit cleanup:
   - At the end of each block/while/function body containing array var-decls, SA appends

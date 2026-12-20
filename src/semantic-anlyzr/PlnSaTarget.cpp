@@ -46,7 +46,7 @@ static void classifySysVWalk(const StructDef& d, int base, int nEightbytes,
 				} else if (kind == "prim") {
 					string name = t["type-name"].get<string>();
 					markPrim(at, name, elemSizeBytes(name));
-				} else if (isArrLevel(t)) {
+				} else if (isRow(t)) {
 					const json& elem = t["base-type"];
 					int64_t size = inPlaceBytes(elem, defs);
 					for (int64_t i = 0; i < t["arr-size"].get<int64_t>(); i++) walk(elem, at + (int)(i * size));

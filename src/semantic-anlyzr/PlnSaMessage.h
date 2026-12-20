@@ -108,7 +108,6 @@ enum PlnSaMessageCode {
 	E_ArrLitRowSizeMismatch,	// arg1: variable name, arg2: row size, arg3: the row's element count
 	E_ArrBorrowSizeNotConst,
 	E_ArrBorrowUnsupportedElem,
-	E_NestedArrBorrow,
 	E_EmbedUnderPointer,
 	E_ArrBorrowNeedsAddrOf,
 	E_ArrBorrowShapeMismatch,	// arg1: expected shape, arg2: actual shape

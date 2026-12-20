@@ -436,6 +436,7 @@ inline bool isStorageGlobal(const json& decl)
 	return v.contains("var-type") && v["var-type"].value("type-kind", "") == "embed";
 }
 inline bool isArrLevel(const json& t);
+inline bool isRow(const json& t);
 // A struct's, a `[+]T`'s or a constant-size array's own block: what a variable or a Palan
 // parameter owns and frees, and what a copy into it fills.
 inline bool isOwnedBlock(const json& vt)
@@ -443,11 +444,17 @@ inline bool isOwnedBlock(const json& vt)
 	return isStructStorage(vt) || isVarrStorage(vt) || isDictStorage(vt)
 	    || (isArrLevel(vt) && (vt.contains("arr-size") || vt.contains("run-size")) && !vt.contains("mutable"));
 }
-// An owned element (a struct's, a `[+]T`'s or a row's storage) has no
-// permission of its own: it is writable only as far as the array it is
-// reached through.
+// Whether what the analyzed value v points to can be written. An owned element
+// (a struct's, a `[+]T`'s or a row's storage) has no permission of its own: it
+// is writable only as far as the array it is reached through.
+inline bool isWritablePath(const json& v) {
+	const json& vt = v["value-type"];
+	if (v.value("expr-type", "") == "arr-index" && (isOwnedBlock(vt) || isRow(vt)) && !vt.contains("mutable"))
+		return isWritablePath(v["array"]);
+	return isWritableThrough(vt);
+}
 inline bool isWritableElem(const json& saIdx) {
-	return !isOwnedBlock(saIdx["value-type"]) || isWritableThrough(saIdx["array"]["value-type"]);
+	return !isOwnedBlock(saIdx["value-type"]) || isWritablePath(saIdx["array"]);
 }
 // A block returned by a Palan call, owned by whoever receives it.
 inline bool isExpiringOwned(const json& v)
@@ -643,7 +650,7 @@ inline int64_t inPlaceBytes(const json& elem, const map<string, StructDef>& defs
 	string kind = elem.value("type-kind","");
 	if (kind == "struct") return defs.at(elem["type-name"].get<string>()).totalSize;
 	if (kind == "prim") return elemSizeBytes(elem["type-name"].get<string>());
-	if (!isArrLevel(elem)) return 8;
+	if (!isRow(elem)) return 8;
 	if (!elem.contains("arr-size")) return -1;
 	const json& child = elem["base-type"];
 	int64_t childSize = !elem.value("embedded", false) && isArrLevel(child) ? 8 : inPlaceBytes(child, defs);
@@ -708,6 +715,25 @@ inline bool isArrLevel(const json& t) {
 	if (base != t.end() && (isKind(*base, "varr") || isKind(*base, "strdict"))) return false;
 	return !isStructStorage(t) && !isPtrBorrow(t);
 }
+// A level below an array level that is a row of the same array. One with a
+// permission of its own is an element borrowing another array (`[n]@[m]T`).
+inline bool isRow(const json& t) { return isArrLevel(t) && !t.contains("mutable"); }
+// The row below the array level t, or null where its elements begin.
+inline const json* rowBelow(const json& t)
+{
+	auto b = t.find("base-type");
+	return b != t.end() && isRow(*b) ? &*b : nullptr;
+}
+inline json* rowBelow(json& t) { return const_cast<json*>(rowBelow(static_cast<const json&>(t))); }
+// vt if it is an array level: where a walk down its rows starts.
+inline const json* arrTop(const json& vt) { return isArrLevel(vt) ? &vt : nullptr; }
+// The element under the array level vt and its rows.
+inline const json& arrElemType(const json& vt)
+{
+	const json* t = &vt;
+	while (const json* r = rowBelow(*t)) t = r;
+	return (*t)["base-type"];
+}
 // An array whose elements are blocks of their own (structs, `[+]U`s, rows of
 // any length), built and freed through the generated helpers, rather than
 // laid out in the array's block.
@@ -716,10 +742,9 @@ inline bool isArrLevel(const json& t) {
 inline bool ownsElems(const json& arrType)
 {
 	const json* t = &arrType;
-	while (t->value("embedded", false) && isArrLevel((*t)["base-type"])) t = &(*t)["base-type"];
+	while (t->value("embedded", false) && rowBelow(*t)) t = rowBelow(*t);
 	const json& elem = (*t)["base-type"];
-	return !t->value("embedded", false)
-	    && (isOwnedBlock(elem) || (isArrLevel(elem) && !elem.contains("mutable")));
+	return !t->value("embedded", false) && (isOwnedBlock(elem) || isRow(elem));
 }
 
 inline string PlnSemanticAnalyzer::structDisplayName(const string& structName) const {
@@ -730,7 +755,7 @@ inline string PlnSemanticAnalyzer::structDisplayName(const string& structName) c
 // Renders an SA type as source-like text for diagnostics: a struct's own
 // storage as "T", a borrow as "@T"/"@!T", an array as "[20][10]int32" or
 // "[3]$[?]int32" (an unknown size shows as "?"), with a borrowed array's
-// "@"/"@!" once in front although each of its levels carries "mutable".
+// "@"/"@!" in front.
 inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (!t.is_object() || !t.contains("type-kind")) // LCOV_EXCL_BR_LINE -- no real producer emits this
 		return "malformed type"; // LCOV_EXCL_LINE
@@ -776,17 +801,15 @@ inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (isPtrBorrow(t))
 		return perm(t) + typeDisplayName(t["base-type"]);
 	string out = t.contains("mutable") ? perm(t) : "";
-	const json* cur = &t;
-	while (isArrLevel(*cur)) {
+	for (const json* cur = &t; cur; cur = rowBelow(*cur)) {
 		out += "[" + (cur->contains("arr-size") ? to_string((*cur)["arr-size"].get<int64_t>()) : string("?")) + "]";
 		if (cur->value("embedded", false))
 			out += "$";
-		cur = &(*cur)["base-type"];
 	}
-	return out + typeDisplayName(*cur);
+	return out + typeDisplayName(arrElemType(t));
 } // LCOV_EXCL_BR_LINE
 
-inline bool arrShapeMatch(const json& from, const json& to, bool toSlotsMutable = true);
+inline bool arrShapeMatch(const json& from, const json& to, bool toSlotsMutable = true, bool elem = false);
 inline bool elemShapeMatch(const json& from, const json& to);
 
 // Rows laid out in place and pointers to them are never read as each other.
@@ -802,7 +825,7 @@ inline bool holderShapeMatch(const json& from, const json& to, bool toSlotsMutab
 	const json& f = from["base-type"];
 	const json& t = to["base-type"];
 	return f.value("embedded", false) == t.value("embedded", false)
-	    && arrShapeMatch(f["base-type"], t["base-type"], toSlotsMutable);
+	    && arrShapeMatch(f["base-type"], t["base-type"], toSlotsMutable, true);
 }
 
 // Shape equality for binding an array to a borrowed array type: same depth,
@@ -815,12 +838,24 @@ inline bool holderShapeMatch(const json& from, const json& to, bool toSlotsMutab
 // with writable slots the callee could store a '@T' where the caller expects
 // a '@!T'. Through read-only slots the callee can neither replace an element
 // nor free one, so an owned element may be lent as '@T', and a borrowed one
-// read as an owned one.
-inline bool arrShapeMatch(const json& from, const json& to, bool toSlotsMutable) {
+// read as an owned one. A borrowed sized array as an element (`elem`, of
+// `[n]@[m]T`) is a pointer element as well. Rows take the slots' permission
+// from the level above them.
+inline bool arrShapeMatch(const json& from, const json& to, bool toSlotsMutable, bool elem) {
 	bool fp = isArrLevel(from), tp = isArrLevel(to);
+	bool fb = elem && fp && from.contains("mutable"), tb = elem && tp && to.contains("mutable");
+	bool levelsMatch = fp && tp
+	    && (!to.contains("arr-size") || (from.contains("arr-size") && from["arr-size"] == to["arr-size"]))
+	    && from.value("embedded", false) == to.value("embedded", false);
+	if (fb || tb) {
+		if (!toSlotsMutable && fb != tb && (tb ? !isWritableThrough(to) && isRow(from) : isRow(to)))
+			return levelsMatch && arrShapeMatch(from["base-type"], to["base-type"], false, true);
+		if (fb != tb || !(isWritableThrough(from) == isWritableThrough(to) || (!toSlotsMutable && !isWritableThrough(to))))
+			return false;
+	}
 	if (!toSlotsMutable) {
 		if (isPtrBorrow(to) && !isWritableThrough(to)) {
-			if (fp) return rowLayoutMatch(from, to) && arrShapeMatch(from["base-type"], to["base-type"], false);
+			if (fp) return rowLayoutMatch(from, to) && arrShapeMatch(from["base-type"], to["base-type"], false, true);
 			if (isOwnedBlock(from)) return holderShapeMatch(from, to, false);
 		}
 		if (isPtrBorrow(from) && !tp && isOwnedBlock(to)) return holderShapeMatch(from, to, false);
@@ -832,9 +867,7 @@ inline bool arrShapeMatch(const json& from, const json& to, bool toSlotsMutable)
 		return (isWritableThrough(from) == isWritableThrough(to) || (!toSlotsMutable && !isWritableThrough(to)))
 		    && elemShapeMatch(from, to);
 	}
-	return (!to.contains("arr-size") || (from.contains("arr-size") && from["arr-size"] == to["arr-size"]))
-	    && from.value("embedded", false) == to.value("embedded", false)
-	    && arrShapeMatch(from["base-type"], to["base-type"], isWritableThrough(to));
+	return levelsMatch && arrShapeMatch(from["base-type"], to["base-type"], to.value("mutable", toSlotsMutable), true);
 }
 
 inline bool isVoidType(const json& t)
@@ -859,15 +892,13 @@ inline bool elemShapeMatch(const json& from, const json& to) {
 	if (isVarrPntr(to) || isDictPntr(to)) return holderShapeMatch(from, to, isWritableThrough(to));
 	bool rows = isPtrBorrow(from) && isPtrBorrow(to) && (isArrLevel(fe) || isArrLevel(te));
 	return rowLayoutMatch(from, to)
-	    && ((!isArrLevel(from) && !rows) || arrShapeMatch(fe, te, isWritableThrough(to)));
+	    && ((!isArrLevel(from) && !rows) || arrShapeMatch(fe, te, isWritableThrough(to), true));
 }
 
 // An array of primitives is one block whatever its size.
 inline bool isPrimArr(const json& vt)
 {
-	const json* t = &vt;
-	while (isArrLevel(*t)) t = &(*t)["base-type"];
-	return t != &vt && t->value("type-kind","") == "prim" && !ownsElems(vt);
+	return isArrLevel(vt) && arrElemType(vt).value("type-kind","") == "prim" && !ownsElems(vt);
 }
 
 inline bool sameOwnership(const json& a, const json& b)
@@ -887,16 +918,16 @@ inline bool sigShapeOk(const json& from, const json& to)
 }
 
 // '->' into a value of this type copies its contents: a struct's own storage
-// or an array level. Rebinding would alias the source and free it twice.
-inline bool isCopiedByValue(const json& t) { return isOwnedBlock(t) || isArrLevel(t); }
+// or an owned array level. Rebinding would alias the source and free it twice.
+inline bool isCopiedByValue(const json& t) { return isOwnedBlock(t) || isRow(t); }
 
 inline json astTypeOf(const json& saType);
 
-// An element borrowing a `[+]T` or `[""]T` is declared as the borrow.
+// An element borrowing an array, a `[+]T` or a `[""]T` is declared as the borrow.
 inline json astElemTypeOf(const json& elem)
 {
 	json t = astTypeOf(elem);
-	if (t.is_null() || !isPtrBorrow(elem) || !(isVarrPntr(elem) || isDictPntr(elem))) return t; // LCOV_EXCL_BR_LINE
+	if (t.is_null() || !isArrBorrowVar(elem)) return t; // LCOV_EXCL_BR_LINE
 	return {{"type-kind","pntr"},{"mutable",elem["mutable"]},{"base-type",move(t)}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
@@ -971,7 +1002,8 @@ inline bool copyShapeMatch(const json& from, const json& to) {
 // Whether a level of the array vt has a length known only at run time.
 inline bool hasRunSize(const json& vt)
 {
-	for (const json* t = &vt; isArrLevel(*t); t = &(*t)["base-type"])
+	if (!isArrLevel(vt)) return false;
+	for (const json* t = &vt; t; t = rowBelow(*t))
 		if (t->value("run-size", false)) return true;
 	return false;
 }
@@ -997,11 +1029,9 @@ inline MoveFit moveShapeFit(const json& from, const json& to, bool inherits, boo
 // An array type as its owner holds it, without a borrow's permissions.
 inline json withoutArrPermission(json t)
 {
-	json* cur = &t;
-	while (isArrLevel(*cur)) {
-		cur->erase("mutable");
-		cur->erase("unsized");
-		cur = &(*cur)["base-type"];
+	if (isArrLevel(t)) {
+		t.erase("mutable");
+		t.erase("unsized");
 	}
 	return t;
 }
@@ -1048,17 +1078,12 @@ inline bool copySourceMatch(const json& from, const json& vt)
 	return copyShapeMatch(from, vt);
 }
 
-// An array is borrowed with one permission for every level down to its
-// elements, so a read-only 2D borrow also makes its rows read-only. A struct
-// element stays the struct's storage; writes to it are checked against the
-// array it is reached through. A pointer element keeps its own permission.
+// Only the borrowed level carries the permission: its rows and struct elements
+// are its storage, writable as far as the level they are reached through.
 inline json withArrPermission(json t, bool isMutable) {
-	json* cur = &t;
-	while (isArrLevel(*cur)) {
-		if (!cur->contains("arr-size")) (*cur)["unsized"] = true;
-		(*cur)["mutable"] = isMutable;
-		cur = &(*cur)["base-type"];
-	}
+	if (!isArrLevel(t)) return t;
+	if (!t.contains("arr-size")) t["unsized"] = true;
+	t["mutable"] = isMutable;
 	return t;
 }
 

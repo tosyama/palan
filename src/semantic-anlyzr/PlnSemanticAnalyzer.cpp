@@ -611,8 +611,10 @@ void PlnSemanticAnalyzer::emitFieldInitFuncs()
 			if (!f.initAst.is_null()) continue;
 			const json* leaf = &f.type;
 			int64_t count = 1;
-			if (f.typeKind == "embed-arr")
-				for (; isArrLevel(*leaf); leaf = &(*leaf)["base-type"]) count *= (*leaf)["arr-size"].get<int64_t>();
+			if (f.typeKind == "embed-arr" && isArrLevel(f.type)) {
+				for (const json* t = &f.type; t; t = rowBelow(*t)) count *= (*t)["arr-size"].get<int64_t>();
+				leaf = &arrElemType(f.type);
+			}
 			string sub = f.typeKind == "embed" ? f.typeName
 			           : f.typeKind == "embed-arr" && leaf->value("type-kind", "") == "struct" ? (*leaf)["type-name"].get<string>() : "";
 			if (sub.empty() || !structDefs_.at(sub).hasInits || builtWhole(sub)) continue;
@@ -773,11 +775,7 @@ json PlnSemanticAnalyzer::valuesDataType(const json& vt, bool readOnly)
 		elems["embedded"] = true;
 		elems["stride"] = inPlaceSize(vt["base-type"]["base-type"]);
 	}
-	// A row carries the permission on each of its levels, as in a borrowed `[m][n]T`.
-	if (readOnly || !isWritableThrough(vt)) {
-		elems["mutable"] = false;
-		elems["base-type"] = withArrPermission(elems["base-type"], false);
-	}
+	if (readOnly || !isWritableThrough(vt)) elems["mutable"] = false;
 	return elems;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
@@ -787,7 +785,8 @@ optional<SaDiag> PlnSemanticAnalyzer::arrBorrowBindingMismatch(const json& srcAs
 {
 	string et = saValue.value("expr-type","");
 	bool namesBorrow = (et == "id" && saValue.contains("var-type") && isArrBorrowVar(saValue["var-type"]))
-	                   || ((et == "call" || et == "call-ptr" || et == "field-access") && isArrBorrowVar(saValue["value-type"]));
+	                   || ((et == "call" || et == "call-ptr" || et == "field-access" || et == "arr-index")
+	                       && isArrBorrowVar(saValue["value-type"]));
 	// Only an explicit cast converts into a borrowed array type.
 	bool castBorrow = et == "convert";
 	bool null = isNullPtrLit(saValue) && isArrBorrowVar(saValue["value-type"]);

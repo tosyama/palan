@@ -21,12 +21,6 @@ Following it needs a C function's declaration to say what it keeps, which a C he
 
 ---
 
-## 2. A Borrow of a Sized Array as an Element or Pointee
-
-**Summary:** `[2]@[3]int32`, `[+]@[3]int32` and `@@[3]int32` are compile errors, while `@[]T`, `@[+]T` and `@[""]T` can be an element or what a pointer points to. palan-sa types a row of a borrowed array (`@[2][3]T`) and a borrow held as an element (`@[2]@[3]T`) the same way, so it would copy the contents where the element should be bound again, and replace the element's own permission by the outer borrow's. Supporting it needs the two told apart in the type, and every place that takes a level of an array for owned rows to be revisited.
-
----
-
 ## 3. A Value Written in One Iteration Read Again from Memory in the Next
 
 **Summary:** In bench.pa's editdist, `cur[j - 1]`, written in the previous iteration, is loaded again; gcc -O2 keeps it in a register across the iteration. Doing so needs knowing that nothing else writes the element between the store and the load (scalar replacement across iterations), which palan-codegen does not track. Measured against gcc -O2 in v0.3.7, it is one of several differences in editdist's inner loop.

@@ -709,6 +709,7 @@ TEST(sa, overload_permission)
 	ASSERT_EQ(retName(3), "int64");                       // f(@s): f(@[2]@!P)
 	ASSERT_EQ(retName(4), "int32");                       // f(@r): f(@[2]@P)
 	ASSERT_EQ(retName(5), "int64");                       // k(@x): k(@@!int32)
+	ASSERT_EQ(retName(7), "int32");                       // h(@m): rows are not '@int32' pointers
 	const json& g = jout["functions"][2];
 	ASSERT_EQ(funcName(g["name"]), "g");
 	ASSERT_EQ(g["body"][0]["body"]["value-type"]["type-name"], "int64");  // f(b): f(@[2]@!P)

@@ -281,9 +281,11 @@ memory from C `malloc`, or an array as `@!arr`) and free that memory yourself. `
 nothing can be written through them. Slots can be the elements of rows as other elements can
 (`[n][m]@T`, `[n]$[m]@T`, `[+][m]@T`, a `[n][m]@T` field, a `[][m]@T` parameter).
 `[n]@[+]T` and `[n]@[""]T` hold borrows of variable-length arrays and dictionaries: a slot takes
-`@v` / `@!v`, and `a[i]` is used as a borrow variable is (`len(a[i])`, `a[i][j]`). A slot cannot
-borrow an array of a given length (`[n]@[3]T`), nor can a pointer point to such a borrow
-(`@@[3]T`); both are compile errors in this version, as is `$` under `@` (`@$T`).
+`@v` / `@!v`, and `a[i]` is used as a borrow variable is (`len(a[i])`, `a[i][j]`).
+`[n]@[m]T` and `[n]@![m]T` hold borrows of arrays of length `m` the same way: a slot takes `@a`,
+`@!a` or a row (`@g[i]`) whose shape matches, and `a[i]` is used as a `@[m]T` variable is
+(`sum(a[i])`, `a[i][j]`). So do `[+]@[m]T`, `[""]@[m]T`, a field, and a pointer to such a borrow
+(`@@[m]T`). `$` under `@` (`@$T`) is a compile error.
 
 ```palan
 int64 rows = 4;

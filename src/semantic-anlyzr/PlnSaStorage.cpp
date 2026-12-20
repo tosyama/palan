@@ -73,7 +73,7 @@ json PlnSemanticAnalyzer::unsizedArrToPntr(const json& locNode, const json& type
 			return pntr;
 		}
 		if (sizedRow) {
-			json row = sizedArrLevel(locNode, bt, nullopt);
+			json row = sizedArrLevel(locNode, bt, false);
 			pntr["stride"] = inPlaceSize(row);
 			pntr["base-type"] = move(row);
 			return pntr;
@@ -82,7 +82,7 @@ json PlnSemanticAnalyzer::unsizedArrToPntr(const json& locNode, const json& type
 		exit(1);
 	}
 	if (sizedRow)
-		return {{"type-kind","pntr"}, {"base-type", sizedArrLevel(locNode, bt, nullopt)}}; // LCOV_EXCL_BR_LINE
+		return {{"type-kind","pntr"}, {"base-type", sizedArrLevel(locNode, bt, false)}}; // LCOV_EXCL_BR_LINE
 	json elem = isStructType(bt) ? toStructPntrType(bt)
 	          : bt.value("type-kind","") == "pntr" ? ptrSlotElemType(locNode, bt)
 	          : unsizedArrToPntr(locNode, type["base-type"]);
@@ -100,30 +100,18 @@ static json pointeeNamesAsStructs(json t)
 	return t;
 } // LCOV_EXCL_BR_LINE
 
-// As an element or a pointee, a sized array's borrow would have the type of a
-// borrowed array's row.
-void PlnSemanticAnalyzer::rejectSizedArrBorrow(const json& locNode, const json& pntr) const
-{
-	const json& target = pntr["base-type"];
-	if (target.value("type-kind","") != "arr" || isVarrAstType(target) || target["size-expr"].is_null()) return;
-	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_NestedArrBorrow) << endl;
-	exit(1);
-}
-
 // A slot to an unsized array ('@![]T') points at the array's elements, so it
 // is that array's pointer carrying the slot's permission.
 json PlnSemanticAnalyzer::ptrSlotElemType(const json& locNode, const json& type)
 {
-	rejectSizedArrBorrow(locNode, type);
 	const json& target = type["base-type"];
-	if (isVarrAstType(target) || isDictAstType(target)) return normalizeArrBorrowType(locNode, type);
+	if (isVarrAstType(target) || isDictAstType(target)
+	    || (target.value("type-kind","") == "arr" && !target["size-expr"].is_null()))
+		return normalizeArrBorrowType(locNode, type);
 	json elem = target.value("type-kind","") == "arr"
 		? unsizedArrToPntr(locNode, target)
 		: json{{"type-kind","pntr"},{"base-type",normalizeArrBorrowType(locNode, target)}}; // LCOV_EXCL_BR_LINE
 	elem["mutable"] = type.value("mutable", false);
-	// A row carries the permission on each of its levels, as in a borrowed `[m][n]T`.
-	if (!elem["mutable"].get<bool>() && isArrLevel(elem["base-type"]))
-		elem["base-type"] = withArrPermission(elem["base-type"], false);
 	return pointeeNamesAsStructs(deepNormalizePrimToStruct(locNode, elem));
 } // LCOV_EXCL_BR_LINE
 
@@ -143,7 +131,7 @@ int64_t PlnSemanticAnalyzer::constLevelSize(const json& locNode, const json& siz
 // `lens`, the levels are a variable's own: a length may be known only at run
 // time, which the type then leaves out, and each level's length is appended
 // to `lens`, outermost first.
-json PlnSemanticAnalyzer::sizedArrLevel(const json& locNode, const json& arr, optional<bool> isMutable,
+json PlnSemanticAnalyzer::sizedArrLevel(const json& locNode, const json& arr, bool isBorrow,
                                         vector<json>* lens)
 {
 	json out = {{"type-kind","pntr"}}; // LCOV_EXCL_BR_LINE
@@ -152,9 +140,8 @@ json PlnSemanticAnalyzer::sizedArrLevel(const json& locNode, const json& arr, op
 		setArrSize(out, size);
 		lens->push_back(move(size));
 	} else {
-		out["arr-size"] = constLevelSize(locNode, arr["size-expr"], isMutable.has_value());
+		out["arr-size"] = constLevelSize(locNode, arr["size-expr"], isBorrow);
 	}
-	if (isMutable) out["mutable"] = *isMutable;
 	json leaf = arr["base-type"];
 	// [n][+]T, [n][""]T: each element stays the `[+]T` or `[""]T` the array owns, as a
 	// struct element does.
@@ -173,7 +160,7 @@ json PlnSemanticAnalyzer::sizedArrLevel(const json& locNode, const json& arr, op
 			// [n]$T: the structs themselves are laid out in the array, as in the variable.
 			string tname = leaf.value("type-name","");
 			const StructDef& def = requireCompleteStruct(tname, locNode);
-			if (!isMutable && def.ownsFields) {
+			if (!isBorrow && def.ownsFields) {
 				cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_EmbedOwningType, tname) << endl;
 				exit(1);
 			}
@@ -183,14 +170,14 @@ json PlnSemanticAnalyzer::sizedArrLevel(const json& locNode, const json& arr, op
 			// LCOV_EXCL_BR_STOP
 			return out;
 		}
-		json row = sizedArrLevel(locNode, leaf, isMutable, lens);
+		json row = sizedArrLevel(locNode, leaf, isBorrow, lens);
 		// A row of a length known only at run time has no stride.
 		int64_t stride = inPlaceSize(row);
 		if (stride >= 0) out["stride"] = stride;
 		out["base-type"] = move(row);
 		return out;
 	} else if (leaf.value("type-kind","") == "arr") {
-		out["base-type"] = sizedArrLevel(locNode, leaf, isMutable, lens);
+		out["base-type"] = sizedArrLevel(locNode, leaf, isBorrow, lens);
 		return out;
 	}
 	// [n]@T / [n]@!T: the element pointer keeps its own permission.
@@ -210,7 +197,7 @@ json PlnSemanticAnalyzer::sizedArrLevel(const json& locNode, const json& arr, op
 	}
 	// An owned struct element is built by its allocator, which needs its
 	// layout; an opaque one starts empty.
-	if (!isMutable && isStruct && !structDefs_.at(tname).isOpaque) requireCompleteStruct(tname, locNode);
+	if (!isBorrow && isStruct && !structDefs_.at(tname).isOpaque) requireCompleteStruct(tname, locNode);
 	out["base-type"] = isStruct ? toStructPntrType(leaf) : leaf;
 	return out;
 } // LCOV_EXCL_BR_LINE
@@ -250,7 +237,7 @@ json PlnSemanticAnalyzer::ownedFieldType(const json& locNode, const json& vtype)
 		if ((*t)["size-expr"].is_null()) unsupported();
 		fieldArrSize(locNode, (*t)["size-expr"]);
 	}
-	return sizedArrLevel(locNode, vtype, nullopt);
+	return sizedArrLevel(locNode, vtype, false);
 }
 
 json PlnSemanticAnalyzer::normalizeArrBorrowType(const json& locNode, const json& type)
@@ -262,7 +249,6 @@ json PlnSemanticAnalyzer::normalizeArrBorrowType(const json& locNode, const json
 		return vt;
 	}
 	if (type["base-type"].value("type-kind","") == "pntr") {
-		rejectSizedArrBorrow(locNode, type["base-type"]);
 		json vt = type;
 		vt["base-type"] = normalizeArrBorrowType(locNode, type["base-type"]);
 		return vt;
@@ -275,7 +261,9 @@ json PlnSemanticAnalyzer::normalizeArrBorrowType(const json& locNode, const json
 	// `@[]T` borrows elements of no known count, as a slot of `[n]@[]T` does.
 	if (arr["size-expr"].is_null())
 		return ptrSlotElemType(locNode, type);
-	return sizedArrLevel(locNode, arr, type.value("mutable", false));
+	json vt = sizedArrLevel(locNode, arr, true);
+	vt["mutable"] = type.value("mutable", false);
+	return vt;
 }
 
 // A pointer or borrow field, typed as a variable of the type is. A pointee may
@@ -307,7 +295,7 @@ json PlnSemanticAnalyzer::valueElemType(const json& locNode, const json& holder)
 		elem = dictStorageType(locNode, base);
 		embedsOwner(elem);
 	} else if (base.value("type-kind","") == "arr") {
-		elem = sizedArrLevel(locNode, base, nullopt);
+		elem = sizedArrLevel(locNode, base, false);
 	} else if (!embedded && base.value("type-kind","") == "pntr") {
 		elem = ptrSlotElemType(locNode, base);
 	} else if (!embedded && elemSizeBytes(name) >= 0) {
@@ -373,7 +361,7 @@ int PlnSemanticAnalyzer::inPlaceAlign(const json& elem) const
 	string kind = elem.value("type-kind","");
 	if (kind == "struct") return structDefs_.at(elem["type-name"].get<string>()).maxAlign;
 	if (kind == "prim") return elemSizeBytes(elem["type-name"].get<string>());
-	if (!isArrLevel(elem) || (!elem.value("embedded", false) && isArrLevel(elem["base-type"]))) return 8;
+	if (!isRow(elem) || (!elem.value("embedded", false) && isArrLevel(elem["base-type"]))) return 8;
 	return inPlaceAlign(elem["base-type"]);
 }
 
@@ -417,7 +405,7 @@ Storage PlnSemanticAnalyzer::arrVarStorage(const json& locNode, const json& vtyp
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UnsizedArrVarDecl) << endl;
 		exit(1);
 	}
-	st.type = sizedArrLevel(locNode, vtype, nullopt, &st.lens);
+	st.type = sizedArrLevel(locNode, vtype, false, &st.lens);
 	return st;
 } // LCOV_EXCL_LINE
 
@@ -513,7 +501,7 @@ static vector<const json*> helperLevels(const json& elem)
 	for (const json* t = &elem;;) {
 		if (isVarrStorage(*t) || isDictStorage(*t)) {
 			t = &(*t)["base-type"]["base-type"];
-		} else if (isArrLevel(*t)) {
+		} else if (isRow(*t)) {
 			levels.push_back(t);
 			t = &(*t)["base-type"];
 		} else {
@@ -579,9 +567,9 @@ GenElem genElem(const json& e, bool inPlace, int64_t stride)
 {
 	// LCOV_EXCL_BR_START
 	GenElem g;
-	if (isArrLevel(e) && inPlace) {
+	if (isRow(e) && inPlace) {
 		const json* cur = &e;
-		while (cur->value("embedded", false) && isArrLevel((*cur)["base-type"])) cur = &(*cur)["base-type"];
+		while (cur->value("embedded", false) && rowBelow(*cur)) cur = rowBelow(*cur);
 		GenElem l = genElem((*cur)["base-type"], cur->value("embedded", false), cur->value("stride", (int64_t)0));
 		g = l;
 		// push moves owned elements in as the pointers their slots hold.
@@ -589,7 +577,7 @@ GenElem genElem(const json& e, bool inPlace, int64_t stride)
 		g.run = l.owned ? ptrTo(l.own) : permPtrTo(l.type, false);
 		return g;
 	}
-	if (isArrLevel(e)) {
+	if (isRow(e)) {
 		GenElem l = genElem(e["base-type"], e.value("embedded", false), e.value("stride", (int64_t)0));
 		g.owned = true;
 		g.own = g.value = l.slots;
@@ -627,7 +615,7 @@ GenElem genElem(const json& e, bool inPlace, int64_t stride)
 // it holds into the slots and frees it.
 static json pushedValue(const json& elem, json value)
 {
-	if (isArrLevel(elem) || isStructStorage(value)) value["mutable"] = true;
+	if (isRow(elem) || isStructStorage(value)) value["mutable"] = true;
 	return value;
 }
 
@@ -742,8 +730,8 @@ void PlnSemanticAnalyzer::recordAllocShape(const string& name)
 			}
 			if (f.typeKind == "embed-arr" && !ownsElems(f.type)) {
 				int64_t count = 1;
-				const json* leaf = &f.type;
-				for (; isArrLevel(*leaf); leaf = &(*leaf)["base-type"]) count *= (*leaf)["arr-size"].get<int64_t>();
+				for (const json* t = &f.type; t; t = rowBelow(*t)) count *= (*t)["arr-size"].get<int64_t>();
+				const json* leaf = &arrElemType(f.type);
 				if (leaf->value("type-kind", "") == "struct" && asRun((*leaf)["type-name"].get<string>())) { // LCOV_EXCL_BR_LINE
 					string sub = (*leaf)["type-name"];
 					recordAllocShape(sub);
@@ -818,14 +806,14 @@ json PlnSemanticAnalyzer::allocElemDesc(const json& elem, bool inPlace)
 	// differently, so their helpers need different names. Rows laid out in
 	// place in turn (`[+]$[n]$[m]T`) are one run of `depth` levels. The
 	// helpers take each level's length, so it is not in their name.
-	if (isArrLevel(elem)) {
+	if (isRow(elem)) {
 		if (!inPlace) {
 			json leaf = allocElemDesc(elem["base-type"], elem.value("embedded", false));
 			return {{"kind","row"},{"key",symbolType(shapeElem(elem))},{"size",8},{"elem",move(leaf)}};
 		}
 		int depth = 1;
 		const json* cur = &elem;
-		for (; cur->value("embedded", false) && isArrLevel((*cur)["base-type"]); depth++) cur = &(*cur)["base-type"];
+		for (; cur->value("embedded", false) && rowBelow(*cur); depth++) cur = rowBelow(*cur);
 		json leaf = allocElemDesc((*cur)["base-type"], cur->value("embedded", false));
 		return {{"kind","embed-row"},{"key","C" + symbolType(shapeElem(elem))},{"depth",depth},{"elem",move(leaf)}};
 	}
@@ -877,7 +865,7 @@ json PlnSemanticAnalyzer::layoutElem(const json& elem)
 		{"uint8","int8"}, {"bool","int8"}, {"uint16","int16"}, {"uint32","int32"}, {"uint64","int64"}
 	};
 	// A pointer slot is a plain word, as a 64-bit integer is.
-	if (isPtrBorrow(elem)) return {{"type-kind","prim"},{"type-name","int64"}};
+	if (isBorrowValue(elem)) return {{"type-kind","prim"},{"type-name","int64"}};
 	json out = elem;
 	string kind = out.value("type-kind","");
 	if (kind == "prim") {
@@ -1069,7 +1057,7 @@ static json locationLens(const json& location)
 	auto [root, depth] = arrRoot(location);
 	vector<json> known;
 	size_t k = 0;
-	for (const json* t = &vt; isArrLevel(*t) && !isVarrStorage(*t); t = &(*t)["base-type"], k++)
+	for (const json* t = arrTop(vt); t; t = rowBelow(*t), k++)
 		known.push_back(t->contains("arr-size") ? lenLit((*t)["arr-size"].get<int64_t>())
 		                                        : runtimeLen(*root, depth + k));
 	return arrLens(vt, known);
@@ -1085,8 +1073,8 @@ static pair<json, json> ownedRun(const json& vt, const json& lens)
 	const json* t = &vt;
 	json n = lens[0];
 	size_t k = 1;
-	for (; t->value("embedded", false) && isArrLevel((*t)["base-type"]); k++) {
-		t = &(*t)["base-type"];
+	for (; t->value("embedded", false) && rowBelow(*t); k++) {
+		t = rowBelow(*t);
 		n = mulLen(move(n), lens[k]);
 	}
 	json args = json::array({move(n)});
@@ -1162,7 +1150,7 @@ bool PlnSemanticAnalyzer::builtWhole(const string& structName) const
 // A borrow is copied as the pointer it is, so what it points to is not.
 static bool assignsByFunc(const map<string, StructDef>& defs, const json& t, set<string>& seen)
 {
-	if (isPtrBorrow(t)) return false;
+	if (isBorrowValue(t)) return false;
 	if (t.value("type-kind", "") == "struct") {
 		auto it = defs.find(t["type-name"].get<string>());
 		if (it == defs.end() || !seen.insert(it->first).second) return false;
@@ -1298,7 +1286,7 @@ json PlnSemanticAnalyzer::makeCopyStmt(const json& locNode, const json& dst, con
 	// Rows laid out in place whose lengths may differ are not one run: they
 	// are copied one by one.
 	size_t k = 1;
-	for (const json* lv = &owned; lv->value("embedded", false) && isArrLevel((*lv)["base-type"]); lv = &(*lv)["base-type"], k++)
+	for (const json* lv = &owned; lv->value("embedded", false) && rowBelow(*lv); lv = rowBelow(*lv), k++)
 		if (constArrSize(dstLens[k]) < 0 || constArrSize(srcLens[k]) < 0)
 			return withBody(copyRows(locNode, dst, dstLens, srcElems, srcLens, n[0], into));
 	if (op == "copy" && !ownsElems(owned)) {
@@ -1347,7 +1335,7 @@ json PlnSemanticAnalyzer::copyRows(const json& locNode, const json& dst, const j
 		declareVar(name, type);
 		body.push_back({{"stmt-type","var-decl"},{"vars",json::array({{{"name",name},{"var-type",type},{"init",value}}})}});
 		size_t k = 0;
-		for (const json* t = &type; isArrLevel(*t); t = &(*t)["base-type"], k++) {
+		for (const json* t = arrTop(type); t; t = rowBelow(*t), k++) {
 			if (!t->value("run-size", false)) continue;
 			string lenName = "__" + name + "_d" + to_string(k);
 			declareVar(lenName, u64);
@@ -1550,10 +1538,11 @@ AggregatePlace PlnSemanticAnalyzer::arrPlace(const json& self, const vector<json
 		json size = elemBytes == 1 ? lens[0] : mul(lens[0], move(elemSize));
 		place.heapInit = {{"expr-type","call"},{"name","__pln_malloc"},{"func-type","c"},{"args",json::array({move(size)})}};
 		place.frameBytes = n < 0 || elemBytes < 0 ? -1 : n * elemBytes;
-		const json* leaf = &vt;
 		json count;
-		for (size_t k = 0; isArrLevel(*leaf); leaf = &(*leaf)["base-type"], k++)
+		size_t k = 0;
+		for (const json* t = &vt; t; t = rowBelow(*t), k++)
 			count = count.is_null() ? lens[k] : mul(move(count), lens[k]);
+		const json* leaf = &arrElemType(vt);
 		if (leaf->value("type-kind","") == "struct" && structDefs_.at((*leaf)["type-name"].get<string>()).hasInits)
 			place.build = initRunCall((*leaf)["type-name"], self, move(count));
 	}
