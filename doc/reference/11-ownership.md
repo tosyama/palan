@@ -326,6 +326,18 @@ func alloc_buffer(@!uv_handle_t handle, uint64 size, @!uv_buf_t buf)
   it (in the library's own state) is not followed in any mode, `#strict` included, as a C
   declaration does not say what a function keeps; a use of it after its storage ends is not
   detected. Give such a function what it keeps as above, owned, not a borrow.
+- A C function given a writable handle and a borrow in the same call may be taken to keep the
+  borrow in the handle even where it does not: glibc's `FILE` holds a `void *`, so reading into
+  a local buffer through a `FILE` parameter is `maybe_freed` when the function returns. Where the
+  function is known not to keep it, silence the warning with `#allow`:
+
+  ```palan
+  #allow(maybe_freed)
+  func rd(@!FILE fp) -> int64 {
+      [16]uint8 buf;
+      return int64(fread(@!buf, 1, 16, fp));   // fread does not keep buf
+  }
+  ```
 - A Palan function owning a parameter frees what it owns inside it; C's `free` does not, so give
   C's `free` only a struct or array that owns nothing further.
 - Giving C's `free` or `realloc` storage Palan frees itself is an error: an owner (`free(q)`), or a
