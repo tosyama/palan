@@ -10,12 +10,6 @@ Open issues and topics for future consideration.
 
 ---
 
-## 5. A Computation Repeated across Basic Blocks
-
-**Summary:** palan-codegen does a computation a basic block repeats with the same operands once, but not one repeated in a later block it always reaches: in bench.pa's lz, `p + len` is computed again after the `&&` that splits the condition into blocks. Removing it needs common subexpressions found over the dominator tree, with the operands' definitions known not to change on the way.
-
----
-
 ## 6. A C Function Taken to Keep a Borrow It Does Not Keep
 
 **Summary:** A call given a writable handle and a borrow may store the borrow in the handle (Language Reference, Borrow Lifetimes). A C declaration does not say which functions keep what they are given, so one that does not is taken to as well: glibc's `FILE` holds a `void *`, and `fread(@!buf, 1, n, fp)` into a local `buf` through a `FILE` parameter is `maybe_freed` when the function returns. It is silenced with `#allow(maybe_freed)` (Language Reference, Ownership Across C Functions).

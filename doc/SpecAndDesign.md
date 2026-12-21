@@ -327,7 +327,15 @@ Aligned both, bench.pa's total was 32.13 s to 30.16 s, its code 15% larger.
   the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic. Hoisted
   by hand, editdist's `A[i - 1]` (1.16 s to 1.15 s), inputlat's `gstart[c]` (2.09 s to 2.10 s) and
   raster's vertex coordinates (1.32 s to 1.35 s, six more floats kept across the loop) gained nothing
-  either; a store in the loop would also need the arrays told apart.
+  either; a store in the loop would also need the arrays told apart. Nor a computation repeated in
+  a later basic block its first one always reaches, its operands unchanged on the way: counted in
+  loops, bench.pa had 48, nine in ten a widening of an int32 index (one instruction), 24 of them in
+  raster's pixel loop, whose element loads they precede are L1 hits; the raytracer none. lz's
+  `p + len`, the case that raised it, went with the invariant part of an index (`buf + p` before
+  the loop). Nor a variable's value moved through a slot of its own to the variable's slot, where
+  both went to the stack (bench.pa's main, every benchmark expanded into it, keeps five values
+  across raster's and dispatch's inner loops, the callee-saved registers, so outer counters spill):
+  made one `addl $1` in place by hand at 20 places, raster and dispatch took the same time.
 - Allocation: a value prefers the register a move to or from it would use, where free and not
   clobbered, and the move goes away. A value moved into a variable and read by nothing else takes
   the variable's register when the variable is not read from the value's definition to the move
