@@ -36,6 +36,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     bool absMask[2] = {false, false};  // flo32's, flo64's
 
     string srcOperand(const PhysLoc& loc) const;
+    string indexedAddr(const PhysLoc& base, const PhysLoc& idx, int scale, int offset);
 
     // Low-level emit helpers
     void emitSection(const string& name);

@@ -492,6 +492,14 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 [](const auto&)      -> Ops { return {}; },
             }, *code[i]);
         };
+        // An address the instruction reads as an element's base only.
+        auto readsAsBase = [](const VInstr& instr, VReg v) {
+            if (auto* l = get_if<DerefLoadIdx>(&instr)) return l->base == v;
+            if (auto* s = get_if<DerefStoreIdx>(&instr)) return s->base == v && s->src != v;
+            if (auto* a = get_if<CalcAddrIdx>(&instr)) return a->base == v;
+            auto* u = get_if<DerefUpdate>(&instr);
+            return u && u->ptr == v;
+        };
         vector<vector<int>> readersOf(maxVReg + 1);
         for (int i = 0; i < (int)code.size(); i++)
             for (VReg v : reads[i])
@@ -520,7 +528,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                     auto* s = get_if<DerefStore>(code[r]);
                     auto* ca = get_if<CalcAddr>(code[r]);
                     ok = ok && ((l && l->ptr == fa->dst) || (s && s->ptr == fa->dst && s->src != fa->dst)
-                                || (ca && ca->ptr == fa->dst));
+                                || (ca && ca->ptr == fa->dst) || readsAsBase(*code[r], fa->dst));
                 }
                 if (!ok) continue;
                 PhysLoc at{NoReg, VRegType::Ptr64};

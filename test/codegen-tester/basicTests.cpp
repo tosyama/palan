@@ -1704,6 +1704,15 @@ TEST(codegen, carry_store) {
     ASSERT_NE(asm_text.find("\tmovl -4(%rsi, %r9, 4), %ecx\n\taddl -4(%rdi, %r9, 4), %ecx\n"), string::npos);
 }
 
+TEST(codegen, frame_elems) {
+    cleanTestEnv();
+    ASSERT_EQ(run_codegen("../test/testdata/codegen/097_frame_elems.sa.json", "out/097_frame_elems.s"), "");
+    string asm_text = readFile("out/097_frame_elems.s");
+    EXPECT_NE(asm_text.find("\tcall memset\n\taddl $3, -48(%rbp, %rbx, 4)\n\tmovl -48(%rbp, %rbx, 4), %esi\n"
+                            "\tmovl %esi, -44(%rbp, %r12, 4)\n\tmovl -48(%rbp, %r12, 4), %eax\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tleaq -72(%rsp), %r10\n\timulq $16, %rdi, %r11\n\tmovdqu (%r10, %r11, 1), %xmm8\n"), string::npos);
+}
+
 TEST(codegen, instr_select) {
     cleanTestEnv();
     string sa = "../test/testdata/codegen/095_instr_select.sa.json";

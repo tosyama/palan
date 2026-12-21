@@ -128,6 +128,10 @@ void rematFrameAddrs(VFunc& func)
             if (auto* l = get_if<DerefLoad>(&instr)) again(l->ptr);
             else if (auto* s = get_if<DerefStore>(&instr)) { again(s->ptr); again(s->src); }
             else if (auto* ca = get_if<CalcAddr>(&instr)) again(ca->ptr);
+            else if (auto* l = get_if<DerefLoadIdx>(&instr)) again(l->base);
+            else if (auto* s = get_if<DerefStoreIdx>(&instr)) { again(s->base); again(s->src); }
+            else if (auto* ca = get_if<CalcAddrIdx>(&instr)) again(ca->base);
+            else if (auto* u = get_if<DerefUpdate>(&instr)) again(u->ptr);
             else if (auto* c = get_if<Copy>(&instr)) again(c->src);
             else if (auto* m = get_if<Mov>(&instr)) again(m->src);
             else if (auto* c = get_if<CallC>(&instr)) { for (VReg& a : c->args) again(a); }
@@ -858,12 +862,9 @@ void deferFrame(VFunc& func)
 void fuseMemUpdates(VFunc& func)
 {
     map<VReg, int> reads;
-    set<VReg> frameAddrs;
     for (auto& b : func.blocks)
-        for (auto& instr : b.instrs) {
+        for (auto& instr : b.instrs)
             for (VReg v : operandsOf(instr).reads) reads[v]++;
-            if (auto* f = get_if<FrameAddr>(&instr)) frameAddrs.insert(f->dst);
-        }
     struct Place { VReg ptr, idx; int scale, offset; VRegType type; };
     auto stored = [](const VInstr& i) -> optional<pair<Place, VReg>> {
         if (auto* s = get_if<DerefStore>(&i)) return {{{s->ptr, -1, 1, s->offset, s->type}, s->src}};
@@ -893,7 +894,7 @@ void fuseMemUpdates(VFunc& func)
         };
         for (size_t k3 = 0; k3 < instrs.size(); k3++) {
             auto st = stored(instrs[k3]);
-            if (!st || !isIntType(st->first.type) || reads[st->second] != 1 || frameAddrs.count(st->first.ptr)) continue;
+            if (!st || !isIntType(st->first.type) || reads[st->second] != 1) continue;
             Place at = st->first;
             long k2 = writer(st->second, k3);
             if (k2 < 0) continue;

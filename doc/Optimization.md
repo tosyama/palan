@@ -242,7 +242,8 @@ built in the frame.
   basic block. Two floats stored packed, as a struct's eightbyte, reach loads of each half.
 - A block nothing loads from is not built.
 - The address of a remaining block is recomputed before each use rather than kept across calls,
-  and a load or store names the frame directly.
+  and a load or store names the frame directly, an element's too (`-3032(%rbp, %rsi, 4)`): many
+  arrays in the frame would take a register, or a slot to reload from, each.
 
 **Updates in memory** (`fuseMemUpdates`). An integer loaded, changed and stored back to the same place,
 with nothing writing memory between, is changed in memory. The change is an addition, a subtraction
