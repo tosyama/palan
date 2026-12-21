@@ -65,6 +65,9 @@ void narrowCompares(VFunc& func);
 // A computation a loop repeats with operands the loop does not change is done
 // once before the loop; a division, which may trap, is not.
 void hoistInvariants(VFunc& func);
+// An element a loop stores each iteration and loads in the next is carried in
+// a register, loaded once before the loop.
+void carryStoredElements(VFunc& func);
 // A computation a block repeats with the same operands is done once.
 void eliminateCommonExprs(VFunc& func);
 // A function whose entry branches to a return that calls nothing builds its

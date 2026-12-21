@@ -1686,6 +1686,24 @@ TEST(codegen, index_arith) {
     ASSERT_NE(asm_text.find("\tmovslq %esi, %rbx\n\tleaq (%rdi, %rbx, 4), %rsi\n\t.p2align 6\n.Lwhile3_body:\n\taddl $1, %r9d\n\tmovslq %r9d, %rdi\n\taddl (%rsi, %rdi, 4), %r8d\n"), string::npos);
 }
 
+TEST(codegen, carry_store) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/096_carry_store.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/096_carry_store.s"), "");
+    string asm_text = readFile("out/096_carry_store.s");
+    // A debug build loads the element again.
+    ASSERT_NE(asm_text.find("\tmovl -4(%rsi, %r9, 4), %ecx\n\taddl -4(%rdi, %r9, 4), %ecx\n\tmovl %ecx, (%rsi, %r9, 4)\n"), string::npos);
+
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/096_release.s"), "");
+    asm_text = readFile("out/096_release.s");
+    // Loaded once before the loop, then carried from the store.
+    ASSERT_NE(asm_text.find("\tleal 1(%r8), %r9d\n\tmovslq %r9d, %rcx\n\tmovl -4(%rsi, %rcx, 4), %r9d\n\t.p2align 6\n.Lwhile1_body:\n"
+                            "\taddl $1, %r8d\n\tmovslq %r8d, %rcx\n\tmovl %r9d, %ebx\n\taddl -4(%rdi, %rcx, 4), %ebx\n"
+                            "\tmovl %ebx, (%rsi, %rcx, 4)\n\tmovl %ebx, %r9d\n"), string::npos);
+    // Not where the store is skipped in some iterations.
+    ASSERT_NE(asm_text.find("\tmovl -4(%rsi, %r9, 4), %ecx\n\taddl -4(%rdi, %r9, 4), %ecx\n"), string::npos);
+}
+
 TEST(codegen, instr_select) {
     cleanTestEnv();
     string sa = "../test/testdata/codegen/095_instr_select.sa.json";

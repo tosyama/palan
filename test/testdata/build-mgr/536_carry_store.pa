@@ -1,0 +1,46 @@
+cinclude <stdio.h>;
+
+// Each element from the one stored the iteration before.
+func prefix([10]int32 a) -> int32 {
+	[11]int32 s;
+	0 -> s[0];
+	for int32 j = 1 <= 10 {
+		s[j - 1] + a[j - 1] -> s[j];
+	}
+	return s[10];
+}
+
+// An int64 index, stepping down.
+func suffix([10]int32 a) -> int32 {
+	[11]int32 s;
+	0 -> s[10];
+	for int64 j = 9 >= 0 {
+		s[j + 1] * 2 + a[j] -> s[j];
+	}
+	return s[0];
+}
+
+// The store skipped in some iterations: the next load reads memory.
+func sometimes([10]int32 a) -> int32 {
+	[11]int32 s;
+	for int32 j <= 10 { 1 -> s[j]; }
+	for int32 j = 1 <= 10 {
+		int32 v = s[j - 1] + a[j - 1];
+		if v % 3 != 0 { v -> s[j]; }
+	}
+	return s[10];
+}
+
+// Another store to the same array between: the load reads memory.
+func overwritten([10]int32 a) -> int32 {
+	[12]int32 s;
+	for int32 j <= 11 { 0 -> s[j]; }
+	for int32 j = 1 <= 10 {
+		s[j - 1] + a[j - 1] -> s[j];
+		7 -> s[j - 1];
+	}
+	return s[9] + s[10];
+}
+
+[10]int32 a = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3];
+printf("%d %d %d %d\n", prefix(a), suffix(a), sometimes(a), overwritten(a));

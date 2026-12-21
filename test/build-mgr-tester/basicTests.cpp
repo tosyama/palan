@@ -726,6 +726,15 @@ TEST(build_mgr, loop_tail) {
 	ASSERT_EQ(execTestCommand("out/535_loop_tail"), "441\n");
 }
 
+// An element carried from the iteration that stored it gives what memory did.
+TEST(build_mgr, carry_store) {
+	cleanTestEnv();
+	string expected = "39 4109 4 46\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/536_carry_store.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/536_carry_store ../test/testdata/build-mgr/536_carry_store.pa"), "");
+	ASSERT_EQ(execTestCommand("out/536_carry_store"), expected);
+}
+
 // A release build expands calls; the program prints what a debug build does.
 TEST(build_mgr, inline_release) {
 	cleanTestEnv();

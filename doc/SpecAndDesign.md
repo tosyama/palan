@@ -295,7 +295,14 @@ Aligned both, bench.pa's total was 32.13 s to 30.16 s, its code 15% larger.
   element's address from an index the loop does not change (`c[i * N + j]` in a loop on j is
   `(c + i * N)[j]`), when nothing else reads the index, which would keep both across the loop (not in a debug build: a large
   function's values kept across loops crowd the registers, and its allocation is then often done
-  twice; bench.pa's codegen 0.08 s to 0.10 s); a copy of a known size up to 256 bytes becomes 16-byte moves;
+  twice; bench.pa's codegen 0.08 s to 0.10 s); in a release build too, an element a loop stores
+  each iteration and loads in the next (`cur[j - 1]` after `-> cur[j]`, j stepped by a constant
+  once an iteration, the array's base unchanged, its index j or j widened from a signed integer)
+  is carried in a register instead, loaded once before the loop: when the loop has no inner loop,
+  stores nothing else and calls nothing, and the load and the store, in one basic block every
+  iteration runs, are in that order, nothing else can write the element between them, and the
+  load waited for the store's value to be forwarded (editdist: 1.16 s to 0.82 s; bench.pa's
+  release codegen 0.16 s to 0.17 s); a copy of a known size up to 256 bytes becomes 16-byte moves;
   `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call
   on NaN, so errno is set as C sets it. `fmaxf`/`fminf` stay calls: the target's max and min treat NaN
   and -0 differently.

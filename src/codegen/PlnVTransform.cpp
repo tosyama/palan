@@ -27,7 +27,10 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release)
     removeDeadDefs(func);
     // Values kept across a loop crowd its registers, and a large function
     // then often takes allocation twice.
-    if (release) hoistInvariants(func);
+    if (release) {
+        hoistInvariants(func);
+        carryStoredElements(func);
+    }
     eliminateCommonExprs(func);
     narrowCompares(func);
     fuseCmpJmps(func);

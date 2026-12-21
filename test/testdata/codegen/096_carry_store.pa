@@ -1,0 +1,13 @@
+// The element stored the iteration before is carried in a register in a release build.
+func prefix(@[]int32 a, @![]int32 s, int32 n) {
+	for int32 j = 1 <= n {
+		s[j - 1] + a[j - 1] -> s[j];
+	}
+}
+// The store skipped in some iterations: the next load reads memory.
+func sometimes(@[]int32 a, @![]int32 s, int32 n) {
+	for int32 j = 1 <= n {
+		int32 v = s[j - 1] + a[j - 1];
+		if v > 0 { v -> s[j]; }
+	}
+}

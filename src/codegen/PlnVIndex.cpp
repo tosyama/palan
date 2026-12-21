@@ -1,12 +1,14 @@
 /// Index arithmetic of element accesses: constants into the displacement, the
-/// part a loop does not change into the base.
+/// part a loop does not change into the base, an element stored one iteration
+/// and loaded the next carried in a register.
 ///
 /// @file PlnVIndex.cpp
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
-#include "PlnVTransform.h"
+#include "PlnVTransformInternal.h"
 #include <algorithm>
 #include <climits>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
@@ -226,4 +228,167 @@ bool splitInvariantIndexes(VFunc& func, size_t first, size_t last, const set<VRe
         if (u.sum != u.idx && reads[u.sum] == 0) drop(u.b, u.sum);
     }
     return split;
+}
+
+void carryStoredElements(VFunc& func)
+{
+    func.linkBlocks();
+    set<VReg> taken = addrTakenLocals(func);
+    map<VReg, int> defs = defCounts(func);
+    VReg next = nextVReg(func);
+    auto& blocks = func.blocks;
+    map<VReg, VRegType> types;
+    for (auto& [v, t] : func.params) types[v] = t;
+    for (auto& blk : blocks)
+        for (auto& i : blk.instrs)
+            for (auto& [v, t] : operandsOf(i).writes) types[v] = t;
+    for (size_t last = 0; last < blocks.size(); last++) {
+        size_t first = SIZE_MAX;
+        for (int s : blocks[last].succs)
+            if ((size_t)s <= last) first = s;
+        if (first == SIZE_MAX || first == 0) continue;
+        auto inside = [&](size_t b) { return b >= first && b <= last; };
+        size_t pre = first - 1;
+        if (blocks[pre].succs.size() != 1 || (size_t)blocks[pre].succs[0] != first) continue;
+        // A block every iteration runs: none bypasses it from first to last.
+        auto everyIteration = [&](size_t blk) {
+            if (blk == first || blk == last) return true;
+            vector<char> seen(blocks.size(), 0);
+            vector<size_t> work = {first};
+            seen[first] = 1;
+            while (!work.empty()) {
+                size_t b = work.back(); work.pop_back();
+                if (b == last) return false;
+                for (int s : blocks[b].succs)
+                    if (inside(s) && (size_t)s != blk && (size_t)s > b && !seen[s]) { seen[s] = 1; work.push_back(s); }
+            }
+            return true;
+        };
+
+        DerefStoreIdx* store = nullptr;
+        size_t storeBlk = 0, storeAt = 0;
+        bool alone = true;
+        map<VReg, vector<pair<size_t, size_t>>> writes;  // in the loop
+        for (size_t b = first; b <= last && alone; b++)
+            for (size_t k = 0; k < blocks[b].instrs.size() && alone; k++) {
+                VInstr& i = blocks[b].instrs[k];
+                for (auto& [v, t] : operandsOf(i).writes) writes[v].push_back({b, k});
+                if (auto* s = get_if<DerefStoreIdx>(&i)) {
+                    if (store) alone = false;
+                    store = s; storeBlk = b; storeAt = k;
+                }
+                else if (holds_alternative<DerefStore>(i) || holds_alternative<DerefUpdate>(i)
+                         || holds_alternative<CallC>(i) || holds_alternative<CallPln>(i) || holds_alternative<CallSys>(i))
+                    alone = false;
+            }
+        if (!alone || !store || writes.count(store->base) || taken.count(store->base) || !everyIteration(storeBlk))
+            continue;
+        // Only the back edge goes backward, so the blocks run in their order;
+        // the loop is entered only from pre.
+        bool plain = true;
+        for (size_t b = 0; b < blocks.size() && plain; b++)
+            for (int s : blocks[b].succs) {
+                if (inside(b) && (size_t)s <= b && !(b == last && (size_t)s == first)) plain = false;
+                if (!inside(b) && b != pre && inside(s)) plain = false;
+            }
+        if (!plain) continue;
+
+        // An index: j, or j widened from a signed integer once an iteration;
+        // the place it reads j.
+        using Pos = pair<size_t, size_t>;
+        struct Index { VReg j; optional<Convert> widen; Pos at; };
+        auto indexOf = [&](VReg v, Pos use) -> optional<Index> {
+            if (defs[v] == 1 && writes.count(v)) {
+                Pos at = writes[v][0];
+                auto* c = get_if<Convert>(&blocks[at.first].instrs[at.second]);
+                if (!c || !isSignedInt(c->from) || intWidth(c->to) != 8) return nullopt;
+                return Index{c->src, *c, at};
+            }
+            if (intWidth(types[v]) != 8 || types[v] == VRegType::Ptr64) return nullopt;
+            return Index{v, nullopt, use};
+        };
+        Pos storePos{storeBlk, storeAt};
+        auto storeIdx = indexOf(store->idx, storePos);
+        if (!storeIdx) continue;
+        VReg j = storeIdx->j;
+        // j stepped by a constant once an iteration.
+        auto jw = writes.find(j);
+        if (jw == writes.end() || jw->second.size() != 1 || taken.count(j)) continue;
+        Pos stepAt = jw->second[0];
+        auto* stepMov = get_if<Mov>(&blocks[stepAt.first].instrs[stepAt.second]);
+        if (!stepMov || !everyIteration(stepAt.first)) continue;
+        optional<long long> step;
+        VReg sum = stepMov->src;
+        if (auto sw = writes.find(sum); sw != writes.end() && sw->second.size() == 1 && defs[sum] == 1) {
+            auto [b, k] = sw->second[0];
+            VReg c = -1;
+            long long sign = 1;
+            if (auto* a = get_if<Add>(&blocks[b].instrs[k]); a && (a->lhs == j || a->rhs == j))
+                c = a->lhs == j ? a->rhs : a->lhs;
+            else if (auto* d = get_if<Sub>(&blocks[b].instrs[k]); d && d->lhs == j) {
+                c = d->rhs;
+                sign = -1;
+            }
+            for (auto& blk : blocks)
+                for (auto& i : blk.instrs)
+                    if (auto* m = get_if<MovImm>(&i); m && m->dst == c && defs[c] == 1) step = sign * m->value;
+        }
+        if (!step) continue;
+
+        // The load of the element the previous iteration stored, before the
+        // store in an iteration, its index read from j where the store's is
+        // or with no step between.
+        long long want = store->offset - *step * store->scale;
+        if (want < INT_MIN || want > INT_MAX) continue;
+        Pos loadPos{SIZE_MAX, 0};
+        optional<Index> loadIdx;
+        for (size_t b = first; b <= storeBlk && loadPos.first == SIZE_MAX; b++) {
+            if (!everyIteration(b)) continue;
+            for (size_t k = 0; k < blocks[b].instrs.size() && Pos{b, k} < storePos; k++) {
+                auto* l = get_if<DerefLoadIdx>(&blocks[b].instrs[k]);
+                if (!l || l->base != store->base || l->scale != store->scale || l->offset != want
+                        || l->type != store->type)
+                    continue;
+                auto li = indexOf(l->idx, {b, k});
+                if (!li || li->j != j || li->widen.has_value() != storeIdx->widen.has_value()) continue;
+                if (li->widen && (li->widen->from != storeIdx->widen->from || li->widen->to != storeIdx->widen->to))
+                    continue;
+                Pos lo = min(li->at, storeIdx->at), hi = max(li->at, storeIdx->at);
+                if (stepAt > lo && stepAt < hi) continue;
+                loadPos = {b, k};
+                loadIdx = li;
+                break;
+            }
+        }
+        if (loadPos.first == SIZE_MAX) continue;
+
+        // j's value where the load's index reads it in the first iteration:
+        // as it enters, stepped once when the step comes first.
+        vector<VInstr> before;
+        VReg j1 = j;
+        VRegType jt = types[j];
+        if (stepAt < loadIdx->at) {
+            VReg c = next++;
+            j1 = next++;
+            before.push_back(MovImm{c, jt, *step});
+            before.push_back(Add{j1, j, c, jt});
+        }
+        VReg idx1 = j1;
+        if (loadIdx->widen) {
+            idx1 = next++;
+            before.push_back(Convert{idx1, j1, loadIdx->widen->from, loadIdx->widen->to});
+        }
+        VReg carry = next++;
+        VInstr& loadInstr = blocks[loadPos.first].instrs[loadPos.second];
+        before.push_back(DerefLoadIdx{carry, store->base, idx1, store->scale, (int)want, store->type});
+        VReg src = store->src;
+        VRegType type = store->type;
+        loadInstr = Copy{get<DerefLoadIdx>(loadInstr).dst, carry, type};
+        auto& storeInstrs = blocks[storeBlk].instrs;
+        storeInstrs.insert(storeInstrs.begin() + storeAt + 1, Mov{carry, src, type});
+        auto& preInstrs = blocks[pre].instrs;
+        auto at = !preInstrs.empty() && endsBlock(preInstrs.back()) ? preInstrs.end() - 1 : preInstrs.end();
+        preInstrs.insert(at, before.begin(), before.end());
+        defs = defCounts(func);
+    }
 }
