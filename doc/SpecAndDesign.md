@@ -11,14 +11,19 @@ language are the Reference's.
 ### 2.1 Iteration Goal (2026-12-20)
 version: 0.3.8 — the open issues resolved
 
-- Every item of doc/Issues.md is resolved:
+- The five items doc/Issues.md had are resolved:
   - A borrow of a sized array (`@[n]T`) can be an array's or a dictionary's element and what a
     pointer points to, as `@[]T` can.
-  - A borrow a C function keeps where no argument shows it is either followed, or the reason it
-    cannot be is settled and stated.
-  - In palan-codegen: the loop's test copied into the branches of an if/else ending a loop, a
-    computation repeated in a later basic block done once, and a value stored in one iteration of
-    a loop and loaded in the next kept in a register.
+  - A borrow a C function may keep in a handle it is given is followed even when the header or the
+    interface does not show the handle's contents. One kept where no argument shows it is not
+    checked, as a C declaration gives nothing to check by (3.13).
+  - In palan-codegen, the loop's test is copied into the branches of an if/else ending a loop, and
+    a value stored in one iteration of a loop and loaded in the next is kept in a register.
+  - A computation repeated in a later basic block is left as it is: counted, there was little to gain
+    (Optimization.md 7.2).
+- A release build starts functions and loops at cache-line boundaries, so a program's time does
+  not depend on where its functions land.
+- The optimizations are described in a document of their own (Optimization.md).
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -529,8 +534,7 @@ function, as code it does not see may change it.
 - In every mode: a borrow of a local stored in a C global; a borrow of Palan's storage given to `free`
   or `realloc`.
 - Not checked in any mode, as a C declaration gives nothing to check by: a C function keeping a borrow
-  no argument shows (doc/Issues.md #1), whether a C pointer is NULL beyond `@&T` or the caller's to
-  free.
+  no argument shows, whether a C pointer is NULL beyond `@&T` or the caller's to free.
 - `#unsafe` leaves out every check `PlnSaSafety` makes, but inside it the flow is still followed, so a
   `&` emptied inside and not filled outside is an error outside. Not taken: trusting what `#unsafe`
   code leaves, which would hide errors far from it.
