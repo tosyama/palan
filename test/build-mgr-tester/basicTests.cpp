@@ -633,6 +633,14 @@ TEST(build_mgr, loop_reload) {
 	ASSERT_EQ(execTestCommand("out/loop_reload_bin"), expected);
 }
 
+TEST(build_mgr, unread_init) {
+	cleanTestEnv();
+	const string expected = "1 7.50 7.50 -2.00\n44017 20\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/542_unread_init.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/unread_init_bin ../test/testdata/build-mgr/542_unread_init.pa"), "");
+	ASSERT_EQ(execTestCommand("out/unread_init_bin"), expected);
+}
+
 TEST(build_mgr, instr_select) {
 	cleanTestEnv();
 	const string expected = "1 0 1 0\n-1 0 1 22\n42 41 -12 3826002220\n70 7 2\n16 14 -24 4 14 10 3\n6 10 254\n1 3 5 7\n108\n49155 3.5 8\nup 4000000000 9 7\n";

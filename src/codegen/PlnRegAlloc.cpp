@@ -28,8 +28,11 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
 
     // Step 1: Collect VReg metadata.
     map<VReg, VRegMeta> meta;
-    for (auto& [vreg, type] : func.params)
+    set<VReg> params;
+    for (auto& [vreg, type] : func.params) {
         meta[vreg].type = type;
+        params.insert(vreg);
+    }
 
     map<PhysReg, vector<int>> clobberedAt;  // register → instructions overwriting it, in order
     // What each instruction reads and writes, for the data-flow liveness.
@@ -81,7 +84,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         };
 
         VOperands ops = operandsOf(instr);
-        if (auto* mv = get_if<Mov>(&instr)) {
+        auto* mv = get_if<Mov>(&instr);
+        // The first write of a variable whose unread initializer was removed defines it.
+        if (mv && (meta[mv->dst].first_def >= 0 || params.count(mv->dst))) {
             // Mov copies src into dst (the variable's canonical VReg), ending
             // dst's previous value. dst's live range still covers the Mov, so
             // no other value holds its register there.

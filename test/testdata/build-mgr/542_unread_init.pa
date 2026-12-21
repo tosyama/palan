@@ -1,0 +1,31 @@
+cinclude <stdio.h>;
+
+// The first value of each variable is never read, so only its later
+// assignment is left to say what the variable holds.
+export func f(flo64 a, flo64 b) -> flo64 {
+	flo64 x = a + b;
+	a * b -> x;
+	printf("%d ", int32(1));
+	return x + x;
+}
+export func g(flo32 a, flo32 b, bool c) -> flo32 {
+	flo32 x = a + b;
+	if c { a * b -> x; } else { a - b -> x; }
+	return x + x;
+}
+export func h(int64 q, int64 r, int64 s) -> int64 {
+	int32 x = int32(s);
+	int32(q) & int32(r) -> x;
+	int32 y = int32(s) & x;
+	uint8 z = uint8(q);
+	uint8(r) ^ uint8(s) -> z;
+	return int64(y) * 1000 + int64(z);
+}
+export func loop(int64 n, int64 q) -> int64 {
+	int32 last = int32(q);
+	int64 t = 0;
+	for int64 i < n { int32(i * q) -> last; t + int64(last & 5) -> t; }
+	return t;
+}
+printf("%.2f %.2f %.2f\n", f(1.5, 2.5), flo64(g(1.5, 2.5, true)), flo64(g(1.5, 2.5, false)));
+printf("%ld %ld\n", h(300, 60, 45), loop(9, 3));
