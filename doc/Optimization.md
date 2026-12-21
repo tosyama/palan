@@ -314,11 +314,18 @@ register only if nothing in its live range clobbers it: the one check every plac
 
 **Free registers in a loop** (release only, `PlnRegReload.cpp`). An integer that went to the stack, as
 an array's address used all through a function does, would be loaded in each iteration of a loop
-reading it. After the allocation, a loop that never writes it gets it in a register: loaded once before
-the loop, into a register no value holds and no instruction overwrites from there to the loop's
-end. Inner loops come first, and in each the values read most. No other value loses its register, and a
-callee-saved register is used only if the function saves it already: saving one more for this gained
-no time (lz: 3.51 s to 3.27 s).
+using it. After the allocation, the loop gets it in a register no value holds and no instruction
+overwrites from before the loop to its end:
+
+- It is loaded once before the loop. If the loop writes it, it is stored where the loop is left,
+  unless it is not read after that.
+- A written value stays on the stack when a block reading it is reached both from the loop and from
+  elsewhere, where a store would have no place.
+- Inner loops choose first, and in each the values used most.
+- No other value loses its register, and a callee-saved register is used only if the function saves it
+  already: saving one more for this gained no time.
+
+lz: 3.51 s to 3.22 s, inputlat: 2.06 s to 1.98 s.
 
 ### 5.2 Floats
 

@@ -1063,8 +1063,10 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         }
     }
 
-    map<int, vector<VInstr>> atBlockEnd;
-    if (release) reloadBeforeLoops(func, target, loopRegs, loops, meta, result, atBlockEnd);
+    BlockMoves moves;
+    if (release)
+        reloadBeforeLoops(func, target, loopRegs, loops, meta, result,
+                          [&](int b, VReg v) { return bool(has(liveIn[b], v)); }, moves);
 
     // Reserve stack slots at the top of the frame to save any callee-saved
     // registers that were allocated.  Shift existing stack slot offsets down to
@@ -1108,6 +1110,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     int n = 0;
     for (size_t b = 0; b < func.blocks.size(); b++) {
         vector<VInstr> instrs = b == 0 ? move(entry) : vector<VInstr>{};
+        instrs.insert(instrs.end(), moves.atStart[b].begin(), moves.atStart[b].end());
         for (auto& instr : func.blocks[b].instrs) {
             // A square root calls its fallback only on its rare path, which
             // keeps the values a call would overwrite itself.
@@ -1126,9 +1129,8 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 for (VReg v : it->second) instrs.push_back(LoadHome{v});
             n++;
         }
-        if (auto it = atBlockEnd.find(b); it != atBlockEnd.end())
-            instrs.insert(!instrs.empty() && endsBlock(instrs.back()) ? instrs.end() - 1 : instrs.end(),
-                          it->second.begin(), it->second.end());
+        instrs.insert(!instrs.empty() && endsBlock(instrs.back()) ? instrs.end() - 1 : instrs.end(),
+                      moves.atEnd[b].begin(), moves.atEnd[b].end());
         func.blocks[b].instrs = move(instrs);
     }
 

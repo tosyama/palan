@@ -5,6 +5,7 @@
 
 #pragma once
 #include "PlnRegAlloc.h"
+#include <functional>
 
 struct VRegMeta {
     VRegType type         = VRegType::Int64;
@@ -20,11 +21,17 @@ struct VRegMeta {
     int      live_end     = -1;      // last instruction the value must survive to
 };
 
-// An integer on the stack that a loop reads and never writes is
-// loaded once before the loop, into one of regs that nothing holds or
-// overwrites from there to the loop's end; the loop reads it there. The loads,
-// to go before the jump ending a block, are left in atBlockEnd.
+// Moves to insert: at a block's start, and before the jump ending it.
+struct BlockMoves {
+    map<int, vector<Mov>> atStart, atEnd;
+};
+
+// An integer on the stack that a loop uses is kept in one of regs that nothing
+// holds or overwrites over the loop: loaded before it, and stored where the
+// loop is left if it writes the value and the value is live there. A written
+// value is left alone when a block it is live into is also reached from
+// outside the loop, as there is no place for the store.
 // loops: each header and the blocks of its loop.
 void reloadBeforeLoops(VFunc& func, const PlnTarget& target, const vector<PhysReg>& regs,
                        const map<int, vector<char>>& loops, map<VReg, VRegMeta>& meta, RegMap& result,
-                       map<int, vector<VInstr>>& atBlockEnd);
+                       const std::function<bool(int block, VReg)>& liveInto, BlockMoves& moves);

@@ -1,4 +1,4 @@
-/// Register allocation: stack values a loop only reads, kept in registers left free.
+/// Register allocation: stack values a loop uses, kept in registers left free.
 ///
 /// @file PlnRegReload.cpp
 /// @copyright 2026 YAMAGUCHI Toshinobu
@@ -9,9 +9,20 @@
 
 using namespace std;
 
+static void renameWrites(VInstr& instr, const map<VReg, VReg>& to)
+{
+    auto w = [&](VReg& v) {
+        if (auto it = to.find(v); it != to.end()) v = it->second;
+    };
+    visit([&](auto& i) {
+        if constexpr (requires { i.dst; }) w(i.dst);
+        if constexpr (requires { i.dsts; }) for (VReg& v : i.dsts) w(v);
+    }, instr);
+}
+
 void reloadBeforeLoops(VFunc& func, const PlnTarget& target, const vector<PhysReg>& regs,
                        const map<int, vector<char>>& loops, map<VReg, VRegMeta>& meta, RegMap& result,
-                       map<int, vector<VInstr>>& atBlockEnd)
+                       const function<bool(int block, VReg)>& liveInto, BlockMoves& moves)
 {
     int nb = func.blocks.size();
     vector<int> blockStart(nb + 1);
@@ -37,35 +48,46 @@ void reloadBeforeLoops(VFunc& func, const PlnTarget& target, const vector<PhysRe
         }
         if (entries.size() != 1 || func.blocks[entries[0]].instrs.empty()) continue;
         int pre = entries[0];
+        set<int> exits;
+        for (int b = 0; b < nb; b++)
+            if (inside(b))
+                for (int to : func.blocks[b].succs) if (!inside(to)) exits.insert(to);
+        set<int> sharedExits;  // reached from outside the loop too
+        for (int b = 0; b < nb; b++)
+            if (!inside(b))
+                for (int to : func.blocks[b].succs) if (exits.count(to)) sharedExits.insert(to);
 
-        map<VReg, int> reads;
+        map<VReg, int> uses;
         set<VReg> written;
         for (int b = 0; b < nb; b++)
             if (inside(b)) {
                 for (auto& instr : func.blocks[b].instrs) {
                     VOperands ops = operandsOf(instr);
-                    for (VReg v : ops.reads) reads[v]++;
-                    for (auto& [v, t] : ops.writes) written.insert(v);
+                    for (VReg v : ops.reads) uses[v]++;
+                    for (auto& [v, t] : ops.writes) { uses[v]++; written.insert(v); }
                 }
-                if (auto it = atBlockEnd.find(b); it != atBlockEnd.end())
-                    for (auto& load : it->second) reads[get<Mov>(load).src]++;
+                for (Mov& load : moves.atEnd[b]) uses[load.src]++;
+                for (Mov& store : moves.atStart[b]) { uses[store.dst]++; written.insert(store.dst); }
             }
         vector<VReg> values;
-        for (auto& [v, n] : reads) {
+        for (auto& [v, n] : uses) {
             auto it = result.find(v);
-            if (it == result.end() || !it->second.isStack() || it->second.inPlace() || written.count(v)
+            if (it == result.end() || !it->second.isStack() || it->second.inPlace()
                     || meta.at(v).addrTaken || inXmm(meta.at(v).type) || isX87(meta.at(v).type))
+                continue;
+            if (written.count(v) && any_of(sharedExits.begin(), sharedExits.end(), [&, x = v](int b) { return liveInto(b, x); }))
                 continue;
             values.push_back(v);
         }
         if (values.empty()) continue;
-        stable_sort(values.begin(), values.end(), [&](VReg a, VReg b) { return reads[a] > reads[b]; });
+        stable_sort(values.begin(), values.end(), [&](VReg a, VReg b) { return uses[a] > uses[b]; });
 
         // The instructions the register is to hold the value over: the loop's,
-        // and the one ending the block before it.
+        // the one ending the block before it, and the first after it.
         vector<pair<int, int>> spans = {{blockStart[pre + 1] - 1, blockStart[pre + 1] - 1}};
         for (int b = 0; b < nb; b++)
             if (inside(b) && blockStart[b] < blockStart[b + 1]) spans.push_back({blockStart[b], blockStart[b + 1] - 1});
+        for (int b : exits) spans.push_back({blockStart[b], blockStart[b]});
         set<PhysReg> clobbered;
         for (int b = 0; b < nb; b++)
             if (inside(b) || b == pre)
@@ -99,7 +121,14 @@ void reloadBeforeLoops(VFunc& func, const PlnTarget& target, const vector<PhysRe
                 m.first_def = min(m.first_def, from - 1);
                 m.live_end = max(m.live_end, to + 1);
             }
-            atBlockEnd[pre].push_back(Mov{copy, v, m.type});
+            if (liveInto(head, v)) moves.atEnd[pre].push_back(Mov{copy, v, m.type});
+            if (written.count(v))
+                for (int b : exits) {
+                    // An inner loop left to there too has stored the latest value.
+                    auto& stores = moves.atStart[b];
+                    if (liveInto(b, v) && none_of(stores.begin(), stores.end(), [&, x = v](Mov& s) { return s.dst == x; }))
+                        stores.push_back(Mov{v, copy, m.type});
+                }
             result[copy] = PhysLoc{*reg, m.type};
             holders[*reg].push_back(copy);
             meta[copy] = m;
@@ -108,9 +137,14 @@ void reloadBeforeLoops(VFunc& func, const PlnTarget& target, const vector<PhysRe
         if (kept.empty()) continue;
         for (int b = 0; b < nb; b++)
             if (inside(b)) {
-                for (auto& instr : func.blocks[b].instrs) renameReads(instr, kept);
-                if (auto it = atBlockEnd.find(b); it != atBlockEnd.end())
-                    for (auto& load : it->second) renameReads(load, kept);
+                for (auto& instr : func.blocks[b].instrs) {
+                    renameReads(instr, kept);
+                    renameWrites(instr, kept);
+                }
+                for (Mov& load : moves.atEnd[b])
+                    if (auto it = kept.find(load.src); it != kept.end()) load.src = it->second;
+                for (Mov& store : moves.atStart[b])
+                    if (auto it = kept.find(store.dst); it != kept.end()) store.dst = it->second;
             }
     }
 }

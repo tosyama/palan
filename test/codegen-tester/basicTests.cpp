@@ -1726,6 +1726,9 @@ TEST(codegen, loop_reload) {
     EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rdx\n\t.p2align 6\n.Lwhile1_body:\n\taddq $1, %rsi\n\tmovq (%rdx, %rsi, 8), %r8\n"), string::npos);
     EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rdx\n\t.p2align 6\n.Lwhile5_body:\n\taddq $1, %rcx\n\tleaq (%rdx, %rcx), %r12\n"), string::npos);
     EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rcx\n\taddq $1, %rcx\n\tmovq %rcx, 8(%rsp)\n"), string::npos);
+    // Stored after the loop only when read there.
+    EXPECT_NE(asm_text.find(".Lwhile7_end:\n\tmovq %rdx, 8(%rsp)\n"), string::npos);
+    EXPECT_NE(asm_text.find(".Lwhile9_end:\n.Lif8_end:\n"), string::npos);
 }
 
 TEST(codegen, instr_select) {
