@@ -2434,6 +2434,220 @@
       }
     },
     {
+      "body": [
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "addr-only": false,
+              "array": {
+                "expr-type": "id",
+                "loc": [
+                  41,
+                  52,
+                  41,
+                  53
+                ],
+                "name": "a",
+                "value-type": {
+                  "base-type": {
+                    "type-kind": "prim",
+                    "type-name": "uint8"
+                  },
+                  "mutable": false,
+                  "type-kind": "pntr"
+                },
+                "var-type": {
+                  "base-type": {
+                    "type-kind": "prim",
+                    "type-name": "uint8"
+                  },
+                  "mutable": false,
+                  "type-kind": "pntr"
+                }
+              },
+              "elem-size": {
+                "expr-type": "lit-uint",
+                "value": "1",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint64"
+                }
+              },
+              "expr-type": "arr-index",
+              "index": {
+                "expr-type": "id",
+                "loc": [
+                  41,
+                  54,
+                  41,
+                  55
+                ],
+                "name": "i",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "int64"
+                },
+                "var-type": {
+                  "type-kind": "prim",
+                  "type-name": "int64"
+                }
+              },
+              "loc": [
+                41,
+                52,
+                41,
+                56
+              ],
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "uint8"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        41,
+        1,
+        41,
+        59
+      ],
+      "name": "_095_instr_select..byteAt.Ruint8.int64",
+      "parameters": [
+        {
+          "name": "a",
+          "var-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "uint8"
+            },
+            "mutable": false,
+            "type-kind": "pntr"
+          }
+        },
+        {
+          "name": "i",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "int64"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "uint8"
+      }
+    },
+    {
+      "body": [
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "addr-only": false,
+              "array": {
+                "expr-type": "id",
+                "loc": [
+                  42,
+                  53,
+                  42,
+                  54
+                ],
+                "name": "a",
+                "value-type": {
+                  "base-type": {
+                    "type-kind": "prim",
+                    "type-name": "int16"
+                  },
+                  "mutable": false,
+                  "type-kind": "pntr"
+                },
+                "var-type": {
+                  "base-type": {
+                    "type-kind": "prim",
+                    "type-name": "int16"
+                  },
+                  "mutable": false,
+                  "type-kind": "pntr"
+                }
+              },
+              "elem-size": {
+                "expr-type": "lit-uint",
+                "value": "2",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "uint64"
+                }
+              },
+              "expr-type": "arr-index",
+              "index": {
+                "expr-type": "id",
+                "loc": [
+                  42,
+                  55,
+                  42,
+                  56
+                ],
+                "name": "i",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "int64"
+                },
+                "var-type": {
+                  "type-kind": "prim",
+                  "type-name": "int64"
+                }
+              },
+              "loc": [
+                42,
+                53,
+                42,
+                57
+              ],
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "int16"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        42,
+        1,
+        42,
+        60
+      ],
+      "name": "_095_instr_select..shortAt.Rint16.int64",
+      "parameters": [
+        {
+          "name": "a",
+          "var-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "int16"
+            },
+            "mutable": false,
+            "type-kind": "pntr"
+          }
+        },
+        {
+          "name": "i",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "int64"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "int16"
+      }
+    },
+    {
       "body": [],
       "export": true,
       "func-type": "palan",
@@ -2469,7 +2683,8 @@
     ]
   },
   "objs": [],
-  "original": "/test/095_instr_select.pa",
+  "opaque-holds-borrow": [],
+  "original": "/home/ubuntu/dev/palanx/test/testdata/codegen/095_instr_select.pa",
   "statements": [],
   "str-literals": [],
   "target": "x86_64-linux-gnu"

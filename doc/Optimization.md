@@ -353,6 +353,8 @@ register only if nothing in its live range clobbers it: the one check every plac
 - A float copied between registers is copied whole (`movaps`). `movss` and `movsd` there write the low
   part only and wait for the register's last value, a dependence a loop carries across iterations
   (the raytracer: 0.78 s to 0.67 s).
+- An integer of 1 or 2 bytes is loaded into the whole register, with zeros above it (`movzbl`, `movzwl`).
+  `movb` and `movw` write the low part only and wait for the register's last value.
 
 The first two, with 5.3's variables, call results and returns: collatz took 27% fewer instructions and
 3% less time, and bench.pa's total was the same (32.39 s to 32.36 s), the cut instructions mostly

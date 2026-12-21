@@ -53,8 +53,7 @@ void PlnX86CodeGen::emitInstrDerefLoadIdx(const DerefLoadIdx& dl, const RegMap& 
 
     string addr = indexedAddr(out, base_reg, idxReg(out, idx_loc, frame), dl.scale, dl.offset);
     if (!dst_loc.isStack()) {
-        out << "\t" << mov << " " << addr << ", "
-            << sizedRegName(dst_loc.reg, dl.type) << "\n";
+        out << loadInto(dst_loc.reg, dl.type, addr);
     } else {
         string scratch = movedViaXmm(dl.type) ? "%xmm8" : sizedRegName("%rax", dl.type);
         out << "\t" << mov << " " << addr << ", " << scratch << "\n";
@@ -155,8 +154,7 @@ void PlnX86CodeGen::emitInstrDerefLoad(const DerefLoad& dl, const RegMap& rm)
     string addr = derefAddr(ptr_loc, dl.offset);
 
     if (!dst_loc.isStack()) {
-        out << "\t" << mov << " " << addr << ", "
-            << sizedRegName(dst_loc.reg, dl.type) << "\n";
+        out << loadInto(dst_loc.reg, dl.type, addr);
     } else {
         string scratch = movedViaXmm(dl.type) ? "%xmm8" : sizedRegName("%rax", dl.type);
         out << "\t" << mov << " " << addr << ", " << scratch << "\n";
