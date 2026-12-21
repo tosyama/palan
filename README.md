@@ -207,6 +207,7 @@ Palan compiles through a pipeline of independent tools that pass JSON between th
 
 - [doc/reference/](doc/reference/README.md) — language and standard library reference, one file per chapter
 - [doc/SpecAndDesign.md](doc/SpecAndDesign.md) — toolchain design
+- [doc/Optimization.md](doc/Optimization.md) — optimizations: what is done, when and why
 - [doc/ASTSpec.md](doc/ASTSpec.md), [doc/SASpec.md](doc/SASpec.md) — JSON formats between the tools
 - [doc/Issues.md](doc/Issues.md) — known limitations and open issues
 

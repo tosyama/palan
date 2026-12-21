@@ -160,6 +160,7 @@ test/
 └── *-tester/        Eight gtest binaries, one per suite listed above
 doc/
 ├── SpecAndDesign.md  Language spec and toolchain design
+├── Optimization.md   Optimizations: what palan-codegen does, its conditions, measurements, and what was not taken
 ├── ASTSpec.md        JSON AST format specification (palan-gen-ast output)
 ├── SASpec.md         SA JSON format specification (palan-sa output)
 ├── reference/        Palan language and standard library reference, one file per chapter (README.md is the index)
