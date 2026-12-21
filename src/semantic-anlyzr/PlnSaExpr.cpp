@@ -805,11 +805,12 @@ const json* PlnSemanticAnalyzer::lenOperand(const json& expr)
 	};
 	// A borrowed array variable is passed by name, as to a function's parameter.
 	auto namesArrBorrow = [&](const json& e) {
-		if (e.value("expr-type", "") == "field-access" || e.value("expr-type", "") == "arr-index") {
+		string et = e.value("expr-type", "");
+		if (et == "field-access" || et == "arr-index") {
 			json vt = knownValueType(e);
 			return vt.is_object() && isArrBorrowVar(vt);
 		}
-		if (e.value("expr-type", "") != "id") return false;
+		if (et != "id") return false;
 		const json* vt = findVar(e["name"].get<string>());
 		return vt && isArrBorrowVar(*vt);
 	};

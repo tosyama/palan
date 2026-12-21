@@ -1224,7 +1224,7 @@ json PlnSemanticAnalyzer::makeCopyStmt(const json& locNode, const json& dst, con
 		return makeCopyStmt(locNode, asOpaqueContents(dst, *opaque), asOpaqueContents(src, *opaque), into);
 	}
 	// The allocators copy what a value holds, and know an opaque type's name only.
-	if (holdsOpaque(isOwnedBlock(t) ? t : withoutArrPermission(t))) {
+	if (holdsOpaque(withoutArrPermission(t))) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_OpaqueHeldCopy, typeDisplayName(t)) << endl;
 		exit(1);
 	}
@@ -1236,7 +1236,7 @@ json PlnSemanticAnalyzer::makeCopyStmt(const json& locNode, const json& dst, con
 	auto lit = [&](int64_t v) -> json {
 		return {{"expr-type","lit-uint"},{"value",to_string(v)},{"value-type",uint64_type}};
 	};
-	json owned = isStructStorage(t) || isVarrStorage(t) ? t : withoutArrPermission(t);
+	json owned = withoutArrPermission(t);
 	string op = into == CopyInto::Existing && assignsByFunc(owned) ? "assign" : "copy";
 	auto copyStmt = [&](const AllocShapeRef& shape, json args) -> json {
 		return {{"stmt-type","expr"},{"body",allocHelperCall(shape, op, move(args))}};

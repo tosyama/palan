@@ -412,6 +412,8 @@ export type P { int32 x; };
 type R { @P p; };
 export type Ref = opaque R;
 export type Log = opaque [+]int32;
+type Key = opaque R;
+export type Pair { @Key k; };
 export func ref() -> Ref { R r; return r as Ref; }
 export func keep(@!Ref r, @P p) { p -> (r as @!R).p; }
 export func log() -> Log { [+]int32 v; return v as Log; }
@@ -420,7 +422,7 @@ export func add(@!Log l, @[]int32 a) { (l as @![+]int32).push(a[0]); }
 	ASSERT_EQ(execTestCommand("bin/palan --lib -o out/libs out/src/hb.pa"), "");
 	fs::remove_all("out/src");
 	string pai = fileText("out/libs/hb/hb.pai");
-	EXPECT_NE(pai.find("export type Ref = opaque @;\nexport type Log = opaque;\n"), string::npos) << pai;
+	EXPECT_NE(pai.find("export type Ref = opaque @;\nexport type Log = opaque;\ntype Key = opaque @;\n"), string::npos) << pai;
 
 	writeFile("out/app/main.pa", R"(libpath "../libs";
 import <hb/hb>;

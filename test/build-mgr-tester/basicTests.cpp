@@ -743,6 +743,26 @@ TEST(build_mgr, carry_break) {
 	ASSERT_EQ(execTestCommand("out/537_carry_break"), expected);
 }
 
+TEST(build_mgr, loop_tail_kinds) {
+	cleanTestEnv();
+	string expected = "1254 32 117 816\n7.454 1661 263 173\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/539_loop_tail_kinds.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/539_loop_tail_kinds ../test/testdata/build-mgr/539_loop_tail_kinds.pa"), "");
+	ASSERT_EQ(execTestCommand("out/539_loop_tail_kinds"), expected);
+}
+
+// A loop whose load may read another element than the one stored gives what memory did.
+TEST(build_mgr, carry_not) {
+	cleanTestEnv();
+	string expected = "410000\n816988\n727714\n20\n359204\n410000\n727714\n621068\n"
+		"802534\n555409\n309080\n20789\n359204\n359204\n359204\n727714\n"
+		"865472\n723029\n555409\n359204\n359204\n19627\n472064\n402334\n"
+		"727714\n89374\n745765\n62.072\n55.665\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/538_carry_not.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/538_carry_not ../test/testdata/build-mgr/538_carry_not.pa"), "");
+	ASSERT_EQ(execTestCommand("out/538_carry_not"), expected);
+}
+
 // A release build expands calls; the program prints what a debug build does.
 TEST(build_mgr, inline_release) {
 	cleanTestEnv();

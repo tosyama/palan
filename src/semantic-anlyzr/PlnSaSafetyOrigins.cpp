@@ -121,7 +121,8 @@ void PlnSaSafety::borrowSlots(const json& vt, const string& at, vector<pair<stri
 	const StructDef* def = q_.findStructDef(name);
 	if (!def || !open.insert(name).second) return; // LCOV_EXCL_BR_LINE
 	// What is not shown may be a 'void *', which holds a borrow of anything.
-	if (def->unshown()) out.push_back({at + GivenStepSep + UnshownStep, {{"type-kind","prim"},{"type-name","void"}}});
+	if (def->unshown())
+		out.push_back({at + GivenStepSep + UnshownStep, {{"type-kind","prim"},{"type-name","void"}}}); // LCOV_EXCL_BR_LINE
 	for (auto& f : def->fields) {
 		if (!f.unsupported.empty() || f.typeKind == "prim") continue;
 		string below = at + GivenStepSep + "." + f.name;
@@ -129,7 +130,7 @@ void PlnSaSafety::borrowSlots(const json& vt, const string& at, vector<pair<stri
 		else borrowSlots(fieldValueType(f), below, out, open);
 	}
 	open.erase(name);
-}
+} // LCOV_EXCL_BR_LINE
 
 // The types a value of the type reaches: itself, what it owns, and where the
 // borrows it holds point. A primitive is named without its 'const'.
@@ -439,7 +440,7 @@ vector<string> PlnSaSafety::pointedPaths(const json& argAst, const set<Origin>& 
 	if (!paths.empty() || argAst.value("expr-type", "") == "addr-of") return paths;
 	if (optional<GivenPath> at = givenPath(argAst, true, place)) paths.push_back(at->key);
 	return paths;
-} // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_LINE
 
 // The origins of a call's result are known only where its arguments are bound
 // to the parameters, so they are kept on the call while it is analyzed (analysis
@@ -1200,8 +1201,10 @@ void PlnSaSafety::checkKeptOrigins(const json& locNode)
 			if (path != at && !isBelowPath(path, at)) continue;
 			vector<string> steps = givenSteps(path);
 			string shown = pathVar(path);
-			for (size_t i = 1; i < steps.size(); i++)
-				shown += steps[i] == "[]" ? "[...]" : steps[i] == UnshownStep ? "" : steps[i];
+			for (size_t i = 1; i < steps.size(); i++) {
+				if (steps[i] == "[]") shown += "[...]";
+				else if (steps[i] != UnshownStep) shown += steps[i];
+			}
 			if (judgeOutlived(origins, shown, locNode, [&](const string& var) {
 				return PlnSaMessage::getMessage(E_KeptOwnBorrow, shown, var);
 			}, false)) break;

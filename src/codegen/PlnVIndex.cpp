@@ -293,18 +293,17 @@ void carryStoredElements(VFunc& func)
             }
         if (!plain) continue;
 
-        // An index: j, or j widened from a signed integer once an iteration;
-        // the place it reads j.
+        // An index, always 64 bits wide: j, or j widened from a signed integer
+        // once an iteration; the place it reads j.
         using Pos = pair<size_t, size_t>;
         struct Index { VReg j; optional<Convert> widen; Pos at; };
         auto indexOf = [&](VReg v, Pos use) -> optional<Index> {
             if (defs[v] == 1 && writes.count(v)) {
                 Pos at = writes[v][0];
                 auto* c = get_if<Convert>(&blocks[at.first].instrs[at.second]);
-                if (!c || !isSignedInt(c->from) || intWidth(c->to) != 8) return nullopt;
+                if (!c || !isSignedInt(c->from)) return nullopt;
                 return Index{c->src, *c, at};
             }
-            if (intWidth(types[v]) != 8 || types[v] == VRegType::Ptr64) return nullopt;
             return Index{v, nullopt, use};
         };
         Pos storePos{storeBlk, storeAt};
@@ -357,9 +356,7 @@ void carryStoredElements(VFunc& func)
                         || l->type != store->type)
                     continue;
                 auto li = indexOf(l->idx, {b, k});
-                if (!li || li->j != j || li->widen.has_value() != storeIdx->widen.has_value()) continue;
-                if (li->widen && (li->widen->from != storeIdx->widen->from || li->widen->to != storeIdx->widen->to))
-                    continue;
+                if (!li || li->j != j) continue;
                 Pos lo = min(li->at, storeIdx->at), hi = max(li->at, storeIdx->at);
                 if (stepAt > lo && stepAt < hi) continue;
                 loadPos = {b, k};

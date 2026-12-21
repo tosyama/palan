@@ -856,6 +856,7 @@ TEST(sa, call_stores_borrow_unknown)
 		{"1730_c_stores_borrow_unknown.pa", {freed(":5:17", "hp", "c"), freed(":6:11", "p", "c")}},
 		// What C does not show of a struct may hold a borrow of anything.
 		{"1731_c_stores_borrow_opaque.pa", {freed(":5:18", "c", "s"), freed(":6:11", "p", "s")}},
+		{"1733_c_stores_borrow_opaque_param.pa", {freed(":3:1", "c", "s")}},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1327,6 +1328,14 @@ TEST(sa_error, arr_borrow_elem)
 		{"error_1725_arr_borrow_dict_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
 		{"error_1726_arr_borrow_push_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
 		{"error_1727_arr_borrow_elem_ro_to_mut.pa", ":3:1: error: cannot bind a read-only pointer"},
+		{"error_1734_arr_borrow_elem_arg_size.pa", ":3:1: error: array shape '@[2][3]int32' does not match '[?]@[4]int32'"},
+		{"error_1735_arr_borrow_elem_arg_mut.pa", ":3:1: error: array shape '@[2]@[3]int32' does not match '[?]@![3]int32'"},
+		{"error_1736_arr_borrow_elem_arg_owned_rw.pa", ":3:1: error: array shape '@![2][3]int32' does not match '[?]@[3]int32'"},
+		{"error_1737_arr_borrow_elem_arg_narrow_rw.pa", ":3:1: error: array shape '@![2]@![3]int32' does not match '[?]@[3]int32'"},
+		{"error_1738_arr_borrow_elem_arg_owned_mut.pa", ":3:1: error: array shape '@[2][3]int32' does not match '[?]@![3]int32'"},
+		{"error_1739_arr_borrow_elem_arg_to_rows.pa", ":3:1: error: array shape '@![2]@![3]int32' does not match '[?][3]int32'"},
+		{"error_1740_arr_borrow_elem_arg_to_prim.pa", ":3:1: error: array shape '@[2]@[3]int32' does not match '[?]@int32'"},
+		{"error_1741_arr_borrow_elem_arg_in_place.pa", ":3:1: error: array shape '@[2]$[3]int32' does not match '[?]@[3]int32'"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

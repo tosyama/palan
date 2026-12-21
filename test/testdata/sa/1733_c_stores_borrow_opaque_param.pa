@@ -1,0 +1,3 @@
+cinclude "1731_c_stores_borrow_opaque.h";
+type P { int64 x; };
+func keep(@!conn_t c) { P s; conn_set_data(c, @!s); }

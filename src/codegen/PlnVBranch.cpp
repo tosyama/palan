@@ -243,13 +243,13 @@ void duplicateLoopTails(VFunc& func)
         instrs.pop_back();
         instrs.insert(instrs.end(), copy.begin(), copy.end());
         // Its conditional jump ends the block; leaving the loop takes a block of its own.
-        blocks.insert(blocks.begin() + b + 1, VBlock{"", {Jmp{exitLabel}}, {}});
+        blocks.insert(blocks.begin() + b + 1, VBlock{"", {Jmp{exitLabel}}, {}}); // LCOV_EXCL_BR_LINE
         for (auto& [label, index] : at)
             if (index > b) index++;
         b++;
     }
     func.linkBlocks();
-}
+} // LCOV_EXCL_BR_LINE
 
 void selectMoves(VFunc& func)
 {

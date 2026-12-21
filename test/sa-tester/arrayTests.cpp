@@ -656,6 +656,15 @@ TEST(sa, arr_borrow_elem)
 	ASSERT_FALSE(store["value"]["array"]["value-type"]["base-type"].contains("mutable"));
 }
 
+// Through read-only slots an owned row and a borrowed array read alike.
+TEST(sa, arr_borrow_elem_arg)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1732_arr_borrow_elem_arg.pa");
+	ASSERT_TRUE(jout.is_object());
+	ASSERT_EQ(jout["statements"].size(), 12);
+}
+
 TEST(sa, arr_lit_assign)
 {
 	cleanTestEnv();
