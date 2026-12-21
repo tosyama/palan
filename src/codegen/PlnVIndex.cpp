@@ -342,7 +342,14 @@ void carryStoredElements(VFunc& func)
         if (want < INT_MIN || want > INT_MAX) continue;
         Pos loadPos{SIZE_MAX, 0};
         optional<Index> loadIdx;
+        // Past a way out of the loop the first iteration may never load, and
+        // the element may not exist.
+        auto leaves = [&](size_t b) {
+            auto& succs = blocks[b].succs;
+            return succs.empty() || !all_of(succs.begin(), succs.end(), inside);
+        };
         for (size_t b = first; b <= storeBlk && loadPos.first == SIZE_MAX; b++) {
+            if (b > first && leaves(b - 1)) break;
             if (!everyIteration(b)) continue;
             for (size_t k = 0; k < blocks[b].instrs.size() && Pos{b, k} < storePos; k++) {
                 auto* l = get_if<DerefLoadIdx>(&blocks[b].instrs[k]);

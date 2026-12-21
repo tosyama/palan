@@ -299,8 +299,9 @@ Aligned both, bench.pa's total was 32.13 s to 30.16 s, its code 15% larger.
   each iteration and loads in the next (`cur[j - 1]` after `-> cur[j]`, j stepped by a constant
   once an iteration, the array's base unchanged, its index j or j widened from a signed integer)
   is carried in a register instead, loaded once before the loop: when the loop has no inner loop,
-  stores nothing else and calls nothing, and the load and the store, in one basic block every
-  iteration runs, are in that order, nothing else can write the element between them, and the
+  stores nothing else and calls nothing, and every iteration runs the load and then the store,
+  with no way out of the loop before the load (the first iteration might not have read the
+  element, which may not exist), nothing else can write the element between them, and the
   load waited for the store's value to be forwarded (editdist: 1.16 s to 0.82 s; bench.pa's
   release codegen 0.16 s to 0.17 s); a copy of a known size up to 256 bytes becomes 16-byte moves;
   `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call

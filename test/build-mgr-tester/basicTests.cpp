@@ -735,6 +735,14 @@ TEST(build_mgr, carry_store) {
 	ASSERT_EQ(execTestCommand("out/536_carry_store"), expected);
 }
 
+TEST(build_mgr, carry_break) {
+	cleanTestEnv();
+	string expected = "7 0\n7 -1\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/537_carry_break.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/537_carry_break ../test/testdata/build-mgr/537_carry_break.pa"), "");
+	ASSERT_EQ(execTestCommand("out/537_carry_break"), expected);
+}
+
 // A release build expands calls; the program prints what a debug build does.
 TEST(build_mgr, inline_release) {
 	cleanTestEnv();
