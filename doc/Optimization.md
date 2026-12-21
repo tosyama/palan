@@ -27,7 +27,7 @@ holds, are built in the frame, not on the heap.
 | Only in a release build | Why not in a debug build |
 |---|---|
 | Inlining | gdb keeps every function, and a build reads no other module |
-| `hoistInvariants`, `carryStoredElements` | in a large function the values kept across loops crowd the registers, and allocation is often done twice: longer builds |
+| `hoistInvariants`, `carryStoredElements`, a loop's stack values in free registers (5.1) | in a large function the values kept across loops crowd the registers, and allocation is often done twice: longer builds |
 | `deferFrame` | gdb walks the frame pointers; a frame not built yet would hide the caller |
 | Alignment to the cache line (16 bytes in a debug build) | larger code |
 
@@ -312,6 +312,14 @@ register only if nothing in its live range clobbers it: the one check every plac
   ordered.
 - A local whose address is taken stays on the stack.
 
+**Free registers in a loop** (release only, `PlnRegReload.cpp`). An integer that went to the stack, as
+an array's address used all through a function does, would be loaded in each iteration of a loop
+reading it. After the allocation, a loop that never writes it gets it in a register: loaded once before
+the loop, into a register no value holds and no instruction overwrites from there to the loop's
+end. Inner loops come first, and in each the values read most. No other value loses its register, and a
+callee-saved register is used only if the function saves it already: saving one more for this gained
+no time (lz: 3.51 s to 3.27 s).
+
 ### 5.2 Floats
 
 - A float takes xmm0-xmm7 where not clobbered.
@@ -391,7 +399,7 @@ What was considered, and why it is not done.
 | Loads through a pointer out of a loop | gained no time (7.1) |
 | Common expressions across basic blocks | little to gain (7.2) |
 | Updating a spilled variable in place | gained no time (7.3) |
-| Splitting a live range at a loop's bounds | the weighting of accesses (5.1) is used instead |
+| Splitting a live range at a loop's bounds | the weighting of accesses is used instead, and a register left free in the loop (5.1) |
 | Live ranges with holes | until measuring shows the need |
 | The callee's codegen writing its VProg for importers | needs a format of its own, and codegen run in import order, which a cycle breaks |
 | Shipping a library's whole sa.json for inlining | every user's build reads it: std/json's 1.3 MB added 0.07 s to each importing module; the part it needs is 38 KB |

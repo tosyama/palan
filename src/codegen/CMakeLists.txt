@@ -13,6 +13,7 @@ add_executable(palan-codegen
 	PlnVIndex.cpp
 	PlnVInline.cpp
 	PlnRegAlloc.cpp
+	PlnRegReload.cpp
 	PlnX86CodeGen.cpp
 	PlnX86Arith.cpp
 	PlnX86Call.cpp

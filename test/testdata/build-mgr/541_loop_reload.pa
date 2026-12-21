@@ -1,0 +1,36 @@
+cinclude <stdio.h>;
+cinclude <stdlib.h>;
+cinclude <math.h> link "m";
+
+func note(int64 v) -> int64 { if v % 7 == 3 { printf("%ld ", v); } return v + 1; }
+
+// More arrays and bounds live throughout than registers. In release, a loop
+// takes what it only reads into the registers it leaves free.
+export func many(int64 n, int64 m, int64 p, int64 q, int64 r, int64 u, int64 w, int32 z) -> int64 {
+	[n]int64 a; [n]int64 b; [n]int64 c; [n]int32 d; [n]uint8 e; [n]int64 f; [n]flo64 g;
+	for int64 i < n { i -> a[i]; i * m -> b[i]; 0 -> c[i]; int32(i) + z -> d[i]; uint8(i % 200) -> e[i]; i -> f[i]; flo64(i) -> g[i]; }
+	int64 t = 0;
+	int64 top = labs(q);
+	// A nested loop, both reading from the stack.
+	for int64 i < n {
+		for int64 j < m { t + a[i] * b[j] + int64(e[j]) + w -> t; }
+		c[i] + t % 1000 + u -> c[i];
+	}
+	// A call in the loop, and a value the loop writes.
+	int64 k = 0;
+	while k < p { note(c[k] + f[k] + r) + top -> top; if a[k] > 5 { u + 1 -> u; } k + 1 -> k; }
+	// A return and a break in the loop.
+	for int64 i < n {
+		if d[i] == int32(q) { t + 1 -> t; break; }
+		if f[i] > r * 100 { return 0 - t; }
+		t + b[i] / (w + 1) -> t;
+	}
+	// A square root of a negative number calls C, keeping the registers.
+	flo64 h = 0.0;
+	for int64 i < n { flo64 s = sqrt(flo64(a[i] + int64(e[i])) - 3.0); if s == s { h + s * g[i] -> h; } }
+	printf("%ld %ld %ld %.1f %d\n", t, top, u, h, d[n - 1]);
+	return t + c[n - 1] + a[1] + b[2] + f[3] + m + p + q + r + u + w;
+}
+printf("%ld\n", many(12, 5, 9, 14, 2, 3, 6, 4));
+printf("%ld\n", many(8, 8, 4, 100, 0, 1, 2, 3));
+printf("%ld\n", many(4, 0, 0, 5, 9, 9, 9, 9));

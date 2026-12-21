@@ -3,7 +3,7 @@
 /// @file PlnRegAlloc.cpp
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
-#include "PlnRegAlloc.h"
+#include "PlnRegAllocInternal.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -19,7 +19,7 @@ template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
 
 // Nothing when a folded load's address registers went to the stack: those
 // loads are added to noFold, to be allocated again without folding them.
-static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& target, set<VReg>& noFold)
+static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& target, bool release, set<VReg>& noFold)
 {
     // The instructions numbered in block order; a live range is an interval of these numbers.
     vector<const VInstr*> code;
@@ -27,19 +27,6 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         for (auto& instr : b.instrs) code.push_back(&instr);
 
     // Step 1: Collect VReg metadata.
-    struct VRegMeta {
-        VRegType type         = VRegType::Int64;
-        int      def_idx      = -1;
-        int      first_def    = -1;
-        bool     isVar        = false;   // true if a declared variable (InitVar/InitVarF/DeclVar)
-        bool     addrTaken    = false;
-        vector<int> writes;              // instructions writing it (defs and Mov into it)
-        vector<int> accesses;            // every operand occurrence, writes included
-        int      last_any_use = -1;      // last use by non-call-argument instructions
-        vector<int> call_uses;           // calls taking it in an argument register
-        bool     isRetValue   = false;   // true if used by RetPln
-        int      live_end     = -1;      // last instruction the value must survive to
-    };
     map<VReg, VRegMeta> meta;
     for (auto& [vreg, type] : func.params)
         meta[vreg].type = type;
@@ -827,7 +814,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // share it. When registers run short, the values accessed most per
     // instruction of their live range (weighted by loop depth) keep them: one
     // living long gives way to the short ones of a loop that reads it little.
-    vector<PhysReg> usedCallee;
+    vector<PhysReg> usedCallee, loopRegs;  // loopRegs: those a loop may use without a new save
     {
         struct Cand {
             VReg vr; int start, end; double gain; int reg = -1; bool callee = false;
@@ -1008,6 +995,8 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         }
         for (int r = 0; r < (int)used.size(); r++)
             if (used[r]) usedCallee.push_back(target.calleeSaved[r]);
+        loopRegs = callerRegs;
+        loopRegs.insert(loopRegs.end(), usedCallee.begin(), usedCallee.end());
     }
 
     size_t unfolded = noFold.size();
@@ -1069,6 +1058,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         }
     }
 
+    map<int, vector<VInstr>> atBlockEnd;
+    if (release) reloadBeforeLoops(func, target, loopRegs, loops, meta, result, atBlockEnd);
+
     // Reserve stack slots at the top of the frame to save any callee-saved
     // registers that were allocated.  Shift existing stack slot offsets down to
     // make room, then include the save area in stack_bytes.
@@ -1129,6 +1121,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 for (VReg v : it->second) instrs.push_back(LoadHome{v});
             n++;
         }
+        if (auto it = atBlockEnd.find(b); it != atBlockEnd.end())
+            instrs.insert(!instrs.empty() && endsBlock(instrs.back()) ? instrs.end() - 1 : instrs.end(),
+                          it->second.begin(), it->second.end());
         func.blocks[b].instrs = move(instrs);
     }
 
@@ -1137,9 +1132,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
 
 // The loads whose address registers go to the stack are few, so allocating
 // again without folding them costs little.
-RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
+RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target, bool release)
 {
     set<VReg> noFold;
     for (;;)
-        if (auto r = allocate(func, target, noFold)) return std::move(*r);
+        if (auto r = allocate(func, target, release, noFold)) return std::move(*r);
 }

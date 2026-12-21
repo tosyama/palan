@@ -221,7 +221,7 @@ int main(int argc, char* argv[])
 	allocs.reserve(vprog.funcs.size());
 	for (auto& func : vprog.funcs) {
 		transformFunc(func, x86Target, inline_calls);
-		allocs.push_back(allocateRegisters(func, x86Target));
+		allocs.push_back(allocateRegisters(func, x86Target, inline_calls));
 	}
 
 	PlnX86CodeGen codegen(asmfile, inline_calls ? x86Target.cacheLine : 16);

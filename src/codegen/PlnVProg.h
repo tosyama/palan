@@ -230,6 +230,26 @@ inline VOperands operandsOf(const VInstr& instr)
     return {};
 } // LCOV_EXCL_BR_LINE
 
+// The instruction reading `to`'s values in place of its keys.
+inline void renameReads(VInstr& instr, const std::map<VReg, VReg>& to)
+{
+    auto r = [&](VReg& v) {
+        if (auto it = to.find(v); it != to.end()) v = it->second;
+    };
+    std::visit([&](auto& i) {
+        if constexpr (requires { i.src = 0; }) r(i.src);
+        if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
+        if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
+        if constexpr (requires { i.base; }) r(i.base);
+        if constexpr (requires { i.idx; }) r(i.idx);
+        if constexpr (requires { i.ptr; }) r(i.ptr);
+        if constexpr (requires { i.cond; }) r(i.cond);
+        if constexpr (requires { i.args; }) for (VReg& a : i.args) r(a);
+        if constexpr (requires { i.rets; }) for (VReg& v : i.rets) r(v);
+        if constexpr (requires { i.callee; }) { if (i.callee) r(*i.callee); }
+    }, instr);
+}
+
 // SysV argument placement, shared by the register allocator's argument hints
 // and the x86 emitter: each arg's index in its class's register sequence, or
 // -1 for the stack. A struct goes to the stack whole when its eightbytes don't

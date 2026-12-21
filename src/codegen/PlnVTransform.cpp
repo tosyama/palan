@@ -634,25 +634,6 @@ void removeDeadDefs(VFunc& func)
     }
 }
 
-void renameReads(VInstr& instr, const map<VReg, VReg>& to)
-{
-    auto r = [&](VReg& v) {
-        if (auto it = to.find(v); it != to.end()) v = it->second;
-    };
-    visit([&](auto& i) {
-        if constexpr (requires { i.src = 0; }) r(i.src);
-        if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
-        if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
-        if constexpr (requires { i.base; }) r(i.base);
-        if constexpr (requires { i.idx; }) r(i.idx);
-        if constexpr (requires { i.ptr; }) r(i.ptr);
-        if constexpr (requires { i.cond; }) r(i.cond);
-        if constexpr (requires { i.args; }) for (VReg& a : i.args) r(a);
-        if constexpr (requires { i.rets; }) for (VReg& v : i.rets) r(v);
-        if constexpr (requires { i.callee; }) { if (i.callee) r(*i.callee); }
-    }, instr);
-}
-
 // A parameter holds a value from the entry, as if defined there.
 static map<VReg, int> valueDefs(const VFunc& func)
 {

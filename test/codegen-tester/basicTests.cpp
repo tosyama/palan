@@ -1713,6 +1713,21 @@ TEST(codegen, frame_elems) {
     EXPECT_NE(asm_text.find("\tleaq -72(%rsp), %r10\n\timulq $16, %rdi, %r11\n\tmovdqu (%r10, %r11, 1), %xmm8\n"), string::npos);
 }
 
+TEST(codegen, loop_reload) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/098_loop_reload.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/098_loop_reload.s"), "");
+    string asm_text = readFile("out/098_loop_reload.s");
+    // A debug build leaves the loop as written.
+    EXPECT_NE(asm_text.find("\taddq $1, %rsi\n\tmovq 8(%rsp), %r10\n\tmovq (%r10, %rsi, 8), %r8\n"), string::npos);
+
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/098_release.s"), "");
+    asm_text = readFile("out/098_release.s");
+    EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rdx\n\t.p2align 6\n.Lwhile1_body:\n\taddq $1, %rsi\n\tmovq (%rdx, %rsi, 8), %r8\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rdx\n\t.p2align 6\n.Lwhile5_body:\n\taddq $1, %rcx\n\tleaq (%rdx, %rcx), %r12\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rcx\n\taddq $1, %rcx\n\tmovq %rcx, 8(%rsp)\n"), string::npos);
+}
+
 TEST(codegen, instr_select) {
     cleanTestEnv();
     string sa = "../test/testdata/codegen/095_instr_select.sa.json";
