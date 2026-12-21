@@ -37,4 +37,7 @@ struct PlnTarget {
     // a call.
     int moveWidth = 8;
     int inlineCopyLimit = 0;
+    // The bytes of a cache line, a power of two: a release build starts
+    // functions and loops at its boundaries.
+    int cacheLine = 64;
 };

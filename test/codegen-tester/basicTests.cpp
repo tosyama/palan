@@ -1679,8 +1679,11 @@ TEST(codegen, index_arith) {
 
     ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/094_release.s"), "");
     asm_text = readFile("out/094_release.s");
-    ASSERT_NE(asm_text.find("\tleaq (%rdi, %rsi, 8), %rbx\n\t.p2align 4\n.Lwhile1_body:\n\taddq $1, %r9\n\taddq (%rbx, %r9, 8), %r8\n"), string::npos);
-    ASSERT_NE(asm_text.find("\tmovslq %esi, %rbx\n\tleaq (%rdi, %rbx, 4), %rsi\n\t.p2align 4\n.Lwhile3_body:\n\taddl $1, %r9d\n\tmovslq %r9d, %rdi\n\taddl (%rsi, %rdi, 4), %r8d\n"), string::npos);
+    // A release build starts functions and loops at cache-line boundaries.
+    ASSERT_NE(asm_text.find("\t.p2align 6\n_094_index_arith..prev.Rint32.int32:\n"), string::npos);
+    ASSERT_EQ(asm_text.find("\t.p2align 4\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tleaq (%rdi, %rsi, 8), %rbx\n\t.p2align 6\n.Lwhile1_body:\n\taddq $1, %r9\n\taddq (%rbx, %r9, 8), %r8\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovslq %esi, %rbx\n\tleaq (%rdi, %rbx, 4), %rsi\n\t.p2align 6\n.Lwhile3_body:\n\taddl $1, %r9d\n\tmovslq %r9d, %rdi\n\taddl (%rsi, %rdi, 4), %r8d\n"), string::npos);
 }
 
 TEST(codegen, instr_select) {

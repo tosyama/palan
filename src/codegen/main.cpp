@@ -224,7 +224,7 @@ int main(int argc, char* argv[])
 		allocs.push_back(allocateRegisters(func, x86Target));
 	}
 
-	PlnX86CodeGen codegen(asmfile);
+	PlnX86CodeGen codegen(asmfile, inline_calls ? x86Target.cacheLine : 16);
 	codegen.emit(vprog, allocs);
 
 	return 0;

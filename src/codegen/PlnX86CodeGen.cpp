@@ -7,6 +7,7 @@
 #include "PlnX86Internal.h"
 #include "../common/PlnStrLit.h"
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <set>
 
@@ -92,7 +93,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         const RegMap& rm  = ra.regMap;
 
         emitSectionOf(".text", func.name);
-        out << "\t.p2align 4\n";
+        out << "\t.p2align " << std::countr_zero((unsigned)codeAlign) << "\n";
         if (func.isExport)
             emitGlobal(func.name);
         emitLabel(func.name);
@@ -102,7 +103,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         std::set<string> loopHeads = backEdgeTargets(func);
         for (size_t bi = 0; bi < func.blocks.size(); bi++) {
             const VBlock& block = func.blocks[bi];
-            if (loopHeads.count(block.label)) out << "\t.p2align 4\n";
+            if (loopHeads.count(block.label)) out << "\t.p2align " << std::countr_zero((unsigned)codeAlign) << "\n";
             if (!block.label.empty()) out << block.label << ":\n";
             if (quickExitFrameless) {
                 frame.built = bi != 0 && (int)bi != func.quickExit;

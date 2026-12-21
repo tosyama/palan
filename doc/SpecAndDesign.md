@@ -247,7 +247,12 @@ is entered by a jump, so its padding never runs; a loop head reached by falling 
 each entry (gcc pads that only up to 10 bytes, `.p2align 4,,10`). Unaligned, where a hot loop crosses
 a 16-byte boundary follows from the size of the code before it: N-Queen's identical machine code
 took 1.62 s to 1.93 s by where the function landed. A debug build is aligned too, so its time
-compares with a release build's.
+compares with a release build's. A release build aligns both to the target's cache line (64 bytes
+on x86-64, a constant of the target description: the machine compiling need not be the one
+running): four 16-byte functions an indirect call chose among ran 4.5 times slower when they shared
+one 64-byte line, as gcc -O2's did (bench.pa's dispatch, 0.40 s to 1.85 s, by where the functions
+landed); with functions alone aligned, the loops inside them moved and collatz lost 5 to 10%.
+Aligned both, bench.pa's total was 32.13 s to 30.16 s, its code 15% larger.
 
 **Optimizations.**
 

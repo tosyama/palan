@@ -26,6 +26,7 @@ struct X86Frame {
 
 class PlnX86CodeGen : public PlnCodeGen {
     std::ostream& out;
+    int codeAlign;
     X86Frame frame;  // the function being emitted
     bool quickExitFrameless = false;  // its frame is built after the entry
     vector<int> blockOffsets;  // its frame blocks' frame-base offsets
@@ -111,7 +112,7 @@ class PlnX86CodeGen : public PlnCodeGen {
 
 public:
 
-    explicit PlnX86CodeGen(std::ostream& out) : out(out) {}
+    explicit PlnX86CodeGen(std::ostream& out, int codeAlign = 16) : out(out), codeAlign(codeAlign) {}
 
     void emit(const VProg& prog, const vector<RegAllocResult>& allocs) override;
     // The program entry: a _start that calls mainSymbol(argc, argv), then exit(0).
