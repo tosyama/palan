@@ -797,3 +797,12 @@ TEST(build_mgr, inline_release) {
 	ASSERT_EQ(execTestCommand("bin/palan -o out/509_inline ../test/testdata/build-mgr/509_inline.pa"), "");
 	ASSERT_EQ(execTestCommand("out/509_inline"), expected);
 }
+
+// A release build pushes the saved registers where the frame holds nothing else.
+TEST(build_mgr, pushed_frame) {
+	cleanTestEnv();
+	string expected = "801 6765 1830\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/543_pushed_frame.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/543_pushed_frame ../test/testdata/build-mgr/543_pushed_frame.pa"), "");
+	ASSERT_EQ(execTestCommand("out/543_pushed_frame"), expected);
+}

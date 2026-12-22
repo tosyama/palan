@@ -29,6 +29,7 @@ holds, are built in the frame, not on the heap.
 | Inlining | gdb keeps every function, and a build reads no other module |
 | `hoistInvariants`, `carryStoredElements`, a loop's stack values in free registers (5.1) | in a large function the values kept across loops crowd the registers, and allocation is often done twice: longer builds |
 | `deferFrame` | gdb walks the frame pointers; a frame not built yet would hide the caller |
+| No frame pointer where the frame holds only saved registers (4.7) | the same |
 | Alignment to the cache line (16 bytes in a debug build) | larger code |
 
 What is done follows from the code alone, with no written request and no profile. What was tried or
@@ -290,6 +291,12 @@ if b > a { b -> m; }            cmpl  %edi, %esi
 nothing builds its frame on the other path, which copies the parameters it reads where it starts.
 The entry and the return run before the frame when they use no callee-saved register and no slot.
 fib: 6.76 s to 5.30 s.
+
+**Saved registers alone** (release only). A function whose frame holds nothing but the callee-saved
+registers builds no frame pointer and pushes and pops them, as gcc does: a `movq` to and from the
+frame per register, with `leave`, costs more at each call. fib: 2.27 s to 2.00 s. Where a value is
+also kept in the frame, the frame pointer and the `movq` stay: pushing after the frame pointer made
+nqueens' search 0.40 s to 0.42 s, and addressing the frame from %rsp instead gained nothing (0.41 s).
 
 ## 5. Register allocation
 

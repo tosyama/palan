@@ -212,7 +212,8 @@ Reads sa.json and emits x86-64 AT&T assembly for `as`. A module's top level is t
   as a pointer to a heap block.
 - A function calling nothing has no frame pointer: its slots are addressed from %rsp, in the red
   zone when they fit. An x87 conversion keeps the frame pointer, as it uses the red zone. Only the
-  callee-saved registers given to a value are saved.
+  callee-saved registers given to a value are saved. In a release build, a function
+  whose frame holds nothing but them has no frame pointer either, and pushes and pops them.
 - Only `_start`, module top levels and `export func` are `.globl`.
 
 **Stages.** sa.json → VProg (PlnVCodeGen) → transforms → register allocation (PlnRegAlloc) → the

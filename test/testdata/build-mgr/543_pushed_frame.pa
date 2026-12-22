@@ -1,0 +1,28 @@
+cinclude <stdio.h>;
+
+func h(int64 a, int64 b, int64 c, int64 d, int64 e, int64 f, int64 g, int64 k) -> int64 r
+{
+	if a > 100 { h(a - 100, b, c, d, e, f, g, k) -> r; return; }
+	a + b + c + d + e + f + g * 10 + k * 100 -> r;
+}
+
+// Its frame holds only a saved register, and it reads what was passed on
+// the stack while passing its own.
+export func pass(int64 a, int64 b, int64 c, int64 d, int64 e, int64 f, int64 g, int64 k) -> int64 r
+{
+	h(b, a, c, d, e, f, k, g) -> r;
+}
+
+export func fib(int64 n) -> int64 r
+{
+	if n < 2 { n -> r; return; }
+	fib(n - 1) + fib(n - 2) -> r;
+}
+
+export func fib3(int64 n, int64 m) -> int64 r
+{
+	if n < 2 { n * m -> r; return; }
+	fib3(n - 1, m) + fib3(n - 2, m) + m - m -> r;
+}
+
+printf("%ld %ld %ld\n", pass(1, 2, 3, 4, 5, 6, 7, 8), fib(20), fib3(15, 3));
