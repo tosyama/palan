@@ -409,6 +409,7 @@ What was considered, and why it is not done.
 | Common expressions across basic blocks | little to gain (7.2) |
 | Updating a spilled variable in place | gained no time (7.3) |
 | Splitting a live range at a loop's bounds | the weighting of accesses is used instead, and a register left free in the loop (5.1) |
+| A register for a parameter passed on the stack | costs a save and a restore where a loop could have it in a free register (7.4) |
 | Live ranges with holes | until measuring shows the need |
 | The callee's codegen writing its VProg for importers | needs a format of its own, and codegen run in import order, which a cycle breaks |
 | Shipping a library's whole sa.json for inlining | every user's build reads it: std/json's 1.3 MB added 0.07 s to each importing module; the part it needs is 38 KB |
@@ -439,3 +440,11 @@ Where a variable and the value computed for it both went to the stack, the value
 slot of its own to the variable's. bench.pa's main, every benchmark expanded into it, keeps five values across
 raster's and dispatch's inner loops, all the callee-saved registers, so outer counters spill. Made
 one `addl $1` in place by hand at 20 places, raster and dispatch took the same time.
+
+### 7.4 A parameter passed on the stack
+
+Such a parameter is read where the caller put it, a loop using it loading it into a register left
+free (5.1). Given a register at entry like any value, it lives through the whole function, where the
+argument registers are taken, so it gets a callee-saved one: a function with a short loop then pays a
+save and a restore at each call for a load the loop did without cost. In inputlat's `il_hit`, which has no
+register left free, it gained 1.94 s to 1.92 s, within the noise.
