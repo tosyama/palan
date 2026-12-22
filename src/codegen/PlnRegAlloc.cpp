@@ -17,6 +17,34 @@ using namespace std;
 template<class... Ts> struct overloaded : Ts... { using Ts::operator()...; };
 template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
 
+pair<VReg, vector<VReg>> sharedOperands(const VInstr& instr)
+{
+    return std::visit(overloaded{
+        [](const Add& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const Sub& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs}}; },
+        [](const Mul& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const Div& a)      -> pair<VReg, vector<VReg>> {
+            if (isFloat(a.type)) return {a.dst, {a.lhs}};
+            return {-1, {}};
+        },
+        [](const BitAnd& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const BitOr& a)    -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const BitXor& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const Neg& n)      -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+        [](const BitNot& n)   -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+        [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+        [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
+        [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
+        [](const Abs& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.src}}; },
+        // In place, widening a uint32 takes no instruction.
+        [](const Convert& c)  -> pair<VReg, vector<VReg>> {
+            if (c.from == VRegType::Uint32 && intWidth(c.to) == 8 && !isFloat(c.to)) return {c.dst, {c.src}};
+            return {-1, {}};
+        },
+        [](const auto&)       -> pair<VReg, vector<VReg>> { return {-1, {}}; },
+    }, instr);
+}
+
 // Nothing when a folded load's address registers went to the stack: those
 // loads are added to noFold, to be allocated again without folding them.
 static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& target, bool release, set<VReg>& noFold)
@@ -300,34 +328,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             if (body[b])
                 for (int i = blockStart[b]; i < blockStart[b + 1]; i++) weight[i] *= 10;
 
-    // The operands a two-address instruction's result may share a register
-    // with where they die there: the left one, and the right one if they commute.
     auto sharedOperands = [&](int i) -> pair<VReg, vector<VReg>> {
         if (i < 0) return {-1, {}};
-        return std::visit(overloaded{
-            [](const Add& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const Sub& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs}}; },
-            [](const Mul& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const Div& a)      -> pair<VReg, vector<VReg>> {
-                if (isFloat(a.type)) return {a.dst, {a.lhs}};
-                return {-1, {}};
-            },
-            [](const BitAnd& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const BitOr& a)    -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const BitXor& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const Neg& n)      -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
-            [](const BitNot& n)   -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
-            [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
-            [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
-            [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
-            [](const Abs& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.src}}; },
-            // In place, widening a uint32 takes no instruction.
-            [](const Convert& c)  -> pair<VReg, vector<VReg>> {
-                if (c.from == VRegType::Uint32 && intWidth(c.to) == 8 && !isFloat(c.to)) return {c.dst, {c.src}};
-                return {-1, {}};
-            },
-            [](const auto&)       -> pair<VReg, vector<VReg>> { return {-1, {}}; },
-        }, *code[i]);
+        return ::sharedOperands(*code[i]);
     };
     // Whether d, defined where o dies, may take o's register.
     auto mayShare = [&](VReg d, VReg o) {

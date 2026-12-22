@@ -321,6 +321,8 @@ overwrites from before the loop to its end:
   unless it is not read after that.
 - A written value stays on the stack when a block reading it is reached both from the loop and from
   elsewhere, where a store would have no place.
+- A value on the stack that is only moved into it is computed in its register, on the conditions of
+  Variables in 5.3, so `i + 1 -> i` does not go through the stack.
 - Inner loops choose first, and in each the values used most.
 - No other value loses its register, and a callee-saved register is used only if the function saves it
   already: saving one more for this gained no time.

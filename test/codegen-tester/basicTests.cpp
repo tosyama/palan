@@ -1729,6 +1729,8 @@ TEST(codegen, loop_reload) {
     // Stored after the loop only when read there.
     EXPECT_NE(asm_text.find(".Lwhile7_end:\n\tmovq %rdx, 8(%rsp)\n"), string::npos);
     EXPECT_NE(asm_text.find(".Lwhile9_end:\n.Lif8_end:\n"), string::npos);
+    // A result only moved into a kept value is computed in its register.
+    EXPECT_NE(asm_text.find("\tmovq %r12, %r9\n\tandq %r15, %r9\n"), string::npos);
 }
 
 TEST(codegen, instr_select) {

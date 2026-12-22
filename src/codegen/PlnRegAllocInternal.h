@@ -26,6 +26,10 @@ struct BlockMoves {
     map<int, vector<Mov>> atStart, atEnd;
 };
 
+// The operands a two-address instruction's result may share a register
+// with where they die there: the left one, and the right one if they commute.
+std::pair<VReg, vector<VReg>> sharedOperands(const VInstr& instr);
+
 // An integer on the stack that a loop uses is kept in one of regs that nothing
 // holds or overwrites over the loop: loaded before it, and stored where the
 // loop is left if it writes the value and the value is live there. A written

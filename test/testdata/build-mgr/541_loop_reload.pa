@@ -42,7 +42,72 @@ export func nest(int64 a, int64 b, int64 c, int64 d, int64 e, int64 f, int64 p, 
 	}
 	return t + q;
 }
+// Values living past the first loop take the registers there when allocated,
+// so the result of `v5 & int64(v10)` goes to the stack. In release the loop
+// keeps v6 in a free register, and the result is computed in it.
+export func held(int64 p, int64 q, @![]int64 a, int64 s0, int64 s1, int64 s2, int64 s3, int64 s4) -> int64 {
+	uint32 v0 = uint32(s3);
+	int32 v2 = int32(s2);
+	int32 v3 = int32(p);
+	int64 v4 = int64(s2);
+	int64 v5 = int64(s1);
+	int64 v6 = int64(s2);
+	int64 v7 = int64(s3);
+	int32 v8 = int32(s3);
+	uint8 v9 = uint8(s4);
+	uint32 v10 = uint32(s1);
+	a[int64(v3) & 15] + int64(v0) ^ 6 -> a[int64(v10) & 15];
+	for int64 i1 < 4 {
+		uint32(v6) * uint32(i1) -> v10;
+		v5 & int64(v10) -> v6;
+		int64(v0) * int64(i1) -> v5;
+	}
+	int64 i2 = 0;
+	while i2 < 1 {
+		i2 + 1 -> i2;
+		for int64 i3 < 1 {
+			if (int64(v5) & 3) == 3 { int64(v0) * v5 -> v4; }
+			int64 i4 = 0;
+			while i4 < 1 {
+				i4 + 1 -> i4;
+				if (int64(v4) & 7) == 1 { break; }
+				uint32(v7) * 47 -> v0;
+			}
+			v3 + 8 -> v3;
+		}
+		v2 ^ int32(a[int64(int32(v9)) & 15]) -> v2;
+	}
+	int32(v6) ^ 26 -> v8;
+	int64 h = s3;
+	h * 31 + int64(v8) -> h;
+	return h + s4;
+}
+// The values living across the call take the registers, and the outer
+// loop's counter goes to the stack. In release the loop keeps it in a free
+// register, and adds to it there.
+export func count(int64 p, int64 q, @![]int64 a, int64 s0, int64 s1, int64 s2, int64 s3, int64 s4) -> int64 {
+	uint32 v2 = uint32(s0);
+	int64 v4 = s3;
+	uint32 v9 = uint32(q);
+	int64 v10 = s0;
+	uint32 v11 = uint32(p);
+	int64 v13 = s3;
+	int64 v14 = s3;
+	int64 v15 = s3;
+	note(50);
+	for int64 i1 < 7 {
+		for int64 i2 < 5 {
+			int64(v11) * v13 -> v15;
+			a[v14 & 15] + v4 ^ 2 -> a[v10 & 15];
+			v2 ^ 32 -> v9;
+		}
+	}
+	return s3 * 961 + int64(v9) * 31 + v15 + s4;
+}
 printf("%ld\n", many(12, 5, 9, 14, 2, 3, 6, 4));
 printf("%ld\n", many(8, 8, 4, 100, 0, 1, 2, 3));
 printf("%ld\n", many(4, 0, 0, 5, 9, 9, 9, 9));
 printf("%ld\n", nest(1, 2, 3, 4, 5, 6, 7, 8));
+[16]int64 ha; for int64 i < 16 { i * 7 + 1 -> ha[i]; }
+printf("%ld %ld\n", held(3, 5, @!ha, 7, 11, 13, 17, 19), ha[1]);
+printf("%ld %ld\n", count(3, 5, @!ha, 7, 11, 13, 17, 19), ha[1]);

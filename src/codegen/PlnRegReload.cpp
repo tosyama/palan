@@ -146,5 +146,31 @@ void reloadBeforeLoops(VFunc& func, const PlnTarget& target, const vector<PhysRe
                 for (Mov& store : moves.atStart[b])
                     if (auto it = kept.find(store.dst); it != kept.end()) store.dst = it->second;
             }
+
+        // A value only moved into one kept, right after it is computed, is
+        // computed in its register, as the allocation does for a variable's.
+        set<VReg> copies;
+        for (auto& [v, copy] : kept) copies.insert(copy);
+        for (int b = 0; b < nb; b++) {
+            if (!inside(b)) continue;
+            auto& instrs = func.blocks[b].instrs;
+            for (int k = 1; k < (int)instrs.size(); k++) {
+                auto* mv = get_if<Mov>(&instrs[k]);
+                if (!mv || !copies.count(mv->dst)) continue;
+                auto it = result.find(mv->src);
+                if (it == result.end() || !it->second.isStack() || it->second.inPlace()) continue;
+                const VRegMeta& m = meta.at(mv->src);
+                int at = blockStart[b] + k;
+                if (m.writes.size() != 1 || m.accesses.size() != 2 || m.first_def != at - 1 || m.type != meta.at(mv->dst).type)
+                    continue;
+                VOperands ops = operandsOf(instrs[k - 1]);
+                if (find(ops.reads.begin(), ops.reads.end(), mv->dst) != ops.reads.end()) {
+                    auto [dst, shared] = sharedOperands(instrs[k - 1]);
+                    if (find(shared.begin(), shared.end(), mv->dst) == shared.end()) continue;
+                }
+                it->second = PhysLoc{result.at(mv->dst).reg, m.type};
+                holders[it->second.reg].push_back(mv->src);
+            }
+        }
     }
 }
