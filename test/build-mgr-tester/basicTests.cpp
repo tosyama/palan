@@ -651,8 +651,10 @@ TEST(build_mgr, instr_select) {
 
 TEST(build_mgr, select_move) {
 	cleanTestEnv();
-	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"),
-		"1 2 1\n200 7\n0 1\n7 100\n250 9\n");
+	const string expected = "1 2 1\n200 7\n0 1\n7 100\n250 9\n37670 37 5 10\n8 3 7 0\n15 0 2.25 0.50\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/select_move_bin ../test/testdata/build-mgr/511_select_move.pa"), "");
+	ASSERT_EQ(execTestCommand("out/select_move_bin"), expected);
 }
 
 // Release also moves what a loop does not change out of it.

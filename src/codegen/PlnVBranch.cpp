@@ -265,30 +265,55 @@ void selectMoves(VFunc& func)
     auto onlyFrom = [&](size_t b, const string& label) {
         return b < func.blocks.size() && func.blocks[b].label == label && jumpsTo[label] == 1;
     };
-    // A side that moves one value into a variable, the constant it moves made
-    // there; nothing else it does emits code.
-    auto sideMove = [&](size_t b, bool endsWithJmp) -> const Mov* {
-        if (b >= func.blocks.size()) return nullptr;
+    map<VReg, int> defs = defCounts(func);
+    // Each costs every time, whichever side the branch would have taken.
+    const int maxSide = 4;
+    auto computes = [](const VInstr& instr) {
+        if (auto* c = get_if<Cmp>(&instr)) return isIntType(c->type);
+        if (auto* c = get_if<Convert>(&instr)) return isIntType(c->from) && isIntType(c->to);
+        return holds_alternative<Add>(instr) || holds_alternative<Sub>(instr) || holds_alternative<Mul>(instr)
+            || holds_alternative<Neg>(instr) || holds_alternative<BitAnd>(instr) || holds_alternative<BitOr>(instr)
+            || holds_alternative<BitXor>(instr) || holds_alternative<BitNot>(instr) || holds_alternative<Shift>(instr)
+            || holds_alternative<ShiftImm>(instr) || holds_alternative<Copy>(instr);
+    };
+    // The moves of a side that only computes integer values read there alone
+    // and moves values into integer variables; none if it does anything else.
+    auto sideMoves = [&](size_t b, bool endsWithJmp) -> vector<const Mov*> {
+        if (b >= func.blocks.size()) return {};
         auto& instrs = func.blocks[b].instrs;
-        const Mov* mov = nullptr;
-        set<VReg> consts;
-        for (size_t k = 0; k < instrs.size(); k++) {
+        if (endsWithJmp && (instrs.empty() || !holds_alternative<Jmp>(instrs.back()))) return {};
+        vector<const Mov*> moves;
+        map<VReg, int> inSide;
+        set<VReg> made;
+        int size = 0;
+        for (size_t k = 0; k + endsWithJmp < instrs.size(); k++) {
             const VInstr& instr = instrs[k];
-            if (endsWithJmp && k + 1 == instrs.size()) {
-                if (!holds_alternative<Jmp>(instr)) return nullptr;
-            } else if (auto* m = get_if<MovImm>(&instr); m && reads[m->dst] == 1) {
-                consts.insert(m->dst);
-            } else if (auto* m = get_if<Mov>(&instr); m && !mov && isIntType(m->type)) {
-                mov = m;
+            VOperands ops = operandsOf(instr);
+            for (VReg v : ops.reads) inSide[v]++;
+            if (auto* m = get_if<Mov>(&instr)) {
+                if (!isIntType(m->type)) return {};
+                moves.push_back(m);
+                size++;
+            } else if (holds_alternative<MovImm>(instr) || computes(instr)) {
+                auto [v, type] = ops.writes.at(0);
+                if (!isIntType(type) || defs[v] != 1) return {};
+                made.insert(v);
+                size += !holds_alternative<MovImm>(instr);
             } else if (holds_alternative<BlockEnter>(instr)) {
             } else if (auto* l = get_if<BlockLeave>(&instr); !l || !l->expiredVars.empty()) {
-                return nullptr;
+                return {};
             }
         }
-        if (endsWithJmp && (instrs.empty() || !holds_alternative<Jmp>(instrs.back()))) return nullptr;
-        for (VReg c : consts)
-            if (!mov || mov->src != c) return nullptr;
-        return mov;
+        for (VReg v : made)
+            if (reads[v] != inSide[v]) return {};
+        if (size > maxSide) return {};
+        return moves;
+    };
+    auto readIn = [](const VBlock& blk, VReg x) {
+        for (auto& instr : blk.instrs)
+            for (VReg v : operandsOf(instr).reads)
+                if (v == x) return true;
+        return false;
     };
     static const map<string, string> negated = {
         {"<", ">="}, {"<=", ">"}, {">", "<="}, {">=", "<"}, {"==", "!="}, {"!=", "=="} }; // LCOV_EXCL_BR_LINE
@@ -315,17 +340,23 @@ void selectMoves(VFunc& func)
             size_t last;
             bool falls = b + 1 < func.blocks.size() && func.blocks[b + 1].label.empty();
             if (!falls) break;
-            if (sideMove(b + 1, false) && onlyFrom(b + 2, jump.label)) {
+            vector<const Mov*> moves = sideMoves(b + 1, false);
+            // A move changing what the comparison reads goes last, as each
+            // conditional move compares again.
+            auto changesCompare = [&](const Mov* m) { return m->dst == jump.lhs || m->dst == jump.rhs; };
+            if (!moves.empty() && onlyFrom(b + 2, jump.label)) {
+                if (any_of(moves.begin(), moves.end() - 1, changesCompare)) break;
                 conditional(merged, func.blocks[b + 1].instrs, jump, fallOp);
                 last = b + 2;
-            } else if (const Mov* then = sideMove(b + 1, true)) {
+            } else if (moves = sideMoves(b + 1, true); moves.size() == 1) {
+                const Mov* then = moves[0];
                 const string& end = get<Jmp>(func.blocks[b + 1].instrs.back()).label;
-                const Mov* other = onlyFrom(b + 2, jump.label) ? sideMove(b + 2, false) : nullptr;
+                vector<const Mov*> others = onlyFrom(b + 2, jump.label) ? sideMoves(b + 2, false) : vector<const Mov*>{};
                 // The other side's move comes first, so it must not change what
                 // the comparison and this side read.
                 VReg x = then->dst;
-                if (!other || other->dst != x || other->type != then->type || !onlyFrom(b + 3, end)
-                        || x == then->src || x == jump.lhs || x == jump.rhs)
+                if (others.size() != 1 || others[0]->dst != x || others[0]->type != then->type || !onlyFrom(b + 3, end)
+                        || readIn(func.blocks[b + 1], x) || changesCompare(then))
                     break;
                 for (auto& instr : func.blocks[b + 2].instrs) merged.push_back(move(instr));
                 conditional(merged, func.blocks[b + 1].instrs, jump, fallOp);

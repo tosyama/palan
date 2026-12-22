@@ -259,9 +259,12 @@ a[i] + d -> a[i];       addq %rdx, (%rdi, %rsi, 8)
 becomes compare-and-jump, and one of `x & y` with 0 a test of `x` by `y`. An integer widened only to be
 compared with a constant its narrow type holds is compared narrow.
 
-**Conditional moves** (`selectMoves`). An if on an integer comparison whose sides only move a value into
-one integer variable (one side, or both) becomes a conditional move, as a branch on data it cannot
-predict costs more.
+**Conditional moves** (`selectMoves`). An if on an integer comparison whose sides only compute and move
+integer values into variables becomes conditional moves, as a branch on data it cannot predict costs
+more. The computation goes before the comparison, so it may not read memory, divide or call, its values
+are read on its side alone, and a side has a few instructions at most. An if with one side may move
+into several variables, one the comparison reads only last; with both sides, they move into the same
+one, which the side that goes second computes nothing from.
 
 ```
 a -> m;                         movl  %edi, %r8d
@@ -270,6 +273,7 @@ if b > a { b -> m; }            cmpl  %edi, %esi
 ```
 
 - editdist: 2.32 s to 1.66 s. life, whose such branch is almost never taken: 3.64 s to 3.73 s.
+- With a side that computes: inputlat, which counts events that come at random, 1.96 s to 1.86 s.
 - Which of the two a branch is needs run-time weights, which the rules do not take.
 
 **Jumps** (`threadJumps`, `straightenJumps`).
