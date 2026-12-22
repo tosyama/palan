@@ -627,7 +627,7 @@ TEST(build_mgr, frame_elems) {
 
 TEST(build_mgr, loop_reload) {
 	cleanTestEnv();
-	const string expected = "45 136 3809 3904 6 223.5 15\n4648\n45 -6624\n0 5 9 7.2 12\n45\n";
+	const string expected = "45 136 3809 3904 6 223.5 15\n4648\n45 -6624\n0 5 9 7.2 12\n45\n8874909\n";
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/541_loop_reload.pa"), expected);
 	ASSERT_EQ(execTestCommand("bin/palan -o out/loop_reload_bin ../test/testdata/build-mgr/541_loop_reload.pa"), "");
 	ASSERT_EQ(execTestCommand("out/loop_reload_bin"), expected);

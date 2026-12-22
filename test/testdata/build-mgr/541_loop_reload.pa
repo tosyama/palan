@@ -31,6 +31,18 @@ export func many(int64 n, int64 m, int64 p, int64 q, int64 r, int64 u, int64 w, 
 	printf("%ld %ld %ld %.1f %d\n", t, top, u, h, d[n - 1]);
 	return t + c[n - 1] + a[1] + b[2] + f[3] + m + p + q + r + u + w;
 }
+// The outer loop keeps q too: its register takes over the inner loop's load
+// and store of q.
+export func nest(int64 a, int64 b, int64 c, int64 d, int64 e, int64 f, int64 p, int64 q) -> int64 {
+	int64 t = a + b + c + d + e;
+	for int64 i < 4 {
+		for int64 j < 8 { t ^ (p + j) -> t; }
+		for int64 j < 3 { q * 3 + j -> q; }
+		t + p + q -> t;
+	}
+	return t + q;
+}
 printf("%ld\n", many(12, 5, 9, 14, 2, 3, 6, 4));
 printf("%ld\n", many(8, 8, 4, 100, 0, 1, 2, 3));
 printf("%ld\n", many(4, 0, 0, 5, 9, 9, 9, 9));
+printf("%ld\n", nest(1, 2, 3, 4, 5, 6, 7, 8));
