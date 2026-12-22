@@ -414,6 +414,7 @@ What was considered, and why it is not done.
 | Updating a spilled variable in place | gained no time (7.3) |
 | Splitting a live range at a loop's bounds | the weighting of accesses is used instead, and a register left free in the loop (5.1) |
 | A register for a parameter passed on the stack | costs a save and a restore where a loop could have it in a free register (7.4) |
+| A division's multiplier kept in fewer instructions or places | gained no time (7.5) |
 | Live ranges with holes | until measuring shows the need |
 | The callee's codegen writing its VProg for importers | needs a format of its own, and codegen run in import order, which a cycle breaks |
 | Shipping a library's whole sa.json for inlining | every user's build reads it: std/json's 1.3 MB added 0.07 s to each importing module; the part it needs is 38 KB |
@@ -452,3 +453,15 @@ free (5.1). Given a register at entry like any value, it lives through the whole
 argument registers are taken, so it gets a callee-saved one: a function with a short loop then pays a
 save and a restore at each call for a load the loop did without cost. In inputlat's `il_hit`, which has no
 register left free, it gained 1.94 s to 1.92 s, within the noise.
+
+### 7.5 A division's multiplier
+
+In inputlat's event loop, the multipliers of thirteen divisions went to the stack, the multiplications
+reading them from there. Three changes were measured there, with 1.86 s to 1.90 s before each:
+
+- Made again at each use (`movabsq`) instead of read from the stack: no change.
+- One value for the same multiplier, hoisted seven times before the loop: no change.
+- A uint32 divided by an even divisor shifted first, as gcc does, so the multiplier fits 32 bits and
+  `mulq` with its moves through `%rax` and `%rdx` is not needed: no change.
+
+Each is off the chain of values the loop waits for.
