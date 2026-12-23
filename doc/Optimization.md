@@ -364,8 +364,7 @@ lz: 3.51 s to 3.22 s, inputlat: 2.06 s to 1.98 s.
   parameter's register too. So does a value read only by the next step towards it, as an operand that
   step may share, so `(g + d2 / g) * 0.5 -> g` adds and multiplies in g's register. A float does so
   unless a call lies between, which would leave the register to the variable's reload. A
-  register-to-register move takes a cycle on the chain a loop carries: nbody took 1.27 s to 1.20 s, bst
-  1.99 s to 1.88 s.
+  register-to-register move takes a cycle on the chain a loop carries: nbody took 1.26 s to 1.18 s.
 - **Call results.** A call's integer value that only the arithmetic right after it reads is read there
   from its return register (`addq %rax, %r12`), which the emitter reads before it uses that register
   as its scratch.
