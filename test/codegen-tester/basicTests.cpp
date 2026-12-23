@@ -1732,7 +1732,7 @@ TEST(codegen, loop_reload) {
     EXPECT_NE(asm_text.find(".Lwhile7_end:\n\tmovq %rdx, 8(%rsp)\n"), string::npos);
     EXPECT_NE(asm_text.find(".Lwhile9_end:\n.Lif8_end:\n"), string::npos);
     // A result only moved into a kept value is computed in its register.
-    EXPECT_NE(asm_text.find("\tmovq %r12, %r9\n\tandq %r15, %r9\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovq %r12, %r9\n\tandq %rcx, %r9\n"), string::npos);
 }
 
 TEST(codegen, instr_select) {
@@ -1833,6 +1833,17 @@ TEST(codegen, struct_copy) {
 
 // With --inline, small functions and those called once are expanded; a
 // recursive one stays a call.
+TEST(codegen, moved_into) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/099_moved_into.sa.json";
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/099_release.s"), "");
+    string asm_text = readFile("out/099_release.s");
+    EXPECT_NE(asm_text.find("\tmovaps %xmm0, %xmm2\n\tdivsd %xmm1, %xmm2\n\taddsd %xmm2, %xmm1\n\tmulsd .LF2(%rip), %xmm1\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmulsd (%rsi, %r9, 8), %xmm1\n\taddsd %xmm1, %xmm0\n"), string::npos);
+    // Both products are read only by the sum moved into g: only the later one takes g's register.
+    EXPECT_NE(asm_text.find("\tmovq %rdi, %rcx\n\timulq %r9, %rcx\n\tmovq %rdx, %r8\n\timulq %r9, %r8\n\taddq %rcx, %r8\n"), string::npos);
+}
+
 TEST(codegen, inline_calls) {
     cleanTestEnv();
     string sa = "../test/testdata/codegen/090_inline.sa.json";

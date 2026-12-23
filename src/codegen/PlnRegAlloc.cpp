@@ -423,6 +423,50 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // Step 2: Assign physical registers or stack slots.
     RegMap result;
 
+    // The variable a value is moved into, when it and each value it leads to
+    // there are read by nothing else, each by the next step as an operand that
+    // step may share, and the variable is not read from the value's definition
+    // (but by it, as the operand it may share) to the move: the value may take
+    // the variable's register, so `i + 1 -> i` adds in place.
+    auto movedInto = [&](VReg v) -> VReg {
+        const VRegMeta& m = meta[v];
+        int def = m.first_def;
+        if (def < 0) return -1;
+        const Mov* mv = nullptr;
+        for (VReg cur = v; !mv;) {
+            const VRegMeta& cm = meta[cur];
+            int end = cm.live_end;
+            if (cm.writes.size() != 1 || cm.accesses.size() != 2 || end <= cm.first_def) return -1;
+            if (auto* x = get_if<Mov>(code[end]); x && x->src == cur && x->dst != cur) {
+                mv = x;
+                continue;
+            }
+            auto [dst, ops] = sharedOperands(end);
+            if (dst < 0 || meta[dst].first_def != end || find(ops.begin(), ops.end(), cur) == ops.end()) return -1;
+            // Of two values a step may take in place, the one defined first
+            // lives on with the other; only the latter may take the register.
+            for (VReg o : ops) {
+                auto in = result.find(o);
+                if (o != cur && meta[o].first_def > def && (in == result.end() || !in->second.inPlace())) return -1;
+            }
+            cur = dst;
+        }
+        int end = meta[mv->src].live_end;
+        if (inXmm(m.type) != inXmm(meta[mv->dst].type)) return -1;
+        if (upper_bound(blockStart.begin(), blockStart.end(), def) != upper_bound(blockStart.begin(), blockStart.end(), end))
+            return -1;
+        // reads, not accesses: a call's arguments are only there.
+        for (int i = def + 1; i < end; i++)
+            if (find(reads[i].begin(), reads[i].end(), mv->dst) != reads[i].end()
+                    || find(writes[i].begin(), writes[i].end(), mv->dst) != writes[i].end())
+                return -1;
+        if (find(reads[def].begin(), reads[def].end(), mv->dst) != reads[def].end()) {
+            auto [dst, ops] = sharedOperands(def);
+            if (dst != v || find(ops.begin(), ops.end(), mv->dst) == ops.end()) return -1;
+        }
+        return mv->dst;
+    };
+
     // A constant every reader takes as an operand in place takes no register:
     // an integer is an immediate, a float is read at its label. With no live
     // range to keep, readers anywhere take it.
@@ -747,8 +791,23 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             int to = readsFirst(c.end) ? c.end : c.end + 1;
             return c.crossed.empty() && !clobbered(regs[r], c.start, to);
         };
+        map<VReg, int> candOf;
+        for (int k = 0; k < (int)cands.size(); k++) candOf[cands[k].vr] = k;
+        // A value moved into a variable holds the variable's register without
+        // owning it. Not across a call: the variable's reload after it would
+        // overwrite the value.
+        map<int, vector<int>> partners;
         for (int k = 0; k < (int)cands.size(); k++) {
             Cand& c = cands[k];
+            if (VReg v = movedInto(c.vr); v >= 0 && c.crossed.empty() && candOf.count(v)) {
+                int o = candOf[v];
+                if (cands[o].reg >= 0) {
+                    c.reg = cands[o].reg;
+                    assigned[c.vr] = regs[c.reg];
+                    partners[o].push_back(k);
+                    continue;
+                }
+            }
             int pick = -1;
             for (PhysReg h : hints(c.vr, assigned)) {
                 int r = indexOf(regs, h);
@@ -762,6 +821,10 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 for (int r = 0; r < nHomed; r++)
                     if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
                 if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
+                for (int o : partners[owner[pick]]) {
+                    assigned.erase(cands[o].vr);
+                    cands[o].reg = -1;
+                }
                 assigned.erase(cands[owner[pick]].vr);
                 cands[owner[pick]].reg = -1;
             }
@@ -894,37 +957,16 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         auto calleeFree = [&](int r, const Cand& c) { return freeFor(owner, r, c); };
         map<VReg, int> candOf;
         for (int k = 0; k < (int)cands.size(); k++) candOf[cands[k].vr] = k;
-        // A value moved into a variable, and read by nothing else, takes the
-        // variable's register when the variable's value is not read from its
-        // definition (but by it, as the operand it may share) to the move: `i + 1 -> i`
-        // adds in place. It holds the register without owning it, the variable
-        // owning it around it; a parameter bound to its register owns it throughout.
-        auto movedInto = [&](const Cand& c) -> VReg {
-            const VRegMeta& m = meta[c.vr];
-            int def = m.first_def, end = m.live_end;
-            if (def < 0 || m.writes.size() != 1 || m.accesses.size() != 2 || end <= def) return -1;
-            auto* mv = get_if<Mov>(code[end]);
-            if (!mv || mv->src != c.vr || mv->dst == c.vr) return -1;
-            if (upper_bound(blockStart.begin(), blockStart.end(), def) != upper_bound(blockStart.begin(), blockStart.end(), end))
-                return -1;
-            // reads, not accesses: a call's arguments are only there.
-            for (int i = def + 1; i < end; i++)
-                if (find(reads[i].begin(), reads[i].end(), mv->dst) != reads[i].end()
-                        || find(writes[i].begin(), writes[i].end(), mv->dst) != writes[i].end())
-                    return -1;
-            if (find(reads[def].begin(), reads[def].end(), mv->dst) != reads[def].end()) {
-                auto [dst, ops] = sharedOperands(def);
-                if (dst != c.vr || find(ops.begin(), ops.end(), mv->dst) == ops.end()) return -1;
-            }
-            return mv->dst;
-        };
+        // A value moved into a variable holds the variable's register without
+        // owning it, the variable owning it around it; a parameter bound to its
+        // register owns it throughout.
         auto partnerOf = [&](const Cand& c) -> int {
-            VReg v = movedInto(c);
+            VReg v = movedInto(c.vr);
             return v >= 0 && candOf.count(v) ? candOf[v] : -1;
         };
         // The register of a bound variable c may share, as partnerOf's do.
         auto boundPartnerReg = [&](const Cand& c) -> int {
-            VReg v = movedInto(c);
+            VReg v = movedInto(c.vr);
             if (v < 0 || candOf.count(v) || !assigned.count(v)) return -1;
             PhysReg reg = assigned.at(v);
             int r = indexOf(callerRegs, reg);

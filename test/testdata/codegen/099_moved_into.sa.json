@@ -1,0 +1,1658 @@
+{
+  "alloc-shapes": [],
+  "functions": [
+    {
+      "body": [
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            {
+              "init": {
+                "expr-type": "mul",
+                "left": {
+                  "expr-type": "add",
+                  "left": {
+                    "expr-type": "id",
+                    "loc": [
+                      2,
+                      13,
+                      2,
+                      15
+                    ],
+                    "name": "d2",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo64"
+                    },
+                    "var-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo64"
+                    }
+                  },
+                  "loc": [
+                    2,
+                    13,
+                    2,
+                    21
+                  ],
+                  "right": {
+                    "expr-type": "lit-flo",
+                    "loc": [
+                      2,
+                      18,
+                      2,
+                      21
+                    ],
+                    "value": "1.0",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo64"
+                    }
+                  },
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "loc": [
+                  2,
+                  12,
+                  2,
+                  28
+                ],
+                "right": {
+                  "expr-type": "lit-flo",
+                  "loc": [
+                    2,
+                    25,
+                    2,
+                    28
+                  ],
+                  "value": "0.5",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              },
+              "name": "g",
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              }
+            }
+          ]
+        },
+        {
+          "body": [
+            {
+              "stmt-type": "var-decl",
+              "vars": [
+                {
+                  "init": {
+                    "expr-type": "lit-int",
+                    "loc": [
+                      3,
+                      2,
+                      5,
+                      3
+                    ],
+                    "value": "0",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "int32"
+                    }
+                  },
+                  "name": "k",
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "int32"
+                  }
+                }
+              ]
+            },
+            {
+              "cond": {
+                "expr-type": "cmp",
+                "left": {
+                  "expr-type": "convert",
+                  "from-type": {
+                    "type-kind": "prim",
+                    "type-name": "int32"
+                  },
+                  "src": {
+                    "expr-type": "id",
+                    "loc": [
+                      3,
+                      2,
+                      5,
+                      3
+                    ],
+                    "name": "k",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "int32"
+                    },
+                    "var-type": {
+                      "type-kind": "prim",
+                      "type-name": "int32"
+                    }
+                  },
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int64"
+                  }
+                },
+                "loc": [
+                  3,
+                  2,
+                  5,
+                  3
+                ],
+                "op": "<",
+                "right": {
+                  "expr-type": "lit-int",
+                  "loc": [
+                    3,
+                    2,
+                    5,
+                    3
+                  ],
+                  "value": "8",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int64"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "bool"
+                }
+              },
+              "loc": [
+                3,
+                2,
+                5,
+                3
+              ],
+              "stmt-type": "if",
+              "then": {
+                "body": [
+                  {
+                    "name": "k",
+                    "stmt-type": "assign",
+                    "value": {
+                      "expr-type": "sub",
+                      "left": {
+                        "expr-type": "id",
+                        "loc": [
+                          3,
+                          2,
+                          5,
+                          3
+                        ],
+                        "name": "k",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int32"
+                        },
+                        "var-type": {
+                          "type-kind": "prim",
+                          "type-name": "int32"
+                        }
+                      },
+                      "loc": [
+                        3,
+                        2,
+                        5,
+                        3
+                      ],
+                      "right": {
+                        "expr-type": "lit-int",
+                        "loc": [
+                          3,
+                          2,
+                          5,
+                          3
+                        ],
+                        "value": "1",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int32"
+                        }
+                      },
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "int32"
+                      }
+                    }
+                  },
+                  {
+                    "body": [
+                      {
+                        "name": "k",
+                        "stmt-type": "assign",
+                        "value": {
+                          "expr-type": "add",
+                          "left": {
+                            "expr-type": "id",
+                            "loc": [
+                              3,
+                              2,
+                              5,
+                              3
+                            ],
+                            "name": "k",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int32"
+                            },
+                            "var-type": {
+                              "type-kind": "prim",
+                              "type-name": "int32"
+                            }
+                          },
+                          "loc": [
+                            3,
+                            2,
+                            5,
+                            3
+                          ],
+                          "right": {
+                            "expr-type": "lit-int",
+                            "loc": [
+                              3,
+                              2,
+                              5,
+                              3
+                            ],
+                            "value": "1",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int32"
+                            }
+                          },
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "int32"
+                          }
+                        }
+                      },
+                      {
+                        "name": "g",
+                        "stmt-type": "assign",
+                        "value": {
+                          "expr-type": "mul",
+                          "left": {
+                            "expr-type": "add",
+                            "left": {
+                              "expr-type": "id",
+                              "loc": [
+                                4,
+                                4,
+                                4,
+                                5
+                              ],
+                              "name": "g",
+                              "value-type": {
+                                "type-kind": "prim",
+                                "type-name": "flo64"
+                              },
+                              "var-type": {
+                                "type-kind": "prim",
+                                "type-name": "flo64"
+                              }
+                            },
+                            "loc": [
+                              4,
+                              4,
+                              4,
+                              14
+                            ],
+                            "right": {
+                              "expr-type": "div",
+                              "left": {
+                                "expr-type": "id",
+                                "loc": [
+                                  4,
+                                  8,
+                                  4,
+                                  10
+                                ],
+                                "name": "d2",
+                                "value-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "flo64"
+                                },
+                                "var-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "flo64"
+                                }
+                              },
+                              "loc": [
+                                4,
+                                8,
+                                4,
+                                14
+                              ],
+                              "right": {
+                                "expr-type": "id",
+                                "loc": [
+                                  4,
+                                  13,
+                                  4,
+                                  14
+                                ],
+                                "name": "g",
+                                "value-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "flo64"
+                                },
+                                "var-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "flo64"
+                                }
+                              },
+                              "value-type": {
+                                "type-kind": "prim",
+                                "type-name": "flo64"
+                              }
+                            },
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "flo64"
+                            }
+                          },
+                          "loc": [
+                            4,
+                            3,
+                            4,
+                            21
+                          ],
+                          "right": {
+                            "expr-type": "lit-flo",
+                            "loc": [
+                              4,
+                              18,
+                              4,
+                              21
+                            ],
+                            "value": "0.5",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "flo64"
+                            }
+                          },
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "flo64"
+                          }
+                        }
+                      }
+                    ],
+                    "cond": {
+                      "expr-type": "cmp",
+                      "left": {
+                        "expr-type": "convert",
+                        "from-type": {
+                          "type-kind": "prim",
+                          "type-name": "int32"
+                        },
+                        "src": {
+                          "expr-type": "id",
+                          "loc": [
+                            3,
+                            2,
+                            5,
+                            3
+                          ],
+                          "name": "k",
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "int32"
+                          },
+                          "var-type": {
+                            "type-kind": "prim",
+                            "type-name": "int32"
+                          }
+                        },
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        }
+                      },
+                      "loc": [
+                        3,
+                        2,
+                        5,
+                        3
+                      ],
+                      "op": "!=",
+                      "right": {
+                        "expr-type": "lit-int",
+                        "loc": [
+                          3,
+                          2,
+                          5,
+                          3
+                        ],
+                        "value": "7",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        }
+                      },
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "bool"
+                      }
+                    },
+                    "enter-at-body": true,
+                    "loc": [
+                      3,
+                      2,
+                      5,
+                      3
+                    ],
+                    "stmt-type": "while"
+                  }
+                ],
+                "stmt-type": "block"
+              }
+            }
+          ],
+          "stmt-type": "block"
+        },
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "id",
+              "loc": [
+                6,
+                9,
+                6,
+                10
+              ],
+              "name": "g",
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              },
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        1,
+        1,
+        7,
+        2
+      ],
+      "name": "_099_moved_into..newton.flo64",
+      "parameters": [
+        {
+          "name": "d2",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo64"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "flo64"
+      }
+    },
+    {
+      "body": [
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            {
+              "init": {
+                "expr-type": "lit-flo",
+                "loc": [
+                  10,
+                  12,
+                  10,
+                  15
+                ],
+                "value": "0.0",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              },
+              "name": "s",
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              }
+            }
+          ]
+        },
+        {
+          "body": [
+            {
+              "stmt-type": "var-decl",
+              "vars": [
+                {
+                  "init": {
+                    "expr-type": "lit-int",
+                    "loc": [
+                      11,
+                      2,
+                      13,
+                      3
+                    ],
+                    "value": "0",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "int32"
+                    }
+                  },
+                  "name": "i",
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "int32"
+                  }
+                }
+              ]
+            },
+            {
+              "cond": {
+                "expr-type": "cmp",
+                "left": {
+                  "expr-type": "convert",
+                  "from-type": {
+                    "type-kind": "prim",
+                    "type-name": "int32"
+                  },
+                  "src": {
+                    "expr-type": "id",
+                    "loc": [
+                      11,
+                      2,
+                      13,
+                      3
+                    ],
+                    "name": "i",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "int32"
+                    },
+                    "var-type": {
+                      "type-kind": "prim",
+                      "type-name": "int32"
+                    }
+                  },
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int64"
+                  }
+                },
+                "loc": [
+                  11,
+                  2,
+                  13,
+                  3
+                ],
+                "op": "<",
+                "right": {
+                  "expr-type": "lit-int",
+                  "loc": [
+                    11,
+                    2,
+                    13,
+                    3
+                  ],
+                  "value": "100",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int64"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "bool"
+                }
+              },
+              "loc": [
+                11,
+                2,
+                13,
+                3
+              ],
+              "stmt-type": "if",
+              "then": {
+                "body": [
+                  {
+                    "name": "i",
+                    "stmt-type": "assign",
+                    "value": {
+                      "expr-type": "sub",
+                      "left": {
+                        "expr-type": "id",
+                        "loc": [
+                          11,
+                          2,
+                          13,
+                          3
+                        ],
+                        "name": "i",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int32"
+                        },
+                        "var-type": {
+                          "type-kind": "prim",
+                          "type-name": "int32"
+                        }
+                      },
+                      "loc": [
+                        11,
+                        2,
+                        13,
+                        3
+                      ],
+                      "right": {
+                        "expr-type": "lit-int",
+                        "loc": [
+                          11,
+                          2,
+                          13,
+                          3
+                        ],
+                        "value": "1",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int32"
+                        }
+                      },
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "int32"
+                      }
+                    }
+                  },
+                  {
+                    "body": [
+                      {
+                        "name": "i",
+                        "stmt-type": "assign",
+                        "value": {
+                          "expr-type": "add",
+                          "left": {
+                            "expr-type": "id",
+                            "loc": [
+                              11,
+                              2,
+                              13,
+                              3
+                            ],
+                            "name": "i",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int32"
+                            },
+                            "var-type": {
+                              "type-kind": "prim",
+                              "type-name": "int32"
+                            }
+                          },
+                          "loc": [
+                            11,
+                            2,
+                            13,
+                            3
+                          ],
+                          "right": {
+                            "expr-type": "lit-int",
+                            "loc": [
+                              11,
+                              2,
+                              13,
+                              3
+                            ],
+                            "value": "1",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int32"
+                            }
+                          },
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "int32"
+                          }
+                        }
+                      },
+                      {
+                        "name": "s",
+                        "stmt-type": "assign",
+                        "value": {
+                          "expr-type": "add",
+                          "left": {
+                            "expr-type": "id",
+                            "loc": [
+                              12,
+                              3,
+                              12,
+                              4
+                            ],
+                            "name": "s",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "flo64"
+                            },
+                            "var-type": {
+                              "type-kind": "prim",
+                              "type-name": "flo64"
+                            }
+                          },
+                          "loc": [
+                            12,
+                            3,
+                            12,
+                            18
+                          ],
+                          "right": {
+                            "expr-type": "mul",
+                            "left": {
+                              "addr-only": false,
+                              "array": {
+                                "expr-type": "id",
+                                "loc": [
+                                  12,
+                                  7,
+                                  12,
+                                  8
+                                ],
+                                "name": "a",
+                                "value-type": {
+                                  "base-type": {
+                                    "type-kind": "prim",
+                                    "type-name": "flo64"
+                                  },
+                                  "mutable": false,
+                                  "type-kind": "pntr"
+                                },
+                                "var-type": {
+                                  "base-type": {
+                                    "type-kind": "prim",
+                                    "type-name": "flo64"
+                                  },
+                                  "mutable": false,
+                                  "type-kind": "pntr"
+                                }
+                              },
+                              "elem-size": {
+                                "expr-type": "lit-uint",
+                                "value": "8",
+                                "value-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "uint64"
+                                }
+                              },
+                              "expr-type": "arr-index",
+                              "index": {
+                                "expr-type": "id",
+                                "loc": [
+                                  12,
+                                  9,
+                                  12,
+                                  10
+                                ],
+                                "name": "i",
+                                "value-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "int32"
+                                },
+                                "var-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "int32"
+                                }
+                              },
+                              "loc": [
+                                12,
+                                7,
+                                12,
+                                11
+                              ],
+                              "value-type": {
+                                "type-kind": "prim",
+                                "type-name": "flo64"
+                              }
+                            },
+                            "loc": [
+                              12,
+                              7,
+                              12,
+                              18
+                            ],
+                            "right": {
+                              "addr-only": false,
+                              "array": {
+                                "expr-type": "id",
+                                "loc": [
+                                  12,
+                                  14,
+                                  12,
+                                  15
+                                ],
+                                "name": "b",
+                                "value-type": {
+                                  "base-type": {
+                                    "type-kind": "prim",
+                                    "type-name": "flo64"
+                                  },
+                                  "mutable": false,
+                                  "type-kind": "pntr"
+                                },
+                                "var-type": {
+                                  "base-type": {
+                                    "type-kind": "prim",
+                                    "type-name": "flo64"
+                                  },
+                                  "mutable": false,
+                                  "type-kind": "pntr"
+                                }
+                              },
+                              "elem-size": {
+                                "expr-type": "lit-uint",
+                                "value": "8",
+                                "value-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "uint64"
+                                }
+                              },
+                              "expr-type": "arr-index",
+                              "index": {
+                                "expr-type": "id",
+                                "loc": [
+                                  12,
+                                  16,
+                                  12,
+                                  17
+                                ],
+                                "name": "i",
+                                "value-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "int32"
+                                },
+                                "var-type": {
+                                  "type-kind": "prim",
+                                  "type-name": "int32"
+                                }
+                              },
+                              "loc": [
+                                12,
+                                14,
+                                12,
+                                18
+                              ],
+                              "value-type": {
+                                "type-kind": "prim",
+                                "type-name": "flo64"
+                              }
+                            },
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "flo64"
+                            }
+                          },
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "flo64"
+                          }
+                        }
+                      }
+                    ],
+                    "cond": {
+                      "expr-type": "cmp",
+                      "left": {
+                        "expr-type": "convert",
+                        "from-type": {
+                          "type-kind": "prim",
+                          "type-name": "int32"
+                        },
+                        "src": {
+                          "expr-type": "id",
+                          "loc": [
+                            11,
+                            2,
+                            13,
+                            3
+                          ],
+                          "name": "i",
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "int32"
+                          },
+                          "var-type": {
+                            "type-kind": "prim",
+                            "type-name": "int32"
+                          }
+                        },
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        }
+                      },
+                      "loc": [
+                        11,
+                        2,
+                        13,
+                        3
+                      ],
+                      "op": "!=",
+                      "right": {
+                        "expr-type": "lit-int",
+                        "loc": [
+                          11,
+                          2,
+                          13,
+                          3
+                        ],
+                        "value": "99",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        }
+                      },
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "bool"
+                      }
+                    },
+                    "enter-at-body": true,
+                    "loc": [
+                      11,
+                      2,
+                      13,
+                      3
+                    ],
+                    "stmt-type": "while"
+                  }
+                ],
+                "stmt-type": "block"
+              }
+            }
+          ],
+          "stmt-type": "block"
+        },
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "id",
+              "loc": [
+                14,
+                9,
+                14,
+                10
+              ],
+              "name": "s",
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              },
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        9,
+        1,
+        15,
+        2
+      ],
+      "name": "_099_moved_into..dot.Rflo64.Rflo64",
+      "parameters": [
+        {
+          "name": "a",
+          "var-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "flo64"
+            },
+            "mutable": false,
+            "type-kind": "pntr"
+          }
+        },
+        {
+          "name": "b",
+          "var-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "flo64"
+            },
+            "mutable": false,
+            "type-kind": "pntr"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "flo64"
+      }
+    },
+    {
+      "body": [
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            {
+              "init": {
+                "expr-type": "lit-int",
+                "loc": [
+                  18,
+                  12,
+                  18,
+                  13
+                ],
+                "value": "1",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "int64"
+                }
+              },
+              "name": "g",
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "int64"
+              }
+            }
+          ]
+        },
+        {
+          "body": [
+            {
+              "stmt-type": "var-decl",
+              "vars": [
+                {
+                  "init": {
+                    "expr-type": "lit-int",
+                    "loc": [
+                      19,
+                      2,
+                      22,
+                      3
+                    ],
+                    "value": "0",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "int64"
+                    }
+                  },
+                  "name": "k",
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "int64"
+                  }
+                }
+              ]
+            },
+            {
+              "cond": {
+                "expr-type": "cmp",
+                "left": {
+                  "expr-type": "id",
+                  "loc": [
+                    19,
+                    2,
+                    22,
+                    3
+                  ],
+                  "name": "k",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int64"
+                  },
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "int64"
+                  }
+                },
+                "loc": [
+                  19,
+                  2,
+                  22,
+                  3
+                ],
+                "op": "<",
+                "right": {
+                  "expr-type": "lit-int",
+                  "loc": [
+                    19,
+                    2,
+                    22,
+                    3
+                  ],
+                  "value": "3",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "int64"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "bool"
+                }
+              },
+              "loc": [
+                19,
+                2,
+                22,
+                3
+              ],
+              "stmt-type": "if",
+              "then": {
+                "body": [
+                  {
+                    "name": "k",
+                    "stmt-type": "assign",
+                    "value": {
+                      "expr-type": "sub",
+                      "left": {
+                        "expr-type": "id",
+                        "loc": [
+                          19,
+                          2,
+                          22,
+                          3
+                        ],
+                        "name": "k",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        },
+                        "var-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        }
+                      },
+                      "loc": [
+                        19,
+                        2,
+                        22,
+                        3
+                      ],
+                      "right": {
+                        "expr-type": "lit-int",
+                        "loc": [
+                          19,
+                          2,
+                          22,
+                          3
+                        ],
+                        "value": "1",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        }
+                      },
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "int64"
+                      }
+                    }
+                  },
+                  {
+                    "body": [
+                      {
+                        "name": "k",
+                        "stmt-type": "assign",
+                        "value": {
+                          "expr-type": "add",
+                          "left": {
+                            "expr-type": "id",
+                            "loc": [
+                              19,
+                              2,
+                              22,
+                              3
+                            ],
+                            "name": "k",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int64"
+                            },
+                            "var-type": {
+                              "type-kind": "prim",
+                              "type-name": "int64"
+                            }
+                          },
+                          "loc": [
+                            19,
+                            2,
+                            22,
+                            3
+                          ],
+                          "right": {
+                            "expr-type": "lit-int",
+                            "loc": [
+                              19,
+                              2,
+                              22,
+                              3
+                            ],
+                            "value": "1",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int64"
+                            }
+                          },
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "int64"
+                          }
+                        }
+                      },
+                      {
+                        "name": "g",
+                        "stmt-type": "assign",
+                        "value": {
+                          "expr-type": "add",
+                          "left": {
+                            "expr-type": "mul",
+                            "left": {
+                              "expr-type": "id",
+                              "loc": [
+                                20,
+                                4,
+                                20,
+                                5
+                              ],
+                              "name": "x",
+                              "value-type": {
+                                "type-kind": "prim",
+                                "type-name": "int64"
+                              },
+                              "var-type": {
+                                "type-kind": "prim",
+                                "type-name": "int64"
+                              }
+                            },
+                            "loc": [
+                              20,
+                              4,
+                              20,
+                              9
+                            ],
+                            "right": {
+                              "expr-type": "id",
+                              "loc": [
+                                20,
+                                8,
+                                20,
+                                9
+                              ],
+                              "name": "k",
+                              "value-type": {
+                                "type-kind": "prim",
+                                "type-name": "int64"
+                              },
+                              "var-type": {
+                                "type-kind": "prim",
+                                "type-name": "int64"
+                              }
+                            },
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int64"
+                            }
+                          },
+                          "loc": [
+                            20,
+                            3,
+                            20,
+                            20
+                          ],
+                          "right": {
+                            "expr-type": "mul",
+                            "left": {
+                              "expr-type": "id",
+                              "loc": [
+                                20,
+                                14,
+                                20,
+                                15
+                              ],
+                              "name": "z",
+                              "value-type": {
+                                "type-kind": "prim",
+                                "type-name": "int64"
+                              },
+                              "var-type": {
+                                "type-kind": "prim",
+                                "type-name": "int64"
+                              }
+                            },
+                            "loc": [
+                              20,
+                              14,
+                              20,
+                              19
+                            ],
+                            "right": {
+                              "expr-type": "id",
+                              "loc": [
+                                20,
+                                18,
+                                20,
+                                19
+                              ],
+                              "name": "k",
+                              "value-type": {
+                                "type-kind": "prim",
+                                "type-name": "int64"
+                              },
+                              "var-type": {
+                                "type-kind": "prim",
+                                "type-name": "int64"
+                              }
+                            },
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int64"
+                            }
+                          },
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "int64"
+                          }
+                        }
+                      },
+                      {
+                        "name": "y",
+                        "stmt-type": "assign",
+                        "value": {
+                          "expr-type": "add",
+                          "left": {
+                            "expr-type": "id",
+                            "loc": [
+                              21,
+                              3,
+                              21,
+                              4
+                            ],
+                            "name": "g",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int64"
+                            },
+                            "var-type": {
+                              "type-kind": "prim",
+                              "type-name": "int64"
+                            }
+                          },
+                          "loc": [
+                            21,
+                            3,
+                            21,
+                            8
+                          ],
+                          "right": {
+                            "expr-type": "id",
+                            "loc": [
+                              21,
+                              7,
+                              21,
+                              8
+                            ],
+                            "name": "y",
+                            "value-type": {
+                              "type-kind": "prim",
+                              "type-name": "int64"
+                            },
+                            "var-type": {
+                              "type-kind": "prim",
+                              "type-name": "int64"
+                            }
+                          },
+                          "value-type": {
+                            "type-kind": "prim",
+                            "type-name": "int64"
+                          }
+                        }
+                      }
+                    ],
+                    "cond": {
+                      "expr-type": "cmp",
+                      "left": {
+                        "expr-type": "id",
+                        "loc": [
+                          19,
+                          2,
+                          22,
+                          3
+                        ],
+                        "name": "k",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        },
+                        "var-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        }
+                      },
+                      "loc": [
+                        19,
+                        2,
+                        22,
+                        3
+                      ],
+                      "op": "!=",
+                      "right": {
+                        "expr-type": "lit-int",
+                        "loc": [
+                          19,
+                          2,
+                          22,
+                          3
+                        ],
+                        "value": "2",
+                        "value-type": {
+                          "type-kind": "prim",
+                          "type-name": "int64"
+                        }
+                      },
+                      "value-type": {
+                        "type-kind": "prim",
+                        "type-name": "bool"
+                      }
+                    },
+                    "enter-at-body": true,
+                    "loc": [
+                      19,
+                      2,
+                      22,
+                      3
+                    ],
+                    "stmt-type": "while"
+                  }
+                ],
+                "stmt-type": "block"
+              }
+            }
+          ],
+          "stmt-type": "block"
+        },
+        {
+          "name": "g",
+          "stmt-type": "assign",
+          "value": {
+            "expr-type": "add",
+            "left": {
+              "expr-type": "id",
+              "loc": [
+                23,
+                2,
+                23,
+                3
+              ],
+              "name": "g",
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "int64"
+              },
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "int64"
+              }
+            },
+            "loc": [
+              23,
+              2,
+              23,
+              7
+            ],
+            "right": {
+              "expr-type": "id",
+              "loc": [
+                23,
+                6,
+                23,
+                7
+              ],
+              "name": "y",
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "int64"
+              },
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "int64"
+              }
+            },
+            "value-type": {
+              "type-kind": "prim",
+              "type-name": "int64"
+            }
+          }
+        },
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "id",
+              "loc": [
+                24,
+                9,
+                24,
+                10
+              ],
+              "name": "g",
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "int64"
+              },
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "int64"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        17,
+        1,
+        25,
+        2
+      ],
+      "name": "_099_moved_into..twoProducts.int64.int64.int64.int64",
+      "parameters": [
+        {
+          "name": "x",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "int64"
+          }
+        },
+        {
+          "name": "y",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "int64"
+          }
+        },
+        {
+          "name": "z",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "int64"
+          }
+        },
+        {
+          "name": "w",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "int64"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "int64"
+      }
+    },
+    {
+      "body": [],
+      "export": true,
+      "func-type": "palan",
+      "name": "_099_moved_into..init",
+      "parameters": []
+    }
+  ],
+  "init": "_099_moved_into..init",
+  "libs": [],
+  "main": {
+    "name": "_099_moved_into..main",
+    "parameters": [
+      {
+        "name": "__argc",
+        "var-type": {
+          "type-kind": "prim",
+          "type-name": "int64"
+        }
+      },
+      {
+        "name": "__argv",
+        "var-type": {
+          "base-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "uint8"
+            },
+            "type-kind": "pntr"
+          },
+          "type-kind": "pntr"
+        }
+      }
+    ]
+  },
+  "objs": [],
+  "opaque-holds-borrow": [],
+  "original": "/home/ubuntu/dev/palanx/test/testdata/codegen/099_moved_into.pa",
+  "statements": [],
+  "str-literals": [],
+  "target": "x86_64-linux-gnu"
+}

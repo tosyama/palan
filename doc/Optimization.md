@@ -338,7 +338,9 @@ overwrites from before the loop to its end:
 - A written value stays on the stack when a block reading it is reached both from the loop and from
   elsewhere, where a store would have no place.
 - A value on the stack that is only moved into it is computed in its register, on the conditions of
-  Variables in 5.3, so `i + 1 -> i` does not go through the stack.
+  Variables in 5.3, so `i + 1 -> i` does not go through the stack. Only the value right before the
+  move: one before that, which shared the variable's register until the variable went to the stack
+  and went there with it, has by then been kept in a register of its own, costing a move.
 - Inner loops choose first, and in each the values used most.
 - No other value loses its register, and a callee-saved register is used only if the function saves it
   already: saving one more for this gained no time.
@@ -359,7 +361,11 @@ lz: 3.51 s to 3.22 s, inputlat: 2.06 s to 1.98 s.
   included).
 - **Variables.** A value moved into a variable and read by nothing else takes the variable's register
   when the variable is not read from the value's definition to the move, so `i + 1 -> i` adds in place. A
-  parameter's register too.
+  parameter's register too. So does a value read only by the next step towards it, as an operand that
+  step may share, so `(g + d2 / g) * 0.5 -> g` adds and multiplies in g's register. A float does so
+  unless a call lies between, which would leave the register to the variable's reload. A
+  register-to-register move takes a cycle on the chain a loop carries: nbody took 1.27 s to 1.20 s, bst
+  1.99 s to 1.88 s.
 - **Call results.** A call's integer value that only the arithmetic right after it reads is read there
   from its return register (`addq %rax, %r12`), which the emitter reads before it uses that register
   as its scratch.
