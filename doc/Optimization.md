@@ -369,7 +369,10 @@ lz: 3.51 s to 3.22 s, inputlat: 2.06 s to 1.98 s.
 ### 5.4 Values that take no register
 
 - A value loaded and read only by the next instruction is read in place, from memory. When its pointer
-  goes to the stack anyway, the function is allocated again without that fold.
+  goes to the stack anyway and is not kept in a register over its loop (5.1), the function is allocated
+  again without that fold. Deciding this only after the loop gets its registers keeps sha256's byte
+  loads, which an extension reads, as one `movzbl` each: 0.58 s to 0.55 s. A function allocated again
+  looks for its loops' free registers twice: bench2's codegen took 0.187 s to 0.202 s.
 - A constant every reader takes in place takes none: an immediate, a float label, a frame slot.
 
 ## 6. Instruction selection and code alignment

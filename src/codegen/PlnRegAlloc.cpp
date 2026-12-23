@@ -162,7 +162,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // A value loaded and read only by the next instruction, in an operand that
     // instruction may read from memory, is left where it was loaded from: its
     // address registers are read there instead, and live up to it.
-    struct Fold { VReg base, index = -1; int scale = 1, offset = 0; };
+    struct Fold { VReg base, index = -1; int scale = 1, offset = 0, at = -1; };
     map<VReg, Fold> folds;
     set<VReg> frameAddrs;
     for (const VInstr* instr : code)
@@ -212,6 +212,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             if (noFold.count(v) || m.isVar || m.addrTaken || m.isRetValue || !m.call_uses.empty()
                     || m.accesses != vector<int>{i, i + 1} || !readsFromMemory(i + 1, v, t))
                 continue;
+            f.at = i;
             folds[v] = f;
             for (VReg r : {f.base, f.index}) {
                 if (r < 0) continue;
@@ -1007,22 +1008,6 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         loopRegs.insert(loopRegs.end(), usedCallee.begin(), usedCallee.end());
     }
 
-    size_t unfolded = noFold.size();
-    for (auto& [v, f] : folds) {
-        const PhysLoc& base = result.at(f.base);
-        if (!base.isStack() && (f.index < 0 || !result.at(f.index).isStack())) {
-            PhysLoc loc{NoReg, meta[v].type};
-            loc.memBase = base.reg;
-            loc.memIndex = f.index < 0 ? NoReg : result.at(f.index).reg;
-            loc.memScale = f.scale;
-            loc.memOffset = f.offset;
-            result[v] = loc;
-        } else {
-            noFold.insert(v);
-        }
-    }
-    if (noFold.size() != unfolded) return std::nullopt;
-
     // Pass B: assign stack slots to isVar VRegs in instruction-definition order,
     // reusing freed slots via freePool. isVar is set either by InitVar/InitVarF
     // (literal-initialized locals) or by LeaLocal (address-taken locals,
@@ -1066,10 +1051,40 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         }
     }
 
+    // A folded load's address register on the stack may yet be kept in a
+    // register over its loop; if it is not, the renaming of this attempt
+    // is undone for the next.
+    auto addressOnStack = [&](const Fold& f) {
+        return result.at(f.base).isStack() || (f.index >= 0 && result.at(f.index).isStack());
+    };
+    optional<vector<VBlock>> before;
+    if (release && any_of(folds.begin(), folds.end(), [&](auto& vf) { return addressOnStack(vf.second); }))
+        before = func.blocks;
+
     BlockMoves moves;
     if (release)
         reloadBeforeLoops(func, target, loopRegs, loops, meta, result,
                           [&](int b, VReg v) { return bool(has(liveIn[b], v)); }, moves);
+
+    size_t unfolded = noFold.size();
+    for (auto& [v, f] : folds) {
+        if (auto* l = get_if<DerefLoad>(code[f.at])) f.base = l->ptr;
+        else if (auto* l = get_if<DerefLoadIdx>(code[f.at])) { f.base = l->base; f.index = l->idx; }
+        if (addressOnStack(f)) {
+            noFold.insert(v);
+            continue;
+        }
+        PhysLoc loc{NoReg, meta[v].type};
+        loc.memBase = result.at(f.base).reg;
+        loc.memIndex = f.index < 0 ? NoReg : result.at(f.index).reg;
+        loc.memScale = f.scale;
+        loc.memOffset = f.offset;
+        result[v] = loc;
+    }
+    if (noFold.size() != unfolded) {
+        if (before) func.blocks = std::move(*before);
+        return std::nullopt;
+    }
 
     // Reserve stack slots at the top of the frame to save any callee-saved
     // registers that were allocated.  Shift existing stack slot offsets down to

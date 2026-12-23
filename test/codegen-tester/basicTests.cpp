@@ -1723,7 +1723,9 @@ TEST(codegen, loop_reload) {
 
     ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/098_release.s"), "");
     asm_text = readFile("out/098_release.s");
-    EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rdx\n\t.p2align 6\n.Lwhile1_body:\n\taddq $1, %rsi\n\tmovq (%rdx, %rsi, 8), %r8\n"), string::npos);
+    // A load from a base kept over the loop is read where its reader is.
+    EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rcx\n\tmovq 16(%rsp), %rdx\n\t.p2align 6\n.Lwhile1_body:\n"
+                            "\taddq $1, %rsi\n\tmovq (%rcx, %rsi, 8), %r8\n\timulq (%rdx, %rsi, 8), %r8\n"), string::npos);
     EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rdx\n\t.p2align 6\n.Lwhile5_body:\n\taddq $1, %rcx\n\tleaq (%rdx, %rcx), %r12\n"), string::npos);
     EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rcx\n\taddq $1, %rcx\n\tmovq %rcx, 8(%rsp)\n"), string::npos);
     // Stored after the loop only when read there.
