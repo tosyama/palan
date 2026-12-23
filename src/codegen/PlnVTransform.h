@@ -70,6 +70,10 @@ void hoistInvariants(VFunc& func);
 void carryStoredElements(VFunc& func);
 // A computation a block repeats with the same operands is done once.
 void eliminateCommonExprs(VFunc& func);
+// An int32 made only of constants at least 0, copies and sums of such is an
+// index without widening: its register holds it zero-extended, and a sum is
+// taken not to wrap.
+void useNonNegIndexes(VFunc& func);
 // A function whose entry branches to a return that calls nothing builds its
 // frame on the other path, which reads its parameters from copies made there.
 void deferFrame(VFunc& func);

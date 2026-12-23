@@ -137,8 +137,8 @@ struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (d
 struct SaveHome   { VReg v; };
 struct LoadHome   { VReg v; };
 struct ParamIn    { PhysReg src; VReg dst; VRegType type; bool toHome = false; };
-// The index of these is 64 bits wide, or a uint32, which a register holds
-// zero-extended (the target keeps it so where a value comes from C).
+// The index of these is 64 bits wide, or a uint32 or an int32 at least 0, which
+// a register holds zero-extended (the target keeps it so where a value comes from C).
 struct DerefLoadIdx  { VReg dst; VReg base; VReg idx; int scale; int offset; VRegType type; };  // dst = *(base + idx*scale + offset)
 struct DerefStoreIdx { VReg base; VReg idx; int scale; int offset; VReg src; VRegType type; };  // *(base + idx*scale + offset) = src
 struct CalcAddrIdx   { VReg dst; VReg base; VReg idx; int scale; int offset; };                  // dst = base + idx*scale + offset (no dereference)

@@ -49,6 +49,10 @@ another, so numbers of different sections do not compare.
   place takes no instruction. x86's 32-bit writes clear the upper half. Where that is not certain it
   is made so: a parameter at entry, when an index or a widening reads it (a C caller leaves the
   upper half undefined), and a C function's value by a 32-bit move out of its return register.
+- An `int32` known not to be negative is an index as it is too (`useNonNegIndexes`): it is made
+  only of constants at least 0, copies of such values and sums of them, so its register holds it
+  zero-extended. A sum is taken not to wrap, as in 4.3. life: 1.83 s to 1.69 s; sha256: 0.62 s to
+  0.58 s.
 - A shift by a literal count, and a multiplication by a literal power of two, are a shift by an
   immediate.
 - A rotation is an operation of its own (`rol`/`ror` on x86; a target without one would expand it to
@@ -168,7 +172,8 @@ element's displacement: `a[j - 1]` of an `int32` array is `-4(a, j, 4)`.
 - **Assumption**: an index computed in a signed type narrower than 64 bits is taken to stay in that
   type's range. `a[j - 1]` reads the element before `a[j]` even when `j - 1` would wrap, which
   differs only for an index outside the array or arrays of more than 2^31 elements (as gcc takes
-  signed overflow to be undefined).
+  signed overflow to be undefined). An `int32` index made of sums of values at least 0 is
+  likewise taken not to wrap to a negative value (section 2).
 - An unsigned index narrower than 64 bits keeps its arithmetic, as its wrapping is defined.
 
 **The part a loop does not change** is made into a base before the loop: see 4.4.

@@ -806,3 +806,12 @@ TEST(build_mgr, pushed_frame) {
 	ASSERT_EQ(execTestCommand("bin/palan -o out/543_pushed_frame ../test/testdata/build-mgr/543_pushed_frame.pa"), "");
 	ASSERT_EQ(execTestCommand("out/543_pushed_frame"), expected);
 }
+
+// An int32 counter from 0 is an index without widening, in a register or on the stack.
+TEST(build_mgr, nonneg_index) {
+	cleanTestEnv();
+	string expected = "136 3 8 22383716\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/544_nonneg_index.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/544_nonneg_index ../test/testdata/build-mgr/544_nonneg_index.pa"), "");
+	ASSERT_EQ(execTestCommand("out/544_nonneg_index"), expected);
+}

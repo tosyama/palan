@@ -32,6 +32,7 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release)
         carryStoredElements(func);
     }
     eliminateCommonExprs(func);
+    useNonNegIndexes(func);
     narrowCompares(func);
     fuseCmpJmps(func);
     selectMoves(func);

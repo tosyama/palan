@@ -1716,6 +1716,52 @@ TEST(common_exprs, block_repeats_a_sum) {
     }
 }
 
+// -------- Indexes at least 0 --------
+
+// t = 0, then t + 1: a[t] reads t itself, unwidened. Not when t starts
+// negative, is a parameter, or changes between its widening and the access.
+TEST(nonneg_indexes, int32_counter_is_the_index) {
+    enum Case { counter, negative, param, changed };
+    for (Case c : {counter, negative, param, changed}) {
+        VFunc func;
+        func.params = {{0, VRegType::Ptr64}};
+        if (c == param) func.params.push_back({1, VRegType::Int32});
+        else func.emit(InitVar{1, VRegType::Int32, c == negative ? -1 : 0});
+        func.emit(MovImm{2, VRegType::Int32, 1});
+        func.emit(Convert{3, 1, VRegType::Int32, VRegType::Int64});
+        func.emit(Add{5, 1, 2, VRegType::Int32});
+        if (c == changed) func.emit(Mov{1, 5, VRegType::Int32});
+        func.emit(DerefLoadIdx{4, 0, 3, 4, 0, VRegType::Uint32});
+        if (c != changed) func.emit(Mov{1, 5, VRegType::Int32});
+        func.emit(RetPln{{4}, {VRegType::Uint32}});
+
+        useNonNegIndexes(func);
+
+        bool used = c == counter;
+        EXPECT_EQ(countOf(func, VInstr(Convert{}).index()), used ? 0 : 1) << c;
+        const DerefLoadIdx* l = nullptr;
+        for (auto& i : func.blocks[0].instrs) if (auto* x = get_if<DerefLoadIdx>(&i)) l = x;
+        ASSERT_NE(l, nullptr);
+        EXPECT_EQ(l->idx, used ? 1 : 3) << c;
+    }
+}
+
+// A widening read also as a value stays for that read.
+TEST(nonneg_indexes, widening_read_otherwise_stays) {
+    VFunc func;
+    func.params = {{0, VRegType::Ptr64}};
+    func.emit(InitVar{1, VRegType::Int32, 3});
+    func.emit(Convert{2, 1, VRegType::Int32, VRegType::Int64});
+    func.emit(DerefLoadIdx{3, 0, 2, 8, 0, VRegType::Int64});
+    func.emit(Add{4, 3, 2, VRegType::Int64});
+    func.emit(RetPln{{4}, {VRegType::Int64}});
+
+    useNonNegIndexes(func);
+
+    EXPECT_EQ(countOf(func, VInstr(Convert{}).index()), 1);
+    EXPECT_EQ(get<DerefLoadIdx>(func.blocks[0].instrs[2]).idx, 1);
+}
+
 // k << 9 in a loop over j goes before the loop; j << 9 and k / j stay.
 TEST(hoist_invariants, loop_does_not_change_operand) {
     VFunc func;

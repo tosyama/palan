@@ -1747,7 +1747,7 @@ TEST(codegen, instr_select) {
     ASSERT_NE(asm_text.find("\tcall _095_instr_select..twice.uint64\n\taddq %rax, %rbx\n"), string::npos);
     ASSERT_NE(asm_text.find("direct.Rint32.uint32:\n\tmovl %esi, %esi\n"), string::npos);
     // while true tests nothing; the if's break is its jump negated.
-    ASSERT_NE(asm_text.find("\ttestl %r9d, %r9d\n\tje .Lwhile4_end\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovl (%rdi, %rsi, 4), %r8d\n\ttestl %r8d, %r8d\n\tje .Lwhile4_end\n"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile4_start:\n\tjmp .Lwhile4_body\n"), string::npos);
     ASSERT_NE(asm_text.find("addto.Wint32.int64.int32:\n\taddl %edx, (%rdi, %rsi, 4)\n"), string::npos);
     ASSERT_NE(asm_text.find("subfrom.Wint64.int64.int64:\n\tsubq %rdx, (%rdi, %rsi, 8)\n"), string::npos);

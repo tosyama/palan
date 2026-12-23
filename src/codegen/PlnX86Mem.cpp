@@ -15,7 +15,7 @@ using namespace std;
 static string idxReg(ostream& out, const PhysLoc& loc, const X86Frame& frame)
 {
     if (!loc.isStack()) return x86RegName(loc.reg);
-    if (loc.type == VRegType::Uint32)
+    if (intWidth(loc.type) == 4)
         out << "\tmovl " << frame.slot(loc.stackOffset) << ", %r11d\n";
     else
         out << "\tmovq " << frame.slot(loc.stackOffset) << ", %r11\n";

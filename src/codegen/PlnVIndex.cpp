@@ -396,3 +396,60 @@ void carryStoredElements(VFunc& func)
         defs = defCounts(func);
     }
 }
+
+void useNonNegIndexes(VFunc& func)
+{
+    // What is not, so far: a VReg is at least 0 until one of its definitions
+    // is found that may not be, then a value made from it is not either.
+    set<VReg> notNonNeg = addrTakenLocals(func);
+    for (auto& [v, t] : func.params) notNonNeg.insert(v);
+    for (bool changed = true; changed; ) {
+        changed = false;
+        auto bad = [&](VReg v) { return notNonNeg.count(v) > 0; };
+        for (auto& b : func.blocks)
+            for (auto& instr : b.instrs) {
+                bool ok;
+                if (auto* m = get_if<MovImm>(&instr)) ok = m->type == VRegType::Int32 && m->value >= 0;
+                else if (auto* i = get_if<InitVar>(&instr)) ok = i->type == VRegType::Int32 && i->imm >= 0;
+                else if (auto* m = get_if<Mov>(&instr)) ok = m->type == VRegType::Int32 && !bad(m->src);
+                else if (auto* c = get_if<Copy>(&instr)) ok = c->type == VRegType::Int32 && !bad(c->src);
+                else if (auto* a = get_if<Add>(&instr)) ok = a->type == VRegType::Int32 && !bad(a->lhs) && !bad(a->rhs);
+                else ok = false;
+                if (ok) continue;
+                for (auto& [v, t] : operandsOf(instr).writes)
+                    if (notNonNeg.insert(v).second) changed = true;
+            }
+    }
+
+    map<VReg, int> defs = defCounts(func);
+    map<VReg, VReg> narrow;  // an int32 at least 0 widened to an index, by the widening
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* c = get_if<Convert>(&instr); c && c->from == VRegType::Int32 && c->to == VRegType::Int64
+                    && !notNonNeg.count(c->src) && defs[c->dst] == 1)
+                narrow[c->dst] = c->src;
+    if (narrow.empty()) return;
+    // The access reads the int32 itself where it still holds what was widened:
+    // it is defined once, or the widening is earlier in the block and the
+    // int32 is not written since.
+    map<VReg, int> otherReads;
+    for (auto& b : func.blocks) {
+        set<VReg> fresh;
+        for (auto& instr : b.instrs) {
+            if (auto acc = accessOf(instr)) {
+                auto n = narrow.find(*acc->idx);
+                if (n != narrow.end() && (defs[n->second] == 1 || fresh.count(*acc->idx))) *acc->idx = n->second;
+            }
+            VOperands ops = operandsOf(instr);
+            for (VReg v : ops.reads) otherReads[v]++;
+            for (auto& [v, t] : ops.writes)
+                erase_if(fresh, [&](VReg w) { return narrow.at(w) == v; });
+            if (auto* c = get_if<Convert>(&instr); c && narrow.count(c->dst)) fresh.insert(c->dst);
+        }
+    }
+    for (auto& b : func.blocks)
+        erase_if(b.instrs, [&](const VInstr& instr) {
+            auto* c = get_if<Convert>(&instr);
+            return c && narrow.count(c->dst) && !otherReads.count(c->dst);
+        });
+}
