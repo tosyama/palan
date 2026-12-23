@@ -430,6 +430,7 @@ What was considered, and why it is not done.
 | Splitting a live range at a loop's bounds | the weighting of accesses is used instead, and a register left free in the loop (5.1) |
 | A register for a parameter passed on the stack | costs a save and a restore where a loop could have it in a free register (7.4) |
 | A division's multiplier kept in fewer instructions or places | gained no time (7.5) |
+| The emitter's scratch registers for values kept over a loop | gained no time, and codegen took 27% longer (7.6) |
 | Live ranges with holes | until measuring shows the need |
 | The callee's codegen writing its VProg for importers | needs a format of its own, and codegen run in import order, which a cycle breaks |
 | Shipping a library's whole sa.json for inlining | every user's build reads it: std/json's 1.3 MB added 0.07 s to each importing module; the part it needs is 38 KB |
@@ -480,3 +481,21 @@ reading them from there. Three changes were measured there, with 1.86 s to 1.90 
   `mulq` with its moves through `%rax` and `%rdx` is not needed: no change.
 
 Each is off the chain of values the loop waits for.
+
+### 7.6 Scratch registers over a loop
+
+A loop out of registers could keep its values in `%r10`, `%r11` and `%rax`, which the emitter keeps for
+itself, where no instruction of the loop uses them. Every use of them in the emitter went through one
+function that records it; the reload emitted the loop's instructions into nothing with the values
+placed to see which it used, and the emitter checked each block against those values hold.
+
+- Allowed without that check, bst gained 1.84 s to 1.80 s and ptrchase 1.75 s to 1.72 s, but matmul,
+  life and inputlat came out wrong: in matmul two arrays' addresses went to `%r10` and `%r11` while a
+  third array's load overwrote `%r10` in each iteration.
+- With the check, no program gained beyond the noise (bst 1.97 s to 1.98 s, ptrchase 1.96 s to
+  1.95 s, sha256 0.55 s both).
+- sha256's round loop leaves three of its eight variables on the stack not for want of registers: the
+  loop's exit is also reached when it runs zero times, where a store has no place (5.1). Allowing that
+  path when it comes only from the block before the loop, which loads them, put two of them in
+  registers; sha256 still took 0.55 s.
+- codegen took 0.191 s to 0.243 s for bench2, the emitter being run again for each instruction of a loop.
