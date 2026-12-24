@@ -1,3 +1,17 @@
+palan (0.3.8-1) noble; urgency=medium
+
+  * A borrow of a sized array, '@[n]T', can be an element of an array or a dictionary and what a
+    pointer points to.
+  * Borrows given to a call with a writable handle are checked where the handle's storage or its
+    type's contents are not known. An interface marks an opaque type that may hold a borrow with
+    'opaque @'.
+  * Faster code: loop tests copied into the branch that ends a loop's body, values carried across
+    iterations and stack values kept in registers, conditional moves, unsigned division of values
+    known to be at least 0, and smaller frames. The benchmark suite runs at 1.17 times gcc -O2's
+    time, from 1.29.
+
+ -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Thu, 24 Dec 2026 15:57:53 +0000
+
 palan (0.3.7-1) noble; urgency=medium
 
   * Faster code: a division by a constant becomes a multiplication, loops and functions start on
