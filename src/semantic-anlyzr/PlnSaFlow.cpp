@@ -745,15 +745,15 @@ json PlnSemanticAnalyzer::sa_for_count(const json& stmt)
 	// A constant bound is compared as a literal, as a while loop would compare
 	// it: a variable holding it would take a register through the loop.
 	json boundLit, lastLit;
+	auto text = [](__int128 v) {
+		string digits = v == 0 ? "0" : "";
+		for (__int128 a = v < 0 ? -v : v; a > 0; a /= 10) digits.insert(digits.begin(), char('0' + int(a % 10)));
+		return v < 0 ? "-" + digits : digits;
+	};
 	optional<ConstVal> bc = evalConst(boundAst);
 	if (bc && bc->kind != ConstVal::Kind::Flo && !bc->hex) {
 		__int128 b = bc->kind == ConstVal::Kind::Int ? (__int128)bc->i : (__int128)bc->u;
 		__int128 l = op == "<" ? b - 1 : op == ">" ? b + 1 : b;
-		auto text = [](__int128 v) {
-			string digits = v == 0 ? "0" : "";
-			for (__int128 a = v < 0 ? -v : v; a > 0; a /= 10) digits.insert(digits.begin(), char('0' + int(a % 10)));
-			return v < 0 ? "-" + digits : digits;
-		};
 		auto lit = [&](__int128 v) {
 			return json{{"expr-type", v > INT64_MAX ? "lit-uint" : "lit-int"},{"value",text(v)},{"loc",loc}};
 		};
@@ -789,6 +789,28 @@ json PlnSemanticAnalyzer::sa_for_count(const json& stmt)
 		return json{{"stmt-type","assign"},{"name",var},{"value",sa_expression(v)}};
 	};
 	then.push_back(stepped(false));
+
+	// What the step in the body gives i, both ends included: from the start
+	// to the last value, or the end of T's range on their side where either
+	// is not a constant. The loop's != test does not show that i cannot wrap.
+	PrimType::Name pn = static_cast<const PrimType*>(t)->name;
+	int bits = intTypeBits(pn);
+	__int128 tmin = isSignedInt(pn) ? -((__int128)1 << (bits - 1)) : 0;
+	__int128 tmax = isSignedInt(pn) ? ((__int128)1 << (bits - 1)) - 1 : ((__int128)1 << bits) - 1;
+	auto constIn = [&](const json& e) -> optional<__int128> {
+		optional<ConstVal> c = evalConst(e);
+		if (!c || c->kind == ConstVal::Kind::Flo || c->hex) return nullopt;
+		__int128 v = c->kind == ConstVal::Kind::Int ? (__int128)c->i : (__int128)c->u;
+		if (v < tmin || v > tmax) return nullopt;
+		return v;
+	};
+	optional<__int128> startC = constIn(startAst), boundC = constIn(boundAst);
+	__int128 first = startC ? *startC : up ? tmin : tmax;
+	__int128 lastV = boundC ? (op == "<" ? *boundC - 1 : op == ">" ? *boundC + 1 : *boundC)
+	               : op == "<" ? tmax - 1 : op == "<=" ? tmax : op == ">" ? tmin + 1 : tmin;
+	__int128 lo = up ? first : lastV, hi = up ? lastV : first;
+	json range;
+	if (tmin <= lo && lo <= hi && hi <= tmax) range = {{"min", text(lo)}, {"max", text(hi)}};
 	json cond = sa_expression({{"expr-type","cmp"},{"op","!="},{"left",id(var)},{"right",move(lastExpr)},{"loc",loc}});
 
 	forIndexVars_.insert(var);
@@ -796,7 +818,9 @@ json PlnSemanticAnalyzer::sa_for_count(const json& stmt)
 	json body = sa_loop_body(stmt["body"], json::array(), json::array());
 	safety_.leaveLoop();
 	forIndexVars_.erase(var);
-	body.insert(body.begin(), stepped(true));
+	json step = stepped(true);
+	if (!range.is_null()) step["range"] = move(range);
+	body.insert(body.begin(), move(step));
 	then.push_back({{"stmt-type","while"},{"cond",move(cond)},{"body",move(body)},{"enter-at-body",true},{"loc",loc}});
 	block.push_back({{"stmt-type","if"},{"cond",move(test)},{"then",{{"stmt-type","block"},{"body",move(then)}}},{"loc",loc}});
 

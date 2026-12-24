@@ -23,6 +23,7 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vec
     forwardFrameStores(func);
     foldConstants(func);
     addForDoubling(func, floats);
+    useUnsignedDivs(func);
     expandConstDivs(func);
     foldIndexOffsets(func);
     threadJumps(func);

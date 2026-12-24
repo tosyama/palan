@@ -10,6 +10,7 @@ add_executable(palan-codegen
 	PlnVTransform.cpp
 	PlnVBranch.cpp
 	PlnVDivide.cpp
+	PlnVRange.cpp
 	PlnVIndex.cpp
 	PlnVInline.cpp
 	PlnRegAlloc.cpp

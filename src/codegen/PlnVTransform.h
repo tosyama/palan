@@ -30,6 +30,9 @@ void addForDoubling(VFunc& func, const vector<VFloatLiteral>& floats);
 // An integer division or remainder by a constant is shifts for a power of
 // two, else a multiplication by the divisor's scaled reciprocal and shifts.
 void expandConstDivs(VFunc& func);
+// A signed division or remainder of values known to be at least 0 is done
+// unsigned, which gives the same result in fewer cycles.
+void useUnsignedDivs(VFunc& func);
 // A constant added to an element's index is in its displacement: a signed
 // index narrower than 64 bits is taken not to leave its range.
 void foldIndexOffsets(VFunc& func);

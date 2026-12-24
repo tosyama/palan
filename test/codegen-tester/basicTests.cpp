@@ -1844,6 +1844,17 @@ TEST(codegen, moved_into) {
     EXPECT_NE(asm_text.find("\tmovq %rdi, %rcx\n\timulq %r9, %rcx\n\tmovq %rdx, %r8\n\timulq %r9, %r8\n\taddq %rcx, %r8\n"), string::npos);
 }
 
+TEST(codegen, unsigned_div) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/102_unsigned_div.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/102_unsigned_div.s"), "");
+    string asm_text = readFile("out/102_unsigned_div.s");
+    // Counting down to 1, and up to an unknown bound, i + 1 is at least 1.
+    EXPECT_NE(asm_text.find("\tleaq 1(%r8), %rcx\n\tmovq %r9, %rax\n\txorl %edx, %edx\n\tdivq %rcx\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tleaq 1(%r9), %rbx\n\tmovq %rcx, %rax\n\txorl %edx, %edx\n\tdivq %rbx\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tcqto\n\tidivq %r8\n"), string::npos);
+}
+
 TEST(codegen, unused_decl) {
     cleanTestEnv();
     string sa = "../test/testdata/codegen/101_unused_decl.sa.json";

@@ -127,7 +127,10 @@ struct CondJmp    { string label; VReg cond; bool jumpIfZero; }; // testl+je/jne
 // Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true;
 // with test, op is == or != and compares lhs & rhs with 0.
 struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; bool test = false; };
-struct Mov        { VReg dst; VReg src; VRegType type; };        // dst = src (variable update)
+// A range a value lies in, both ends included.
+struct VRange { __int128 lo, hi; };
+// dst = src (variable update); range: what src is known to lie in.
+struct Mov        { VReg dst; VReg src; VRegType type; std::optional<VRange> range = std::nullopt; };
 // dst = src when (lhs op rhs), an integer comparison; dst keeps its value otherwise.
 struct CMov       { VReg dst; VReg src; string op; VReg lhs; VReg rhs; VRegType cmpType; VRegType type; };
 struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (defines dst)

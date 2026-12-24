@@ -335,6 +335,7 @@ struct AssignStmt : Stmt {
     string           name;                       // destination variable name
     VRegType         type = VRegType::Int64;     // type of the assigned value
     unique_ptr<Expr> value;
+    std::optional<VRange> range;                 // what the value is known to lie in
 };
 
 struct ReturnStmt : Stmt {

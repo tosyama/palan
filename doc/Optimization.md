@@ -167,6 +167,14 @@ x / 10  (uint32)        movabsq $3435973837, %rsi
 - Not for a divisor of 0 or -1: the division stays, to trap where one by an unknown does.
 - inputlat: 2.53 s to 2.18 s.
 
+**Division and remainder of values at least 0** (`useUnsignedDivs`, before the above). A signed one
+whose operands are both known to be at least 0 is done unsigned: the result is the same, and x86's
+`div` takes fewer cycles than `idiv`. What a value lies in is found from constants, a widening of an
+unsigned type, `&` with a value at least 0, and `+` and `-` that cannot wrap; a variable lies in
+what the definitions reaching where it is read do. A count loop's step gives its range (SASpec
+`for-count`): its index does not wrap, which the loop's `!=` test would not show. ptrchase's
+`% (i + 1)`, `i` counting down to 1: 1.73 s to 1.48 s.
+
 ### 4.3 Element addresses
 
 **Constant offsets** (`foldAddrOffsets`, `foldIndexOffsets`). A constant offset from a pointer made

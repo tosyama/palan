@@ -1093,6 +1093,12 @@ TEST(sa, for_count)
 	ASSERT_EQ(b2[1]["cond"]["right"]["value"], "3");
 	ASSERT_EQ(b2[1]["then"]["body"][0]["stmt-type"], "assign");
 	ASSERT_EQ(b2[1]["then"]["body"][1]["cond"]["right"]["value"], "3");
+	// The step gives what i lies in: to the end of its type where the bound is not a constant.
+	ASSERT_EQ(loop["body"][0]["range"], json({{"min", "0"}, {"max", "4294967294"}}));
+	ASSERT_EQ(b2[1]["then"]["body"][1]["body"][0]["range"], json({{"min", "1"}, {"max", "3"}}));
+	const auto& b3 = jout["statements"][3]["body"];
+	ASSERT_EQ(b3[1]["then"]["body"][1]["body"][0]["range"], json({{"min", "-1"}, {"max", "5"}}));
+	ASSERT_FALSE(then[1].contains("range"));
 }
 
 // A rotation is typed as a shift: x's type, the count converted to it, and a

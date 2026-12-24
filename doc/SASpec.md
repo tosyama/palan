@@ -855,7 +855,9 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   - an `if` on `i <op> __for_end_N` whose then-block holds the last value (`__for_last_N`, the end
     minus 1 for `<`, plus 1 for `>`; the end itself for `<=` and `>=`), `i` stepped back by one, and
     a `while` on `i != last` with `enter-at-body`, whose body steps `i` first, then `body`. `i` never
-    steps past the last value; a `continue` reaches the condition with the step done.
+    steps past the last value; a `continue` reaches the condition with the step done. The step's
+    `assign` has a `range`: from `s` to the last value where these are constants, else to the end of
+    `T`'s range that they are on the side of (`for i < n`: from 0 to `T`'s maximum minus 1).
   A constant `b` whose last value fits `T` takes no hidden variable: the test and the condition
   compare with literals.
   `i` is read-only (E_AssignToForIndex).
@@ -927,6 +929,8 @@ Additional statement kinds emitted by SA:
   - stmt-type\*: "assign"
   - name\*: target variable name string
   - value\*: SA-annotated source expression (may be wrapped in convert node)
+  - range: `{"min": "<integer>", "max": "<integer>"}`, decimal, that the assigned value lies in,
+    both included; only a lowered `for-count`'s step has it
 
 - **arr-assign** - array element assignment (`val -> arr[i]` or `val ->> arr[i]`)
   - stmt-type\*: "arr-assign"
