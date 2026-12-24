@@ -127,6 +127,9 @@ int PlnX86CodeGen::emitCallArgs(const vector<VReg>& args, const RegMap& rm, int&
     vector<int> offsets = placeStackArgs(types, structArgs, slots, stack_space);
     if (stack_space > 0)
         out << "\tsubq $" << stack_space << ", %rsp\n";
+    // Without a frame pointer the frame is addressed from %rsp, which has just moved.
+    X86Frame entryFrame = frame;
+    if (!frame.hasFramePointer) frame.reserved += stack_space;
     // Int register-destined args are queued (see emitSafeRegMoves below) rather
     // than emitted here in argument order, and stack-destined args are still
     // emitted immediately: since no register move has been emitted yet at that
@@ -165,6 +168,7 @@ int PlnX86CodeGen::emitCallArgs(const vector<VReg>& args, const RegMap& rm, int&
     if (callee) intMoves.push_back(makeIntArgMove(*callee, "%rax", frame));
     emitSafeRegMoves(out, fltMoves);
     emitSafeRegMoves(out, intMoves);
+    frame = entryFrame;
     nFloatArgs = n_flt_regs_used;
     return stack_space;
 }
@@ -279,8 +283,16 @@ void PlnX86CodeGen::emitInstrRetPln(const RetPln& r, const RegMap& rm, const Reg
         out << "\tret\n";
         return;
     }
-    // Restore callee-saved registers in reverse order before returning
-    for (int i = (int)ra.usedCalleeSaved.size() - 1; i >= 0; i--)
+    int saved = ra.usedCalleeSaved.size();
+    if (frame.pushed) {
+        if (frame.reserved > saved * 8)
+            out << "\taddq $" << frame.reserved - saved * 8 << ", %rsp\n";
+        for (int i = saved - 1; i >= 0; i--)
+            out << "\tpopq " << x86RegName(ra.usedCalleeSaved[i]) << "\n";
+        out << "\tret\n";
+        return;
+    }
+    for (int i = saved - 1; i >= 0; i--)
         out << "\tmovq " << frame.slot(-(i + 1) * 8) << ", " << x86RegName(ra.usedCalleeSaved[i]) << "\n";
     if (frame.hasFramePointer)
         out << "\tleave\n";

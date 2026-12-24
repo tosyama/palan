@@ -1,0 +1,10 @@
+import "lib_opaque_borrow.pa";
+Ref r = ref();
+Fd f = fd(1);
+{
+	P s;
+	keep(@!r, @s);
+	[1]int32 a = [3];
+	add(@!f, @a);
+}
+keep(@!r, null);

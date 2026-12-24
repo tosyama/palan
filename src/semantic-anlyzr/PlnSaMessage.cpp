@@ -489,10 +489,6 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_ArrBorrowUnsupportedElem:
 			return "a borrowed array type ('@[n]T'/'@![n]T') supports only primitive, struct and '@T'/'@!T' pointer elements in this version.";
 
-		case E_NestedArrBorrow:
-			return "a borrow of a sized array ('@[n]T'/'@![n]T') cannot be an array's or a dictionary's element, "
-			       "nor what a pointer points to, in this version; '@[]T' can.";
-
 		case E_EmbedUnderPointer:
 			return "'$' cannot be what '@' or '@!' points to.";
 

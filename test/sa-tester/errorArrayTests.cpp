@@ -251,7 +251,6 @@ TEST(sa_error, arr_borrow)
 		{"error_241_arr_borrow_mut_of_ro.pa", "cannot bind a read-only pointer"},
 		{"error_242_arr_borrow_local_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_243_arr_borrow_assign_mismatch.pa", ":4:1: error: array shape '[3]int32' does not match"},
-		{"error_245_ptr_to_arr_borrow.pa", ":1:1: error: a borrow of a sized array ('@[n]T'/'@![n]T') cannot be an array's or a dictionary's element"},
 		{"error_858_ro_unsized_borrow_write.pa", ":1:22: error: cannot write through read-only pointer '@T'"},
 		{"error_859_unsized_borrow_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_860_unsized_borrow_ro_to_mut.pa", ":2:1: error: cannot bind a read-only pointer"},
@@ -423,7 +422,7 @@ TEST(sa_error, arr_lit_assign)
 		{"error_477_display_embed_struct_arr.pa", ":3:1: error: cannot convert '[2]$P' to 'int64'."},
 		{"error_478_display_slot_arr.pa", ":2:1: error: cannot convert '[3]@!int32' to 'int64'."},
 		{"error_479_display_arr_borrow.pa", ":2:2: error: cannot convert '@[2][3]int32' to 'int64'."},
-		{"error_480_display_arr_borrow_row.pa", ":2:2: error: cannot convert '@[3]int32' to 'int64'."},
+		{"error_480_display_arr_borrow_row.pa", ":2:2: error: cannot convert '[3]int32' to 'int64'."},
 		{"error_481_display_cast_struct.pa", ":3:11: error: Cannot cast type 'P' to 'int64'."},
 		{"error_482_call_borrow_needs_at.pa", ":4:11: error: a struct given to a '@T'/'@!T' pointer must be written as '@name' or '@!name' ('@f()' or '@!f()' for a call returning it, '@{..}', '@!{..}', '@[..]' or '@![..]' for a literal)."},
 		{"error_483_call_borrow_decl.pa", ":3:8: error: a struct or array returned by a call has no owner to borrow from"},
@@ -845,6 +844,29 @@ TEST(sa, call_stores_borrow)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// A borrow given by name whose storage is not known, as C's handle is, holds
+// what the call stores below it.
+TEST(sa, call_stores_borrow_unknown)
+{
+	auto freed = [](const string& at, const string& path, const string& var) {
+		return at + ": warning: '" + path + "' may point into '" + var + "', freed at the end of its scope. [maybe_freed]";
+	};
+	const pair<string, vector<string>> cases[] = {
+		{"1729_call_stores_borrow_unknown.pa", {freed(":8:11", "hp.p", "s"), freed(":9:16", "hp", "s")}},
+		{"1730_c_stores_borrow_unknown.pa", {freed(":5:17", "hp", "c"), freed(":6:11", "p", "c")}},
+		// What C does not show of a struct may hold a borrow of anything.
+		{"1731_c_stores_borrow_opaque.pa", {freed(":5:18", "c", "s"), freed(":6:11", "p", "s")}},
+		{"1733_c_stores_borrow_opaque_param.pa", {freed(":3:1", "c", "s")}},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		for (auto& w : expected) EXPECT_NE(sa.find(w), string::npos) << file << ": " << sa;
+		EXPECT_EQ(count(sa.begin(), sa.end(), '\n'), (long)expected.size()) << file << ": " << sa;
+	}
+}
+
 // Nothing after a return is reached, so it neither reads a global nor stores a borrow.
 TEST(sa, given_unreachable)
 {
@@ -1050,8 +1072,8 @@ TEST(sa_error, dict)
 		{"error_1237_nested_varr_elems_owner.pa", "error: array shape '@![+][+]@P' does not match '[+][+]P'"},
 		{"error_1238_arr_of_varr_elems_owner.pa", "error: array shape '[2][+]@P' does not match the borrowed array type '@![2][+]P'"},
 		{"error_1239_unsized_elems_owner.pa", "error: array shape '@![2]@P' does not match '[?]P'"},
-		{"error_1240_unsized_rows_var.pa", "error: array shape '@@[3]int32' does not match '[?]$[4]int32'"},
-		{"error_1241_unsized_rows_ret.pa", "error: array shape '@@[3]int32' does not match '[?]$[4]int32'"},
+		{"error_1240_unsized_rows_var.pa", "error: array shape '@[3]int32' does not match '[?]$[4]int32'"},
+		{"error_1241_unsized_rows_ret.pa", "error: array shape '@[3]int32' does not match '[?]$[4]int32'"},
 		{"error_1242_func_cast_elems_owner.pa", "error: cannot cast '@func([3]@P)' to '@func([3]P)'"},
 		{"error_1243_func_cast_varr_elems_owner.pa", "error: cannot cast '@func([+]@P)' to '@func([+]P)'"},
 		{"error_1244_func_cast_owned_kind.pa", "error: cannot cast '@func(Q)' to '@func(P)'"},
@@ -1062,15 +1084,6 @@ TEST(sa_error, dict)
 		{"error_1249_null_overload.pa", "error: Ambiguous function call 'f': it can mean f(@P), f(@[+]int32)."},
 		{"error_1250_null_other_ptr.pa", "error: cannot convert '[?]void' to '@[+]int32'"},
 		{"error_1251_null_other_ptr_arr.pa", "error: an array given to a borrowed array"},
-		{"error_1252_nested_arr_borrow_varr.pa", "error: a borrow of a sized array"},
-		{"error_1253_nested_arr_borrow_dict.pa", "error: a borrow of a sized array"},
-		{"error_1254_nested_arr_borrow_var.pa", "error: a borrow of a sized array"},
-		{"error_1255_nested_arr_borrow_field.pa", "error: a borrow of a sized array"},
-		{"error_1256_nested_arr_borrow_param.pa", "error: a borrow of a sized array"},
-		{"error_1257_nested_arr_borrow_borrowed.pa", "error: a borrow of a sized array"},
-		{"error_1258_nested_arr_borrow_ptr_var.pa", "error: a borrow of a sized array"},
-		{"error_1259_nested_arr_borrow_ptr_field.pa", "error: a borrow of a sized array"},
-		{"error_1260_nested_arr_borrow_func_sig.pa", "error: a borrow of a sized array"},
 		{"error_1261_embed_under_ptr_func_sig.pa", "error: '$' cannot be what '@' or '@!' points to."},
 		{"error_1262_embed_under_ptr_param.pa", "error: '$' cannot be what '@' or '@!' points to."},
 		{"error_1263_embed_under_ptr_elem.pa", "error: '$' cannot be what '@' or '@!' points to."},
@@ -1174,7 +1187,6 @@ TEST(sa_error, overload_shape) {
 		{"error_1312_overload_func_tied.pa", "Ambiguous function call 'a': it can mean a(@int32, @!int32), a(@!int32, @int32)."},
 		{"error_1313_overload_func_arg_none.pa", "No function 't' takes (function)"},
 		{"error_1314_overload_func_arg_tied.pa", "Ambiguous function call 't'"},
-		{"error_1315_overload_shape_tied.pa", "Ambiguous function call 'k'"},
 		{"error_1316_overload_dict_perm.pa", "Ambiguous function call 'k'"},
 		{"error_1317_func_ptr_arg_arr_lit.pa", "parameter '#1' of type '@[+]int32' cannot take an array literal"},
 		{"error_1318_func_ptr_arg_dict_lit.pa", "parameter '#2' of type 'int32' cannot take a '{name: value}' literal"},
@@ -1292,6 +1304,38 @@ TEST(sa_error, arr_fill)
 		{"error_1681_arr_fill_narrowing.pa", ":2:13: error: Implicit conversion from 'int32' to 'int8' is not allowed"},
 		// The value is analyzed before the array is declared.
 		{"error_1682_arr_fill_self_ref.pa", ":1:14: error: Undefined variable 'a'."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+// An element `@[n]T` is a borrowed array as a variable `@[n]T` is, and a row
+// of a borrowed array is written only as the borrow allows.
+TEST(sa_error, arr_borrow_elem)
+{
+	const pair<string, string> cases[] = {
+		{"error_1720_arr_borrow_elem_write_ro.pa", ":3:1: error: cannot write through read-only pointer '@T'"},
+		{"error_1721_arr_borrow_row_copy_ro.pa", ":1:38: error: cannot write through read-only pointer '@T'"},
+		{"error_1722_arr_borrow_elem_outlives.pa", ":7:16: error: 'r[0]' points into 't', freed at the end of its scope."},
+		{"error_1723_arr_borrow_elem_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_1724_arr_borrow_elem_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
+		{"error_1725_arr_borrow_dict_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
+		{"error_1726_arr_borrow_push_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
+		{"error_1727_arr_borrow_elem_ro_to_mut.pa", ":3:1: error: cannot bind a read-only pointer"},
+		{"error_1734_arr_borrow_elem_arg_size.pa", ":3:1: error: array shape '@[2][3]int32' does not match '[?]@[4]int32'"},
+		{"error_1735_arr_borrow_elem_arg_mut.pa", ":3:1: error: array shape '@[2]@[3]int32' does not match '[?]@![3]int32'"},
+		{"error_1736_arr_borrow_elem_arg_owned_rw.pa", ":3:1: error: array shape '@![2][3]int32' does not match '[?]@[3]int32'"},
+		{"error_1737_arr_borrow_elem_arg_narrow_rw.pa", ":3:1: error: array shape '@![2]@![3]int32' does not match '[?]@[3]int32'"},
+		{"error_1738_arr_borrow_elem_arg_owned_mut.pa", ":3:1: error: array shape '@[2][3]int32' does not match '[?]@![3]int32'"},
+		{"error_1739_arr_borrow_elem_arg_to_rows.pa", ":3:1: error: array shape '@![2]@![3]int32' does not match '[?][3]int32'"},
+		{"error_1740_arr_borrow_elem_arg_to_prim.pa", ":3:1: error: array shape '@[2]@[3]int32' does not match '[?]@int32'"},
+		{"error_1741_arr_borrow_elem_arg_in_place.pa", ":3:1: error: array shape '@[2]$[3]int32' does not match '[?]@[3]int32'"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

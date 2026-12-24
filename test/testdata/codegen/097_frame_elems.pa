@@ -1,0 +1,17 @@
+cinclude <string.h>;
+
+// An element of an array in the frame is named from the frame: loaded, stored,
+// updated in place, and its address.
+func pick(int64 i, int64 j) -> int32 {
+	$[8]int32 a;
+	memset(@!a, 1, 32);
+	a[i] + 3 -> a[i];
+	a[i] -> a[j + 1];
+	return a[j];
+}
+// A stride no address scales by is computed apart.
+func wide(int64 i, flo80 v) -> flo80 {
+	$[4]flo80 a;
+	v -> a[i];
+	return a[i + 1];
+}

@@ -1,0 +1,7 @@
+cinclude <stdio.h>;
+[2]@[3]int32 r;
+{
+    [3]int32 t = [1, 2, 3];
+    @t -> r[0];
+}
+printf("%d\n", r[0][0]);

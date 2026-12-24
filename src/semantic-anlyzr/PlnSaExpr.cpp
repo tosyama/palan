@@ -305,7 +305,7 @@ json PlnSemanticAnalyzer::isBindingTest(const json& expr, const StructDef& def, 
 	bool borrow = bind["borrow"];
 	bool mut = borrow && bind["mutable"];
 	const json& x = expr["value"];
-	if (mut && !isWritableThrough(saX["value-type"])) {
+	if (mut && !isWritablePath(saX)) {
 		cerr << locPrefix(bind) << PlnSaMessage::getMessage(E_PtrMutabilityUpgrade) << endl;
 		exit(1);
 	}
@@ -641,20 +641,20 @@ json PlnSemanticAnalyzer::sa_expr_addr_of(const json& expr)
 		// (pointer-slot element) is rejected -- '@' keeps a single meaning
 		// ("make a pointer to a storage slot"), and wrapping those would double
 		// the indirection.
-		bool isRow = isArrLevel(sa_idx["value-type"]);
-		bool isStructElem = !isRow && isOwnedBlock(sa_idx["value-type"]);
-		if (!isStructElem && !isRow && (sa_idx.value("addr-only", false)
+		bool row = isRow(sa_idx["value-type"]);
+		bool isStructElem = !row && isOwnedBlock(sa_idx["value-type"]);
+		if (!isStructElem && !row && (sa_idx.value("addr-only", false)
 		                      || sa_idx["value-type"].value("type-kind","") != "prim")) {
 			cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_AddrOfNotPrimitiveElem) << endl;
 			exit(1);
 		}
-		if (isMutable && !isWritableThrough(sa_idx["array"]["value-type"])) {
+		if (isMutable && !isWritablePath(sa_idx["array"])) {
 			cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_WriteThroughReadOnlyPtr) << endl;
 			exit(1);
 		}
 		if (isStructElem) {
 			sa_idx["value-type"]["mutable"] = isMutable;
-		} else if (isRow) {
+		} else if (row) {
 			sa_idx["value-type"] = withArrPermission(sa_idx["value-type"], isMutable);
 		} else {
 			sa_idx["addr-only"]  = true;
@@ -805,11 +805,12 @@ const json* PlnSemanticAnalyzer::lenOperand(const json& expr)
 	};
 	// A borrowed array variable is passed by name, as to a function's parameter.
 	auto namesArrBorrow = [&](const json& e) {
-		if (e.value("expr-type", "") == "field-access") {
+		string et = e.value("expr-type", "");
+		if (et == "field-access" || et == "arr-index") {
 			json vt = knownValueType(e);
 			return vt.is_object() && isArrBorrowVar(vt);
 		}
-		if (e.value("expr-type", "") != "id") return false;
+		if (et != "id") return false;
 		const json* vt = findVar(e["name"].get<string>());
 		return vt && isArrBorrowVar(*vt);
 	};
@@ -1449,6 +1450,13 @@ json PlnSemanticAnalyzer::knownValueType(const json& expr)
 			if (f.name == expr["field"].get<string>() && f.unsupported.empty()) return fieldValueType(f);
 		return json();
 	}
+	if (et == "arr-index") {
+		json at = knownValueType(expr["array"]);
+		if (!at.is_object()) return json();
+		if (isArrLevel(at)) return at["base-type"];
+		if (isVarrPntr(at)) return at["base-type"]["base-type"];
+		return json();
+	}
 	if (isRotateCall(expr))
 		return expr["args"].size() == 2 && !takesExpectedType(expr["args"][0]) ? knownValueType(expr["args"][0]) : json();
 	if (et == "call") {
@@ -1916,7 +1924,7 @@ json PlnSemanticAnalyzer::ownedCastType(const json& locNode, const json& written
 // another array type may change.
 static json withoutArrSizes(json t)
 {
-	for (json* cur = &t; isArrLevel(*cur); cur = &(*cur)["base-type"]) {
+	for (json* cur = isArrLevel(t) ? &t : nullptr; cur; cur = rowBelow(*cur)) {
 		cur->erase("arr-size");
 		cur->erase("run-size");
 		if (isArrLevel((*cur)["base-type"])) cur->erase("stride");
@@ -1929,7 +1937,7 @@ static json withoutArrSizes(json t)
 json PlnSemanticAnalyzer::castLens(const json& expr, const json& written, json view)
 {
 	bool runSized = false;
-	for (const json* t = &view["value-type"]; isArrLevel(*t); t = &(*t)["base-type"])
+	for (const json* t = arrTop(view["value-type"]); t; t = rowBelow(*t))
 		runSized = runSized || t->value("run-size", false);
 	if (runSized) {
 		json lens = json::array();

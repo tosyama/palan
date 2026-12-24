@@ -1567,6 +1567,70 @@ TEST(select_moves, both_sides_after_inlined_return) {
     EXPECT_EQ(countCMov(func), 1);
 }
 
+// if a != b { ... } with a, b, c parameters, returning c.
+static VFunc oneSide(vector<VInstr> side, VReg ret = 3)
+{
+    VFunc func;
+    func.params = {{1, VRegType::Int32}, {2, VRegType::Int32}, {3, VRegType::Int32}};
+    func.emit(CmpJmp{"end", "!=", 1, 2, VRegType::Int32, true});
+    func.emit(BlockEnter{});
+    for (auto& i : side) func.emit(i);
+    func.emit(BlockLeave{});
+    func.label("end");
+    func.emit(RetPln{{ret}, {VRegType::Int32}});
+    selectMoves(func);
+    return func;
+}
+
+// if a != b { c + 1 -> c; a -> b; }: c + 1 is computed whichever way.
+TEST(select_moves, one_side_computing_two) {
+    VFunc func = oneSide({MovImm{4, VRegType::Int32, 1}, Add{5, 3, 4, VRegType::Int32},
+                          Mov{3, 5, VRegType::Int32}, Mov{2, 1, VRegType::Int32}});
+
+    ASSERT_EQ(func.blocks.size(), 1u);
+    vector<const CMov*> cms;
+    for (auto& i : func.blocks[0].instrs)
+        if (auto* p = get_if<CMov>(&i)) cms.push_back(p);
+    ASSERT_EQ(cms.size(), 2u);
+    EXPECT_EQ(cms[0]->dst, 3);
+    EXPECT_EQ(cms[0]->src, 5);
+    EXPECT_EQ(cms[1]->dst, 2);
+    EXPECT_EQ(cms[1]->op, "!=");
+}
+
+TEST(select_moves, one_side_kept) {
+    VRegType t = VRegType::Int32;
+    for (auto [side, ret, why] : {
+            // b changes before the move into c compares again.
+            tuple{vector<VInstr>{Mov{2, 1, t}, MovImm{4, t, 1}, Add{5, 3, 4, t}, Mov{3, 5, t}}, VReg(3), "operand first"},
+            tuple{vector<VInstr>{DerefLoad{4, 1, 0, t}, Mov{3, 4, t}}, VReg(3), "reads memory"},
+            tuple{vector<VInstr>{Div{4, 3, 1, t}, Mov{3, 4, t}}, VReg(3), "divides"},
+            tuple{vector<VInstr>{Add{4, 3, 1, t}, Add{5, 4, 1, t}, Add{6, 5, 1, t}, Add{7, 6, 1, t},
+                                 Mov{3, 7, t}}, VReg(3), "too long"},
+            tuple{vector<VInstr>{Add{4, 3, 1, t}, Mov{3, 4, t}}, VReg(4), "value read after"}}) {
+        EXPECT_EQ(countCMov(oneSide(side, ret)), 0) << why;
+    }
+}
+
+// if a > b { x - 1 -> x; } else { a -> x; }: x would be a's already.
+TEST(select_moves, both_sides_reading_the_variable) {
+    VFunc func;
+    func.params = {{0, VRegType::Int64}, {1, VRegType::Int64}, {2, VRegType::Int64}};
+    func.emit(CmpJmp{"else", ">", 1, 2, VRegType::Int64, true});
+    func.emit(MovImm{3, VRegType::Int64, 1});
+    func.emit(Sub{4, 0, 3, VRegType::Int64});
+    func.emit(Mov{0, 4, VRegType::Int64});
+    func.emit(Jmp{"end"});
+    func.label("else");
+    func.emit(Mov{0, 1, VRegType::Int64});
+    func.label("end");
+    func.emit(RetPln{{0}, {VRegType::Int64}});
+
+    selectMoves(func);
+
+    EXPECT_EQ(countCMov(func), 0);
+}
+
 // -------- Narrow comparisons --------
 
 static const Cmp* onlyCmp(const VFunc& f)
@@ -1650,6 +1714,52 @@ TEST(common_exprs, block_repeats_a_sum) {
         ASSERT_NE(m, nullptr);
         EXPECT_EQ(m->lhs == m->rhs, !written) << written;
     }
+}
+
+// -------- Indexes at least 0 --------
+
+// t = 0, then t + 1: a[t] reads t itself, unwidened. Not when t starts
+// negative, is a parameter, or changes between its widening and the access.
+TEST(nonneg_indexes, int32_counter_is_the_index) {
+    enum Case { counter, negative, param, changed };
+    for (Case c : {counter, negative, param, changed}) {
+        VFunc func;
+        func.params = {{0, VRegType::Ptr64}};
+        if (c == param) func.params.push_back({1, VRegType::Int32});
+        else func.emit(InitVar{1, VRegType::Int32, c == negative ? -1 : 0});
+        func.emit(MovImm{2, VRegType::Int32, 1});
+        func.emit(Convert{3, 1, VRegType::Int32, VRegType::Int64});
+        func.emit(Add{5, 1, 2, VRegType::Int32});
+        if (c == changed) func.emit(Mov{1, 5, VRegType::Int32});
+        func.emit(DerefLoadIdx{4, 0, 3, 4, 0, VRegType::Uint32});
+        if (c != changed) func.emit(Mov{1, 5, VRegType::Int32});
+        func.emit(RetPln{{4}, {VRegType::Uint32}});
+
+        useNonNegIndexes(func);
+
+        bool used = c == counter;
+        EXPECT_EQ(countOf(func, VInstr(Convert{}).index()), used ? 0 : 1) << c;
+        const DerefLoadIdx* l = nullptr;
+        for (auto& i : func.blocks[0].instrs) if (auto* x = get_if<DerefLoadIdx>(&i)) l = x;
+        ASSERT_NE(l, nullptr);
+        EXPECT_EQ(l->idx, used ? 1 : 3) << c;
+    }
+}
+
+// A widening read also as a value stays for that read.
+TEST(nonneg_indexes, widening_read_otherwise_stays) {
+    VFunc func;
+    func.params = {{0, VRegType::Ptr64}};
+    func.emit(InitVar{1, VRegType::Int32, 3});
+    func.emit(Convert{2, 1, VRegType::Int32, VRegType::Int64});
+    func.emit(DerefLoadIdx{3, 0, 2, 8, 0, VRegType::Int64});
+    func.emit(Add{4, 3, 2, VRegType::Int64});
+    func.emit(RetPln{{4}, {VRegType::Int64}});
+
+    useNonNegIndexes(func);
+
+    EXPECT_EQ(countOf(func, VInstr(Convert{}).index()), 1);
+    EXPECT_EQ(get<DerefLoadIdx>(func.blocks[0].instrs[2]).idx, 1);
 }
 
 // k << 9 in a loop over j goes before the loop; j << 9 and k / j stay.

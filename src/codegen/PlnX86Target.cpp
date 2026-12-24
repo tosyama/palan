@@ -89,4 +89,5 @@ const PlnTarget x86Target = {
     true,
     16,
     256,  // as gcc -O1 does
+    64,
 };

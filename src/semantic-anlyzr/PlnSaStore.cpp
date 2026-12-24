@@ -474,7 +474,7 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
                                              json* valuePlace)
 {
 	checkRangeChange(stmt, stmt["target"]["array"], RangeChange::Borrow);
-	if (!isWritableThrough(saDict["value-type"])) {
+	if (!isWritablePath(saDict)) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_WriteThroughReadOnlyPtr) << endl;
 		exit(1);
 	}
@@ -548,7 +548,7 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	json sa_target = sa_expr_arr_index(stmt["target"], /*forWrite=*/true, move(sa_base));
 	json place = takePlace(sa_target, stmt["target"]);
 	if (targetPlace) *targetPlace = place;
-	if (!isWritableThrough(sa_target["array"]["value-type"])) {
+	if (!isWritablePath(sa_target["array"])) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_WriteThroughReadOnlyPtr) << endl;
 		exit(1);
 	}
@@ -562,7 +562,7 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	if (lit && (isVarrStorage(sa_target["value-type"]) || isDictStorage(sa_target["value-type"]) // LCOV_EXCL_BR_LINE
 	    || assignsByFunc(withoutArrPermission(sa_target["value-type"])))) // LCOV_EXCL_BR_LINE
 		return sa_lit_assign_via_temp(litStmt, sa_target["value-type"], litAddr);
-	if (lit && (isStructPntr(sa_target["value-type"]) || isArrLevel(sa_target["value-type"]))) {
+	if (lit && (isStructPntr(sa_target["value-type"]) || isRow(sa_target["value-type"]))) {
 		json lit = sa_aggregate_lit_assign(litStmt, stmt["target"], sa_target["value-type"], litAddr, &place);
 		return litAddr ? lit : json::array({move(lit)}); // LCOV_EXCL_BR_LINE
 	}
@@ -578,7 +578,7 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	}
 	const json& targetType = sa_target["value-type"];
 	// A borrowed slot never owns what it points to, so it cannot be given anything.
-	if (transfer && isPtrBorrow(targetType)) {
+	if (transfer && isBorrowValue(targetType)) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_TransferToBorrowSlot) << endl;
 		exit(1);
 	}
@@ -589,6 +589,7 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 	json storedPlace = partPlace(stmt["value"], sa_value);
 	if (transfer) safety_.noteTransferredValue(stmt, stmt["target"], &place, placeOrNull(storedPlace));
 	if (valuePlace) *valuePlace = storedPlace;
+	if (isBorrowValue(targetType) && targetType.contains("arr-size")) checkArrBorrowBinding(stmt, stmt["value"], sa_value, targetType);
 	sa_value = convertForBinding(stmt, sa_value, toType, registry_.toJson(toType));
 	checkElemShape(stmt, sa_value, targetType);
 	checkBorrowSource(stmt, sa_value, targetType);

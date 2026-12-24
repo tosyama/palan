@@ -1,0 +1,29 @@
+cinclude <stdio.h>;
+
+func id(int64 x) -> int64 { return x; }
+
+// A counter from 0 is the index as it is; a negative one with a constant
+// added, and a parameter, are widened.
+export func sums(@[16]int32 a, int32 k) -> int64 s, int64 neg, int64 par, int64 spill
+{
+    0 -> s;
+    int32 t = 0;
+    while t < 16 { s + a[t] -> s; t + 1 -> t; }
+    int32 j = -3;
+    a[j + 5] -> neg;
+    a[k] -> par;
+    // Values kept across the calls leave the counter on the stack.
+    0 -> spill;
+    int64 p = 1; int64 q = 2; int64 r = 3; int64 u = 4; int64 v = 5; int64 w = 6; int64 y = 7;
+    int32 i = 0;
+    while i < 16 {
+        spill + a[i] + id(p + q + r + u + v + w + y) + id(p * q - r * u + v * w * y) -> spill;
+        p + q -> p; q + r -> q; r + u -> r; u + v -> u; v + w -> v; w + y -> w; y + p -> y;
+        p & 255 -> p; q & 255 -> q; r & 255 -> r; u & 255 -> u; v & 255 -> v; w & 255 -> w; y & 255 -> y;
+        i + 1 -> i;
+    }
+}
+
+[16]int32 a = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+(int64 s, n, p, sp) = sums(@a, 7);
+printf("%ld %ld %ld %ld\n", s, n, p, sp);

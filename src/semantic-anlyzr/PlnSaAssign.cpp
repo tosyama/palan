@@ -182,7 +182,7 @@ json PlnSemanticAnalyzer::inheritRunLens(const string& name, const json& varType
 	json lens = valueLens(value);
 	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
 	size_t k = 0;
-	for (const json* t = &varType; isArrLevel(*t); t = &(*t)["base-type"], k++)
+	for (const json* t = &varType; t; t = rowBelow(*t), k++)
 		if (t->value("run-size", false))
 			out.push_back({{"stmt-type","assign"},{"name","__" + name + "_d" + to_string(k)},
 			               {"value",wrapConvert(lens[k], u64)}});
@@ -265,7 +265,7 @@ json PlnSemanticAnalyzer::arrFillStmt(const json& stmt, const json& targetType, 
 PlnSemanticAnalyzer::FillLeaf PlnSemanticAnalyzer::fillLeaf(const json& saType) const
 {
 	const json* t = &saType;
-	while (isArrLevel(*t) || isVarrStorage(*t))
+	while ((isArrLevel(*t) && (t == &saType || isRow(*t))) || isVarrStorage(*t))
 		t = isArrLevel(*t) ? &(*t)["base-type"] : &(*t)["base-type"]["base-type"];
 	if (isStructStorage(*t) || t->value("type-kind", "") == "struct") return FillLeaf::Struct; // LCOV_EXCL_BR_LINE
 	return t->value("type-kind", "") == "pntr" ? FillLeaf::Pointer : FillLeaf::Value;
@@ -303,10 +303,7 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 		values = sa_struct_lit(stmt["value"], *def);
 	} else {
 		string name = arrLitTargetName(targetAst);
-		// A row reached through a borrowed array has the same type, but it is
-		// the borrowed storage itself, so only the variable or field is a borrow.
-		string tet = targetAst.value("expr-type", "");
-		if ((tet == "id" || tet == "field-access") && isArrBorrowVar(targetType)) {
+		if (isArrBorrowVar(targetType)) {
 			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ArrLitTarget, name) << endl;
 			exit(1);
 		}
@@ -397,8 +394,8 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 	// keeps them as an array variable of its own would.
 	if (!isStruct && isFillValues(values) && !isVarrStorage(targetType)) {
 		json lens = valueLens(sa_expression(targetAst));
-		const json* t = &targetType;
-		for (size_t k = 0; isArrLevel(*t); t = &(*t)["base-type"], k++) {
+		size_t k = 0;
+		for (const json* t = arrTop(targetType); t; t = rowBelow(*t), k++) {
 			if (t->contains("arr-size")) continue;
 			string lenName = "__" + target["name"].get<string>() + "_d" + to_string(k);
 			json u64 = {{"type-kind", "prim"}, {"type-name", "uint64"}};
@@ -524,7 +521,7 @@ void PlnSemanticAnalyzer::appendTransferSourceReset(json& stmts, const json& stm
 				}
 			}
 			if (et == "arr-index") {
-				if (!isWritableThrough(loc["array"]["value-type"])) {
+				if (!isWritablePath(loc["array"])) {
 					cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_WriteThroughReadOnlyPtr) << endl;
 					exit(1);
 				}
@@ -569,7 +566,8 @@ json PlnSemanticAnalyzer::valueLens(const json& value)
 		lens.push_back(varrLen(value));
 		t = &vt["base-type"]["base-type"];
 	}
-	for (size_t k = 0; isArrLevel(*t); t = &(*t)["base-type"], k++) {
+	t = arrTop(*t);
+	for (size_t k = 0; t; t = rowBelow(*t), k++) {
 		if (t->contains("arr-size")) {
 			lens.push_back(lenLit((*t)["arr-size"].get<int64_t>()));
 		} else {

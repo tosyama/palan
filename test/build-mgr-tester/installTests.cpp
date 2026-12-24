@@ -106,6 +106,7 @@ static set<string> expectedFiles()
 		doc + "doc/reference/14-syscalls.md",
 		doc + "doc/reference/15-standard-library.md",
 		doc + "doc/reference/README.md",
+		doc + "doc/Optimization.md",
 		doc + "doc/SASpec.md",
 		doc + "doc/SpecAndDesign.md",
 		"share/vim/vimfiles/syntax/palan.vim",

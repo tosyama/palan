@@ -35,7 +35,7 @@ vector<PlnSaSafety::BorrowSource> PlnSaSafety::borrowSources(
 		set<string> seen;
 		reachableTypes(p.pointee, s.reach, seen);
 		for (auto& o : p.storages) s.candidates.insert({o.kind, o.path, true, true});
-		for (auto& path : storagePaths(p.storages))
+		for (auto& path : p.paths)
 			for (auto& o : originsIn(given_.flow, path, true)) s.candidates.insert({o.kind, o.path, true, true});
 		sources.push_back(move(s));
 	}
@@ -47,8 +47,8 @@ bool PlnSaSafety::reachesPointee(const BorrowSource& source, const json& pointee
 	const json* t = &pointee;
 	while (t->contains("base-type")) t = &(*t)["base-type"];
 	string key = t->value("type-kind", "") + " " + t->value("type-name", "");
-	// C's untyped pointer holds a borrow of anything.
-	return key == "prim void" ? !source.reach.empty() : source.reach.count(key) > 0;
+	// C's untyped pointer holds a borrow of anything, and what is not shown may be anything.
+	return key == "prim void" ? !source.reach.empty() : source.reach.count(key) > 0 || source.reach.count(UnshownReach) > 0;
 }
 
 // A call may store a borrow it is given wherever it can write one: below an
@@ -71,7 +71,7 @@ void PlnSaSafety::noteCallStoresBorrows(const vector<CallArgOrigins::Pointing>& 
 	};
 	for (size_t i = 0; i < pointing.size(); i++) {
 		if (!pointing[i].writable) continue;
-		for (auto& path : storagePaths(pointing[i].storages))
+		for (auto& path : pointing[i].paths)
 			store(path, pointing[i].pointee, pointing[i].elements, i);
 	}
 	for (auto& name : given_.globals) {
@@ -120,6 +120,9 @@ void PlnSaSafety::borrowSlots(const json& vt, const string& at, vector<pair<stri
 	const string& name = vt["type-name"].get_ref<const string&>();
 	const StructDef* def = q_.findStructDef(name);
 	if (!def || !open.insert(name).second) return; // LCOV_EXCL_BR_LINE
+	// What is not shown may be a 'void *', which holds a borrow of anything.
+	if (def->unshown())
+		out.push_back({at + GivenStepSep + UnshownStep, {{"type-kind","prim"},{"type-name","void"}}}); // LCOV_EXCL_BR_LINE
 	for (auto& f : def->fields) {
 		if (!f.unsupported.empty() || f.typeKind == "prim") continue;
 		string below = at + GivenStepSep + "." + f.name;
@@ -127,7 +130,7 @@ void PlnSaSafety::borrowSlots(const json& vt, const string& at, vector<pair<stri
 		else borrowSlots(fieldValueType(f), below, out, open);
 	}
 	open.erase(name);
-}
+} // LCOV_EXCL_BR_LINE
 
 // The types a value of the type reaches: itself, what it owns, and where the
 // borrows it holds point. A primitive is named without its 'const'.
@@ -161,6 +164,7 @@ void PlnSaSafety::structReachable(const string& name, set<string>& out, set<stri
 	out.insert("struct " + name);
 	const StructDef* def = q_.findStructDef(name);
 	if (!seen.insert(name).second || !def) return; // LCOV_EXCL_BR_LINE
+	if (def->unshown()) out.insert(UnshownReach);
 	for (auto& f : def->fields)
 		if (f.unsupported.empty()) reachableTypes(fieldValueType(f), out, seen);
 }
@@ -376,7 +380,8 @@ bool PlnSaSafety::structMayHoldBorrow(const string& name, set<string>& seen) con
 	const StructDef* def = q_.findStructDef(name);
 	BOOST_ASSERT(def);
 	if (!seen.insert(name).second) return false;
-	bool first = seen.size() == 1, holds = false;
+	bool first = seen.size() == 1;
+	bool holds = def->unshown();
 	for (auto& f : def->fields)
 		if (f.unsupported.empty() && f.typeKind != "prim" && mayHoldBorrowIn(fieldValueType(f), seen)) {
 			holds = true;
@@ -425,6 +430,17 @@ set<PlnSaSafety::Origin> PlnSaSafety::argOriginsOf(const json& argAst, const jso
 	origins.insert({Origin::Kind::Temp});
 	return origins;
 } // LCOV_EXCL_BR_LINE
+
+// The storage an argument points into, by its path; a borrow given by name
+// whose storage is not known is recorded below the borrow itself, as a store
+// through it ('@x -> b.p') is.
+vector<string> PlnSaSafety::pointedPaths(const json& argAst, const set<Origin>& storages, const json* place)
+{
+	vector<string> paths = storagePaths(storages);
+	if (!paths.empty() || argAst.value("expr-type", "") == "addr-of") return paths;
+	if (optional<GivenPath> at = givenPath(argAst, true, place)) paths.push_back(at->key);
+	return paths;
+} // LCOV_EXCL_LINE
 
 // The origins of a call's result are known only where its arguments are bound
 // to the parameters, so they are kept on the call while it is analyzed (analysis
@@ -913,23 +929,25 @@ set<PlnSaSafety::Origin> PlnSaSafety::originsThrough(const GivenFlow& flow, cons
 
 // A call lent storage may read the borrows it holds, as a copy of it does;
 // one lent writable may also put others there first.
-void PlnSaSafety::checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType,
-                                 bool writable)
+void PlnSaSafety::checkLentHolds(const CallArgOrigins::Pointing& p)
 {
-	json lent = borrowType;
+	const json& argAst = p.arg;
+	const set<Origin>& storages = p.storages;
+	bool writable = p.writable;
+	json lent = p.borrowType;
 	lent.erase("mutable");
 	if (!given_.flow.reachable || !mayHoldBorrow(lent)) return;
 	const json& loc = argAst.value("expr-type", "") == "addr-of" ? argAst["object"] : argAst;
-	optional<GivenPath> p = givenPath(loc, true);
-	if (!p) return;
+	optional<GivenPath> at = givenPath(loc, true);
+	if (!at) return;
 	bool exact = exactStorage(storages).has_value();
 	set<Origin> origins;
-	for (auto& path : storagePaths(storages))
+	for (auto& path : p.paths)
 		for (Origin o : originsIn(given_.flow, path, true)) {
 			o.maybe = o.maybe || !exact || writable;
 			origins.insert(o);
 		}
-	judgeFreed(origins, p->shown, argAst, allowedWarnings());
+	judgeFreed(origins, at->shown, argAst, allowedWarnings());
 }
 
 // Every storage the borrow may point into freed is an error; some of them, or
@@ -1183,7 +1201,10 @@ void PlnSaSafety::checkKeptOrigins(const json& locNode)
 			if (path != at && !isBelowPath(path, at)) continue;
 			vector<string> steps = givenSteps(path);
 			string shown = pathVar(path);
-			for (size_t i = 1; i < steps.size(); i++) shown += steps[i] == "[]" ? "[...]" : steps[i];
+			for (size_t i = 1; i < steps.size(); i++) {
+				if (steps[i] == "[]") shown += "[...]";
+				else if (steps[i] != UnshownStep) shown += steps[i];
+			}
 			if (judgeOutlived(origins, shown, locNode, [&](const string& var) {
 				return PlnSaMessage::getMessage(E_KeptOwnBorrow, shown, var);
 			}, false)) break;
@@ -1223,7 +1244,7 @@ void PlnSaSafety::noteCall(json& call, const json& locNode, const json& params, 
 		noteCallStoresBorrows(args.pointing);
 	}
 	if (!kind.builtin && !kind.subscript)
-		for (auto& p : args.pointing) checkLentHolds(p.arg, p.storages, p.borrowType, p.writable);
+		for (auto& p : args.pointing) checkLentHolds(p);
 	keepResultOrigins(call, params, kind.retParam, args);
 	if (kind.pushArgs) notePushedOrigins(*kind.pushArgs, call["args"], kind.pushElemType, args.places);
 	endChangedByCall(params, args.byArg, kind.builtin);

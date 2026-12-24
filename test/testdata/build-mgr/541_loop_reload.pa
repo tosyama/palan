@@ -1,0 +1,113 @@
+cinclude <stdio.h>;
+cinclude <stdlib.h>;
+cinclude <math.h> link "m";
+
+func note(int64 v) -> int64 { if v % 7 == 3 { printf("%ld ", v); } return v + 1; }
+
+// More arrays and bounds live throughout than registers. In release, a loop
+// takes what it only reads into the registers it leaves free.
+export func many(int64 n, int64 m, int64 p, int64 q, int64 r, int64 u, int64 w, int32 z) -> int64 {
+	[n]int64 a; [n]int64 b; [n]int64 c; [n]int32 d; [n]uint8 e; [n]int64 f; [n]flo64 g;
+	for int64 i < n { i -> a[i]; i * m -> b[i]; 0 -> c[i]; int32(i) + z -> d[i]; uint8(i % 200) -> e[i]; i -> f[i]; flo64(i) -> g[i]; }
+	int64 t = 0;
+	int64 top = labs(q);
+	// A nested loop, both reading from the stack.
+	for int64 i < n {
+		for int64 j < m { t + a[i] * b[j] + int64(e[j]) + w -> t; }
+		c[i] + t % 1000 + u -> c[i];
+	}
+	// A call in the loop, and a value the loop writes.
+	int64 k = 0;
+	while k < p { note(c[k] + f[k] + r) + top -> top; if a[k] > 5 { u + 1 -> u; } k + 1 -> k; }
+	// A return and a break in the loop.
+	for int64 i < n {
+		if d[i] == int32(q) { t + 1 -> t; break; }
+		if f[i] > r * 100 { return 0 - t; }
+		t + b[i] / (w + 1) -> t;
+	}
+	// A square root of a negative number calls C, keeping the registers.
+	flo64 h = 0.0;
+	for int64 i < n { flo64 s = sqrt(flo64(a[i] + int64(e[i])) - 3.0); if s == s { h + s * g[i] -> h; } }
+	printf("%ld %ld %ld %.1f %d\n", t, top, u, h, d[n - 1]);
+	return t + c[n - 1] + a[1] + b[2] + f[3] + m + p + q + r + u + w;
+}
+// The outer loop keeps q too: its register takes over the inner loop's load
+// and store of q.
+export func nest(int64 a, int64 b, int64 c, int64 d, int64 e, int64 f, int64 p, int64 q) -> int64 {
+	int64 t = a + b + c + d + e;
+	for int64 i < 4 {
+		for int64 j < 8 { t ^ (p + j) -> t; }
+		for int64 j < 3 { q * 3 + j -> q; }
+		t + p + q -> t;
+	}
+	return t + q;
+}
+// Values living past the first loop take the registers there when allocated,
+// so the result of `v5 & int64(v10)` goes to the stack. In release the loop
+// keeps v6 in a free register, and the result is computed in it.
+export func held(int64 p, int64 q, @![]int64 a, int64 s0, int64 s1, int64 s2, int64 s3, int64 s4) -> int64 {
+	uint32 v0 = uint32(s3);
+	int32 v2 = int32(s2);
+	int32 v3 = int32(p);
+	int64 v4 = int64(s2);
+	int64 v5 = int64(s1);
+	int64 v6 = int64(s2);
+	int64 v7 = int64(s3);
+	int32 v8 = int32(s3);
+	uint8 v9 = uint8(s4);
+	uint32 v10 = uint32(s1);
+	a[int64(v3) & 15] + int64(v0) ^ 6 -> a[int64(v10) & 15];
+	for int64 i1 < 4 {
+		uint32(v6) * uint32(i1) -> v10;
+		v5 & int64(v10) -> v6;
+		int64(v0) * int64(i1) -> v5;
+	}
+	int64 i2 = 0;
+	while i2 < 1 {
+		i2 + 1 -> i2;
+		for int64 i3 < 1 {
+			if (int64(v5) & 3) == 3 { int64(v0) * v5 -> v4; }
+			int64 i4 = 0;
+			while i4 < 1 {
+				i4 + 1 -> i4;
+				if (int64(v4) & 7) == 1 { break; }
+				uint32(v7) * 47 -> v0;
+			}
+			v3 + 8 -> v3;
+		}
+		v2 ^ int32(a[int64(int32(v9)) & 15]) -> v2;
+	}
+	int32(v6) ^ 26 -> v8;
+	int64 h = s3;
+	h * 31 + int64(v8) -> h;
+	return h + s4;
+}
+// The values living across the call take the registers, and the outer
+// loop's counter goes to the stack. In release the loop keeps it in a free
+// register, and adds to it there.
+export func count(int64 p, int64 q, @![]int64 a, int64 s0, int64 s1, int64 s2, int64 s3, int64 s4) -> int64 {
+	uint32 v2 = uint32(s0);
+	int64 v4 = s3;
+	uint32 v9 = uint32(q);
+	int64 v10 = s0;
+	uint32 v11 = uint32(p);
+	int64 v13 = s3;
+	int64 v14 = s3;
+	int64 v15 = s3;
+	note(50);
+	for int64 i1 < 7 {
+		for int64 i2 < 5 {
+			int64(v11) * v13 -> v15;
+			a[v14 & 15] + v4 ^ 2 -> a[v10 & 15];
+			v2 ^ 32 -> v9;
+		}
+	}
+	return s3 * 961 + int64(v9) * 31 + v15 + s4;
+}
+printf("%ld\n", many(12, 5, 9, 14, 2, 3, 6, 4));
+printf("%ld\n", many(8, 8, 4, 100, 0, 1, 2, 3));
+printf("%ld\n", many(4, 0, 0, 5, 9, 9, 9, 9));
+printf("%ld\n", nest(1, 2, 3, 4, 5, 6, 7, 8));
+[16]int64 ha; for int64 i < 16 { i * 7 + 1 -> ha[i]; }
+printf("%ld %ld\n", held(3, 5, @!ha, 7, 11, 13, 17, 19), ha[1]);
+printf("%ld %ld\n", count(3, 5, @!ha, 7, 11, 13, 17, 19), ha[1]);

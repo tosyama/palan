@@ -617,6 +617,30 @@ TEST(build_mgr, index_arith) {
 	ASSERT_EQ(execTestCommand("out/index_arith_bin"), expected);
 }
 
+TEST(build_mgr, frame_elems) {
+	cleanTestEnv();
+	const string expected = "5584 739\n109 193\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/540_frame_elems.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/frame_elems_bin ../test/testdata/build-mgr/540_frame_elems.pa"), "");
+	ASSERT_EQ(execTestCommand("out/frame_elems_bin"), expected);
+}
+
+TEST(build_mgr, loop_reload) {
+	cleanTestEnv();
+	const string expected = "45 136 3809 3904 6 223.5 15\n4648\n45 -6624\n0 5 9 7.2 12\n45\n8874909\n572 8\n17616 8\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/541_loop_reload.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/loop_reload_bin ../test/testdata/build-mgr/541_loop_reload.pa"), "");
+	ASSERT_EQ(execTestCommand("out/loop_reload_bin"), expected);
+}
+
+TEST(build_mgr, unread_init) {
+	cleanTestEnv();
+	const string expected = "1 7.50 7.50 -2.00\n44017 20\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/542_unread_init.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/unread_init_bin ../test/testdata/build-mgr/542_unread_init.pa"), "");
+	ASSERT_EQ(execTestCommand("out/unread_init_bin"), expected);
+}
+
 TEST(build_mgr, instr_select) {
 	cleanTestEnv();
 	const string expected = "1 0 1 0\n-1 0 1 22\n42 41 -12 3826002220\n70 7 2\n16 14 -24 4 14 10 3\n6 10 254\n1 3 5 7\n108\n49155 3.5 8\nup 4000000000 9 7\n";
@@ -627,8 +651,10 @@ TEST(build_mgr, instr_select) {
 
 TEST(build_mgr, select_move) {
 	cleanTestEnv();
-	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"),
-		"1 2 1\n200 7\n0 1\n7 100\n250 9\n");
+	const string expected = "1 2 1\n200 7\n0 1\n7 100\n250 9\n37670 37 5 10\n8 3 7 0\n15 0 2.25 0.50\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/511_select_move.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/select_move_bin ../test/testdata/build-mgr/511_select_move.pa"), "");
+	ASSERT_EQ(execTestCommand("out/select_move_bin"), expected);
 }
 
 // Release also moves what a loop does not change out of it.
@@ -718,6 +744,51 @@ TEST(build_mgr, chain_tapple_mtrace) {
 	expectMtraceRun("497_chain_tapple_mtrace", "1 3\n5 3\n9 4\n1 2\n5 3\n", 3);
 }
 
+// A loop's tail copied into the branch that jumped to it gives what the loop did.
+TEST(build_mgr, loop_tail) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/535_loop_tail.pa"), "441\n");
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/535_loop_tail ../test/testdata/build-mgr/535_loop_tail.pa"), "");
+	ASSERT_EQ(execTestCommand("out/535_loop_tail"), "441\n");
+}
+
+// An element carried from the iteration that stored it gives what memory did.
+TEST(build_mgr, carry_store) {
+	cleanTestEnv();
+	string expected = "39 4109 4 46\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/536_carry_store.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/536_carry_store ../test/testdata/build-mgr/536_carry_store.pa"), "");
+	ASSERT_EQ(execTestCommand("out/536_carry_store"), expected);
+}
+
+TEST(build_mgr, carry_break) {
+	cleanTestEnv();
+	string expected = "7 0\n7 -1\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/537_carry_break.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/537_carry_break ../test/testdata/build-mgr/537_carry_break.pa"), "");
+	ASSERT_EQ(execTestCommand("out/537_carry_break"), expected);
+}
+
+TEST(build_mgr, loop_tail_kinds) {
+	cleanTestEnv();
+	string expected = "1254 32 117 816\n7.454 1661 263 173\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/539_loop_tail_kinds.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/539_loop_tail_kinds ../test/testdata/build-mgr/539_loop_tail_kinds.pa"), "");
+	ASSERT_EQ(execTestCommand("out/539_loop_tail_kinds"), expected);
+}
+
+// A loop whose load may read another element than the one stored gives what memory did.
+TEST(build_mgr, carry_not) {
+	cleanTestEnv();
+	string expected = "410000\n816988\n727714\n20\n359204\n410000\n727714\n621068\n"
+		"802534\n555409\n309080\n20789\n359204\n359204\n359204\n727714\n"
+		"865472\n723029\n555409\n359204\n359204\n19627\n472064\n402334\n"
+		"727714\n89374\n745765\n62.072\n55.665\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/538_carry_not.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release -o out/538_carry_not ../test/testdata/build-mgr/538_carry_not.pa"), "");
+	ASSERT_EQ(execTestCommand("out/538_carry_not"), expected);
+}
+
 // A release build expands calls; the program prints what a debug build does.
 TEST(build_mgr, inline_release) {
 	cleanTestEnv();
@@ -725,4 +796,40 @@ TEST(build_mgr, inline_release) {
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/509_inline.pa"), expected);
 	ASSERT_EQ(execTestCommand("bin/palan -o out/509_inline ../test/testdata/build-mgr/509_inline.pa"), "");
 	ASSERT_EQ(execTestCommand("out/509_inline"), expected);
+}
+
+// A release build pushes the saved registers where the frame holds nothing else.
+TEST(build_mgr, pushed_frame) {
+	cleanTestEnv();
+	string expected = "801 6765 1830\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/543_pushed_frame.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/543_pushed_frame ../test/testdata/build-mgr/543_pushed_frame.pa"), "");
+	ASSERT_EQ(execTestCommand("out/543_pushed_frame"), expected);
+}
+
+// An int32 counter from 0 is an index without widening, in a register or on the stack.
+TEST(build_mgr, nonneg_index) {
+	cleanTestEnv();
+	string expected = "136 3 8 22383716\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/544_nonneg_index.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/544_nonneg_index ../test/testdata/build-mgr/544_nonneg_index.pa"), "");
+	ASSERT_EQ(execTestCommand("out/544_nonneg_index"), expected);
+}
+
+TEST(build_mgr, unsigned_div) {
+	cleanTestEnv();
+	string expected = "87 2927 -140 171\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/546_unsigned_div.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/546_unsigned_div ../test/testdata/build-mgr/546_unsigned_div.pa"), "");
+	ASSERT_EQ(execTestCommand("out/546_unsigned_div"), expected);
+}
+
+// g, crossing the call, takes a register a loop's values may evict it from,
+// after the value moved into it took the same one.
+TEST(build_mgr, float_partner_evicted) {
+	cleanTestEnv();
+	string expected = "0.500000\n2228.202721\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/545_float_partner_evicted.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/545_float_partner_evicted ../test/testdata/build-mgr/545_float_partner_evicted.pa"), "");
+	ASSERT_EQ(execTestCommand("out/545_float_partner_evicted"), expected);
 }

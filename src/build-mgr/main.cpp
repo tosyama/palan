@@ -604,6 +604,10 @@ int main(int argc, char* argv[])
 		// SA always emits "libs" (possibly empty), so no contains() guard is needed.
 		for (auto& l : sa["libs"]) link_libs.insert(l.get<string>());
 		for (auto& o : sa["objs"]) link_objs.insert(o.get<string>());
+		// A library's interface leaves an opaque type's contents out, but says whether they may hold a borrow.
+		for (auto& name : sa["opaque-holds-borrow"])
+			for (auto& s : asts[i]["ast"]["statements"])
+				if (s["stmt-type"] == "opaque-def" && s["name"] == name) s["holds-borrow"] = true;
 		string id = asts[i]["module"];
 		if (!isLibraryModule(id)) {
 			program_shapes.add(sa);

@@ -490,8 +490,9 @@ TEST(codegen, while_loop) {
     // while loop: start/end labels
     ASSERT_NE(asm_text.find(".Lwhile0_start:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lwhile0_end:"),        string::npos);
-    // rotated: the loop enters at its test, which jumps back to the body when true
-    ASSERT_NE(asm_text.find("\tjmp .Lwhile0_start"), string::npos);
+    // rotated: the loop's test follows the body and jumps back to it when true; entered
+    // with a copy of the test, which jumps over the loop when false
+    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n\tjmp .Lwhile0_end\n"), string::npos);
     ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
     // The function and the loop head start at 16-byte boundaries; the test, reached forward, does not.
@@ -1678,8 +1679,60 @@ TEST(codegen, index_arith) {
 
     ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/094_release.s"), "");
     asm_text = readFile("out/094_release.s");
-    ASSERT_NE(asm_text.find("\tleaq (%rdi, %rsi, 8), %rbx\n\t.p2align 4\n.Lwhile1_body:\n\taddq $1, %r9\n\taddq (%rbx, %r9, 8), %r8\n"), string::npos);
-    ASSERT_NE(asm_text.find("\tmovslq %esi, %rbx\n\tleaq (%rdi, %rbx, 4), %rsi\n\t.p2align 4\n.Lwhile3_body:\n\taddl $1, %r9d\n\tmovslq %r9d, %rdi\n\taddl (%rsi, %rdi, 4), %r8d\n"), string::npos);
+    // A release build starts functions and loops at cache-line boundaries.
+    ASSERT_NE(asm_text.find("\t.p2align 6\n_094_index_arith..prev.Rint32.int32:\n"), string::npos);
+    ASSERT_EQ(asm_text.find("\t.p2align 4\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tleaq (%rdi, %rsi, 8), %rbx\n\t.p2align 6\n.Lwhile1_body:\n\taddq $1, %r9\n\taddq (%rbx, %r9, 8), %r8\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovslq %esi, %rbx\n\tleaq (%rdi, %rbx, 4), %rsi\n\t.p2align 6\n.Lwhile3_body:\n\taddl $1, %r9d\n\tmovslq %r9d, %rdi\n\taddl (%rsi, %rdi, 4), %r8d\n"), string::npos);
+}
+
+TEST(codegen, carry_store) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/096_carry_store.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/096_carry_store.s"), "");
+    string asm_text = readFile("out/096_carry_store.s");
+    // A debug build loads the element again.
+    ASSERT_NE(asm_text.find("\tmovl -4(%rsi, %r9, 4), %ecx\n\taddl -4(%rdi, %r9, 4), %ecx\n\tmovl %ecx, (%rsi, %r9, 4)\n"), string::npos);
+
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/096_release.s"), "");
+    asm_text = readFile("out/096_release.s");
+    // Loaded once before the loop, then carried from the store.
+    ASSERT_NE(asm_text.find("\tleal 1(%r8), %r9d\n\tmovslq %r9d, %rcx\n\tmovl -4(%rsi, %rcx, 4), %r9d\n\t.p2align 6\n.Lwhile1_body:\n"
+                            "\taddl $1, %r8d\n\tmovslq %r8d, %rcx\n\tmovl %r9d, %ebx\n\taddl -4(%rdi, %rcx, 4), %ebx\n"
+                            "\tmovl %ebx, (%rsi, %rcx, 4)\n\tmovl %ebx, %r9d\n"), string::npos);
+    // Not where the store is skipped in some iterations.
+    ASSERT_NE(asm_text.find("\tmovl -4(%rsi, %r9, 4), %ecx\n\taddl -4(%rdi, %r9, 4), %ecx\n"), string::npos);
+}
+
+TEST(codegen, frame_elems) {
+    cleanTestEnv();
+    ASSERT_EQ(run_codegen("../test/testdata/codegen/097_frame_elems.sa.json", "out/097_frame_elems.s"), "");
+    string asm_text = readFile("out/097_frame_elems.s");
+    EXPECT_NE(asm_text.find("\tcall memset\n\taddl $3, -48(%rbp, %rbx, 4)\n\tmovl -48(%rbp, %rbx, 4), %esi\n"
+                            "\tmovl %esi, -44(%rbp, %r12, 4)\n\tmovl -48(%rbp, %r12, 4), %eax\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tleaq -72(%rsp), %r10\n\timulq $16, %rdi, %r11\n\tmovdqu (%r10, %r11, 1), %xmm8\n"), string::npos);
+}
+
+TEST(codegen, loop_reload) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/098_loop_reload.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/098_loop_reload.s"), "");
+    string asm_text = readFile("out/098_loop_reload.s");
+    // A debug build leaves the loop as written.
+    EXPECT_NE(asm_text.find("\taddq $1, %rsi\n\tmovq 8(%rsp), %r10\n\tmovq (%r10, %rsi, 8), %r8\n"), string::npos);
+
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/098_release.s"), "");
+    asm_text = readFile("out/098_release.s");
+    // A load from a base kept over the loop is read where its reader is.
+    EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rcx\n\tmovq 16(%rsp), %rdx\n\t.p2align 6\n.Lwhile1_body:\n"
+                            "\taddq $1, %rsi\n\tmovq (%rcx, %rsi, 8), %r8\n\timulq (%rdx, %rsi, 8), %r8\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rdx\n\t.p2align 6\n.Lwhile5_body:\n\taddq $1, %rcx\n\tleaq (%rdx, %rcx), %r12\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovq 8(%rsp), %rcx\n\taddq $1, %rcx\n\tmovq %rcx, 8(%rsp)\n"), string::npos);
+    // Stored after the loop only when read there.
+    EXPECT_NE(asm_text.find(".Lwhile7_end:\n\tmovq %rdx, 8(%rsp)\n"), string::npos);
+    EXPECT_NE(asm_text.find(".Lwhile9_end:\n.Lif8_end:\n"), string::npos);
+    // A result only moved into a kept value is computed in its register.
+    EXPECT_NE(asm_text.find("\tmovq %r12, %r9\n\tandq %rcx, %r9\n"), string::npos);
 }
 
 TEST(codegen, instr_select) {
@@ -1696,13 +1749,15 @@ TEST(codegen, instr_select) {
     ASSERT_NE(asm_text.find("\tcall _095_instr_select..twice.uint64\n\taddq %rax, %rbx\n"), string::npos);
     ASSERT_NE(asm_text.find("direct.Rint32.uint32:\n\tmovl %esi, %esi\n"), string::npos);
     // while true tests nothing; the if's break is its jump negated.
-    ASSERT_NE(asm_text.find("\ttestl %r9d, %r9d\n\tje .Lwhile4_end\n"), string::npos);
+    ASSERT_NE(asm_text.find("\tmovl (%rdi, %rsi, 4), %r8d\n\ttestl %r8d, %r8d\n\tje .Lwhile4_end\n"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile4_start:\n\tjmp .Lwhile4_body\n"), string::npos);
     ASSERT_NE(asm_text.find("addto.Wint32.int64.int32:\n\taddl %edx, (%rdi, %rsi, 4)\n"), string::npos);
     ASSERT_NE(asm_text.find("subfrom.Wint64.int64.int64:\n\tsubq %rdx, (%rdi, %rsi, 8)\n"), string::npos);
     ASSERT_NE(asm_text.find("\taddq $5, (%rdi)\n\torl $8, 8(%rdi)\n"), string::npos);
     ASSERT_NE(asm_text.find("half.int32:\n\txorps %xmm0, %xmm0\n\tcvtsi2sdl %edi, %xmm0\n"), string::npos);
     ASSERT_NE(asm_text.find("\txorps %xmm2, %xmm2\n\tsqrtsd %xmm1, %xmm2\n"), string::npos);
+    ASSERT_NE(asm_text.find("byteAt.Ruint8.int64:\n\tmovzbl (%rdi, %rsi, 1), %eax\n"), string::npos);
+    ASSERT_NE(asm_text.find("shortAt.Rint16.int64:\n\tmovzwl (%rdi, %rsi, 2), %eax\n"), string::npos);
 }
 
 // fabs and sqrt become instructions. Only a square root that is NaN calls the
@@ -1778,6 +1833,47 @@ TEST(codegen, struct_copy) {
 
 // With --inline, small functions and those called once are expanded; a
 // recursive one stays a call.
+TEST(codegen, moved_into) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/099_moved_into.sa.json";
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/099_release.s"), "");
+    string asm_text = readFile("out/099_release.s");
+    EXPECT_NE(asm_text.find("\tmovaps %xmm0, %xmm2\n\tdivsd %xmm1, %xmm2\n\taddsd %xmm2, %xmm1\n\tmulsd .LF2(%rip), %xmm1\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmulsd (%rsi, %r9, 8), %xmm1\n\taddsd %xmm1, %xmm0\n"), string::npos);
+    // Both products are read only by the sum moved into g: only the later one takes g's register.
+    EXPECT_NE(asm_text.find("\tmovq %rdi, %rcx\n\timulq %r9, %rcx\n\tmovq %rdx, %r8\n\timulq %r9, %r8\n\taddq %rcx, %r8\n"), string::npos);
+}
+
+TEST(codegen, unsigned_div) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/102_unsigned_div.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/102_unsigned_div.s"), "");
+    string asm_text = readFile("out/102_unsigned_div.s");
+    // Counting down to 1, and up to an unknown bound, i + 1 is at least 1.
+    EXPECT_NE(asm_text.find("\tleaq 1(%r8), %rcx\n\tmovq %r9, %rax\n\txorl %edx, %edx\n\tdivq %rcx\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tleaq 1(%r9), %rbx\n\tmovq %rcx, %rax\n\txorl %edx, %edx\n\tdivq %rbx\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tcqto\n\tidivq %r8\n"), string::npos);
+}
+
+TEST(codegen, unused_decl) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/101_unused_decl.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/101_unused_decl.s"), "");
+    string asm_text = readFile("out/101_unused_decl.s");
+    // Only rbx is saved there: the variables nothing reads take no slot.
+    EXPECT_NE(asm_text.find("\tsubq $16, %rsp\n\tmovq %rbx, -8(%rbp)\n"), string::npos);
+}
+
+TEST(codegen, doubling) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/100_doubling.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/100_doubling.s"), "");
+    string asm_text = readFile("out/100_doubling.s");
+    EXPECT_NE(asm_text.find("\tmovaps %xmm0, %xmm2\n\taddsd %xmm0, %xmm2\n\taddss %xmm1, %xmm1\n"), string::npos);
+    // A variable that may hold another value is multiplied.
+    EXPECT_NE(asm_text.find("\tmulsd %xmm0, %xmm3\n"), string::npos);
+}
+
 TEST(codegen, inline_calls) {
     cleanTestEnv();
     string sa = "../test/testdata/codegen/090_inline.sa.json";
@@ -1805,7 +1901,9 @@ TEST(codegen, quick_exit_before_frame) {
     ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/090_release.s"), "");
     ASSERT_EQ(execTestCommand("as out/090_release.s -o out/090_release.o"), "");
     EXPECT_NE(readFile("out/090_release.s").find("_090_inline..fact.int32:\n\tcmpl $1, %edi\n\tjg .Lif2_end\n"
-        "\tmovl $1, %eax\n\tret\n.Lif2_end:\n\tpushq %rbp\n"), string::npos);
+        "\tmovl $1, %eax\n\tret\n.Lif2_end:\n\tpushq %rbx\n"), string::npos);
+    // Its frame holds only the saved register: no frame pointer.
+    EXPECT_NE(readFile("out/090_release.s").find("\tpopq %rbx\n\tret\n"), string::npos);
 }
 
 // --inline-from gives another module's sa.json, opened only when a call reaches that module.

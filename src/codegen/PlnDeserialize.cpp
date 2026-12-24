@@ -365,6 +365,14 @@ static unique_ptr<Stmt> deserializeStmt(const json& j)
         s->name  = j["name"];
         s->type  = toVRegType(j["value"]["value-type"]);
         s->value = deserializeExpr(j["value"]);
+        if (j.contains("range")) {
+            auto num = [](const string& text) {
+                __int128 v = 0;
+                for (char c : text) if (c != '-') v = v * 10 + (c - '0');
+                return text[0] == '-' ? -v : v;
+            };
+            s->range = VRange{num(j["range"]["min"]), num(j["range"]["max"])};
+        }
         return s;
     }
     if (stmt_type == "return") {

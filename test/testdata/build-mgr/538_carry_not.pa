@@ -1,0 +1,259 @@
+cinclude <stdio.h>;
+cinclude <stdlib.h>;
+
+// Loops whose element is not the one stored the iteration before, or may not be.
+
+func called(@![]int32 s, int32 n) {
+	for int32 j = 1 <= n { s[j - 1] + abs(-j) -> s[j]; }
+}
+
+func twice(int32 n) -> int32 {
+	if n <= 0 { return 0; }
+	return 2 + twice(n - 1);
+}
+
+func calledPalan(@![]int32 s, int32 n) {
+	for int32 j = 1 <= n { s[j - 1] + twice(j) -> s[j]; }
+}
+
+type Box { int32 v; };
+func fieldStored(@![]int32 s, @!Box b, int32 n) {
+	for int32 j = 1 <= n {
+		s[j - 1] + 1 -> s[j];
+		j -> b.v;
+	}
+}
+
+func rebound(@![]int32 a, @![]int32 b, int32 n) {
+	@![]int32 p = a;
+	for int32 j = 1 <= n {
+		p[j - 1] + j -> p[j];
+		b -> p;
+	}
+}
+
+func unsignedIndex(@![]int32 s, uint32 n) {
+	uint32 j = 1;
+	while true {
+		if j > n { break; }
+		s[j - 1] + 1 -> s[j];
+		j + 1 -> j;
+	}
+}
+
+func sumIndex(@![]int32 s, int64 k, int64 n) {
+	for int64 j = 1 <= n { s[j - 1 + k] + 1 -> s[j + k * j]; }
+}
+
+func fixedIndex(@![]int32 s, int64 k, int32 n) {
+	for int32 j = 1 <= n { s[k - 1] + j -> s[k]; }
+}
+
+func steppedTwice(@![]int32 s, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		j + 1 -> j;
+		if s[0] == 0 { j + 1 -> j; }
+	}
+}
+
+func steppedSometimes(@![]int32 s, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		if i % 2 == 0 { j + 1 -> j; }
+	}
+}
+
+func steppedByVar(@![]int32 s, int64 d, int64 n) {
+	int64 j = d;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		j + d -> j;
+	}
+}
+
+func doubled(@![]int32 s, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		j * 2 -> j;
+	}
+}
+
+func setTo(@![]int32 s, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		i -> j;
+	}
+}
+
+func setToParam(@![]int32 s, int64 k, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		k -> j;
+	}
+}
+
+func steppedByPointer(@![]int32 s, int64 n) {
+	int64 j = 1;
+	@!int64 p = @!j;
+	for int64 i < n {
+		s[p[0] - 1] + 1 -> s[j];
+		j + 1 -> j;
+	}
+}
+
+func otherLoad(@![]int32 s, int64 k, int64 n) {
+	for int64 j = 1 <= n { s[j * k - 1] + 1 -> s[j]; }
+}
+
+func setToSum(@![]int32 s, int64 k, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		i + k -> j;
+	}
+}
+
+func setToDifference(@![]int32 s, int64 k, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		k - i -> j;
+	}
+}
+
+func farStep(@![]int32 s, int64 d, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		j + 1000000000 -> j;
+		if i >= d { break; }
+	}
+}
+
+func farBack(@![]int32 s, int64 d, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		s[j - 1] + 1 -> s[j];
+		j - 1000000000 -> j;
+		if i >= d { break; }
+	}
+}
+
+func fartherBack(@![]int32 s, @[]int32 t, int32 n) {
+	for int32 j = 2 <= n { s[j - 2] + t[j - 1] -> s[j]; }
+}
+
+func steppedBetween(@![]int32 s, int64 n) {
+	int64 j = 1;
+	for int64 i < n {
+		int32 v = s[j - 1];
+		j + 1 -> j;
+		v + 1 -> s[j];
+	}
+}
+
+func otherIndex(@![]int32 s, int32 n) {
+	int32 k = 3;
+	for int32 j = 1 <= n {
+		s[k - 1] + 1 -> s[j];
+		k + 1 -> k;
+	}
+}
+
+func otherWidth(@![]int32 s, int64 n) {
+	int32 k = 0;
+	for int64 j = 1 <= n {
+		s[k] + 1 -> s[j];
+		k + 1 -> k;
+	}
+}
+
+func inner(@![]int32 s, int32 n) {
+	for int32 j = 1 <= n {
+		int32 v = s[j - 1];
+		int32 x = v + j;
+		while x > 7 { x / 2 -> x; }
+		x + 1 -> s[j];
+	}
+}
+
+// These are carried: past branches that meet again, the step first or last,
+// the constant on either side, and a double.
+func joined(@![]int32 s, @[]int32 t, int32 n) {
+	int32 k = 0;
+	for int32 j = 1 <= n {
+		if t[j] > 2 { if t[j] > 5 { k + 3 -> k; } else { k - 1 -> k; } } else { k + 7 -> k; }
+		int32 v = s[j - 1] + k;
+		if v > 50 { v - 50 -> v; }
+		v -> s[j];
+	}
+}
+
+func stepFirst(@![]flo64 s, int64 n) {
+	int64 j = 0;
+	while true {
+		1 + j -> j;
+		if false { 0 -> j; }
+		s[j - 1] * 1.5 + 1.0 -> s[j];
+		if j >= n { break; }
+	}
+}
+
+func stepLast(@![]flo64 s, int64 n) {
+	int64 j = 1;
+	while true {
+		s[j - 1] * 1.5 + 1.0 -> s[j];
+		1 + j -> j;
+		if j > n { break; }
+	}
+}
+
+[24]int32 s;
+[24]int32 t;
+func reset(@![24]int32 a) { for int32 i < 24 { i % 9 -> a[i]; } }
+func show(@[24]int32 a) {
+	int32 h = 0;
+	for int32 i < 24 { (h * 31 + a[i]) % 1000003 -> h; }
+	printf("%d\n", h);
+}
+reset(@!t);
+reset(@!s); called(@!s, 20); show(@s);
+reset(@!s); calledPalan(@!s, 20); show(@s);
+Box b;
+reset(@!s); fieldStored(@!s, @!b, 20); show(@s);
+printf("%d\n", b.v);
+reset(@!s); rebound(@!s, @!t, 20); show(@s); show(@t); reset(@!t);
+reset(@!s); unsignedIndex(@!s, 20); show(@s);
+reset(@!s); sumIndex(@!s, 1, 10); show(@s);
+reset(@!s); fixedIndex(@!s, 5, 20); show(@s);
+reset(@!s); steppedTwice(@!s, 10); show(@s);
+reset(@!s); steppedSometimes(@!s, 20); show(@s);
+reset(@!s); steppedByVar(@!s, 2, 10); show(@s);
+reset(@!s); doubled(@!s, 5); show(@s);
+reset(@!s); setTo(@!s, 1); show(@s);
+reset(@!s); setToParam(@!s, 7, 9); show(@s);
+reset(@!s); steppedByPointer(@!s, 20); show(@s);
+reset(@!s); otherLoad(@!s, 2, 10); show(@s);
+reset(@!s); setToSum(@!s, 3, 9); show(@s);
+reset(@!s); setToDifference(@!s, 15, 9); show(@s);
+reset(@!s); farStep(@!s, 0, 9); show(@s);
+reset(@!s); farBack(@!s, 0, 9); show(@s);
+reset(@!s); fartherBack(@!s, @t, 20); show(@s);
+reset(@!s); steppedBetween(@!s, 20); show(@s);
+reset(@!s); otherIndex(@!s, 20); show(@s);
+reset(@!s); otherWidth(@!s, 20); show(@s);
+reset(@!s); inner(@!s, 20); show(@s);
+reset(@!s); joined(@!s, @t, 20); show(@s);
+[9]flo64 f;
+0.5 -> f[0];
+stepFirst(@!f, 8);
+printf("%.3f\n", f[8]);
+0.25 -> f[0];
+stepLast(@!f, 8);
+printf("%.3f\n", f[8]);

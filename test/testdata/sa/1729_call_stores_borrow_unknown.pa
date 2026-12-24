@@ -1,0 +1,9 @@
+type P { int64 x; };
+type H { @P p; };
+func keep(@!H h, @P p) { p -> h.p; }
+func peek(@H h) -> int64 { return 0; }
+func mk() -> @!H { return null; }
+@!H hp = mk();
+{ P s; keep(hp, @s); }
+int64 a = hp.p.x;
+int64 b = peek(hp);

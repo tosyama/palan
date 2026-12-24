@@ -1,0 +1,25 @@
+func newton(flo64 d2) -> flo64 {
+	flo64 g = (d2 + 1.0) * 0.5;
+	for int32 k < 8 {
+		(g + d2 / g) * 0.5 -> g;
+	}
+	return g;
+}
+
+func dot(@[]flo64 a, @[]flo64 b) -> flo64 {
+	flo64 s = 0.0;
+	for int32 i < 100 {
+		s + a[i] * b[i] -> s;
+	}
+	return s;
+}
+
+func twoProducts(int64 x, int64 y, int64 z, int64 w) -> int64 {
+	int64 g = 1;
+	for int64 k < 3 {
+		(x * k) + (z * k) -> g;
+		g + y -> y;
+	}
+	g + y -> g;
+	return g;
+}

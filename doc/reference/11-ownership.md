@@ -320,9 +320,24 @@ func alloc_buffer(@!uv_handle_t handle, uint64 size, @!uv_buf_t buf)
 ```
 
 - Whether a pointer really points to a `T` that Palan can free is not checked, as in C.
-- A borrow a C function keeps where no argument or global shows it (in the library's own state,
-  a handle's user data) is not followed in any mode, `#strict` included, so a use of it after its
-  storage ends is not detected. Give such a function what it keeps as above, owned, not a borrow.
+- A handle C keeps a borrow in is followed as a writable borrow given to the call is (see
+  [Borrow Lifetimes](#borrow-lifetimes)); a struct whose contents C does not show (`typedef
+  struct conn_s conn_t;`) may hold a borrow of anything. A borrow C keeps where no argument shows
+  it (in the library's own state) is not followed in any mode, `#strict` included, as a C
+  declaration does not say what a function keeps; a use of it after its storage ends is not
+  detected. Give such a function what it keeps as above, owned, not a borrow.
+- A C function given a writable handle and a borrow in the same call may be taken to keep the
+  borrow in the handle even where it does not: glibc's `FILE` holds a `void *`, so reading into
+  a local buffer through a `FILE` parameter is `maybe_freed` when the function returns. Where the
+  function is known not to keep it, silence the warning with `#allow`:
+
+  ```palan
+  #allow(maybe_freed)
+  func rd(@!FILE fp) -> int64 {
+      [16]uint8 buf;
+      return int64(fread(@!buf, 1, 16, fp));   // fread does not keep buf
+  }
+  ```
 - A Palan function owning a parameter frees what it owns inside it; C's `free` does not, so give
   C's `free` only a struct or array that owns nothing further.
 - Giving C's `free` or `realloc` storage Palan frees itself is an error: an owner (`free(q)`), or a
@@ -395,13 +410,17 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
   q.x -> n;           // warning: 'q' may point into 's' or 't' [maybe_freed]
   ```
 
-- A call given `@!h` may store in it a borrow given to the same call, and any call may store one
-  in a global. A borrow below `h` or a global, in its fields and elements, that points to a type
-  another argument points to, or reaches through what it owns or its borrows, may then point into
-  that argument or where its borrows point, so using it after those end is `maybe_freed`. This
-  holds for a C function too; C's `void *` can hold a borrow of anything. A builtin (`push` and
-  the like) is followed exactly instead: a borrow `push` adds is an element at an index known
-  only at run time, so any element may point where it does.
+- A call given `@!h`, or a writable borrow by name, may store in what it points to a borrow given
+  to the same call, and any call may store one in a global. Where a borrow points is not always
+  known (one a C function returned); what is stored is then followed below the borrow itself. A
+  borrow below `h` or a global, in its fields and elements, that points to a type another
+  argument points to, or reaches through what it owns or its borrows, may then point into that
+  argument or where its borrows point, so using it after those end is `maybe_freed`. This holds
+  for a C function too; C's `void *` can hold a borrow of anything, and so can an
+  [opaque type](12-modules.md#opaque-types) whose contents may hold one, and a C struct whose
+  contents C does not show. A builtin (`push` and the like) is followed exactly instead: a borrow
+  `push` adds is an element at an index known only at run time, so any element may point where
+  it does.
 
   ```palan
   type H { @P p; @Q q; };

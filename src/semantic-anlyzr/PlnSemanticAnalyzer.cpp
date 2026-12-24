@@ -611,8 +611,10 @@ void PlnSemanticAnalyzer::emitFieldInitFuncs()
 			if (!f.initAst.is_null()) continue;
 			const json* leaf = &f.type;
 			int64_t count = 1;
-			if (f.typeKind == "embed-arr")
-				for (; isArrLevel(*leaf); leaf = &(*leaf)["base-type"]) count *= (*leaf)["arr-size"].get<int64_t>();
+			if (f.typeKind == "embed-arr" && isArrLevel(f.type)) {
+				for (const json* t = &f.type; t; t = rowBelow(*t)) count *= (*t)["arr-size"].get<int64_t>();
+				leaf = &arrElemType(f.type);
+			}
 			string sub = f.typeKind == "embed" ? f.typeName
 			           : f.typeKind == "embed-arr" && leaf->value("type-kind", "") == "struct" ? (*leaf)["type-name"].get<string>() : "";
 			if (sub.empty() || !structDefs_.at(sub).hasInits || builtWhole(sub)) continue;
@@ -773,11 +775,7 @@ json PlnSemanticAnalyzer::valuesDataType(const json& vt, bool readOnly)
 		elems["embedded"] = true;
 		elems["stride"] = inPlaceSize(vt["base-type"]["base-type"]);
 	}
-	// A row carries the permission on each of its levels, as in a borrowed `[m][n]T`.
-	if (readOnly || !isWritableThrough(vt)) {
-		elems["mutable"] = false;
-		elems["base-type"] = withArrPermission(elems["base-type"], false);
-	}
+	if (readOnly || !isWritableThrough(vt)) elems["mutable"] = false;
 	return elems;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
@@ -787,7 +785,8 @@ optional<SaDiag> PlnSemanticAnalyzer::arrBorrowBindingMismatch(const json& srcAs
 {
 	string et = saValue.value("expr-type","");
 	bool namesBorrow = (et == "id" && saValue.contains("var-type") && isArrBorrowVar(saValue["var-type"]))
-	                   || ((et == "call" || et == "call-ptr" || et == "field-access") && isArrBorrowVar(saValue["value-type"]));
+	                   || ((et == "call" || et == "call-ptr" || et == "field-access" || et == "arr-index")
+	                       && isArrBorrowVar(saValue["value-type"]));
 	// Only an explicit cast converts into a borrowed array type.
 	bool castBorrow = et == "convert";
 	bool null = isNullPtrLit(saValue) && isArrBorrowVar(saValue["value-type"]);
@@ -1093,6 +1092,7 @@ void PlnSemanticAnalyzer::beginModule(const json& ast)
 	sa["alloc-shapes"]  = json::array();
 	sa["libs"]          = json::array();
 	sa["objs"]          = json::array();
+	sa["opaque-holds-borrow"] = json::array();
 	program_->modules[moduleId_] = this;
 	moduleAstRoot_ = &ast;
 	enterScope();
@@ -1541,6 +1541,8 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	//    steps 2-3 since a cinclude may sit inside a block or function body.
 	for (auto& lib : linkLibs_) sa["libs"].push_back(lib);
 	for (auto& obj : linkObjs_) sa["objs"].push_back(obj);
+	// A library's interface leaves the contents out, so it tells this instead.
+	for (auto& written : opaquesHoldingBorrow_) sa["opaque-holds-borrow"].push_back(written);
 	leaveScope();
 	// What a call keeps for the analysis (keepResultOrigins), and the places of
 	// locations and of what '@' borrows, are not for codegen.

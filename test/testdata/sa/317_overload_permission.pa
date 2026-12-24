@@ -10,3 +10,7 @@ func k(@@!int32 a) -> int64 { return 2; }
 f(@s);
 f(@r);
 k(@x);
+func h(@[][3]int32 v) -> int32 { return 1; }
+func h(@[]@int32 v) -> int64 { return 2; }
+[2][3]int32 m;
+h(@m);

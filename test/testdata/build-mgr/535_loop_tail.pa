@@ -1,0 +1,12 @@
+cinclude <stdio.h>;
+uint64 total = 0;
+for uint64 i = 1 <= 30 {
+	uint64 n = i;
+	uint64 steps = 0;
+	while n != 1 {
+		if n % 2 == 0 { n / 2 -> n; } else { 3 * n + 1 -> n; }
+		steps + 1 -> steps;
+	}
+	total + steps -> total;
+}
+printf("%lu\n", total);

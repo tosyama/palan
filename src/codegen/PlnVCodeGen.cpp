@@ -105,7 +105,7 @@ void PlnVCodeGen::lowerAssignStmt(const AssignStmt& stmt, VFunc& func)
     // while-loop condition VInstrs that captured the VReg before the loop body
     // ran — always see the current value after each iteration.
     if (b.reg != src)
-        func.emit(Mov{b.reg, src, stmt.type});
+        func.emit(Mov{b.reg, src, stmt.type, stmt.range});
 }
 
 void PlnVCodeGen::lowerVarDeclStmt(const VarDeclStmt& stmt, VFunc& func)

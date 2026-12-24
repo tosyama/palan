@@ -56,7 +56,7 @@ FieldLayout PlnSemanticAnalyzer::inlineArrField(const json& locNode, const json&
 		requireKnownTypeNames(locNode, arr);
 		f.enumName = leaf->value("enum", "");
 	}
-	f.type = sizedArrLevel(locNode, laidOut, nullopt);
+	f.type = sizedArrLevel(locNode, laidOut, false);
 	f.size = inPlaceSize(f.type);
 	return f;
 } // LCOV_EXCL_BR_LINE
@@ -151,8 +151,7 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 			fl.offset = place(fl.size, inPlaceAlign(fl.type));
 			// Its owned elements' slots are built with the struct.
 			if (ownsElems(fl.type)) def.ownsFields = true;
-			const json* leaf = &fl.type;
-			while (isArrLevel(*leaf)) leaf = &(*leaf)["base-type"];
+			const json* leaf = isArrLevel(fl.type) ? &arrElemType(fl.type) : &fl.type;
 			if (leaf->value("type-kind", "") == "struct" // LCOV_EXCL_BR_LINE
 			    && structDefs_.at((*leaf)["type-name"].get<string>()).hasUnalignedField)
 				def.hasUnalignedField = true;
@@ -264,8 +263,7 @@ void PlnSemanticAnalyzer::setFieldInits(StructDef& def, const json& fields)
 	function<json(const json&, const json&, const string&, const json&)> literal
 		= [&](const json& v, const json& type, const string& fieldName, const json& locNode) -> json {
 		if (isFillValues(v)) {
-			const json* leaf = &type;
-			while (isArrLevel(*leaf)) leaf = &(*leaf)["base-type"];
+			const json* leaf = isArrLevel(type) ? &arrElemType(type) : &type;
 			json lit = {{"expr-type", "arr-fill"}, {"value", literal(v["fill"], *leaf, fieldName, locNode)}}; // LCOV_EXCL_BR_LINE
 			if (locNode.contains("loc")) lit["loc"] = locNode["loc"];
 			return lit;
@@ -330,9 +328,7 @@ void PlnSemanticAnalyzer::setFieldInits(StructDef& def, const json& fields)
 		def.hasInits = true;
 	}
 	for (auto& f : def.fields) {
-		const json* leaf = &f.type;
-		if (f.typeKind == "embed-arr")
-			while (isArrLevel(*leaf)) leaf = &(*leaf)["base-type"];
+		const json* leaf = f.typeKind == "embed-arr" && isArrLevel(f.type) ? &arrElemType(f.type) : &f.type;
 		string sub = f.typeKind == "embed" ? f.typeName
 		           : f.typeKind == "embed-arr" && leaf->value("type-kind", "") == "struct" ? (*leaf)["type-name"].get<string>() : "";
 		if (!sub.empty() && structDefs_.at(sub).hasInits) def.hasInits = true;
@@ -578,7 +574,7 @@ json PlnSemanticAnalyzer::takeOverInit(const json& stmt, json& var, VarStorage s
 		const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
 		json* level = &var["var-type"];
 		size_t k = 0;
-		for (const json* t = &owned; isArrLevel(*t); t = &(*t)["base-type"], level = &(*level)["base-type"], k++) {
+		for (const json* t = &owned; t; t = rowBelow(*t), level = &(*level)["base-type"], k++) {
 			if (!t->value("run-size", false)) continue;
 			string temp = "__len_" + to_string(tempVarCounter_++);
 			declareVar(temp, u64);
@@ -963,7 +959,8 @@ PlnSemanticAnalyzer::ArrLitShape PlnSemanticAnalyzer::arrLitShape(const json& lo
 {
 	ArrLitShape shape = {{}, {}, nullptr};
 	const json* t = &saType;
-	while (isArrLevel(*t) || ((isVarrStorage(*t) || isDictStorage(*t)) && (varrTop || !shape.levels.empty()))) {
+	while ((isArrLevel(*t) && (t == &saType || isRow(*t)))
+	       || ((isVarrStorage(*t) || isDictStorage(*t)) && (varrTop || !shape.levels.empty()))) {
 		if (isVarrStorage(*t) || isDictStorage(*t)) {
 			shape.levels.push_back(isDictStorage(*t) ? ArrLitLevel{-1, json(), *t} : ArrLitLevel{-1, *t, json()});
 			t = &(*t)["base-type"]["base-type"];
@@ -987,7 +984,7 @@ PlnSemanticAnalyzer::ArrLitShape PlnSemanticAnalyzer::arrLitShape(const json& lo
 	else if (leafKind == "struct")
 		shape.structDef = &requireCompleteStruct(leaf["type-name"].get<string>(), locNode);
 	else
-		BOOST_ASSERT(leafKind == "prim" || isPtrBorrow(leaf));
+		BOOST_ASSERT(leafKind == "prim" || isBorrowValue(leaf));
 	return shape;
 } // LCOV_EXCL_BR_LINE
 
@@ -1004,7 +1001,7 @@ json PlnSemanticAnalyzer::sa_arr_lit_values(const json& lit, const ArrLitShape& 
 		json place = partPlace(item, value);
 		safety_.noteLitItem(item, place);
 		value = convertForBinding(item, value, elemType, shape.leaf);
-		if (isPtrBorrow(shape.leaf)) {
+		if (isBorrowValue(shape.leaf)) {
 			checkBorrowSource(item, value, shape.leaf);
 			checkPtrPermission(item, value["value-type"], shape.leaf);
 			safety_.checkGuaranteedGiven(shape.writtenLeaf, item, item, placeOrNull(place));
@@ -1884,7 +1881,16 @@ json PlnSemanticAnalyzer::sa_opaque_def(const json& stmt)
 		def.contents = move(resolved);
 		def.contentsOwned = move(owned);
 	}
+	def.holdsBorrow = stmt.value("holds-borrow", false);
+	json contentsOwned = def.contentsOwned;
 	setStructDef(name, move(def));
+	// Found once the type is there, as its contents may hold it again; that adds nothing.
+	if (!contentsOwned.is_null() && safety_.mayHoldBorrow(contentsOwned)) {
+		StructDef held = structDefs_.at(name);
+		held.holdsBorrow = true;
+		setStructDef(name, move(held));
+		opaquesHoldingBorrow_.push_back(written);
+	}
 	return json::array();
 } // LCOV_EXCL_BR_LINE
 

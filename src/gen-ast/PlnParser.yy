@@ -455,7 +455,8 @@ struct BodyList {
 
 	// Only an interface may leave an opaque type's contents out: a source
 	// declaring the type must say what it holds.
-	static json opaqueOfInterface(const string& file, const string& name, bool exported,
+	// `holdsBorrow`: written `opaque @`, the contents may hold a borrow.
+	static json opaqueOfInterface(const string& file, const string& name, bool exported, bool holdsBorrow,
 	                              const palan::PlnParser::location_type& loc)
 	{
 		if (!isInterfaceFile(file))
@@ -463,6 +464,7 @@ struct BodyList {
 				PlnGenAstMessage::getMessage(E_InterfaceOnly, "an opaque type without its contents")));
 		json t = {{"name", name}, {"opaque", nullptr}}; // LCOV_EXCL_BR_LINE
 		if (exported) t["export"] = true;
+		if (holdsBorrow) t["holds-borrow"] = true;
 		LOC(t, loc); // LCOV_EXCL_BR_LINE
 		return t;
 	} // LCOV_EXCL_BR_LINE
@@ -883,6 +885,7 @@ expr_stmt: check_mark expr_stmt
 		} else if ($1->contains("opaque")) {
 			$$ = {{"stmt-type", "opaque-def"}, {"name", $1["name"]}}; // LCOV_EXCL_BR_LINE
 			if (!$1["opaque"].is_null()) $$["contents"] = move($1["opaque"]);
+			if ($1->contains("holds-borrow")) $$["holds-borrow"] = true;
 			LOC($$, @$); // LCOV_EXCL_BR_LINE
 		} else if ($1->contains("variants")) {
 			$$ = {{"stmt-type", "union-def"}, {"name", $1["name"]}, {"variants", move($1["variants"])}}; // LCOV_EXCL_BR_LINE
@@ -1255,9 +1258,13 @@ type_decl: KW_TYPE ID '{' type_members '}'
 	| KW_EXPORT KW_TYPE ID '=' KW_OPAQUE type_expr
 	{ $$ = {{"name", $3}, {"opaque", move($6)}, {"export", true}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| KW_TYPE ID '=' KW_OPAQUE
-	{ $$ = opaqueOfInterface(lexer.inputFile, $2, false, @$); }
+	{ $$ = opaqueOfInterface(lexer.inputFile, $2, false, false, @$); }
 	| KW_EXPORT KW_TYPE ID '=' KW_OPAQUE
-	{ $$ = opaqueOfInterface(lexer.inputFile, $3, true, @$); }
+	{ $$ = opaqueOfInterface(lexer.inputFile, $3, true, false, @$); }
+	| KW_TYPE ID '=' KW_OPAQUE '@'
+	{ $$ = opaqueOfInterface(lexer.inputFile, $2, false, true, @$); }
+	| KW_EXPORT KW_TYPE ID '=' KW_OPAQUE '@'
+	{ $$ = opaqueOfInterface(lexer.inputFile, $3, true, true, @$); }
 	;
 
 enumerators: enumerator

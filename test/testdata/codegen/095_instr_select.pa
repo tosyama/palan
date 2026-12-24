@@ -37,3 +37,6 @@ func bump(@!P p) { p.x + 5 -> p.x; p.n | 8 -> p.n; }
 // destination is zeroed first, so they do not wait for its last writer.
 func half(int32 i) -> flo64 { return flo64(i) + 0.5; }
 func root(flo64 x, flo64 y) -> flo64 { return sqrt(y) + x; }
+// A byte or two loaded into a register write all of it.
+func byteAt(@[]uint8 a, int64 i) -> uint8 { return a[i]; }
+func shortAt(@[]int16 a, int64 i) -> int16 { return a[i]; }

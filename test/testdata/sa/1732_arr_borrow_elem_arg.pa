@@ -1,0 +1,19 @@
+type S { int32 x; };
+func ro(@[]@[3]int32 p) {}
+func roRow(@[][3]int32 p) {}
+func roAny(@[]@[]int32 p) {}
+func roStruct(@[]@[3]S p) {}
+func rw(@![]@[3]int32 p) {}
+func rwMut(@![]@![3]int32 p) {}
+[2][3]int32 rows;
+[2]@[3]int32 r;
+[2]@![3]int32 w;
+[2][3]S srows;
+ro(@rows);
+ro(@r);
+ro(@w);
+roRow(@r);
+roAny(@rows);
+roStruct(@srows);
+rw(@!r);
+rwMut(@!w);

@@ -193,7 +193,7 @@ json PlnSemanticAnalyzer::sa_if_is_stmt(const json& stmt)
 		}
 		if (a.contains("bind")) {
 			boundContents(def, a["variants"][0], a["bind"]);
-			if (a["bind"]["borrow"] && a["bind"]["mutable"] && !isWritableThrough(saX["value-type"])) {
+			if (a["bind"]["borrow"] && a["bind"]["mutable"] && !isWritablePath(saX)) {
 				cerr << locPrefix(a["bind"]) << PlnSaMessage::getMessage(E_PtrMutabilityUpgrade) << endl;
 				exit(1);
 			}
@@ -467,7 +467,6 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 		            {"vars",json::array({{{"name",name},{"var-type",type},{"init",move(init)}}})}};
 	};
 	const json i64 = {{"type-kind","prim"},{"type-name","int64"}};
-	// A read-only view of a `[m][n]T` makes its rows read-only too, as a borrow does.
 	auto readOnly = [](json t) {
 		if (isArrLevel(t)) return withArrPermission(move(t), false);
 		t["mutable"] = false;
@@ -495,7 +494,7 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	} else {
 		safety_.checkTempNotKept(range, stmt["range"]);
 		// Through a read-only '@a', the range is only read.
-		if (isWritableThrough(arrType) && !(elem["borrow"] && !elem["mutable"])) arrType["mutable"] = true;
+		if (isWritablePath(range) && !(elem["borrow"] && !elem["mutable"])) arrType["mutable"] = true;
 		else arrType = readOnly(move(arrType));
 		declareVar(arr, arrType);
 		// `arr` points into the range, or where the range points.
@@ -746,15 +745,15 @@ json PlnSemanticAnalyzer::sa_for_count(const json& stmt)
 	// A constant bound is compared as a literal, as a while loop would compare
 	// it: a variable holding it would take a register through the loop.
 	json boundLit, lastLit;
+	auto text = [](__int128 v) {
+		string digits = v == 0 ? "0" : "";
+		for (__int128 a = v < 0 ? -v : v; a > 0; a /= 10) digits.insert(digits.begin(), char('0' + int(a % 10)));
+		return v < 0 ? "-" + digits : digits;
+	};
 	optional<ConstVal> bc = evalConst(boundAst);
 	if (bc && bc->kind != ConstVal::Kind::Flo && !bc->hex) {
 		__int128 b = bc->kind == ConstVal::Kind::Int ? (__int128)bc->i : (__int128)bc->u;
 		__int128 l = op == "<" ? b - 1 : op == ">" ? b + 1 : b;
-		auto text = [](__int128 v) {
-			string digits = v == 0 ? "0" : "";
-			for (__int128 a = v < 0 ? -v : v; a > 0; a /= 10) digits.insert(digits.begin(), char('0' + int(a % 10)));
-			return v < 0 ? "-" + digits : digits;
-		};
 		auto lit = [&](__int128 v) {
 			return json{{"expr-type", v > INT64_MAX ? "lit-uint" : "lit-int"},{"value",text(v)},{"loc",loc}};
 		};
@@ -790,6 +789,28 @@ json PlnSemanticAnalyzer::sa_for_count(const json& stmt)
 		return json{{"stmt-type","assign"},{"name",var},{"value",sa_expression(v)}};
 	};
 	then.push_back(stepped(false));
+
+	// What the step in the body gives i, both ends included: from the start
+	// to the last value, or the end of T's range on their side where either
+	// is not a constant. The loop's != test does not show that i cannot wrap.
+	PrimType::Name pn = static_cast<const PrimType*>(t)->name;
+	int bits = intTypeBits(pn);
+	__int128 tmin = isSignedInt(pn) ? -((__int128)1 << (bits - 1)) : 0;
+	__int128 tmax = isSignedInt(pn) ? ((__int128)1 << (bits - 1)) - 1 : ((__int128)1 << bits) - 1;
+	auto constIn = [&](const json& e) -> optional<__int128> {
+		optional<ConstVal> c = evalConst(e);
+		if (!c || c->kind == ConstVal::Kind::Flo || c->hex) return nullopt;
+		__int128 v = c->kind == ConstVal::Kind::Int ? (__int128)c->i : (__int128)c->u;
+		if (v < tmin || v > tmax) return nullopt;
+		return v;
+	};
+	optional<__int128> startC = constIn(startAst), boundC = constIn(boundAst);
+	__int128 first = startC ? *startC : up ? tmin : tmax;
+	__int128 lastV = boundC ? (op == "<" ? *boundC - 1 : op == ">" ? *boundC + 1 : *boundC)
+	               : op == "<" ? tmax - 1 : op == "<=" ? tmax : op == ">" ? tmin + 1 : tmin;
+	__int128 lo = up ? first : lastV, hi = up ? lastV : first;
+	json range;
+	if (tmin <= lo && lo <= hi && hi <= tmax) range = {{"min", text(lo)}, {"max", text(hi)}};
 	json cond = sa_expression({{"expr-type","cmp"},{"op","!="},{"left",id(var)},{"right",move(lastExpr)},{"loc",loc}});
 
 	forIndexVars_.insert(var);
@@ -797,7 +818,9 @@ json PlnSemanticAnalyzer::sa_for_count(const json& stmt)
 	json body = sa_loop_body(stmt["body"], json::array(), json::array());
 	safety_.leaveLoop();
 	forIndexVars_.erase(var);
-	body.insert(body.begin(), stepped(true));
+	json step = stepped(true);
+	if (!range.is_null()) step["range"] = move(range);
+	body.insert(body.begin(), move(step));
 	then.push_back({{"stmt-type","while"},{"cond",move(cond)},{"body",move(body)},{"enter-at-body",true},{"loc",loc}});
 	block.push_back({{"stmt-type","if"},{"cond",move(test)},{"then",{{"stmt-type","block"},{"body",move(then)}}},{"loc",loc}});
 
@@ -981,7 +1004,7 @@ json PlnSemanticAnalyzer::bindRunLens(const string& name, const json& location)
 	const json& at = location["expr-type"] == "addr-of" ? location["object"] : location;
 	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}}; // LCOV_EXCL_BR_LINE
 	size_t k = 0;
-	for (const json* t = &at["value-type"]; isArrLevel(*t); t = &(*t)["base-type"], k++) {
+	for (const json* t = arrTop(at["value-type"]); t; t = rowBelow(*t), k++) {
 		if (!t->value("run-size", false)) continue;
 		auto [root, depth] = arrRoot(at);
 		string lenName = "__" + name + "_d" + to_string(k);

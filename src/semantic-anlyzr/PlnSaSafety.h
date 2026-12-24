@@ -84,6 +84,11 @@ public:
 	// `for` reads and a `[]T` points to. A change of the array moves them, but no
 	// change of an element is one of them.
 	static constexpr const char* ValuesStep = "#";
+	// The step below a struct whose contents C does not show: what it may hold.
+	// It is shown as the struct itself.
+	static constexpr const char* UnshownStep = ".";
+	// In the types a value reaches: what is not shown, which may be any type.
+	static constexpr const char* UnshownReach = "?";
 	static string paramStorage(const string& name);
 	static string pathVar(const string& path);
 
@@ -126,7 +131,9 @@ public:
 	// point into; and each argument pointing into storage, with the type
 	// pointed to, which a writable one lets the callee store a borrow in.
 	struct CallArgOrigins {
-		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; json arg; json borrowType; size_t index; };
+		// `paths`: where what it points to is recorded; see pointedPaths.
+		struct Pointing { set<Origin> storages; json pointee; bool elements; bool writable; json arg; json borrowType; size_t index;
+		                  vector<string> paths; };
 		vector<set<Origin>> byArg;
 		vector<Pointing> pointing;
 		vector<json> places;  // by argument, its place where it is a part
@@ -322,6 +329,7 @@ public:
 	set<Origin> originsOf(const json& ast, const json* sa, bool copied = false, const json* place = nullptr);
 	set<Origin> storageOrigins(const json& location);
 	set<Origin> storageOriginsAt(const json& location, const json* place);
+	vector<string> pointedPaths(const json& argAst, const set<Origin>& storages, const json* place);
 	set<Origin> originsAt(const string& path) const;
 	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key, const json* place = nullptr);
 	void        storeOrigins(const json& target, const string& key, const set<Origin>& origins, const json* place = nullptr);
@@ -442,7 +450,7 @@ private:
 	static set<Origin> originsThrough(const GivenFlow& flow, const string& path, const vector<pair<string, bool>>& through,
 	                                  bool below);
 	static int  originsSetAt(const GivenFlow& flow, const string& path, bool below);
-	void        checkLentHolds(const json& argAst, const set<Origin>& storages, const json& borrowType, bool writable);
+	void        checkLentHolds(const CallArgOrigins::Pointing& p);
 	bool        judgeOutlived(const set<Origin>& origins, const string& shown, const json& locNode,
 	                          const function<string(const string&)>& ownMessage, bool maybeChanged = true);
 	void        checkKeptOrigins(const json& locNode);

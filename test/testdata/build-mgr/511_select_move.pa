@@ -35,8 +35,67 @@ func narrowFromStack(int32 k) -> uint8 {
     return r;
 }
 
+// Each side computes the values it moves; the comparison reads last, which
+// changes only after count has.
+func changes(int64 n) -> int64 {
+    int64 v = 1;
+    int64 last = 0;
+    int64 count = 0;
+    int64 high = 0;
+    for int64 i < n {
+        ((v * 5) + 3) & 15 -> v;
+        if v != last { count + 1 -> count; v -> last; }
+        if v > 7 { high + i * 2 -> high; }
+    }
+    return count * 1000 + high;
+}
+
+func changesLastFirst(int64 n) -> int64 {
+    int64 v = 1;
+    int64 last = 0;
+    int64 count = 0;
+    for int64 i < n {
+        ((v * 5) + 3) & 15 -> v;
+        if v != last { v -> last; count + 1 -> count; }
+    }
+    return count;
+}
+
+func dist(int32 a, int32 b) -> int32 {
+    int32 d;
+    if a > b { a - b -> d; } else { (b - a) * 2 -> d; }
+    return d;
+}
+
+// The side going first moves into x, which the other then reads or compares.
+func step(int32 a, int32 b, int32 x) -> int32 {
+    if a > b { x - 1 -> x; } else { a -> x; }
+    return x;
+}
+
+func raise(int32 a, int32 x) -> int32 {
+    if a > x { a -> x; } else { 0 -> x; }
+    return x;
+}
+
+// A variable the side declares ends there; a float has no conditional move.
+func declared(int32 a, int32 b) -> int32 {
+    int32 x = 0;
+    if a > b { int32 t = a - b; t * 3 -> x; }
+    return x;
+}
+
+func pickFlo(int32 a, flo64 f) -> flo64 {
+    flo64 r = 0.5;
+    if a > 0 { f -> r; }
+    return r;
+}
+
 printf("%d %d %d\n", min3(3, 1, 2), min3(3, 4, 2), min3(1, 2, 3));
 printf("%u %u\n", pick8(200, 7, 0), pick8(200, 7, -1));
 printf("%d %d\n", cost16(-5, -5), cost16(-5, 5));
 printf("%ld %ld\n", onStack(1, 1), onStack(1, 2));
 printf("%u %u\n", narrowFromStack(1), narrowFromStack(0));
+printf("%ld %ld %d %d\n", changes(37), changesLastFirst(37), dist(9, 4), dist(4, 9));
+printf("%d %d %d %d\n", step(5, 3, 9), step(3, 5, 9), raise(7, 2), raise(1, 2));
+printf("%d %d %.2f %.2f\n", declared(7, 2), declared(2, 7), pickFlo(1, 2.25), pickFlo(0, 2.25));

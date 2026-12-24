@@ -1453,7 +1453,9 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		              || (paramVT && (*paramVT).value("base-type", json::object()).value("const", false)); // LCOV_EXCL_BR_LINE
 		bool writable = borrow ? vt.value("mutable", false) && !constBase : !constBase;
 		bool elements = vt.contains("arr-size") || vt.contains("unsized");
-		argOrigins.pointing.push_back({move(storages), vt["base-type"], elements, writable, argAst, vt, argOrigins.byArg.size() - 1});
+		vector<string> paths = safety_.pointedPaths(argAst, storages, place);
+		argOrigins.pointing.push_back({move(storages), vt["base-type"], elements, writable, argAst, vt, argOrigins.byArg.size() - 1,
+		                               move(paths)});
 	};
 	auto writtenParam = [&](size_t i) {
 		return writtenParams && i < writtenParams->size() ? (*writtenParams)[i] : json::object();

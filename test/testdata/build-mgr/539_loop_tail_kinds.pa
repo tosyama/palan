@@ -1,0 +1,104 @@
+cinclude <stdio.h>;
+
+// Tails after an if/else: too large to copy, ending in a branch forward,
+// reached from several arms, and testing other kinds of conditions.
+
+func large(int32 n) -> int32 {
+	int32 a = 0;
+	int32 b = 1;
+	int32 c = 2;
+	int32 i = 0;
+	while i < n {
+		if i % 3 == 0 { a + i -> a; } else { b * 3 % 1009 -> b; }
+		c * 5 % 1013 + a -> c;
+		b + c % 7 -> b;
+		i + 1 -> i;
+	}
+	return a + b + c;
+}
+
+func forward(int32 n) -> int32 {
+	int32 a = 0;
+	int32 i = 0;
+	while i < n {
+		if i % 3 == 0 { a + i -> a; } else { a * 3 % 1009 -> a; }
+		if a > 500 { a - 499 -> a; i + 1 -> i; }
+		i + 1 -> i;
+	}
+	return a;
+}
+
+func arms(int32 n) -> int32 {
+	int32 a = 0;
+	int32 i = 0;
+	while i < n {
+		if i % 5 == 0 { a + 1 -> a; }
+		else if i % 5 == 1 { a * 2 % 1009 -> a; }
+		else if i % 5 == 2 { a + i -> a; }
+		else { a * 7 % 1013 -> a; }
+		i + 1 -> i;
+	}
+	return a;
+}
+
+func flag(int32 n) -> int32 {
+	bool go = n > 0;
+	int32 a = 0;
+	int32 i = 0;
+	while go {
+		if i % 2 == 0 { a + 3 -> a; } else { a * 2 % 1009 -> a; }
+		i + 1 -> i;
+		(i < n) -> go;
+	}
+	return a;
+}
+
+func real(flo64 n) -> flo64 {
+	flo64 x = 0.0;
+	flo64 y = 1.0;
+	while x < n {
+		if y > 8.0 { y / 3.0 -> y; } else { y * 1.5 + x -> y; }
+		x + 1.0 -> x;
+	}
+	return y;
+}
+
+func greatest(int32 n) -> int32 {
+	int32 v = 1;
+	int32 m = 0;
+	int32 i = 0;
+	while v != n {
+		if v % 2 == 0 { v / 2 -> v; } else { v * 5 % 97 + 1 -> v; }
+		i + 1 -> i;
+		if i > 60 { break; }
+		if v > m { v -> m; }
+	}
+	return m * 100 + i;
+}
+
+func skipped(int32 n) -> int32 {
+	int32 a = 0;
+	int32 i = 0;
+	while i < n {
+		i + 1 -> i;
+		if i % 4 == 0 { continue; }
+		if i % 3 == 0 { a + i -> a; } else { a * 2 % 1009 -> a; }
+	}
+	return a;
+}
+
+func nested(int32 n) -> int32 {
+	int32 a = 0;
+	int32 i = 0;
+	while i < n {
+		if i % 2 == 0 { a + 1 -> a; } else {
+			int32 k = i;
+			while k > 1 { if k % 2 == 0 { k / 2 -> k; } else { k - 1 -> k; } a + 1 -> a; }
+		}
+		i + 1 -> i;
+	}
+	return a;
+}
+
+printf("%d %d %d %d\n", large(50), forward(50), arms(50), flag(50));
+printf("%.3f %d %d %d\n", real(20.0), greatest(500), skipped(50), nested(50));

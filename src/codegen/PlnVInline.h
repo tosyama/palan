@@ -1,5 +1,5 @@
 /// Inlining: calls replaced by copies of the callees' bodies, before the other
-/// transforms (SpecAndDesign 3.5).
+/// transforms (Optimization.md 3).
 ///
 /// @file PlnVInline.h
 /// @copyright 2026 YAMAGUCHI Toshinobu

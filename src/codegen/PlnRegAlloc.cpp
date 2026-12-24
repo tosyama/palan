@@ -3,7 +3,7 @@
 /// @file PlnRegAlloc.cpp
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
-#include "PlnRegAlloc.h"
+#include "PlnRegAllocInternal.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -17,9 +17,37 @@ using namespace std;
 template<class... Ts> struct overloaded : Ts... { using Ts::operator()...; };
 template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
 
+pair<VReg, vector<VReg>> sharedOperands(const VInstr& instr)
+{
+    return std::visit(overloaded{
+        [](const Add& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const Sub& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs}}; },
+        [](const Mul& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const Div& a)      -> pair<VReg, vector<VReg>> {
+            if (isFloat(a.type)) return {a.dst, {a.lhs}};
+            return {-1, {}};
+        },
+        [](const BitAnd& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const BitOr& a)    -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const BitXor& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
+        [](const Neg& n)      -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+        [](const BitNot& n)   -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+        [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
+        [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
+        [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
+        [](const Abs& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.src}}; },
+        // In place, widening a uint32 takes no instruction.
+        [](const Convert& c)  -> pair<VReg, vector<VReg>> {
+            if (c.from == VRegType::Uint32 && intWidth(c.to) == 8 && !isFloat(c.to)) return {c.dst, {c.src}};
+            return {-1, {}};
+        },
+        [](const auto&)       -> pair<VReg, vector<VReg>> { return {-1, {}}; },
+    }, instr);
+}
+
 // Nothing when a folded load's address registers went to the stack: those
 // loads are added to noFold, to be allocated again without folding them.
-static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& target, set<VReg>& noFold)
+static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& target, bool release, set<VReg>& noFold)
 {
     // The instructions numbered in block order; a live range is an interval of these numbers.
     vector<const VInstr*> code;
@@ -27,22 +55,12 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         for (auto& instr : b.instrs) code.push_back(&instr);
 
     // Step 1: Collect VReg metadata.
-    struct VRegMeta {
-        VRegType type         = VRegType::Int64;
-        int      def_idx      = -1;
-        int      first_def    = -1;
-        bool     isVar        = false;   // true if a declared variable (InitVar/InitVarF/DeclVar)
-        bool     addrTaken    = false;
-        vector<int> writes;              // instructions writing it (defs and Mov into it)
-        vector<int> accesses;            // every operand occurrence, writes included
-        int      last_any_use = -1;      // last use by non-call-argument instructions
-        vector<int> call_uses;           // calls taking it in an argument register
-        bool     isRetValue   = false;   // true if used by RetPln
-        int      live_end     = -1;      // last instruction the value must survive to
-    };
     map<VReg, VRegMeta> meta;
-    for (auto& [vreg, type] : func.params)
+    set<VReg> params;
+    for (auto& [vreg, type] : func.params) {
         meta[vreg].type = type;
+        params.insert(vreg);
+    }
 
     map<PhysReg, vector<int>> clobberedAt;  // register → instructions overwriting it, in order
     // What each instruction reads and writes, for the data-flow liveness.
@@ -94,7 +112,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         };
 
         VOperands ops = operandsOf(instr);
-        if (auto* mv = get_if<Mov>(&instr)) {
+        auto* mv = get_if<Mov>(&instr);
+        // The first write of a variable whose unread initializer was removed defines it.
+        if (mv && (meta[mv->dst].first_def >= 0 || params.count(mv->dst))) {
             // Mov copies src into dst (the variable's canonical VReg), ending
             // dst's previous value. dst's live range still covers the Mov, so
             // no other value holds its register there.
@@ -142,7 +162,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // A value loaded and read only by the next instruction, in an operand that
     // instruction may read from memory, is left where it was loaded from: its
     // address registers are read there instead, and live up to it.
-    struct Fold { VReg base, index = -1; int scale = 1, offset = 0; };
+    struct Fold { VReg base, index = -1; int scale = 1, offset = 0, at = -1; };
     map<VReg, Fold> folds;
     set<VReg> frameAddrs;
     for (const VInstr* instr : code)
@@ -192,6 +212,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             if (noFold.count(v) || m.isVar || m.addrTaken || m.isRetValue || !m.call_uses.empty()
                     || m.accesses != vector<int>{i, i + 1} || !readsFromMemory(i + 1, v, t))
                 continue;
+            f.at = i;
             folds[v] = f;
             for (VReg r : {f.base, f.index}) {
                 if (r < 0) continue;
@@ -308,34 +329,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             if (body[b])
                 for (int i = blockStart[b]; i < blockStart[b + 1]; i++) weight[i] *= 10;
 
-    // The operands a two-address instruction's result may share a register
-    // with where they die there: the left one, and the right one if they commute.
     auto sharedOperands = [&](int i) -> pair<VReg, vector<VReg>> {
         if (i < 0) return {-1, {}};
-        return std::visit(overloaded{
-            [](const Add& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const Sub& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs}}; },
-            [](const Mul& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const Div& a)      -> pair<VReg, vector<VReg>> {
-                if (isFloat(a.type)) return {a.dst, {a.lhs}};
-                return {-1, {}};
-            },
-            [](const BitAnd& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const BitOr& a)    -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const BitXor& a)   -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs, a.rhs}}; },
-            [](const Neg& n)      -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
-            [](const BitNot& n)   -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
-            [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
-            [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
-            [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
-            [](const Abs& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.src}}; },
-            // In place, widening a uint32 takes no instruction.
-            [](const Convert& c)  -> pair<VReg, vector<VReg>> {
-                if (c.from == VRegType::Uint32 && intWidth(c.to) == 8 && !isFloat(c.to)) return {c.dst, {c.src}};
-                return {-1, {}};
-            },
-            [](const auto&)       -> pair<VReg, vector<VReg>> { return {-1, {}}; },
-        }, *code[i]);
+        return ::sharedOperands(*code[i]);
     };
     // Whether d, defined where o dies, may take o's register.
     auto mayShare = [&](VReg d, VReg o) {
@@ -427,6 +423,50 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // Step 2: Assign physical registers or stack slots.
     RegMap result;
 
+    // The variable a value is moved into, when it and each value it leads to
+    // there are read by nothing else, each by the next step as an operand that
+    // step may share, and the variable is not read from the value's definition
+    // (but by it, as the operand it may share) to the move: the value may take
+    // the variable's register, so `i + 1 -> i` adds in place.
+    auto movedInto = [&](VReg v) -> VReg {
+        const VRegMeta& m = meta[v];
+        int def = m.first_def;
+        if (def < 0) return -1;
+        const Mov* mv = nullptr;
+        for (VReg cur = v; !mv;) {
+            const VRegMeta& cm = meta[cur];
+            int end = cm.live_end;
+            if (cm.writes.size() != 1 || cm.accesses.size() != 2 || end <= cm.first_def) return -1;
+            if (auto* x = get_if<Mov>(code[end]); x && x->src == cur && x->dst != cur) {
+                mv = x;
+                continue;
+            }
+            auto [dst, ops] = sharedOperands(end);
+            if (dst < 0 || meta[dst].first_def != end || find(ops.begin(), ops.end(), cur) == ops.end()) return -1;
+            // Of two values a step may take in place, the one defined first
+            // lives on with the other; only the latter may take the register.
+            for (VReg o : ops) {
+                auto in = result.find(o);
+                if (o != cur && meta[o].first_def > def && (in == result.end() || !in->second.inPlace())) return -1;
+            }
+            cur = dst;
+        }
+        int end = meta[mv->src].live_end;
+        if (inXmm(m.type) != inXmm(meta[mv->dst].type)) return -1;
+        if (upper_bound(blockStart.begin(), blockStart.end(), def) != upper_bound(blockStart.begin(), blockStart.end(), end))
+            return -1;
+        // reads, not accesses: a call's arguments are only there.
+        for (int i = def + 1; i < end; i++)
+            if (find(reads[i].begin(), reads[i].end(), mv->dst) != reads[i].end()
+                    || find(writes[i].begin(), writes[i].end(), mv->dst) != writes[i].end())
+                return -1;
+        if (find(reads[def].begin(), reads[def].end(), mv->dst) != reads[def].end()) {
+            auto [dst, ops] = sharedOperands(def);
+            if (dst != v || find(ops.begin(), ops.end(), mv->dst) == ops.end()) return -1;
+        }
+        return mv->dst;
+    };
+
     // A constant every reader takes as an operand in place takes no register:
     // an integer is an immediate, a float is read at its label. With no live
     // range to keep, readers anywhere take it.
@@ -492,6 +532,14 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 [](const auto&)      -> Ops { return {}; },
             }, *code[i]);
         };
+        // An address the instruction reads as an element's base only.
+        auto readsAsBase = [](const VInstr& instr, VReg v) {
+            if (auto* l = get_if<DerefLoadIdx>(&instr)) return l->base == v;
+            if (auto* s = get_if<DerefStoreIdx>(&instr)) return s->base == v && s->src != v;
+            if (auto* a = get_if<CalcAddrIdx>(&instr)) return a->base == v;
+            auto* u = get_if<DerefUpdate>(&instr);
+            return u && u->ptr == v;
+        };
         vector<vector<int>> readersOf(maxVReg + 1);
         for (int i = 0; i < (int)code.size(); i++)
             for (VReg v : reads[i])
@@ -520,7 +568,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                     auto* s = get_if<DerefStore>(code[r]);
                     auto* ca = get_if<CalcAddr>(code[r]);
                     ok = ok && ((l && l->ptr == fa->dst) || (s && s->ptr == fa->dst && s->src != fa->dst)
-                                || (ca && ca->ptr == fa->dst));
+                                || (ca && ca->ptr == fa->dst) || readsAsBase(*code[r], fa->dst));
                 }
                 if (!ok) continue;
                 PhysLoc at{NoReg, VRegType::Ptr64};
@@ -743,8 +791,23 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             int to = readsFirst(c.end) ? c.end : c.end + 1;
             return c.crossed.empty() && !clobbered(regs[r], c.start, to);
         };
+        map<VReg, int> candOf;
+        for (int k = 0; k < (int)cands.size(); k++) candOf[cands[k].vr] = k;
+        // A value moved into a variable holds the variable's register without
+        // owning it. Not across a call: the variable's reload after it would
+        // overwrite the value.
+        map<int, vector<int>> partners;
         for (int k = 0; k < (int)cands.size(); k++) {
             Cand& c = cands[k];
+            if (VReg v = movedInto(c.vr); v >= 0 && c.crossed.empty() && candOf.count(v)) {
+                int o = candOf[v];
+                if (cands[o].reg >= 0) {
+                    c.reg = cands[o].reg;
+                    assigned[c.vr] = regs[c.reg];
+                    partners[o].push_back(k);
+                    continue;
+                }
+            }
             int pick = -1;
             for (PhysReg h : hints(c.vr, assigned)) {
                 int r = indexOf(regs, h);
@@ -758,6 +821,10 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 for (int r = 0; r < nHomed; r++)
                     if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
                 if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
+                for (int o : partners[owner[pick]]) {
+                    assigned.erase(cands[o].vr);
+                    cands[o].reg = -1;
+                }
                 assigned.erase(cands[owner[pick]].vr);
                 cands[owner[pick]].reg = -1;
             }
@@ -819,7 +886,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // share it. When registers run short, the values accessed most per
     // instruction of their live range (weighted by loop depth) keep them: one
     // living long gives way to the short ones of a loop that reads it little.
-    vector<PhysReg> usedCallee;
+    vector<PhysReg> usedCallee, loopRegs;  // loopRegs: those a loop may use without a new save
     {
         struct Cand {
             VReg vr; int start, end; double gain; int reg = -1; bool callee = false;
@@ -890,37 +957,16 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         auto calleeFree = [&](int r, const Cand& c) { return freeFor(owner, r, c); };
         map<VReg, int> candOf;
         for (int k = 0; k < (int)cands.size(); k++) candOf[cands[k].vr] = k;
-        // A value moved into a variable, and read by nothing else, takes the
-        // variable's register when the variable's value is not read from its
-        // definition (but by it, as the operand it may share) to the move: `i + 1 -> i`
-        // adds in place. It holds the register without owning it, the variable
-        // owning it around it; a parameter bound to its register owns it throughout.
-        auto movedInto = [&](const Cand& c) -> VReg {
-            const VRegMeta& m = meta[c.vr];
-            int def = m.first_def, end = m.live_end;
-            if (def < 0 || m.writes.size() != 1 || m.accesses.size() != 2 || end <= def) return -1;
-            auto* mv = get_if<Mov>(code[end]);
-            if (!mv || mv->src != c.vr || mv->dst == c.vr) return -1;
-            if (upper_bound(blockStart.begin(), blockStart.end(), def) != upper_bound(blockStart.begin(), blockStart.end(), end))
-                return -1;
-            // reads, not accesses: a call's arguments are only there.
-            for (int i = def + 1; i < end; i++)
-                if (find(reads[i].begin(), reads[i].end(), mv->dst) != reads[i].end()
-                        || find(writes[i].begin(), writes[i].end(), mv->dst) != writes[i].end())
-                    return -1;
-            if (find(reads[def].begin(), reads[def].end(), mv->dst) != reads[def].end()) {
-                auto [dst, ops] = sharedOperands(def);
-                if (dst != c.vr || find(ops.begin(), ops.end(), mv->dst) == ops.end()) return -1;
-            }
-            return mv->dst;
-        };
+        // A value moved into a variable holds the variable's register without
+        // owning it, the variable owning it around it; a parameter bound to its
+        // register owns it throughout.
         auto partnerOf = [&](const Cand& c) -> int {
-            VReg v = movedInto(c);
+            VReg v = movedInto(c.vr);
             return v >= 0 && candOf.count(v) ? candOf[v] : -1;
         };
         // The register of a bound variable c may share, as partnerOf's do.
         auto boundPartnerReg = [&](const Cand& c) -> int {
-            VReg v = movedInto(c);
+            VReg v = movedInto(c.vr);
             if (v < 0 || candOf.count(v) || !assigned.count(v)) return -1;
             PhysReg reg = assigned.at(v);
             int r = indexOf(callerRegs, reg);
@@ -1000,23 +1046,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         }
         for (int r = 0; r < (int)used.size(); r++)
             if (used[r]) usedCallee.push_back(target.calleeSaved[r]);
+        loopRegs = callerRegs;
+        loopRegs.insert(loopRegs.end(), usedCallee.begin(), usedCallee.end());
     }
-
-    size_t unfolded = noFold.size();
-    for (auto& [v, f] : folds) {
-        const PhysLoc& base = result.at(f.base);
-        if (!base.isStack() && (f.index < 0 || !result.at(f.index).isStack())) {
-            PhysLoc loc{NoReg, meta[v].type};
-            loc.memBase = base.reg;
-            loc.memIndex = f.index < 0 ? NoReg : result.at(f.index).reg;
-            loc.memScale = f.scale;
-            loc.memOffset = f.offset;
-            result[v] = loc;
-        } else {
-            noFold.insert(v);
-        }
-    }
-    if (noFold.size() != unfolded) return std::nullopt;
 
     // Pass B: assign stack slots to isVar VRegs in instruction-definition order,
     // reusing freed slots via freePool. isVar is set either by InitVar/InitVarF
@@ -1030,8 +1062,11 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         // allocated in the same order they're created, matching the freePool
         // release ordering driven by BlockLeave.expiredVars below.
         map<int, vector<VReg>> varsByDefIdx;
+        // A declaration nothing else touches, as of a constant no longer read,
+        // needs no home.
         for (auto& [vreg, m] : meta)
-            if (m.isVar && m.def_idx >= 0)
+            if (m.isVar && m.def_idx >= 0
+                    && !(m.accesses.size() == 1 && !m.addrTaken && holds_alternative<DeclVar>(*code[m.def_idx])))
                 varsByDefIdx[m.def_idx].push_back(vreg);
 
         auto allocInitVar = [&](VReg dst, VRegType type) {
@@ -1059,6 +1094,41 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 }
             }
         }
+    }
+
+    // A folded load's address register on the stack may yet be kept in a
+    // register over its loop; if it is not, the renaming of this attempt
+    // is undone for the next.
+    auto addressOnStack = [&](const Fold& f) {
+        return result.at(f.base).isStack() || (f.index >= 0 && result.at(f.index).isStack());
+    };
+    optional<vector<VBlock>> before;
+    if (release && any_of(folds.begin(), folds.end(), [&](auto& vf) { return addressOnStack(vf.second); }))
+        before = func.blocks;
+
+    BlockMoves moves;
+    if (release)
+        reloadBeforeLoops(func, target, loopRegs, loops, meta, result,
+                          [&](int b, VReg v) { return bool(has(liveIn[b], v)); }, moves);
+
+    size_t unfolded = noFold.size();
+    for (auto& [v, f] : folds) {
+        if (auto* l = get_if<DerefLoad>(code[f.at])) f.base = l->ptr;
+        else if (auto* l = get_if<DerefLoadIdx>(code[f.at])) { f.base = l->base; f.index = l->idx; }
+        if (addressOnStack(f)) {
+            noFold.insert(v);
+            continue;
+        }
+        PhysLoc loc{NoReg, meta[v].type};
+        loc.memBase = result.at(f.base).reg;
+        loc.memIndex = f.index < 0 ? NoReg : result.at(f.index).reg;
+        loc.memScale = f.scale;
+        loc.memOffset = f.offset;
+        result[v] = loc;
+    }
+    if (noFold.size() != unfolded) {
+        if (before) func.blocks = std::move(*before);
+        return std::nullopt;
     }
 
     // Reserve stack slots at the top of the frame to save any callee-saved
@@ -1103,6 +1173,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     int n = 0;
     for (size_t b = 0; b < func.blocks.size(); b++) {
         vector<VInstr> instrs = b == 0 ? move(entry) : vector<VInstr>{};
+        instrs.insert(instrs.end(), moves.atStart[b].begin(), moves.atStart[b].end());
         for (auto& instr : func.blocks[b].instrs) {
             // A square root calls its fallback only on its rare path, which
             // keeps the values a call would overwrite itself.
@@ -1121,6 +1192,8 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
                 for (VReg v : it->second) instrs.push_back(LoadHome{v});
             n++;
         }
+        instrs.insert(!instrs.empty() && endsBlock(instrs.back()) ? instrs.end() - 1 : instrs.end(),
+                      moves.atEnd[b].begin(), moves.atEnd[b].end());
         func.blocks[b].instrs = move(instrs);
     }
 
@@ -1129,9 +1202,9 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
 
 // The loads whose address registers go to the stack are few, so allocating
 // again without folding them costs little.
-RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target)
+RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target, bool release)
 {
     set<VReg> noFold;
     for (;;)
-        if (auto r = allocate(func, target, noFold)) return std::move(*r);
+        if (auto r = allocate(func, target, release, noFold)) return std::move(*r);
 }

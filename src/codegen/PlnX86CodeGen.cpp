@@ -7,6 +7,7 @@
 #include "PlnX86Internal.h"
 #include "../common/PlnStrLit.h"
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <set>
 
@@ -92,7 +93,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         const RegMap& rm  = ra.regMap;
 
         emitSectionOf(".text", func.name);
-        out << "\t.p2align 4\n";
+        out << "\t.p2align " << std::countr_zero((unsigned)codeAlign) << "\n";
         if (func.isExport)
             emitGlobal(func.name);
         emitLabel(func.name);
@@ -102,7 +103,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         std::set<string> loopHeads = backEdgeTargets(func);
         for (size_t bi = 0; bi < func.blocks.size(); bi++) {
             const VBlock& block = func.blocks[bi];
-            if (loopHeads.count(block.label)) out << "\t.p2align 4\n";
+            if (loopHeads.count(block.label)) out << "\t.p2align " << std::countr_zero((unsigned)codeAlign) << "\n";
             if (!block.label.empty()) out << block.label << ":\n";
             if (quickExitFrameless) {
                 frame.built = bi != 0 && (int)bi != func.quickExit;
@@ -196,14 +197,20 @@ string PlnX86CodeGen::srcOperand(const PhysLoc& loc) const { return ::srcOperand
 // A function that calls nothing keeps %rsp where it is, and its frame in the
 // 128-byte red zone below it when it fits. The x87 conversions use the red
 // zone themselves.
+static bool usesX87(const VFunc& func)
+{
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* c = get_if<Convert>(&instr); c && (isX87(c->from) || isX87(c->to))) return true;
+    return false;
+}
+
 static bool needsFramePointer(const VFunc& func)
 {
     for (auto& b : func.blocks)
-        for (auto& instr : b.instrs) {
+        for (auto& instr : b.instrs)
             if (holds_alternative<CallC>(instr) || holds_alternative<CallPln>(instr)) return true;
-            if (auto* c = get_if<Convert>(&instr); c && (isX87(c->from) || isX87(c->to))) return true;
-        }
-    return false;
+    return usesX87(func);
 }
 
 // Whether the entry and the quick exit read and write only registers the
@@ -243,6 +250,17 @@ void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra
     frame = {needsFramePointer(func), 0};
     blockOffsets = ra.frameBlockOffsets;
     quickExitFrameless = frame.hasFramePointer && frameless(func, ra, x86Target.calleeSaved);
+    // A frame of the saved registers alone needs no frame pointer: %rsp
+    // reaches what the caller passed on the stack past them.
+    int saved = ra.usedCalleeSaved.size();
+    bool slots = !ra.frameBlockOffsets.empty();
+    for (auto& [v, loc] : ra.regMap)
+        if ((loc.isStack() && !loc.inPlace() && loc.stackOffset < 0) || loc.homeOffset < 0) slots = true;
+    if (release && frame.hasFramePointer && !usesX87(func) && !slots) {
+        frame.hasFramePointer = false;
+        frame.reserved = saved * 8 + (saved % 2 ? 0 : 8);
+        frame.pushed = true;
+    }
     if (quickExitFrameless) {
         frame.built = false;
         return;
@@ -252,6 +270,14 @@ void PlnX86CodeGen::emitFuncPrologue(const VFunc& func, const RegAllocResult& ra
 
 void PlnX86CodeGen::emitFrameBuild(const RegAllocResult& ra)
 {
+    int saved = ra.usedCalleeSaved.size();
+    if (frame.pushed) {
+        for (PhysReg r : ra.usedCalleeSaved)
+            out << "\tpushq " << x86RegName(r) << "\n";
+        if (frame.reserved > saved * 8)
+            out << "\tsubq $" << frame.reserved - saved * 8 << ", %rsp\n";
+        return;
+    }
     if (frame.hasFramePointer) {
         out << "\tpushq %rbp\n";
         out << "\tmovq %rsp, %rbp\n";

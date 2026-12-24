@@ -8,19 +8,22 @@ language are the Reference's.
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-18)
-version: 0.3.7 — closer to gcc -O2, and a counting loop
+### 2.1 Iteration Goal (2026-12-20)
+version: 0.3.8 — the open issues resolved
 
-- The benchmark of 24 small programs is still slower built by palan than by gcc -O2 (1.48 times in
-  all). Loops and functions start at aligned addresses, so a measurement does not depend on where
-  the code happens to be placed; the remaining difference is then broken down by cause, and the
-  causes the compiler should remove are removed, starting with temporaries spilled to the stack
-  inside a loop.
-- A loop counting a variable up or down to a bound: `for [type] i [= start] <comparison> bound { }`.
-  The start defaults to 0, and the comparison decides whether it counts up or down.
-
-Out of scope: optimizations a programmer can get by writing the code differently (such as turning
-a recursion into a loop), automatic SIMD vectorization, doc/Issues.md #1, #2.
+- The five items doc/Issues.md had are resolved:
+  - A borrow of a sized array (`@[n]T`) can be an array's or a dictionary's element and what a
+    pointer points to, as `@[]T` can.
+  - A borrow a C function may keep in a handle it is given is followed even when the header or the
+    interface does not show the handle's contents. One kept where no argument shows it is not
+    checked, as a C declaration gives nothing to check by (3.13).
+  - In palan-codegen, the loop's test is copied into the branches of an if/else ending a loop, and
+    a value stored in one iteration of a loop and loaded in the next is kept in a register.
+  - A computation repeated in a later basic block is left as it is: counted, there was little to gain
+    (Optimization.md 7.2).
+- A release build starts functions and loops at cache-line boundaries, so a program's time does
+  not depend on where its functions land.
+- The optimizations are described in a document of their own (Optimization.md).
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -29,7 +32,7 @@ a recursion into a loop), automatic SIMD vectorization, doc/Issues.md #1, #2.
 Orchestrates the pipeline. It generates the AST of the given source with palan-gen-ast, follows its
 `import`s of Palan sources, unions every module's `libpath`s and finds each `import <...>`'s
 interface (3.7). It runs palan-sa for every source module, then palan-codegen and `as` for each, as
-inlining reads the imports' sa.json (3.5), skipping every step whose result is still valid (5.1); the
+inlining reads the imports' sa.json (Optimization.md 3), skipping every step whose result is still valid (5.1); the
 allocators the modules need are one more module (3.6).
 
 - A module compiles the same whichever module is the entry. The entry is chosen only at link time:
@@ -209,11 +212,8 @@ Reads sa.json and emits x86-64 AT&T assembly for `as`. A module's top level is t
   as a pointer to a heap block.
 - A function calling nothing has no frame pointer: its slots are addressed from %rsp, in the red
   zone when they fit. An x87 conversion keeps the frame pointer, as it uses the red zone. Only the
-  callee-saved registers given to a value are saved. In a release build, a function whose entry
-  branches to a return that calls nothing builds its frame on the other path, which copies the
-  parameters it reads where it starts; the entry and the return run before the frame when they use
-  no callee-saved register and no slot (bench.pa's fib: 6.76 s to 5.30 s). Not in a debug build: gdb
-  walks the frame pointers, and a frame not built yet would hide the caller.
+  callee-saved registers given to a value are saved. In a release build, a function
+  whose frame holds nothing but them has no frame pointer either, and pushes and pops them.
 - Only `_start`, module top levels and `export func` are `.globl`.
 
 **Stages.** sa.json → VProg (PlnVCodeGen) → transforms → register allocation (PlnRegAlloc) → the
@@ -236,155 +236,15 @@ a stage comes to ask it something.
 
 **Control-flow graph.** A VFunc is a sequence of basic blocks, its only form.
 
-- Liveness is backward data-flow over the blocks. A live range is one interval in block order. Not
-  taken: intervals with holes, until measuring shows the need.
-- A loop is found from a back edge; its instructions are weighted by 10 per enclosing loop.
+- Liveness is backward data-flow over the blocks. A live range is one interval in block order.
+- A loop is found from a back edge.
 - What allocation adds (a float's store to its home slot, its reload after a call, a parameter's
   move at entry) is inserted into the blocks, so the emitter writes the blocks and nothing else.
 
-**Code alignment.** A function starts at a 16-byte boundary (`.p2align 4`, which aligns its own
-section, so ld places each function at one), and so does a block a back edge jumps to. The emitter
-finds these from the blocks, so a loop of any statement or expanded call is aligned alike. A loop
-is entered by a jump, so its padding never runs; a loop head reached by falling would run it on
-each entry (gcc pads that only up to 10 bytes, `.p2align 4,,10`). Unaligned, where a hot loop crosses
-a 16-byte boundary follows from the size of the code before it: N-Queen's identical machine code
-took 1.62 s to 1.93 s by where the function landed. A debug build is aligned too, so its time
-compares with a release build's.
-
-**Optimizations.**
-
-- VProg generation: an element at a literal index is a constant offset, and a signed index narrower
-  than 64 bits, or one narrower than 32, is widened by a conversion of its own, so a repeated or
-  invariant widening is shared or hoisted like any other. A uint32 is an index as it is: a register
-  holds a uint32 zero-extended (x86's 32-bit writes clear the upper half; a parameter, whose upper
-  half a C caller leaves undefined, is made so at entry when an index or a widening reads it, and a C function's value comes out of its
-  return register by a 32-bit move), so widening one in place takes no instruction; a shift by a literal count,
-  and a multiplication by a literal power of two, are a shift by an immediate; a rotation is a shift
-  operation of its own (`rol`/`ror` on x86; a target without one would expand it to two shifts and an
-  or in a transform); a while loop is
-  entered at its test, which follows the body, so an iteration takes one jump (at its body, when
-  palan-sa has already tested it: `enter-at-body`).
-- Transforms: a block nothing reaches (what follows a return) is dropped; an integer computed from
-  constants alone (an expanded call's argument bound to its parameter, too) is a constant, and a
-  shift by a constant count shifts by an immediate; `0 - x` is a negation, and a branch on a
-  constant (`while true`) goes one way; an integer division or remainder by a constant
-  is shifts for a power of two, else a multiplication by the divisor's reciprocal scaled to an
-  integer and shifts, exact for every dividend (Granlund–Montgomery, as gcc does; the remainder is
-  `x - (x / d) * d`), with a high-half multiplication at 64 bits; a divisor of 0 or -1 keeps the
-  division, to trap where a division by an unknown does (inputlat: 2.53 s to 2.18 s); a constant offset from a
-  pointer made once is folded into its loads, stores and
-  addresses, and one added to an index (`a[j - 1]`) into the element's displacement; a frame block's address is recomputed before each use rather than kept across calls; a
-  comparison read only by the next conditional jump becomes compare-and-jump (of `x & y` with 0, a
-  test of x by y), and one of an integer
-  widened only for it with a constant the narrow type holds is made narrow; an if on an integer
-  comparison whose sides only move a value into one integer variable (one side, or both) becomes a
-  conditional move, as a branch on data it cannot predict costs more (editdist: 2.32 s to 1.66 s;
-  life, whose such branch is almost never taken: 3.64 s to 3.73 s; which one a branch is needs run-time
-  weight, which the rules do not take); a frame block whose
-  address does not escape forwards a stored value to a later load in the basic block (two floats
-  stored packed, as a struct's eightbyte, to loads of each half), and a block nothing loads from is
-  not built; a jump to a conditional jump on a value known on the way (within the basic blocks
-  reached only by falling) goes on to where that one leads; a copy, a packing, a setting to a
-  constant or a computation (a division, which may trap, aside) that no path reads afterwards is dropped (a variable's initialization stays its
-  declaration, which places its home); a computation a basic block repeats with the same operands
-  is done once; in a release build, one a loop repeats with operands the loop does not change (a
-  division, which may trap, aside; a constant too) is done once before it, as is the part of an
-  element's address from an index the loop does not change (`c[i * N + j]` in a loop on j is
-  `(c + i * N)[j]`), when nothing else reads the index, which would keep both across the loop (not in a debug build: a large
-  function's values kept across loops crowd the registers, and its allocation is then often done
-  twice; bench.pa's codegen 0.08 s to 0.10 s); a copy of a known size up to 256 bytes becomes 16-byte moves;
-  `fabsf`/`fabs` become an absolute value, and `sqrtf`/`sqrt` a square root with an out-of-line call
-  on NaN, so errno is set as C sets it. `fmaxf`/`fminf` stay calls: the target's max and min treat NaN
-  and -0 differently.
-- An index computed in 32 bits or fewer is taken to stay in its type's range for the displacement
-  and the invariant part: `a[j - 1]` reads the element before `a[j]` even when `j - 1` would wrap,
-  which differs only for an index outside the array or arrays of more than 2^31 elements (as gcc
-  takes signed overflow to be undefined). An unsigned index, whose wrapping is defined, keeps its
-  arithmetic. (life: 3.07 s to 1.91 s; matmul: 0.19 s to 0.12 s; sha256: 0.73 s to 0.65 s; raster:
-  1.16 s to 1.30 s with 19% fewer instructions, a conversion's wait, below, exposed.)
-- Late transforms, after the others: a jump to a block that only jumps goes where that one does, a
-  conditional jump over such a block goes there itself with its condition negated, and a jump to
-  the next block is dropped; an integer loaded, changed by an addition, a subtraction from it or a
-  bit operation, and stored back to the same place with nothing writing memory between is changed
-  in memory (`addq %r12, (%r9, %rbx, 8)`).
-- Emission: a comparison with 0 is a test (the same flags), an addition into a register neither
-  operand is in a lea, as is a multiplication by 3, 5 or 9 (`leaq (%rdi, %rdi, 2)`). (These with the
-  allocation's below: collatz 27% fewer instructions and 3% less time; bench.pa's total the same,
-  32.39 s to 32.36 s, the cut instructions mostly overlapping others.) A conversion to a float and a
-  square root, which write only the low element of their register, zero it first (`xorps`, as gcc
-  does `pxor`): they would otherwise wait for its last writer, in raster's pixel loop the previous
-  iteration's division (1.35 s to 1.12 s).
-- Not taken: hoisting loads through a pointer out of a loop (a function's return storage is not
-  where its arguments point, SASpec `ret-dest`, so a loop storing only there leaves them): it cut
-  the raytracer's loads by 15% and its time not at all, L1 hits overlapping the arithmetic. Hoisted
-  by hand, editdist's `A[i - 1]` (1.16 s to 1.15 s), inputlat's `gstart[c]` (2.09 s to 2.10 s) and
-  raster's vertex coordinates (1.32 s to 1.35 s, six more floats kept across the loop) gained nothing
-  either; a store in the loop would also need the arrays told apart.
-- Allocation: a value prefers the register a move to or from it would use, where free and not
-  clobbered, and the move goes away. A value moved into a variable and read by nothing else takes
-  the variable's register when the variable is not read from the value's definition to the move
-  (`i + 1 -> i` adds in place), a parameter's register too. A call's integer value that only the
-  arithmetic right after it reads is read there from its return register (`addq %rax, %r12`),
-  which the emitter reads before it uses that register as its scratch. A value loaded and read only by the next instruction is read in
-  place; when its pointer goes to the stack anyway, the function is allocated again without that fold.
-  A return does not count as overwriting the registers it returns in for values whose range spans it:
-  it reads its own first, and nothing after it reads the others.
-  A constant every reader takes in place (an immediate, a float label, a frame slot) takes no register.
-- palan-sa: a struct literal lent to a call, and a struct a multi-value store holds, are built in the
-  frame, not on the heap.
-
-**Inlining** (release builds only, so a debug build reads no other module and keeps every function for
-gdb). A call to a Palan function is replaced by a copy of the callee's VProg, before the other
-transforms: registers and labels renamed, parameters bound to the arguments, each return becoming
-moves and a jump, frame blocks added to the caller's. The callee's entry goes on from the call, and
-what follows the call from a return ending the callee, so a body without branches stays in the
-caller's basic block, where the stores of its result reach the loads. Which calls are expanded is decided by rules
-alone, with no written request and no run-time weight (loop depth, call counts).
-
-- Never expanded: a recursive function, directly or through others; one with a frame block sized at
-  run time; in another module, one naming what that module cannot reach (a function or static
-  variable it does not export). A literal is copied with the body.
-- Expanded at every call: a function of at most 20 virtual instructions, measured after expanding
-  what it calls (bottom-up in the call graph) and after the transforms that follow, copies not
-  counted (a struct returned through a frame block goes there, a copy mostly in allocation). In
-  what runs once (a module's top level, and a function only that calls, once), which holds the
-  module's tests, only in a loop: expanding there everywhere grew std and the samples' code by a
-  third; in loops it grew it by 0.5% (bench.pa's raster 1.72 s to 1.40 s).
-- Expanded and not emitted: a function neither exported nor address-taken, called once in its module,
-  whatever its size, as the code does not grow.
-- Another source module's functions: the build manager gives codegen the sa.json of every source
-  module the imports reach (`--inline-from <module>=<path>`); codegen opens one only when a call
-  reaches it, and expands its VProg as its own compilation does before choosing, so what a function
-  calls in its module counts. Of modules importing each other, one being opened is not at hand.
-  The object depends on those sa.json (5.1). Not taken: the callee's codegen writing its VProg for
-  importers, which needs a format of its own and codegen run in import order, which a cycle breaks.
-- A library's functions: a release build's codegen also writes the part of sa.json its candidates
-  need (them, what they call in the module, the literals these name; `--inline-out`), which `--lib`
-  ships per module in `<identity>.inline/<module>.json`, given to its users as a source module's
-  sa.json is. Not taken: shipping whole sa.json, read by every user's build (std/json's 1.3 MB
-  added 0.07 s to each importing module; its part is 38 KB).
-
-**Register allocation** (per function, on the live ranges):
-
-- Each instruction declares the registers it clobbers, from the target's table, and a value takes a
-  register only if nothing in its live range clobbers it: the one check every placement uses.
-- An integer value takes a caller-saved register (not rax, the emitter's scratch, nor rdx, a C call's
-  second return register), else a callee-saved one, preferring one that saves a move: the register a
-  call returns it in, an operand's it may share, or the argument register a call takes it in (rdx
-  included). When none is free, the values accessed most per instruction of their live range
-  (accesses weighted by loop depth) keep registers of either kind, so a value a loop never reads does
-  not hold one through it (life: 6.7 s to 3.7 s), and one living long does not keep one from the
-  short values of a loop it is read little in (sha256: 2.33 s to 0.89 s); the rest take stack slots.
-  An argument is not bound to its register beforehand: it would hold it from its definition to the
-  call, through loops never reading it. Not taken: splitting a live range at a loop's bounds. A
-  parameter moved off its register at entry goes to a callee-saved one, as those moves are not
-  ordered.
-- A float takes xmm0-xmm7 where not clobbered, else xmm10-xmm15 (xmm8/9 are scratch) with a home slot
-  stored after each write and reloaded after each call, only when estimated cheaper than the stack.
-- A local whose address is taken stays on the stack. A flo80 always takes a 16-byte slot.
-- A float copied between registers is copied whole (`movaps`): `movss`/`movsd` there write the low
-  part only and wait for the register's last value, a dependence a loop carries across iterations
-  (the raytracer: 0.78 s to 0.67 s).
+**Optimizations** are in [Optimization.md](Optimization.md): the transforms in the order they run,
+inlining, register allocation, instruction forms and alignment, with the conditions and
+measurements of each and what was not taken. Those that keep gdb from following the program, or
+lengthen a build, are done in a release build only.
 
 **Other.**
 
@@ -489,7 +349,7 @@ the `.pai` cannot state.
 the same name is not checked against it, as a library reading its own header is the expected use.
 
 **Building a library.** `--lib` builds one main into `<dir>/<identity>.pai`, `.a` and `.inline/`
-(3.5; a release build only, as only its codegen writes them). A module two
+(Optimization.md 3; a release build only, as only its codegen writes them). A module two
 mains reach is in both archives under one symbol, so every main reaching it must be rebuilt after it
 changes. `--lib` then reads the interface back and compares its symbols with the objects', so an
 interface that lacks something fails here, not at the first user; nothing is written until it passes.
@@ -675,8 +535,7 @@ function, as code it does not see may change it.
 - In every mode: a borrow of a local stored in a C global; a borrow of Palan's storage given to `free`
   or `realloc`.
 - Not checked in any mode, as a C declaration gives nothing to check by: a C function keeping a borrow
-  no argument shows (doc/Issues.md #1), whether a C pointer is NULL beyond `@&T` or the caller's to
-  free.
+  no argument shows, whether a C pointer is NULL beyond `@&T` or the caller's to free.
 - `#unsafe` leaves out every check `PlnSaSafety` makes, but inside it the flow is still followed, so a
   `&` emptied inside and not filled outside is an error outside. Not taken: trusting what `#unsafe`
   code leaves, which would hide errors far from it.
@@ -719,7 +578,7 @@ than everything it depends on (an equal time counts as older):
 - the AST: the source or `.pai`, the C headers it read, the tools;
 - the sa.json: its AST, the ASTs of every module and `.pai` its imports reach, the tools;
 - the object: its sa.json and, in a release build, those of the source modules its imports reach
-  and the `.inline/` files of the libraries they reach (3.5), the tools.
+  and the `.inline/` files of the libraries they reach (Optimization.md 3), the tools.
 
 Any change to an imported source compiles its importers again. A step that fails leaves its result
 older, so the error is reported on every run. The generated allocators are written only when their

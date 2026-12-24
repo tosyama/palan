@@ -191,6 +191,14 @@ inline string sizedRegName(const string& base, VRegType type)
 
 inline string sizedRegName(PhysReg reg, VRegType type) { return sizedRegName(x86RegName(reg), type); }
 
+// Loads `type` from memory into a register. movb and movw write its low part
+// only, so they wait for the register's last value; zeros above it go unread.
+inline string loadInto(PhysReg reg, VRegType type, const string& addr) {
+    int width = intWidth(type);  // 8 for a float
+    string mov = width < 4 ? string("movz") + widthSuffix(width) + "l" : movInstrForType(type);
+    return "\t" + mov + " " + addr + ", " + sizedRegName(reg, width < 4 ? VRegType::Uint32 : type) + "\n";
+}
+
 // Return the AT&T source operand string for a PhysLoc:
 //   stack  → "-8(%rbp)"  (memory reference)
 //   reg    → "%rsi"      (sized register name)

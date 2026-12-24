@@ -184,8 +184,12 @@ string Writer::statement(const json& s) const
 	string name = s.value("name", "");
 	if (kind == "const-decl") return "const " + name + " = " + expr(s["value"]) + ";\n";
 	if (kind == "type-alias") return exported + "type " + name + " = " + type(s["type"]) + ";\n";
-	if (kind == "opaque-def")
-		return exported + "type " + name + " = opaque" + (s.contains("contents") ? " " + type(s["contents"]) : "") + ";\n";
+	if (kind == "opaque-def") {
+		string out = exported + "type " + name + " = opaque";
+		if (s.contains("contents")) out += " " + type(s["contents"]);
+		else if (s.value("holds-borrow", false)) out += " @";
+		return out + ";\n";
+	}
 	if (kind == "enum-def") {
 		string out = exported + "type " + name + " enum {\n";
 		for (auto& e : s["enumerators"]) {

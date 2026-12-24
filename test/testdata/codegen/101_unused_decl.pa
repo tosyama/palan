@@ -1,0 +1,7 @@
+func unused(int64 n) -> int64 {
+	[8]int64 a;
+	int64 count = 5;
+	flo64 ratio = 1.5;
+	n -> a[n & 7];
+	return a[0];
+}

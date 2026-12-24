@@ -127,7 +127,10 @@ struct CondJmp    { string label; VReg cond; bool jumpIfZero; }; // testl+je/jne
 // Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true;
 // with test, op is == or != and compares lhs & rhs with 0.
 struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; bool test = false; };
-struct Mov        { VReg dst; VReg src; VRegType type; };        // dst = src (variable update)
+// A range a value lies in, both ends included.
+struct VRange { __int128 lo, hi; };
+// dst = src (variable update); range: what src is known to lie in.
+struct Mov        { VReg dst; VReg src; VRegType type; std::optional<VRange> range = std::nullopt; };
 // dst = src when (lhs op rhs), an integer comparison; dst keeps its value otherwise.
 struct CMov       { VReg dst; VReg src; string op; VReg lhs; VReg rhs; VRegType cmpType; VRegType type; };
 struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (defines dst)
@@ -137,8 +140,8 @@ struct Copy       { VReg dst; VReg src; VRegType type; };        // dst = src (d
 struct SaveHome   { VReg v; };
 struct LoadHome   { VReg v; };
 struct ParamIn    { PhysReg src; VReg dst; VRegType type; bool toHome = false; };
-// The index of these is 64 bits wide, or a uint32, which a register holds
-// zero-extended (the target keeps it so where a value comes from C).
+// The index of these is 64 bits wide, or a uint32 or an int32 at least 0, which
+// a register holds zero-extended (the target keeps it so where a value comes from C).
 struct DerefLoadIdx  { VReg dst; VReg base; VReg idx; int scale; int offset; VRegType type; };  // dst = *(base + idx*scale + offset)
 struct DerefStoreIdx { VReg base; VReg idx; int scale; int offset; VReg src; VRegType type; };  // *(base + idx*scale + offset) = src
 struct CalcAddrIdx   { VReg dst; VReg base; VReg idx; int scale; int offset; };                  // dst = base + idx*scale + offset (no dereference)
@@ -229,6 +232,26 @@ inline VOperands operandsOf(const VInstr& instr)
     }
     return {};
 } // LCOV_EXCL_BR_LINE
+
+// The instruction reading `to`'s values in place of its keys.
+inline void renameReads(VInstr& instr, const std::map<VReg, VReg>& to)
+{
+    auto r = [&](VReg& v) {
+        if (auto it = to.find(v); it != to.end()) v = it->second;
+    };
+    std::visit([&](auto& i) {
+        if constexpr (requires { i.src = 0; }) r(i.src);
+        if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
+        if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
+        if constexpr (requires { i.base; }) r(i.base);
+        if constexpr (requires { i.idx; }) r(i.idx);
+        if constexpr (requires { i.ptr; }) r(i.ptr);
+        if constexpr (requires { i.cond; }) r(i.cond);
+        if constexpr (requires { i.args; }) for (VReg& a : i.args) r(a);
+        if constexpr (requires { i.rets; }) for (VReg& v : i.rets) r(v);
+        if constexpr (requires { i.callee; }) { if (i.callee) r(*i.callee); }
+    }, instr);
+}
 
 // SysV argument placement, shared by the register allocator's argument hints
 // and the x86 emitter: each arg's index in its class's register sequence, or

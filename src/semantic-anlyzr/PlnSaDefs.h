@@ -95,6 +95,12 @@ struct StructDef {
 	bool   isOpaque = false;
 	json   contents;       // as a declaration's resolved var-type
 	json   contentsOwned;  // as its owner holds it
+	// Whether the contents may hold a borrow: found where the type is declared,
+	// and carried to every module it reaches, which may not see the contents.
+	bool   holdsBorrow = false;
+	// What may hold a borrow of anything, as far as a reader knows: an opaque
+	// type's contents, or what C does not show of a struct.
+	bool unshown() const { return isOpaque ? holdsBorrow : !isComplete; }
 	string releaseFunc;
 	// false = tag is known but its layout isn't (C incomplete-type equivalent, e.g. FILE).
 	// Only usable through a pointer (@T/@!T); buildStructDef sets this true on success.

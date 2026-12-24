@@ -5,6 +5,7 @@ add_executable(codegen-unit-tester
     deserializeLowerTests.cpp
     inlineTests.cpp
     ../../src/codegen/PlnRegAlloc.cpp
+    ../../src/codegen/PlnRegReload.cpp
     ../../src/codegen/PlnX86Target.cpp
     ../../src/codegen/PlnDeserialize.cpp
     ../../src/codegen/PlnVCodeGen.cpp
@@ -13,6 +14,7 @@ add_executable(codegen-unit-tester
     ../../src/codegen/PlnVTransform.cpp
     ../../src/codegen/PlnVBranch.cpp
     ../../src/codegen/PlnVDivide.cpp
+    ../../src/codegen/PlnVRange.cpp
     ../../src/codegen/PlnVIndex.cpp
     ../../src/codegen/PlnVInline.cpp
     ../../src/codegen/PlnCodegenMessage.cpp

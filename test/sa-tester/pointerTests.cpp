@@ -748,11 +748,11 @@ TEST(sa, ro_ptr_slot_store) {
 	ASSERT_EQ(stmts.size(), 14);
 	ASSERT_EQ(stmts[11]["stmt-type"], "arr-assign");
 	ASSERT_EQ(stmts[11]["target"]["value-type"]["mutable"], false);
-	// Read-only reaches every row level, so '@m' of rows fits the slot.
+	// The slot is read-only; the rows below it are its storage, without a permission of their own.
 	const auto& row = stmts[12]["target"]["value-type"];
 	ASSERT_EQ(row["embedded"], true);
 	ASSERT_EQ(row["mutable"], false);
-	ASSERT_EQ(row["base-type"]["mutable"], false);
+	ASSERT_FALSE(row["base-type"].contains("mutable"));
 	ASSERT_EQ(stmts[13]["stmt-type"], "arr-assign");
 }
 

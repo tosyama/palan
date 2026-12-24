@@ -242,6 +242,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// library named by two cinclude statements is emitted once, and the
 	// ordering makes the sa.json "libs" section deterministic.
 	set<string>            linkLibs_;
+	// The opaque types this module declares whose contents may hold a borrow,
+	// by the name written.
+	vector<string> opaquesHoldingBorrow_;
 	set<string>            linkObjs_;  // absolute paths, resolved by gen-ast
 	// ensureTypeName for every type and const name `node` refers to.
 	// How a type reaches a struct it names: by its layout, or only by its name,
@@ -877,7 +880,6 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json  unsizedArrToPntr(const json& locNode, const json& type);
 	// A '@T'/'@!T' array element (a pointer slot) as SA represents it.
 	json  ptrSlotElemType(const json& locNode, const json& type);
-	void  rejectSizedArrBorrow(const json& locNode, const json& pntr) const;
 	// The canonical form of a signature type (an owned struct becomes pntr(struct)),
 	// also what a tapple-decl variable's declared type is compared in.
 	json  normalizeSigType(const json& locNode, const json& type);
@@ -897,8 +899,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	int64_t inPlaceSize(const json& elem) const;
 	json  inPlaceSizeExpr(const json& elem, size_t level, const function<json(size_t)>& lenAt) const;
 	int   inPlaceAlign(const json& elem) const;
-	// isMutable: the borrow's permission, or none for an owned level.
-	json  sizedArrLevel(const json& locNode, const json& arr, optional<bool> isMutable,
+	// isBorrow: the levels are a borrow's; the caller gives the outermost its permission.
+	json  sizedArrLevel(const json& locNode, const json& arr, bool isBorrow,
 	                    vector<json>* lens = nullptr);
 	int64_t constLevelSize(const json& locNode, const json& sizeExprAst, bool isBorrow);
 	// `src -> dst` for a dst that isCopiedByValue: a statement copying src's

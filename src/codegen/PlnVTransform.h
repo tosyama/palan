@@ -9,8 +9,9 @@
 #include <map>
 #include <set>
 
-// release: also what only a release build does.
-void transformFunc(VFunc& func, const PlnTarget& target, bool release);
+// release: also what only a release build does. floats: the program's float
+// literals, whose values the rewrites may need.
+void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vector<VFloatLiteral>& floats);
 
 // A frame block whose address does not escape gives a value stored to it to
 // a later load of the same place and type in the same basic block; a block
@@ -22,9 +23,16 @@ void forwardFrameStores(VFunc& func);
 // its parameters to them. 0 - x is a negation, and a branch on a constant
 // always goes one way.
 void foldConstants(VFunc& func);
+
+// A float multiplied by a constant 2.0 is added to itself: the same result,
+// in fewer cycles.
+void addForDoubling(VFunc& func, const vector<VFloatLiteral>& floats);
 // An integer division or remainder by a constant is shifts for a power of
 // two, else a multiplication by the divisor's scaled reciprocal and shifts.
 void expandConstDivs(VFunc& func);
+// A signed division or remainder of values known to be at least 0 is done
+// unsigned, which gives the same result in fewer cycles.
+void useUnsignedDivs(VFunc& func);
 // A constant added to an element's index is in its displacement: a signed
 // index narrower than 64 bits is taken not to leave its range.
 void foldIndexOffsets(VFunc& func);
@@ -65,8 +73,15 @@ void narrowCompares(VFunc& func);
 // A computation a loop repeats with operands the loop does not change is done
 // once before the loop; a division, which may trap, is not.
 void hoistInvariants(VFunc& func);
+// An element a loop stores each iteration and loads in the next is carried in
+// a register, loaded once before the loop.
+void carryStoredElements(VFunc& func);
 // A computation a block repeats with the same operands is done once.
 void eliminateCommonExprs(VFunc& func);
+// An int32 made only of constants at least 0, copies and sums of such is an
+// index without widening: its register holds it zero-extended, and a sum is
+// taken not to wrap.
+void useNonNegIndexes(VFunc& func);
 // A function whose entry branches to a return that calls nothing builds its
 // frame on the other path, which reads its parameters from copies made there.
 void deferFrame(VFunc& func);
@@ -81,6 +96,9 @@ void selectMoves(VFunc& func);
 // jump over such a block goes there itself with its condition negated; a jump
 // to the block right after it is dropped.
 void straightenJumps(VFunc& func);
+// A jump to a loop's tail, a few instructions falling to the conditional jump
+// back to the loop's head, is a copy of the tail and a jump to what follows it.
+void duplicateLoopTails(VFunc& func);
 // An integer loaded, added to (or subtracted from, or a bit operation) and
 // stored back to the same place, with nothing writing memory between, is
 // updated there.

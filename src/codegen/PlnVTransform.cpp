@@ -6,6 +6,7 @@
 #include "PlnVTransformInternal.h"
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <optional>
@@ -13,7 +14,7 @@
 
 using namespace std;
 
-void transformFunc(VFunc& func, const PlnTarget& target, bool release)
+void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vector<VFloatLiteral>& floats)
 {
     dropUnreachableBlocks(func);
     expandMathCalls(func, target);
@@ -21,18 +22,25 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release)
     foldAddrOffsets(func);
     forwardFrameStores(func);
     foldConstants(func);
+    addForDoubling(func, floats);
+    useUnsignedDivs(func);
     expandConstDivs(func);
     foldIndexOffsets(func);
     threadJumps(func);
     removeDeadDefs(func);
     // Values kept across a loop crowd its registers, and a large function
     // then often takes allocation twice.
-    if (release) hoistInvariants(func);
+    if (release) {
+        hoistInvariants(func);
+        carryStoredElements(func);
+    }
     eliminateCommonExprs(func);
+    useNonNegIndexes(func);
     narrowCompares(func);
     fuseCmpJmps(func);
     selectMoves(func);
     straightenJumps(func);
+    duplicateLoopTails(func);
     fuseMemUpdates(func);
     rematFrameAddrs(func);
     if (release) deferFrame(func);
@@ -124,6 +132,10 @@ void rematFrameAddrs(VFunc& func)
             if (auto* l = get_if<DerefLoad>(&instr)) again(l->ptr);
             else if (auto* s = get_if<DerefStore>(&instr)) { again(s->ptr); again(s->src); }
             else if (auto* ca = get_if<CalcAddr>(&instr)) again(ca->ptr);
+            else if (auto* l = get_if<DerefLoadIdx>(&instr)) again(l->base);
+            else if (auto* s = get_if<DerefStoreIdx>(&instr)) { again(s->base); again(s->src); }
+            else if (auto* ca = get_if<CalcAddrIdx>(&instr)) again(ca->base);
+            else if (auto* u = get_if<DerefUpdate>(&instr)) again(u->ptr);
             else if (auto* c = get_if<Copy>(&instr)) again(c->src);
             else if (auto* m = get_if<Mov>(&instr)) again(m->src);
             else if (auto* c = get_if<CallC>(&instr)) { for (VReg& a : c->args) again(a); }
@@ -350,6 +362,29 @@ void foldConstants(VFunc& func)
         relink = true;
     }
     if (relink) func.linkBlocks();
+}
+
+void addForDoubling(VFunc& func, const vector<VFloatLiteral>& floats)
+{
+    set<string> twos;
+    for (auto& f : floats) {
+        char* end;
+        double v = strtod(f.value.c_str(), &end);
+        if (*end == '\0' && v == 2.0) twos.insert(f.label);
+    }
+    if (twos.empty()) return;
+    map<VReg, int> defs = defCounts(func);
+    set<VReg> two;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* i = get_if<InitVarF>(&instr); i && twos.count(i->label) && defs[i->dst] == 1) two.insert(i->dst);
+    if (two.empty()) return;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            if (auto* m = get_if<Mul>(&instr); m && isFloat(m->type)) {
+                if (two.count(m->rhs)) instr = Add{m->dst, m->lhs, m->lhs, m->type};
+                else if (two.count(m->lhs)) instr = Add{m->dst, m->rhs, m->rhs, m->type};
+            }
 }
 
 void forwardFrameStores(VFunc& func)
@@ -626,25 +661,6 @@ void removeDeadDefs(VFunc& func)
     }
 }
 
-static void renameReads(VInstr& instr, const map<VReg, VReg>& to)
-{
-    auto r = [&](VReg& v) {
-        if (auto it = to.find(v); it != to.end()) v = it->second;
-    };
-    visit([&](auto& i) {
-        if constexpr (requires { i.src = 0; }) r(i.src);
-        if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
-        if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
-        if constexpr (requires { i.base; }) r(i.base);
-        if constexpr (requires { i.idx; }) r(i.idx);
-        if constexpr (requires { i.ptr; }) r(i.ptr);
-        if constexpr (requires { i.cond; }) r(i.cond);
-        if constexpr (requires { i.args; }) for (VReg& a : i.args) r(a);
-        if constexpr (requires { i.rets; }) for (VReg& v : i.rets) r(v);
-        if constexpr (requires { i.callee; }) { if (i.callee) r(*i.callee); }
-    }, instr);
-}
-
 // A parameter holds a value from the entry, as if defined there.
 static map<VReg, int> valueDefs(const VFunc& func)
 {
@@ -854,12 +870,9 @@ void deferFrame(VFunc& func)
 void fuseMemUpdates(VFunc& func)
 {
     map<VReg, int> reads;
-    set<VReg> frameAddrs;
     for (auto& b : func.blocks)
-        for (auto& instr : b.instrs) {
+        for (auto& instr : b.instrs)
             for (VReg v : operandsOf(instr).reads) reads[v]++;
-            if (auto* f = get_if<FrameAddr>(&instr)) frameAddrs.insert(f->dst);
-        }
     struct Place { VReg ptr, idx; int scale, offset; VRegType type; };
     auto stored = [](const VInstr& i) -> optional<pair<Place, VReg>> {
         if (auto* s = get_if<DerefStore>(&i)) return {{{s->ptr, -1, 1, s->offset, s->type}, s->src}};
@@ -889,7 +902,7 @@ void fuseMemUpdates(VFunc& func)
         };
         for (size_t k3 = 0; k3 < instrs.size(); k3++) {
             auto st = stored(instrs[k3]);
-            if (!st || !isIntType(st->first.type) || reads[st->second] != 1 || frameAddrs.count(st->first.ptr)) continue;
+            if (!st || !isIntType(st->first.type) || reads[st->second] != 1) continue;
             Place at = st->first;
             long k2 = writer(st->second, k3);
             if (k2 < 0) continue;

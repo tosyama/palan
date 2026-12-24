@@ -17,6 +17,7 @@ struct X86Frame {
     int reserved = 0;
     int redZone = 0;  // bytes of the frame below %rsp
     bool built = true;  // false on a path that returns before the frame is built
+    bool pushed = false;  // the callee-saved registers are pushed, not stored in the frame's slots
     std::string slot(int offset) const
     {
         if (hasFramePointer) return std::to_string(offset) + "(%rbp)";
@@ -26,6 +27,8 @@ struct X86Frame {
 
 class PlnX86CodeGen : public PlnCodeGen {
     std::ostream& out;
+    int codeAlign;
+    bool release;
     X86Frame frame;  // the function being emitted
     bool quickExitFrameless = false;  // its frame is built after the entry
     vector<int> blockOffsets;  // its frame blocks' frame-base offsets
@@ -35,6 +38,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     bool absMask[2] = {false, false};  // flo32's, flo64's
 
     string srcOperand(const PhysLoc& loc) const;
+    string indexedAddr(const PhysLoc& base, const PhysLoc& idx, int scale, int offset);
 
     // Low-level emit helpers
     void emitSection(const string& name);
@@ -111,7 +115,8 @@ class PlnX86CodeGen : public PlnCodeGen {
 
 public:
 
-    explicit PlnX86CodeGen(std::ostream& out) : out(out) {}
+    explicit PlnX86CodeGen(std::ostream& out, int codeAlign = 16, bool release = false)
+        : out(out), codeAlign(codeAlign), release(release) {}
 
     void emit(const VProg& prog, const vector<RegAllocResult>& allocs) override;
     // The program entry: a _start that calls mainSymbol(argc, argv), then exit(0).

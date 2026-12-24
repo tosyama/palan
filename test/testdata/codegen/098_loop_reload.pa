@@ -1,0 +1,64 @@
+// A parameter passed on the stack is read there: in release, a loop using it
+// loads it once before it starts.
+export func dot(int64 a, int64 b, int64 c, int64 d, int64 e, int64 n, @[]int64 g, @[]int64 h) -> int64 {
+	int64 t = a + b + c + d + e;
+	for int64 i < n { t + g[i] * h[i] -> t; }
+	return t;
+}
+// The inner loop chooses first, and takes the only register left free.
+export func walk(int64 a, int64 b, int64 c, int64 d, int64 e, int64 n, int64 p) -> int64 {
+	int64 t = a + b + c + d + e;
+	for int64 i < n {
+		for int64 j < n { t ^ (p + j) -> t; }
+		p + 1 -> p;
+	}
+	return t;
+}
+// A written value goes back to the stack where the loop is left, if it is read
+// after it: seed does, and last does not.
+export func mix(int64 a, int64 b, int64 c, int64 d, int64 e, int64 n, int64 seed, int64 last) -> int64 {
+	int64 t = a + b + c + d + e;
+	for int64 i < n { seed * 5 + i -> seed; }
+	for int64 i < n { last ^ i -> last; t + last -> t; }
+	return t + seed;
+}
+// Values living past the first loop take the registers there when allocated,
+// so the result of `v5 & int64(v10)` goes to the stack. In release the loop
+// keeps v6 in a free register, and the result is computed in it.
+export func held(int64 p, int64 q, @![]int64 a, int64 s0, int64 s1, int64 s2, int64 s3, int64 s4) -> int64 {
+	uint32 v0 = uint32(s3);
+	int32 v2 = int32(s2);
+	int32 v3 = int32(p);
+	int64 v4 = int64(s2);
+	int64 v5 = int64(s1);
+	int64 v6 = int64(s2);
+	int64 v7 = int64(s3);
+	int32 v8 = int32(s3);
+	uint8 v9 = uint8(s4);
+	uint32 v10 = uint32(s1);
+	a[int64(v3) & 15] + int64(v0) ^ 6 -> a[int64(v10) & 15];
+	for int64 i1 < 4 {
+		uint32(v6) * uint32(i1) -> v10;
+		v5 & int64(v10) -> v6;
+		int64(v0) * int64(i1) -> v5;
+	}
+	int64 i2 = 0;
+	while i2 < 1 {
+		i2 + 1 -> i2;
+		for int64 i3 < 1 {
+			if (int64(v5) & 3) == 3 { int64(v0) * v5 -> v4; }
+			int64 i4 = 0;
+			while i4 < 1 {
+				i4 + 1 -> i4;
+				if (int64(v4) & 7) == 1 { break; }
+				uint32(v7) * 47 -> v0;
+			}
+			v3 + 8 -> v3;
+		}
+		v2 ^ int32(a[int64(int32(v9)) & 15]) -> v2;
+	}
+	int32(v6) ^ 26 -> v8;
+	int64 h = s3;
+	h * 31 + int64(v8) -> h;
+	return h + s4;
+}

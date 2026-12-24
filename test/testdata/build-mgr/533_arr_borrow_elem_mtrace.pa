@@ -1,0 +1,15 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+type S { int32 k; $[2]@[3]int32 v; };
+func f([2]@[3]int32 v) -> int32 { return v[0][0] + v[1][0]; }
+func g(S s) -> int32 { return s.v[1][2] + s.k; }
+mtrace();
+{
+    [3]int32 a = [1, 2, 3];
+    [2]@[3]int32 x;
+    @a -> x[0];
+    @a -> x[1];
+    S s;
+    @a -> s.v[1];
+    printf("%d %d\n", f(x), g(s));
+}

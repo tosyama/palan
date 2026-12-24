@@ -66,4 +66,5 @@ struct RegAllocResult {
 // Returns RegAllocResult containing the RegMap and the required frame size.
 // The moves its placements need (a parameter's off its argument register,
 // a homed float's store and reload) are inserted into func's blocks.
-RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target);
+// release: also keeps what a loop reads from the stack in registers left free.
+RegAllocResult allocateRegisters(VFunc& func, const PlnTarget& target, bool release = false);
