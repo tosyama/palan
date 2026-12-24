@@ -815,3 +815,13 @@ TEST(build_mgr, nonneg_index) {
 	ASSERT_EQ(execTestCommand("bin/palan -o out/544_nonneg_index ../test/testdata/build-mgr/544_nonneg_index.pa"), "");
 	ASSERT_EQ(execTestCommand("out/544_nonneg_index"), expected);
 }
+
+// g, crossing the call, takes a register a loop's values may evict it from,
+// after the value moved into it took the same one.
+TEST(build_mgr, float_partner_evicted) {
+	cleanTestEnv();
+	string expected = "0.500000\n2228.202721\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/545_float_partner_evicted.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/545_float_partner_evicted ../test/testdata/build-mgr/545_float_partner_evicted.pa"), "");
+	ASSERT_EQ(execTestCommand("out/545_float_partner_evicted"), expected);
+}

@@ -1,0 +1,19 @@
+cinclude <stdio.h>;
+func f(@[]flo64 a) -> flo64 {
+	flo64 g = a[0];
+	printf("%f\n", g);
+	g + 1.0 -> g;
+	flo64 s = 0.0;
+	for int32 i < 100 {
+		flo64 v1 = a[i]; flo64 v2 = a[i + 1]; flo64 v3 = a[i + 2]; flo64 v4 = a[i + 3];
+		flo64 v5 = a[i + 4]; flo64 v6 = a[i + 5]; flo64 v7 = a[i + 6]; flo64 v8 = a[i + 7];
+		flo64 v9 = a[i + 8]; flo64 v10 = a[i + 9]; flo64 v11 = a[i + 10]; flo64 v12 = a[i + 11];
+		flo64 v13 = a[i + 12]; flo64 v14 = a[i + 13]; flo64 v15 = a[i + 14]; flo64 v16 = a[i + 15];
+		s + v1 * v16 + v2 * v15 + v3 * v14 + v4 * v13 + v5 * v12 + v6 * v11 + v7 * v10 + v8 * v9
+		  + v1 * v2 * v3 * v4 * v5 * v6 * v7 * v8 * v9 * v10 * v11 * v12 * v13 * v14 * v15 * v16 -> s;
+	}
+	return s + g;
+}
+[128]flo64 a;
+for int32 i < 128 { flo64(i % 7) * 0.25 + 0.5 -> a[i]; }
+printf("%f\n", f(@a));
