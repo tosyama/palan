@@ -1853,6 +1853,16 @@ TEST(codegen, unused_decl) {
     EXPECT_NE(asm_text.find("\tsubq $16, %rsp\n\tmovq %rbx, -8(%rbp)\n"), string::npos);
 }
 
+TEST(codegen, doubling) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/100_doubling.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/100_doubling.s"), "");
+    string asm_text = readFile("out/100_doubling.s");
+    EXPECT_NE(asm_text.find("\tmovaps %xmm0, %xmm2\n\taddsd %xmm0, %xmm2\n\taddss %xmm1, %xmm1\n"), string::npos);
+    // A variable that may hold another value is multiplied.
+    EXPECT_NE(asm_text.find("\tmulsd %xmm0, %xmm3\n"), string::npos);
+}
+
 TEST(codegen, inline_calls) {
     cleanTestEnv();
     string sa = "../test/testdata/codegen/090_inline.sa.json";

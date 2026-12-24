@@ -149,6 +149,10 @@ Assembly in the examples is what a release build gives, shortened.
 call's literal argument, bound to its parameter, counts as one. A shift by a constant count shifts by an
 immediate, `0 - x` is a negation, and a branch on a constant (`while true`) goes one way.
 
+**Doubling** (`addForDoubling`). A float multiplied by the constant 2.0 is added to itself, which
+gives the same result, rounding, infinities, NaNs and -0.0 included, and takes 3 cycles instead of 5
+on the chain a loop carries: mandelbrot's `2.0 * x * y`, 0.74 s to 0.71 s.
+
 **Division and remainder by a constant** (`expandConstDivs`). Shifts for a power of two, else a
 multiplication by the divisor's scaled reciprocal and shifts, exact for every dividend
 (Granlund–Montgomery, as gcc does). The remainder is `x - (x / d) * d`. At 64 bits it takes a

@@ -23,7 +23,7 @@
                 {
                     "name": "b",
                     "var-type": { "type-kind": "prim", "type-name": "flo64" },
-                    "init": { "expr-type": "lit-flo", "value": "2.0", "value-type": { "type-kind": "prim", "type-name": "flo64" } }
+                    "init": { "expr-type": "lit-flo", "value": "3.0", "value-type": { "type-kind": "prim", "type-name": "flo64" } }
                 }
             ]
         },
@@ -123,7 +123,7 @@
                 {
                     "name": "q",
                     "var-type": { "type-kind": "prim", "type-name": "flo32" },
-                    "init": { "expr-type": "lit-flo", "value": "2.0", "value-type": { "type-kind": "prim", "type-name": "flo32" } }
+                    "init": { "expr-type": "lit-flo", "value": "3.0", "value-type": { "type-kind": "prim", "type-name": "flo32" } }
                 }
             ]
         },

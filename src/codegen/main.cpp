@@ -220,7 +220,7 @@ int main(int argc, char* argv[])
 	vector<RegAllocResult> allocs;
 	allocs.reserve(vprog.funcs.size());
 	for (auto& func : vprog.funcs) {
-		transformFunc(func, x86Target, inline_calls);
+		transformFunc(func, x86Target, inline_calls, vprog.floatData);
 		allocs.push_back(allocateRegisters(func, x86Target, inline_calls));
 	}
 

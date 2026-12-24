@@ -1,0 +1,362 @@
+{
+  "alloc-shapes": [],
+  "functions": [
+    {
+      "body": [
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            {
+              "init": {
+                "expr-type": "mul",
+                "left": {
+                  "expr-type": "lit-flo",
+                  "loc": [
+                    2,
+                    12,
+                    2,
+                    15
+                  ],
+                  "value": "2.0",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "loc": [
+                  2,
+                  12,
+                  2,
+                  19
+                ],
+                "right": {
+                  "expr-type": "id",
+                  "loc": [
+                    2,
+                    18,
+                    2,
+                    19
+                  ],
+                  "name": "x",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  },
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              },
+              "name": "a",
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              }
+            }
+          ]
+        },
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            {
+              "init": {
+                "expr-type": "mul",
+                "left": {
+                  "expr-type": "id",
+                  "loc": [
+                    3,
+                    12,
+                    3,
+                    13
+                  ],
+                  "name": "y",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo32"
+                  },
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo32"
+                  }
+                },
+                "loc": [
+                  3,
+                  12,
+                  3,
+                  19
+                ],
+                "right": {
+                  "expr-type": "lit-flo",
+                  "loc": [
+                    3,
+                    16,
+                    3,
+                    19
+                  ],
+                  "value": "2.0",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo32"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo32"
+                }
+              },
+              "name": "c",
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "flo32"
+              }
+            }
+          ]
+        },
+        {
+          "stmt-type": "var-decl",
+          "vars": [
+            {
+              "init": {
+                "expr-type": "lit-flo",
+                "loc": [
+                  4,
+                  14,
+                  4,
+                  17
+                ],
+                "value": "2.0",
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              },
+              "name": "two",
+              "var-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              }
+            }
+          ]
+        },
+        {
+          "name": "two",
+          "stmt-type": "assign",
+          "value": {
+            "expr-type": "lit-flo",
+            "loc": [
+              5,
+              2,
+              5,
+              5
+            ],
+            "value": "3.0",
+            "value-type": {
+              "type-kind": "prim",
+              "type-name": "flo64"
+            }
+          }
+        },
+        {
+          "stmt-type": "return",
+          "values": [
+            {
+              "expr-type": "add",
+              "left": {
+                "expr-type": "add",
+                "left": {
+                  "expr-type": "id",
+                  "loc": [
+                    6,
+                    9,
+                    6,
+                    10
+                  ],
+                  "name": "a",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  },
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "loc": [
+                  6,
+                  9,
+                  6,
+                  21
+                ],
+                "right": {
+                  "expr-type": "convert",
+                  "from-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo32"
+                  },
+                  "src": {
+                    "expr-type": "id",
+                    "loc": [
+                      6,
+                      19,
+                      6,
+                      20
+                    ],
+                    "name": "c",
+                    "value-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    },
+                    "var-type": {
+                      "type-kind": "prim",
+                      "type-name": "flo32"
+                    }
+                  },
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              },
+              "loc": [
+                6,
+                9,
+                6,
+                31
+              ],
+              "right": {
+                "expr-type": "mul",
+                "left": {
+                  "expr-type": "id",
+                  "loc": [
+                    6,
+                    24,
+                    6,
+                    27
+                  ],
+                  "name": "two",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  },
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "loc": [
+                  6,
+                  24,
+                  6,
+                  31
+                ],
+                "right": {
+                  "expr-type": "id",
+                  "loc": [
+                    6,
+                    30,
+                    6,
+                    31
+                  ],
+                  "name": "x",
+                  "value-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  },
+                  "var-type": {
+                    "type-kind": "prim",
+                    "type-name": "flo64"
+                  }
+                },
+                "value-type": {
+                  "type-kind": "prim",
+                  "type-name": "flo64"
+                }
+              },
+              "value-type": {
+                "type-kind": "prim",
+                "type-name": "flo64"
+              }
+            }
+          ]
+        }
+      ],
+      "func-type": "palan",
+      "loc": [
+        1,
+        1,
+        7,
+        2
+      ],
+      "name": "_100_doubling..doubled.flo64.flo32",
+      "parameters": [
+        {
+          "name": "x",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo64"
+          }
+        },
+        {
+          "name": "y",
+          "var-type": {
+            "type-kind": "prim",
+            "type-name": "flo32"
+          }
+        }
+      ],
+      "ret-type": {
+        "type-kind": "prim",
+        "type-name": "flo64"
+      }
+    },
+    {
+      "body": [],
+      "export": true,
+      "func-type": "palan",
+      "name": "_100_doubling..init",
+      "parameters": []
+    }
+  ],
+  "init": "_100_doubling..init",
+  "libs": [],
+  "main": {
+    "name": "_100_doubling..main",
+    "parameters": [
+      {
+        "name": "__argc",
+        "var-type": {
+          "type-kind": "prim",
+          "type-name": "int64"
+        }
+      },
+      {
+        "name": "__argv",
+        "var-type": {
+          "base-type": {
+            "base-type": {
+              "type-kind": "prim",
+              "type-name": "uint8"
+            },
+            "type-kind": "pntr"
+          },
+          "type-kind": "pntr"
+        }
+      }
+    ]
+  },
+  "objs": [],
+  "opaque-holds-borrow": [],
+  "original": "/home/ubuntu/dev/palanx/test/testdata/codegen/100_doubling.pa",
+  "statements": [],
+  "str-literals": [],
+  "target": "x86_64-linux-gnu"
+}

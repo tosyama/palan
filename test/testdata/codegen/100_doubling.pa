@@ -1,0 +1,7 @@
+func doubled(flo64 x, flo32 y) -> flo64 {
+	flo64 a = 2.0 * x;
+	flo32 c = y * 2.0;
+	flo64 two = 2.0;
+	3.0 -> two;
+	return a + flo64(c) + two * x;
+}

@@ -9,8 +9,9 @@
 #include <map>
 #include <set>
 
-// release: also what only a release build does.
-void transformFunc(VFunc& func, const PlnTarget& target, bool release);
+// release: also what only a release build does. floats: the program's float
+// literals, whose values the rewrites may need.
+void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vector<VFloatLiteral>& floats);
 
 // A frame block whose address does not escape gives a value stored to it to
 // a later load of the same place and type in the same basic block; a block
@@ -22,6 +23,10 @@ void forwardFrameStores(VFunc& func);
 // its parameters to them. 0 - x is a negation, and a branch on a constant
 // always goes one way.
 void foldConstants(VFunc& func);
+
+// A float multiplied by a constant 2.0 is added to itself: the same result,
+// in fewer cycles.
+void addForDoubling(VFunc& func, const vector<VFloatLiteral>& floats);
 // An integer division or remainder by a constant is shifts for a power of
 // two, else a multiplication by the divisor's scaled reciprocal and shifts.
 void expandConstDivs(VFunc& func);
