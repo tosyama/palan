@@ -1062,8 +1062,11 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         // allocated in the same order they're created, matching the freePool
         // release ordering driven by BlockLeave.expiredVars below.
         map<int, vector<VReg>> varsByDefIdx;
+        // A declaration nothing else touches, as of a constant no longer read,
+        // needs no home.
         for (auto& [vreg, m] : meta)
-            if (m.isVar && m.def_idx >= 0)
+            if (m.isVar && m.def_idx >= 0
+                    && !(m.accesses.size() == 1 && !m.addrTaken && holds_alternative<DeclVar>(*code[m.def_idx])))
                 varsByDefIdx[m.def_idx].push_back(vreg);
 
         auto allocInitVar = [&](VReg dst, VRegType type) {

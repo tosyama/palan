@@ -1844,6 +1844,15 @@ TEST(codegen, moved_into) {
     EXPECT_NE(asm_text.find("\tmovq %rdi, %rcx\n\timulq %r9, %rcx\n\tmovq %rdx, %r8\n\timulq %r9, %r8\n\taddq %rcx, %r8\n"), string::npos);
 }
 
+TEST(codegen, unused_decl) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/101_unused_decl.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/101_unused_decl.s"), "");
+    string asm_text = readFile("out/101_unused_decl.s");
+    // Only rbx is saved there: the variables nothing reads take no slot.
+    EXPECT_NE(asm_text.find("\tsubq $16, %rsp\n\tmovq %rbx, -8(%rbp)\n"), string::npos);
+}
+
 TEST(codegen, inline_calls) {
     cleanTestEnv();
     string sa = "../test/testdata/codegen/090_inline.sa.json";
