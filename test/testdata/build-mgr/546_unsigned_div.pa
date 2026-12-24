@@ -24,4 +24,12 @@ func mayBeNegative(int64 x) -> int64 {
 	return s;
 }
 
-printf("%ld %ld %ld\n", countDown(2123456789), countUp(10, 1000), mayBeNegative(77));
+func narrow(int8 x, int16 y, int64 a, int64 b) -> int64 {
+	int64 s = 0;
+	for int8 i = 3 >= 1 { s + int64((x & 127) / i) -> s; }
+	for int16 j = 3 >= 1 { s + int64((y & 127) % j) -> s; }
+	for k = 3 >= 1 { s + (a & b) / k -> s; }
+	return s;
+}
+
+printf("%ld %ld %ld %ld\n", countDown(2123456789), countUp(10, 1000), mayBeNegative(77), narrow(100, 200, -7, -5));

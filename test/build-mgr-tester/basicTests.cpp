@@ -818,7 +818,7 @@ TEST(build_mgr, nonneg_index) {
 
 TEST(build_mgr, unsigned_div) {
 	cleanTestEnv();
-	string expected = "87 2927 -140\n";
+	string expected = "87 2927 -140 171\n";
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/546_unsigned_div.pa"), expected);
 	ASSERT_EQ(execTestCommand("bin/palan -o out/546_unsigned_div ../test/testdata/build-mgr/546_unsigned_div.pa"), "");
 	ASSERT_EQ(execTestCommand("out/546_unsigned_div"), expected);
