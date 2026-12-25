@@ -630,6 +630,10 @@ json PlnSemanticAnalyzer::asSlice(json sa, const json& locNode, json& len)
 {
 	// LCOV_EXCL_BR_START
 	const json vt = sa["value-type"];
+	if (isNullPtrLit(sa)) {
+		len = lenLit(0);
+		return sa;
+	}
 	if (auto d = bareArrToSlice(sa)) reportDiag(locNode, *d);
 	json view = sliceViewType(vt);
 	if (view.is_null()) {
@@ -985,6 +989,8 @@ const json* PlnSemanticAnalyzer::lenOperand(const json& expr)
 	if (!isLocation && (isAggregateLit(*arr) || userLenExists())) return nullptr;
 	json place = locationPlace(*arr);
 	const json& vt = place.back()["type"];
+	// A part a call returns keeps its count where it is received.
+	if (isSliceType(vt) && !isLocation) return arr;
 	if (isArrLevel(vt) && isLocation) {
 		// Without '@' it is a call; one of the user's functions may take the array.
 		if (!borrowed) {
@@ -1032,8 +1038,16 @@ int64_t PlnSemanticAnalyzer::constArrSizeOrExit(const json& arrType, const json&
 json PlnSemanticAnalyzer::arrLenOf(const json& saArr, const json& locNode)
 {
 	const json& vt = saArr["value-type"];
+	if (saArr.value("expr-type", "") == "temp") {
+		json out = saArr;
+		out["value"] = arrLenOf(saArr["value"], locNode);
+		out["value-type"] = out["value"]["value-type"];
+		out.erase("lens");
+		return out;
+	}
 	// A dictionary's header starts with its live count, as a `[+]T`'s with its len.
 	if (isVarrPntr(vt) || isDictPntr(vt)) return varrLen(saArr);
+	if (isSliceType(vt)) return wrapConvert(sliceLen(saArr), {{"type-kind","prim"},{"type-name","int64"}}); // LCOV_EXCL_BR_LINE
 	if (vt.value("run-size", false)) {
 		const json& location = saArr["expr-type"] == "addr-of" ? saArr["object"] : saArr;
 		auto [root, depth] = arrRoot(location);
@@ -2338,7 +2352,21 @@ json PlnSemanticAnalyzer::makeFieldAccess(const FieldChain& chain, const FieldLa
 		? json{{"expr-type","field-access"},{"var",chain.varName},{"offset",off},{"value-type",vt},{"addr-only",addrOnly}}
 		: json{{"expr-type","field-access"},{"ptr-expr",chain.ptrExpr},{"offset",off},{"value-type",vt},{"addr-only",addrOnly}};
 	if (fld.bitWidth) out["bits"] = {{"shift", fld.bitShift}, {"width", fld.bitWidth}};
-	return out;
+	if (!isSliceType(vt)) return out;
+	// A part's count follows where it starts. The struct is reached twice, so
+	// a call reaching it runs once, into a temp.
+	json body = json::array();
+	if (chain.isPointerBased && hasCall(chain.ptrExpr)) {
+		const json& ptr = chain.ptrExpr;
+		string name = pinTemp(ptr, ptr, body);
+		out["ptr-expr"] = {{"expr-type","id"},{"name",name},{"var-type",ptr["value-type"]},{"value-type",ptr["value-type"]}};
+	}
+	json count = out;
+	count["offset"] = off + 8;
+	count["value-type"] = {{"type-kind","prim"},{"type-name","uint64"}};
+	out["lens"] = json::array({move(count)});
+	if (body.empty()) return out;
+	return {{"expr-type","temp"},{"body",move(body)},{"release",json::array()},{"value-type",vt},{"value",move(out)}};
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 

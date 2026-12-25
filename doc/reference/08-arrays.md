@@ -301,6 +301,18 @@ printf("%ld %d\n", len(tail), tail[0]);   // 5 110
   (`strlen(tail)`).
 - A part is bound, passed on and rebound by name, as a borrowed array is (`@[:]uint8 t = tail;`,
   `@text[1:3] -> tail`).
+- A function may return a part, and a struct field may hold one (see
+  [Array Fields](09-structs.md#array-fields)). The call is itself a part, used as any other
+  (`len(rest(s))`, `rest(s)[0]`, `for copy c in rest(s)`).
+
+  ```palan
+  type Header { @[:]uint8 name; @[:]uint8 value; };
+  func rest(@[:]uint8 s) -> @[:]uint8 { return @s[1:]; }
+
+  [+]uint8 line = "Host: a";
+  Header h = {name: @line[0:4], value: @line[6:7]};
+  printf("%ld %ld %c\n", len(h.name), len(rest(h.name)), h.value[0]);   // 4 3 a
+  ```
 - The bounds are integers, each evaluated once. Nothing checks that they lie in the array.
 
 ## Array of Pointer Slots (`[n]@![]T`)
@@ -858,7 +870,7 @@ Array **variables** (this section) allow non-constant `n`, except a stack array 
 - Boundary checking is not performed.
 - `[n]$T` is not supported when `T` owns fields.
 - A `[][+]T` parameter is not supported; borrow the array as `@[n][+]T` or `@[+][+]T` instead.
-- A part (`@[:]T`) cannot be returned, be a struct field or be an element of another type yet.
+- A part (`@[:]T`) cannot be an element of another type (`[n]@[:]T`) yet.
 
 ---
 

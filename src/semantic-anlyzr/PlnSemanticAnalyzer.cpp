@@ -968,12 +968,8 @@ void PlnSemanticAnalyzer::rejectNotImplSig(const json& f)
 			exit(1);
 		}
 	}
-	if (f.contains("ret-type") && isSliceAstType(f["ret-type"])) {
-		cerr << locPrefix(f) << PlnSaMessage::getMessage(E_RetNotImplemented) << endl;
-		exit(1);
-	}
 	for (auto& r : f.value("rets", json::array()))
-		if (!r.contains("var-type") || isSliceAstType(r["var-type"])) {
+		if (!r.contains("var-type")) {
 			cerr << locPrefix(r.contains("loc") ? r : f)
 			     << PlnSaMessage::getMessage(E_RetNotImplemented) << endl;
 			exit(1);

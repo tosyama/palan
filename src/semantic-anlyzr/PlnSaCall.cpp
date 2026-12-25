@@ -880,8 +880,30 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 	// A builtin's generated function also takes the lengths the element's type gives.
 	if (def.contains("len-args"))
 		for (auto& len : def["len-args"]) sa_expr["args"].push_back(len);
+	if (sa_expr.contains("value-type") && isSliceType(sa_expr["value-type"])) return sliceCallTemp(move(sa_expr));
 	return sa_expr;
 } // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+
+// A call returning a part returns it as two values, received into a variable
+// keeping its count as any part's: `__rs_<n>` and `____rs_<n>_d0`.
+json PlnSemanticAnalyzer::sliceCallTemp(json call)
+{
+	// LCOV_EXCL_BR_START
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	const json vt = call["value-type"];
+	string name = "__rs_" + to_string(tempVarCounter_++);
+	string count = "__" + name + "_d0";
+	declareVar(name, vt);
+	declareVar(count, u64);
+	call.erase("category");
+	call["value-types"] = json::array({vt, u64});
+	json recv = {{"stmt-type","tapple-decl"},
+	             {"vars",json::array({{{"var-name",name},{"var-type",vt}}, {{"var-name",count},{"var-type",u64}}})},
+	             {"value",move(call)}};
+	json id = {{"expr-type","id"},{"name",name},{"var-type",vt},{"value-type",vt}};
+	return makeTempExpr(json::array({move(recv)}), move(id), json::array());
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
 
 // What a builtin adds to an array is given as its element: the value 'push'
 // adds is checked as a store is, and 'resize' makes new elements without a

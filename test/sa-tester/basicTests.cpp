@@ -1156,6 +1156,42 @@ TEST(sa, slice)
 	ASSERT_EQ(st[13]["body"]["args"][1]["src"]["offset"], 0);
 }
 
+// A returned part is two return values; a part field is 16 bytes, the count after where it starts.
+TEST(sa, slice_ret_field)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1757_slice_ret_field.pa");
+	ASSERT_TRUE(jout.is_object());
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	const auto& rest = jout["functions"][0];
+	ASSERT_FALSE(rest.contains("ret-type"));
+	ASSERT_EQ(rest["rets"][0]["name"], "__rsl");
+	ASSERT_EQ(rest["rets"][0]["var-type"]["run-size"], true);
+	ASSERT_EQ(rest["rets"][1], json({{"name","____rsl_d0"},{"var-type",u64}}));
+	const auto& body = rest["body"];
+	ASSERT_EQ(body[1]["name"], "__rsl");
+	ASSERT_EQ(body[2]["name"], "____rsl_d0");
+	ASSERT_EQ(body[2]["value"]["name"], body[0]["vars"][0]["name"]);
+	ASSERT_EQ(body[3], json({{"stmt-type","return"}}));
+	const auto& named = jout["functions"][1];
+	ASSERT_EQ(named["rets"][0]["name"], "r");
+	ASSERT_EQ(named["rets"][1], json({{"name","__r_d0"},{"var-type",u64}}));
+
+	const auto& st = jout["statements"];
+	ASSERT_EQ(st[1]["vars"][0]["init"]["args"][0]["value"], "24");
+	const auto& store = st[2]["body"];
+	ASSERT_EQ(store[0]["offset"], 8);
+	ASSERT_EQ(store[1]["offset"], 16);
+	ASSERT_EQ(store[1]["value-type"], u64);
+	const auto& temp = st[3]["vars"][0]["init"];
+	ASSERT_EQ(temp["expr-type"], "temp");
+	const auto& recv = temp["body"][0];
+	ASSERT_EQ(recv["stmt-type"], "tapple-decl");
+	ASSERT_EQ(recv["value"]["args"][1]["offset"], 16);
+	ASSERT_EQ(recv["value"]["value-types"][1], u64);
+	ASSERT_EQ(temp["value"]["src"]["name"], recv["vars"][1]["var-name"]);
+}
+
 // A rotation is typed as a shift: x's type, the count converted to it, and a
 // literal x taking the context's type.
 TEST(sa, rotate)

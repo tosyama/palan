@@ -3,3 +3,10 @@ export func countOf(@[:]uint8 s, uint8 c) -> int64 {
 	for copy x in s { if x == c { n + 1 -> n; } }
 	return n;
 }
+
+export type Field { @[:]uint8 name; int32 n; @[:]uint8 value; };
+export func rest(@[:]uint8 s) -> @[:]uint8 { return @s[1:]; }
+export func fieldOf(@[:]uint8 line, int64 colon) -> Field {
+	Field f = {name: @line[0:colon], n: 1, value: @line[colon + 2:]};
+	return f;
+}

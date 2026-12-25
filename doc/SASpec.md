@@ -1675,9 +1675,8 @@ its `mutable`: `{"type-kind":"pntr","run-size":true,"mutable":<bool>,"base-type"
 and `stride` for `$T`). The same type is `@name` of an array sized at run time. The registry keeps
 it as a type of its own, not a pointer, so a function type or an overload tells it from `@[]T`; it
 converts to a pointer to E where one is taken (a `@[]T`, a C function), is shown as `@[:]T`, and a
-symbol encodes it as `L` before the permission. A return or a field of it is E_RetNotImplemented
-or E_UnsupportedStructFieldType, and an element of another type (`[n]@[:]T`) E_SliceNotOuter, in
-this version.
+symbol encodes it as `L` before the permission. An element of another type (`[n]@[:]T`) is
+E_SliceNotOuter in this version. A `null` part has the count 0.
 
 - A variable `s` of it is two: `s` and `__s_d0` (`uint64`), the count, declared in the same
   `var-decl` (0 without an initializer). An `assign` to `s` is followed by one to `__s_d0`; a count
@@ -1695,6 +1694,14 @@ this version.
   pinned when it has a call). An array without `@` is E_ArrBorrowNeedsAddrOf or
   E_VarrBorrowNeedsAddrOf, one without a length E_SliceNeedsLength. Among overloads such an array
   fits a `@[:]T` exactly, as it fits a `@[]T`.
+- A function returning a part has two `rets` in `functions`: the named return `r` and `__r_d0`, or
+  for an unnamed one `__rsl` and `____rsl_d0`, and no `ret-type`. `return v` sets them (`assign`,
+  the count pinned as for a variable) and returns bare. A call is received by a `tapple-decl` into
+  `__rs_<n>` and `____rs_<n>_d0`, in the `body` of a `temp` whose value is `__rs_<n>`.
+- A field of it is a `raw-ptr` field of 16 bytes: where the part starts at its offset, the count
+  (`uint64`) 8 bytes on. A `field-access` of it keeps the count's `field-access` as `"lens"`; a
+  store to it is a `block` of two `field-assign`s, the count pinned first. A call along the
+  struct's pointer is evaluated once, into `__pin_<n>` (a `temp` for a read).
 
 ### String literal conversion
 

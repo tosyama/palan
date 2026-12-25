@@ -278,10 +278,6 @@ json PlnSemanticAnalyzer::normalizeArrBorrowType(const json& locNode, const json
 // be a struct whose layout is not resolved yet, so it is not looked up.
 json PlnSemanticAnalyzer::ptrFieldType(const json& locNode, const json& pntr)
 {
-	if (isSliceAstType(pntr)) {
-		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UnsupportedStructFieldType) << endl;
-		exit(1);
-	}
 	string bk = pntr["base-type"].value("type-kind", "");
 	json vt = normalizeArrBorrowType(locNode, pntr);
 	return bk == "arr" || bk == "dict" ? deepNormalizePrimToStruct(locNode, vt) : pointeeNamesAsStructs(vt); // LCOV_EXCL_BR_LINE

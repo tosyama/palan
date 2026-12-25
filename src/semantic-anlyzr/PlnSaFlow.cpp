@@ -486,7 +486,16 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	string arr = "__for_" + to_string(tempVarCounter_++);
 	// The range is moved into `arr` below; a length known only at run time is
 	// kept by the location it names, which the copy's rows then index by.
-	json runLens = bindRunLens(arr, range);
+	json runLens = json::array();
+	if (isSliceType(arrType)) {
+		// A part a call returns keeps its count in the temp receiving it.
+		const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+		string count = "__" + arr + "_d0";
+		declareVar(count, u64);
+		runLens.push_back(varDecl(count, u64, wrapConvert(sliceLen(range), u64), loc));
+	} else {
+		runLens = bindRunLens(arr, range);
+	}
 	if (isExpiringOwned(range)) {
 		holdCallTemps(range);
 		declareVar(arr, arrType);

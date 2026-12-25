@@ -831,6 +831,15 @@ TEST(build_mgr, slice) {
 	ASSERT_EQ(execTestCommand("out/548_slice"), expected);
 }
 
+// A part a function returns or a field holds keeps its count, also through a module's interface.
+TEST(build_mgr, slice_ret_field) {
+	cleanTestEnv();
+	string expected = "4 c 4 229\nst: example\n4 8 e 1 40\n3 8\npick 2 b\npick 0 4\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/549_slice_ret_field.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/549_slice_ret_field ../test/testdata/build-mgr/549_slice_ret_field.pa"), "");
+	ASSERT_EQ(execTestCommand("out/549_slice_ret_field"), expected);
+}
+
 TEST(build_mgr, unsigned_div) {
 	cleanTestEnv();
 	string expected = "87 2927 -140 171\n";

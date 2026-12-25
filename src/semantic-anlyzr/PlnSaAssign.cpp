@@ -889,6 +889,8 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 		return json::array({makeCopyStmt(stmt, makeFieldAccess(chain, *it), value, CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
 	if (it->typeKind == "raw-ptr" && fieldType.contains("arr-size"))
 		checkArrBorrowBinding(stmt, stmt["value"], value, fieldType);
+	json count;
+	if (isSliceType(fieldType)) value = asSlice(move(value), stmt, count);
 	json valuePlace = partPlace(stmt["value"], value);
 	json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
 	if (transfer) safety_.noteTransferredValue(stmt, fieldAst, targetPlace, placeOrNull(valuePlace));
@@ -918,9 +920,37 @@ json PlnSemanticAnalyzer::makeFieldAssign(const FieldChain& chain, const FieldLa
 		? json{{"stmt-type","field-assign"},{"var",chain.varName}}
 		: json{{"stmt-type","field-assign"},{"ptr-expr",chain.ptrExpr}};
 	out["offset"] = off;
-	out["value-type"] = move(fieldType);
-	out["value"] = move(value);
+	out["value-type"] = fieldType;
 	if (field.bitWidth) out["bits"] = {{"shift", field.bitShift}, {"width", field.bitWidth}};
-	return out;
+	if (!isSliceType(fieldType)) {
+		out["value"] = move(value);
+		return out;
+	}
+	// The count follows where the part starts; both are read before either is
+	// written, after the temps the count reads are set.
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	json body = json::array();
+	if (chain.isPointerBased && hasCall(chain.ptrExpr)) {
+		const json& ptr = chain.ptrExpr;
+		string name = pinTemp(ptr, ptr, body);
+		out["ptr-expr"] = {{"expr-type","id"},{"name",name},{"var-type",ptr["value-type"]},{"value-type",ptr["value-type"]}};
+	}
+	if (value.value("expr-type", "") == "temp" && value["release"].empty()) {
+		for (auto& s : value["body"]) body.push_back(move(s));
+		value = json(value["value"]);
+	}
+	json count = wrapConvert(isNullPtrLit(value) ? lenLit(0) : sliceLen(value), u64);
+	if (constArrSize(count) < 0) {
+		string pinned = pinTemp(move(count), value, body);
+		count = {{"expr-type","id"},{"name",pinned},{"var-type",u64},{"value-type",u64}};
+	}
+	json countAssign = out;
+	countAssign["offset"] = off + 8;
+	countAssign["value-type"] = u64;
+	countAssign["value"] = move(count);
+	out["value"] = move(value);
+	body.push_back(move(out));
+	body.push_back(move(countAssign));
+	return {{"stmt-type","block"},{"body",move(body)}};
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE

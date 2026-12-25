@@ -1357,8 +1357,6 @@ TEST(sa_error, slice)
 		{"error_1748_slice_mut_of_read_only.pa", ":1:38: error: cannot write through read-only pointer '@T'"},
 		{"error_1749_slice_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or"},
 		{"error_1750_slice_varr_no_addr_of.pa", ":3:1: error: a variable-length array given to '@[+]T'/'@![+]T' or a part ('@[:]T') must"},
-		{"error_1751_slice_return.pa", ":1:1: error: this return value is not supported in this version."},
-		{"error_1752_slice_field.pa", ":1:1: error: unsupported struct field type."},
 		{"error_1753_slice_elem.pa", ":1:1: error: a part of an array ('@[:]T') cannot be an element of another type in this version."},
 		// A part is passed with its count, so a function taking one is not a `@[]T`'s.
 		{"error_1754_slice_func_ptr.pa", ":2:1: error: cannot convert '@func(@[:]uint8)' to '@func(@uint8)'."},

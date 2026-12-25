@@ -192,7 +192,9 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 			                      .typeName=structName,
 			                      .offset=at, .size=sub.totalSize});
 		} else if (tk == "pntr") {
-			FieldLayout fl{.name=fieldName, .typeKind="raw-ptr", .offset=place(8, 8), .size=8}; // LCOV_EXCL_BR_LINE
+			// A part is where it starts and its count, as C's `struct { T *p; size_t n; }`.
+			int size = isSliceAstType(vtype) ? 16 : 8;
+			FieldLayout fl{.name=fieldName, .typeKind="raw-ptr", .offset=place(size, 8), .size=size}; // LCOV_EXCL_BR_LINE
 			fl.unsupported = f.value("unsupported", unsupportedPointee(pointeeLeaf(vtype)));
 			if (fl.unsupported.empty()) fl.type = ptrFieldType(locNode, vtype);
 			def.fields.push_back(move(fl));
@@ -1494,6 +1496,8 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 	safety_.noteLitItem(v, place);
 	if (fieldType.contains("arr-size"))
 		checkArrBorrowBinding(v, v, value, fieldType);
+	json count;
+	if (isSliceType(fieldType)) value = asSlice(move(value), v, count);
 	value = convertForBinding(v, value, toType, fieldType);
 	if (f.typeKind == "raw-ptr") {
 		checkElemShape(v, value, fieldType);

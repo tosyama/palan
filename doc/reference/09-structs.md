@@ -170,6 +170,7 @@ An array field takes the type an array variable can, with the same meaning. Wher
 | `$[+]T field` | Variable-length array whose header is laid out in the struct | parent's block (header); elements cascade with parent's alloc/free |
 | `$[n]@T field` / `$[n]@!T field` | Non-owning pointer slots laid out in the struct | parent's block (slots only) |
 | `@[n]T field`, `@[]T field`, `@[+]T field`, `@[""]T field`, ... (or `@!`) | Non-owning borrow of an array or a dictionary | none |
+| `@[:]T field` (or `@!`) | Non-owning [part of an array](08-arrays.md#parts-of-arrays), where it starts and its count (16 bytes) | none |
 
 `n` (and each `m`) must be a compile-time integer: a literal, a [const](04-variables.md#constant-declarations),
 or `sizeof(T)`. An owned array field is allocated, copied and freed with its struct; its
@@ -182,7 +183,7 @@ a variable. A `$[+]T` field starts empty and is used as a `[+]T` field is, but, 
 variable, it cannot be given away or taken over with `->>`.
 A borrow field is used as a borrow variable of its type is: `@!v -> s.f` binds it, it is passed on
 and measured by name (`len(s.f)`), and copying the struct copies the borrow. Any borrow can be
-`null`: given to a variable, a field or an argument, or returned. It is not an empty array or
+`null`: given to a variable, a field or an argument, or returned (a `null` part has no elements). It is not an empty array or
 dictionary, and using one (`len`, `for`, an index) is not checked, as reading through a `null`
 `@T` is not; compare it with `null` first.
 `field[i]` accesses an element; for struct-leaf forms, `field[i].sub` continues the field

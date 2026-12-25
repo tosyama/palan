@@ -605,6 +605,10 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sliceLen(const json& saSlice);
 	json asSlice(json sa, const json& locNode, json& len);
 	json sliceViewType(const json& vt);
+	static constexpr const char* SliceRet = "__rsl";
+	json sliceReturn(const json& stmt, const json& valueAst, const json& retType, json* valuePlace);
+	json sliceRetAssigns(json& ret);
+	json sliceCallTemp(json call);
 
 	// PlnSaCall.cpp: calls
 	void        checkBuiltinElems(const string& name, const json& args, const json& locNode,

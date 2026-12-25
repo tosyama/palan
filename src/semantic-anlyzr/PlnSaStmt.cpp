@@ -64,6 +64,8 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 				}
 				json valuePlace;
 				json ret = sa_return_stmt(retStmt, &valuePlace);
+				if (ret.contains("values") && ret["values"].size() == 2)
+					for (auto& s : sliceRetAssigns(ret)) result.push_back(move(s));
 				// `return x as T` between an opaque type and its contents, or
 				// setting an array's sizes, moves x.
 				string retCategory = ret.contains("values") ? ret["values"][0].value("category", "") : "";
@@ -314,13 +316,20 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 				exit(1);
 			}
 			if (!allocatedAtEntry(r["var-type"])) {
-				declareVar(r["name"], sigType(funcDef, r["var-type"]), &funcDef);
+				json vt = sigType(funcDef, r["var-type"]);
+				declareVar(r["name"], vt, &funcDef);
+				if (isSliceType(vt)) declareVar("__" + r["name"].get<string>() + "_d0", u64, &funcDef);
 			} else if (r.contains("init")) {
 				cerr << locPrefix(r["init"]) << PlnSaMessage::getMessage(E_NamedRetInitOnStruct, r["name"].get<string>()) << endl;
 				exit(1);
 			}
 		}
 
+	// An unnamed part is returned through variables of its own, as a named one.
+	if (sig.contains("ret-type") && isSliceType(sigType(funcDef, sig["ret-type"]))) {
+		declareVar(SliceRet, sigType(funcDef, sig["ret-type"]), &funcDef);
+		declareVar("__" + string(SliceRet) + "_d0", u64, &funcDef);
+	}
 	if (topLevel)
 		declarePermittedGlobals(permitFunc_, funcDef);
 
@@ -391,6 +400,13 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 		}
 		saFunc["parameters"] = move(params);
 	}
+	// A part is returned as two values, its count after it.
+	if (saFunc.contains("ret-type") && isSliceType(saFunc["ret-type"])) {
+		saFunc["rets"] = json::array({{{"name",SliceRet},{"var-type",saFunc["ret-type"]}}}); // LCOV_EXCL_BR_LINE
+		saFunc.erase("ret-type");
+	}
+	if (saFunc.contains("rets") && saFunc["rets"].size() == 1 && isSliceType(saFunc["rets"][0]["var-type"]))
+		saFunc["rets"].push_back({{"name","__" + saFunc["rets"][0]["name"].get<string>() + "_d0"},{"var-type",u64}}); // LCOV_EXCL_BR_LINE
 	// Single named return: add ret-type so codegen knows the return type
 	if (!saFunc.contains("ret-type") && saFunc.contains("rets") && saFunc["rets"].size() == 1)
 		saFunc["ret-type"] = saFunc["rets"][0]["var-type"];
@@ -513,6 +529,7 @@ json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt, json* valuePlace)
 		const json& retType = (*currentFunc_)["ret-type"];
 		const PlnType* toType = registry_.fromJson(retType);
 		const json& valueAst = stmt["values"][0];
+		if (isSliceType(retType)) return sliceReturn(stmt, valueAst, retType, valuePlace);
 		json value = valueAst.value("expr-type", "") == "cast" && isArrLevel(retType) ? sa_move_source(valueAst)
 		           : typedNull(sa_expression_for(literalConversion(valueAst, retType), retType), retType); // LCOV_EXCL_BR_LINE
 		if (valuePlace) *valuePlace = partPlace(valueAst, value);
@@ -548,6 +565,44 @@ json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt, json* valuePlace)
 		exit(1);
 	}
 	return {{"stmt-type", "return"}}; // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+// `return v` of a part: v and its count, set into the variables the function
+// returns them from (sliceRetAssigns) before it frees anything.
+json PlnSemanticAnalyzer::sliceReturn(const json& stmt, const json& valueAst, const json& retType, json* valuePlace)
+{
+	json value = sa_expression_for(valueAst, retType);
+	if (valuePlace) *valuePlace = partPlace(valueAst, value);
+	json count;
+	value = asSlice(move(value), stmt, count);
+	json analyzed = value;
+	value = convertForBinding(stmt, value, registry_.fromJson(retType), retType);
+	checkPtrPermission(stmt, value["value-type"], retType);
+	safety_.checkReturnedOrigins(stmt, valueAst, &analyzed, retType);
+	return {{"stmt-type", "return"}, {"values", json::array({move(value), move(count)})}}; // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::sliceRetAssigns(json& ret)
+{
+	// LCOV_EXCL_BR_START
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	json assign = {{"stmt-type","assign"},{"name",SliceRet},{"value",move(ret["values"][0])}};
+	json count = wrapConvert(ret["values"][1], u64);
+	ret.erase("values");
+	json out = json::array();
+	json value = assign["value"];
+	if (value.value("expr-type", "") == "temp" && value["release"].empty()) {
+		for (auto& s : value["body"]) out.push_back(move(s));
+		assign["value"] = json(value["value"]);
+	}
+	if (constArrSize(count) < 0) {
+		string pinned = pinTemp(move(count), ret, out);
+		count = {{"expr-type","id"},{"name",pinned},{"var-type",u64},{"value-type",u64}};
+	}
+	out.push_back(move(assign));
+	out.push_back({{"stmt-type","assign"},{"name","__" + string(SliceRet) + "_d0"},{"value",move(count)}});
+	return out;
+	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
 // Moves ret's single value into a fresh temp var; returns that var's decl and
