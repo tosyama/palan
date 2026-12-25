@@ -66,6 +66,10 @@ printf("%ld\n", MaxLen);   // 256
 - A constant expression is folded wherever it is written, not only in a const: an array size
   (`[N + 1]int32 a;`, a struct field `[N * 2]$int32 v;`), an enumerator value, or an ordinary
   expression (`x * (N + 1)` folds `N + 1`).
+- Strings joined with `+` are a constant too: `const Crlf = "\r\n"; const Line = "Host: a" + Crlf;`
+  gives one string literal of the bytes of both, wherever a string literal can be written. A `+`
+  with a value known only at run time joins two `utf8` (see [std/utf8](15-standard-library.md#stdutf8));
+  one of a string and a number is an error.
 - Integers are computed in `int64`, or in `uint64` once a `u` literal or `sizeof` is an operand. A
   value outside that range, a negative value in `uint64`, or a division by zero is a compile
   error. Division truncates toward zero, and `%` takes the sign of the dividend. A shift is

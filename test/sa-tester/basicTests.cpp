@@ -1101,6 +1101,20 @@ TEST(sa, for_count)
 	ASSERT_FALSE(then[1].contains("range"));
 }
 
+// Strings joined with '+' are one literal, of the bytes joined.
+TEST(sa, str_join)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1742_str_join.pa");
+	ASSERT_TRUE(jout.is_object());
+	map<string, string> labels;
+	for (auto& s : jout["str-literals"]) labels[s["label"]] = s["value"];
+	const auto& st = jout["statements"];
+	ASSERT_EQ(labels[st[0]["body"]["args"][0]["label"]], "Host: a\\r\\n\\r\\n");
+	ASSERT_EQ(labels[st[1]["body"]["args"][0]["label"]], "\u20ac");
+	ASSERT_EQ(labels[st[2]["body"]["args"][1]["label"]], "abc");
+}
+
 // A rotation is typed as a shift: x's type, the count converted to it, and a
 // literal x taking the context's type.
 TEST(sa, rotate)

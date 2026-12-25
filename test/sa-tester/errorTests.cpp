@@ -1280,6 +1280,8 @@ TEST(sa_error, const_expr)
 		{"error_695_const_expr_lit_overflow.pa", ":1:11: " + overflow},
 		{"error_689_const_expr_uint_mod_zero.pa", ":1:11: " + divZero},
 		{"error_690_const_expr_str_operand.pa", ":2:11: error: Arithmetic operator operand must be a numeric type."},
+		// Only strings all known at compile time are joined.
+		{"error_1743_str_join_runtime.pa", ":2:13: error: Arithmetic operator operand must be a numeric type."},
 		{"error_691_shift_flo_count.pa", ":2:11: error: Bitwise operator operand must be an integer type."},
 		// A shift computes in int32 for a bool target, which then rejects the narrowing.
 		{"error_692_shift_bool_target.pa", ":2:1: error: Implicit conversion from 'int32' to 'bool' is not allowed"},

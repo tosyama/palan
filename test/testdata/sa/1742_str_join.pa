@@ -1,0 +1,6 @@
+cinclude <stdio.h>;
+const Crlf = "\r\n";
+const Line = "Host: a" + Crlf;
+printf(Line + Crlf);
+printf("\xE2" + "\x82\xAC");
+printf("%s", "a" + "b" + "c");

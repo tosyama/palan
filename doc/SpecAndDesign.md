@@ -166,6 +166,11 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   operand's type, so `x + 1` counts; an all-constant expression folds to a literal and does not.
   Before: only a binding that also changed signedness was an error; the rest wrapped silently. Not
   taken: integer promotion, and a warning instead of an error.
+- **Joined strings.** A `+` of string literals and string constants folds to one `lit-str` in
+  `foldConstExpr`, so every place that takes a string literal through it takes them too. The bytes
+  are joined, not the JSON text: a code point split over two literals joins to the text one literal
+  of it has. Not taken: C's joining of adjacent literals, a second form that cannot join a named
+  constant.
 - A float constant expression is folded in flo80 before its context types it, and a flo32 or flo64
   context rounds again, as a C compiler evaluating in x87 does.
 - **Counting loop.** `for-count` is lowered as `for … in` is, so sa.json gains no statement: a block

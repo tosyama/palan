@@ -11,6 +11,7 @@
 #include "PlnSemanticAnalyzer.h"
 #include "PlnSaMessage.h"
 #include "PlnSaInternal.h"
+#include "../common/PlnStrLit.h"
 
 FieldChain PlnSemanticAnalyzer::resolveObjectChain(const json& obj, bool forWrite)
 {
@@ -758,6 +759,18 @@ static const set<string> foldableOps = {
 
 // A folded result is untyped like a source literal, so the context types it
 // and checkIntLiteralRange rejects what does not fit there.
+// Strings joined with '+', as one string literal. The bytes are joined, not
+// the texts: a code point split over two literals has the text one literal of it has.
+optional<json> PlnSemanticAnalyzer::joinedStrLit(const json& add)
+{
+	const FoldedExpr left = foldConstExpr(add["left"]);
+	if ((*left).value("expr-type", "") != "lit-str") return nullopt;
+	const FoldedExpr right = foldConstExpr(add["right"]);
+	if ((*right).value("expr-type", "") != "lit-str") return nullopt;
+	string bytes = strLitBytes((*left)["value"].get<string>()) + strLitBytes((*right)["value"].get<string>());
+	return json{{"expr-type", "lit-str"}, {"value", strLitText(bytes)}};
+}
+
 FoldedExpr PlnSemanticAnalyzer::foldConstExpr(const json& expr)
 {
 	string et = expr.value("expr-type", "");
@@ -767,6 +780,8 @@ FoldedExpr PlnSemanticAnalyzer::foldConstExpr(const json& expr)
 		auto cit = constDecls_.find(name);
 		if (cit == constDecls_.end()) return FoldedExpr(expr);
 		lit = cit->second;
+	} else if (optional<json> joined = et == "add" ? joinedStrLit(expr) : nullopt) {
+		lit = move(*joined);
 	} else if (foldableOps.count(et) || et == "call" || et == "chain-call") {
 		optional<ConstVal> v = evalConst(expr);
 		if (!v) return FoldedExpr(expr);

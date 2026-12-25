@@ -496,6 +496,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// PlnSaExpr.cpp: expressions
 	void   rejectArrowOperand(const json& expr, const string& op) const;
 	json        storageBorrowType(const string& name, const json& varType, bool isMutable) const;
+	optional<json> joinedStrLit(const json& add);
 	FoldedExpr foldConstExpr(const json& expr) override;
 	optional<ConstVal> evalConst(const json& expr) override;
 	const json* lenOperand(const json& expr);

@@ -78,8 +78,7 @@ static string arrLitTargetName(const json& ast)
 json PlnSemanticAnalyzer::withStrLitBytes(const json& stmt, const json& targetAst, const json& targetType)
 {
 	const json& value = stmt["value"];
-	string et = value.value("expr-type", "");
-	if (!isAggregateLit(value) && et != "lit-str" && et != "id") return stmt;
+	if (!isAggregateLit(value) && (*foldConstExpr(value)).value("expr-type", "") != "lit-str") return stmt;
 	json type = astTypeOf(targetType);
 	string tk = type.is_object() ? type.value("type-kind", "") : ""; // LCOV_EXCL_BR_LINE
 	if (tk != "arr" && tk != "dict") return stmt;

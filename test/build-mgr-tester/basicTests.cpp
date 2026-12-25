@@ -816,6 +816,13 @@ TEST(build_mgr, nonneg_index) {
 	ASSERT_EQ(execTestCommand("out/544_nonneg_index"), expected);
 }
 
+// Joined strings are one literal in a const, an argument, its default and an array's bytes.
+TEST(build_mgr, str_join) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/547_str_join.pa"),
+		"37 10\nabcd\nxyz\npq<>|r[]|uv\n");
+}
+
 TEST(build_mgr, unsigned_div) {
 	cleanTestEnv();
 	string expected = "87 2927 -140 171\n";
