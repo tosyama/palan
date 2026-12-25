@@ -275,11 +275,12 @@ inline bool isStructPntr(const json& vt)
 }
 // A '@T'/'@!T' pointer to any T, including one to contiguous rows or structs of
 // unknown count (a '[n]@![]$T' slot). A borrowed array level also has
-// "mutable", but with "arr-size" or, when its size is known only at run time,
-// "unsized"; an owned array level has no "mutable".
+// "mutable", but with "arr-size", "run-size" for a part (`@[:]T`), or "unsized"
+// for elements of no count kept; an owned array level has no "mutable".
 inline bool isPtrBorrow(const json& vt)
 {
-	return isKind(vt, "pntr") && vt.contains("mutable") && !vt.contains("arr-size") && !vt.contains("unsized");
+	return isKind(vt, "pntr") && vt.contains("mutable") && !vt.contains("arr-size") && !vt.contains("unsized")
+	    && !vt.contains("run-size");
 }
 // A borrow of any kind: a pointer or an array level that does not own.
 inline bool isBorrowValue(const json& vt)
@@ -376,7 +377,18 @@ inline json dictPntrType(const json& elem, bool embedded)
 inline bool isArrBorrowVar(const json& vt)
 {
 	return vt.value("type-kind","") == "pntr" && vt.contains("mutable")
-	    && (vt.contains("arr-size") || isVarrPntr(vt) || isDictPntr(vt));
+	    && (vt.contains("arr-size") || vt.contains("run-size") || isVarrPntr(vt) || isDictPntr(vt));
+}
+// `@[:]T` as the AST writes it.
+inline bool isSliceAstType(const json& t)
+{
+	return t.value("type-kind","") == "pntr" && t["base-type"].value("specifier","") == "slice"; // LCOV_EXCL_BR_LINE
+}
+// A part of an array (`@[:]T`): elements borrowed with their count, which
+// a variable keeps in `__<name>_d0`.
+inline bool isSliceType(const json& vt)
+{
+	return vt.value("type-kind","") == "pntr" && vt.contains("mutable") && vt.value("run-size", false);
 }
 // Where a `[+]T` passes its data instead of its header: to C, to an unsized
 // `[]T` (whose length the callee is told some other way), or, borrowed, to a
@@ -384,6 +396,8 @@ inline bool isArrBorrowVar(const json& vt)
 inline bool takesVarrData(const json& argVT, const json* paramVT, bool isCFunc)
 {
 	if (!isVarrPntr(argVT)) return false;
+	// A part takes the data with its count, which the header holds.
+	if (!isCFunc && paramVT && isSliceType(*paramVT)) return false;
 	if (isCFunc) return true;
 	if (!paramVT || paramVT->value("type-kind","") != "pntr" || paramVT->contains("arr-size")
 	    || isStructStorage(*paramVT) || isVarrPntr(*paramVT)) return false;
@@ -479,6 +493,13 @@ inline bool namesArrStorage(const json& v)
 		return false;
 	return vt.contains("arr-size") || v.value("category", "") == "owned"
 	    || v.value("expr-type", "") == "arr-index";
+}
+// An array given to a part without '@', which lends it only when written.
+inline std::optional<SaDiag> bareArrToSlice(const json& v)
+{
+	if (isVarrStorage(v["value-type"])) return SaDiag{E_VarrBorrowNeedsAddrOf}; // LCOV_EXCL_BR_LINE
+	if (namesArrStorage(v)) return SaDiag{E_ArrBorrowNeedsAddrOf}; // LCOV_EXCL_BR_LINE
+	return std::nullopt;
 }
 inline bool returnsBorrow(const json& call)
 {
@@ -801,6 +822,8 @@ inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (isPtrBorrow(t))
 		return perm(t) + typeDisplayName(t["base-type"]);
 	string out = t.contains("mutable") ? perm(t) : "";
+	if (isSliceType(t))
+		return out + "[:]" + typeDisplayName(t["base-type"]);
 	for (const json* cur = &t; cur; cur = rowBelow(*cur)) {
 		out += "[" + (cur->contains("arr-size") ? to_string((*cur)["arr-size"].get<int64_t>()) : string("?")) + "]";
 		if (cur->value("embedded", false))
@@ -1082,7 +1105,8 @@ inline bool copySourceMatch(const json& from, const json& vt)
 // are its storage, writable as far as the level they are reached through.
 inline json withArrPermission(json t, bool isMutable) {
 	if (!isArrLevel(t)) return t;
-	if (!t.contains("arr-size")) t["unsized"] = true;
+	// A length kept at run time makes it a part (`@[:]T`).
+	if (!t.contains("arr-size") && !t.value("run-size", false)) t["unsized"] = true;
 	t["mutable"] = isMutable;
 	return t;
 }

@@ -493,7 +493,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "'$' cannot be what '@' or '@!' points to.";
 
 		case E_ArrBorrowNeedsAddrOf:
-			return "an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as '@name' or '@!name' "
+			return "an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as '@name' or '@!name' "
 			       "('@[..]' or '@![..]' for a literal).";
 
 		case E_ArrBorrowShapeMismatch:
@@ -506,7 +506,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			       "('@f()' or '@!f()' for a call returning it, '@{..}', '@!{..}', '@[..]' or '@![..]' for a literal).";
 
 		case E_VarrBorrowNeedsAddrOf:
-			return "a variable-length array given to '@[+]T'/'@![+]T' must be written as '@name' or '@!name'.";
+			return "a variable-length array given to '@[+]T'/'@![+]T' or a part ('@[:]T') must be written as '@name' or '@!name'.";
 
 		case E_VarrBorrowSized:
 			return "a borrowed variable-length array type is written '@[+]T' or '@![+]T', without a size.";
@@ -1360,6 +1360,13 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_UnionLitOneVariant:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "a '{..}' literal of union '" + arg1 + "' names one variant.";
+		case E_SliceOfUnsized:
+			return "a part of an array whose length is not known ('@[]T') needs its end: write 'a[s:e]'.";
+		case E_SliceNotOuter:
+			return "a part of an array ('@[:]T') cannot be an element of another type in this version.";
+		case E_SliceNeedsLength:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' has no length to give a part of an array ('@[:]T'): give a part of it, as in '@a[0:n]'.";
 
 		case W_MaybeNotC:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");

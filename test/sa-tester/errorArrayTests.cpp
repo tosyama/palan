@@ -242,17 +242,17 @@ TEST(sa_error, arr_borrow)
 		{"error_231_arr_borrow_write_ro.pa", ":1:26: error: cannot write through read-only pointer"},
 		{"error_232_arr_borrow_write_ro_embed.pa", ":1:27: error: cannot write through read-only pointer"},
 		{"error_233_arr_borrow_ro_to_mut.pa", ":2:1: error: cannot bind a read-only pointer"},
-		{"error_234_arr_borrow_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_234_arr_borrow_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_235_arr_borrow_size_mismatch.pa", "array shape '[3][4]int32' does not match the borrowed array type '@[3][5]int32'."},
 		{"error_236_arr_borrow_runtime_size.pa", "array shape '[?]int32' does not match the borrowed array type '@[2]int32'."},
 		{"error_237_arr_borrow_embed_mismatch.pa", "array shape '[2]$[3]int32' does not match the borrowed array type '@[2][3]int32'."},
 		{"error_238_arr_borrow_size_not_const.pa", ":2:1: error: every size in a borrowed array type"},
 		{"error_239_addr_of_struct_arr.pa", "array shape '[2]P' does not match the borrowed array type '@[2]int32'."},
 		{"error_241_arr_borrow_mut_of_ro.pa", "cannot bind a read-only pointer"},
-		{"error_242_arr_borrow_local_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_242_arr_borrow_local_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_243_arr_borrow_assign_mismatch.pa", ":4:1: error: array shape '[3]int32' does not match"},
 		{"error_858_ro_unsized_borrow_write.pa", ":1:22: error: cannot write through read-only pointer '@T'"},
-		{"error_859_unsized_borrow_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_859_unsized_borrow_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_860_unsized_borrow_ro_to_mut.pa", ":2:1: error: cannot bind a read-only pointer"},
 		{"error_1536_arr_lit_borrow_read_only.pa", ":3:18: error: cannot bind a read-only pointer"},
 		{"error_246_arr_borrow_embed_prim.pa", ":1:1: error: '$' applies only to a struct element or a '$[m]' row, not 'int32'."},
@@ -270,12 +270,12 @@ TEST(sa_error, arr_borrow)
 		{"error_303_arr_borrow_addr_of_param.pa", ":1:25: error: 'g' is already a borrow"},
 		{"error_304_arr_borrow_addr_of_local.pa", ":3:16: error: 'g' is already a borrow"},
 		{"error_305_arr_borrow_row_by_name.pa", ":3:1: error: an array given to a borrowed array"},
-		{"error_819_arr_to_ptr_param_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_820_arr_to_ptr_slot_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_821_arr_to_ptr_var_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_822_row_to_ptr_slot_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_823_runtime_arr_to_ptr_no_addr_of.pa", ":4:2: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_824_arr_field_to_ptr_no_addr_of.pa", ":4:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_819_arr_to_ptr_param_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_820_arr_to_ptr_slot_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_821_arr_to_ptr_var_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_822_row_to_ptr_slot_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_823_runtime_arr_to_ptr_no_addr_of.pa", ":4:2: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_824_arr_field_to_ptr_no_addr_of.pa", ":4:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -453,7 +453,7 @@ TEST(sa_error, varr)
 		{"error_732_varr_push_readonly.pa", ":2:1: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_733_varr_len_method.pa", ":2:11: error: 'len' cannot be called as a method: its first parameter must be a writable borrow ('@!')."},
 		{"error_734_varr_push_no_match.pa", ":4:1: error: No function 'push' takes (@![+]int32, int64); there are push(@![+]flo64, flo64), push(@![+]int32, int32)."},
-		{"error_735_varr_borrow_needs_addr.pa", ":2:11: error: a variable-length array given to '@[+]T'/'@![+]T' must be written as '@name' or '@!name'."},
+		{"error_735_varr_borrow_needs_addr.pa", ":2:11: error: a variable-length array given to '@[+]T'/'@![+]T' or a part ('@[:]T') must be written as '@name' or '@!name'."},
 		{"error_736_arr_len_needs_addr.pa", ":2:11: error: an array given to 'len' must be written as '@name'."},
 		{"error_1084_len_not_array.pa", ":2:15: error: 'len' takes an array or a dictionary; this value is 'int32'."},
 		{"error_1085_len_not_array_chain.pa", ":2:11: error: 'len' takes an array or a dictionary; this value is 'flo64'."},
@@ -465,7 +465,7 @@ TEST(sa_error, varr)
 		{"error_739_varr_len_const.pa", ":2:1: error: const 'N' must be initialized with a compile-time constant."},
 		{"error_740_varr_borrow_push_readonly.pa", ":1:23: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_741_varr_borrow_write_readonly.pa", ":1:23: error: cannot write through read-only pointer '@T'; use '@!T' for mutable."},
-		{"error_742_varr_local_borrow_needs_addr.pa", ":2:1: error: a variable-length array given to '@[+]T'/'@![+]T' must be written as '@name' or '@!name'."},
+		{"error_742_varr_local_borrow_needs_addr.pa", ":2:1: error: a variable-length array given to '@[+]T'/'@![+]T' or a part ('@[:]T') must be written as '@name' or '@!name'."},
 		{"error_743_varr_borrow_elem_mismatch.pa", ":3:1: error: cannot convert '@[+]int32' to '@[+]int64'."},
 		{"error_744_varr_to_sized_borrow.pa", ":3:1: error: array shape '[+]int32' does not match the borrowed array type '@[3]int32'."},
 		{"error_745_varr_readonly_to_unsized.pa", ":2:23: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
@@ -473,7 +473,7 @@ TEST(sa_error, varr)
 		{"error_747_varr_builtin_redefined_after.pa", ":2:1: error: Function 'push' is already defined."},
 		{"error_748_arr_len_redefined.pa", ":1:1: error: Function 'len' is already defined."},
 		{"error_826_varr_ptr_push_struct_no_addr.pa", ":4:1: error: a struct given to a '@T'/'@!T' pointer must be written as"},
-		{"error_827_varr_ptr_push_arr_no_addr.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_827_varr_ptr_push_arr_no_addr.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_828_varr_ptr_push_upgrade.pa", ":4:1: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_829_varr_ptr_borrow_slot_write_ro.pa", ":2:28: error: cannot write through read-only pointer '@T'"},
 		{"error_830_varr_ptr_write_through_ro.pa", ":2:25: error: cannot write through read-only pointer array element"},
@@ -547,7 +547,7 @@ TEST(sa_error, owned_rows_c_ptrptr)
 	const pair<string, string> cases[] = {
 		{"error_594_owned_rows_c_ptrptr.pa", ":3:1: error: array shape '@![1][4]uint8' " + mismatch},
 		{"error_595_owned_unsized_rows_c_ptrptr.pa", ":4:1: error: array shape '@![1][?]uint8' " + mismatch},
-		{"error_596_owned_rows_runtime_outer_c_ptrptr.pa", ":4:1: error: array shape '@![?][4]uint8' " + mismatch},
+		{"error_596_owned_rows_runtime_outer_c_ptrptr.pa", ":4:1: error: array shape '@![:][4]uint8' " + mismatch},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1323,7 +1323,7 @@ TEST(sa_error, arr_borrow_elem)
 		{"error_1720_arr_borrow_elem_write_ro.pa", ":3:1: error: cannot write through read-only pointer '@T'"},
 		{"error_1721_arr_borrow_row_copy_ro.pa", ":1:38: error: cannot write through read-only pointer '@T'"},
 		{"error_1722_arr_borrow_elem_outlives.pa", ":7:16: error: 'r[0]' points into 't', freed at the end of its scope."},
-		{"error_1723_arr_borrow_elem_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_1723_arr_borrow_elem_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_1724_arr_borrow_elem_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
 		{"error_1725_arr_borrow_dict_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
 		{"error_1726_arr_borrow_push_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
@@ -1336,6 +1336,34 @@ TEST(sa_error, arr_borrow_elem)
 		{"error_1739_arr_borrow_elem_arg_to_rows.pa", ":3:1: error: array shape '@![2]@![3]int32' does not match '[?][3]int32'"},
 		{"error_1740_arr_borrow_elem_arg_to_prim.pa", ":3:1: error: array shape '@[2]@[3]int32' does not match '[?]@int32'"},
 		{"error_1741_arr_borrow_elem_arg_in_place.pa", ":3:1: error: array shape '@[2]$[3]int32' does not match '[?]@[3]int32'"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa_error, slice)
+{
+	const string noLength = "error: '@uint8' has no length to give a part of an array ('@[:]T'): give a part of it, as in '@a[0:n]'.";
+	const pair<string, string> cases[] = {
+		{"error_1745_slice_of_unsized.pa", ":1:36: error: a part of an array whose length is not known ('@[]T') needs its end: write 'a[s:e]'."},
+		{"error_1746_slice_needs_length.pa", ":1:22: " + noLength},
+		{"error_1747_slice_arg_needs_length.pa", ":2:22: " + noLength},
+		{"error_1748_slice_mut_of_read_only.pa", ":1:38: error: cannot write through read-only pointer '@T'"},
+		{"error_1749_slice_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or"},
+		{"error_1750_slice_varr_no_addr_of.pa", ":3:1: error: a variable-length array given to '@[+]T'/'@![+]T' or a part ('@[:]T') must"},
+		{"error_1751_slice_return.pa", ":1:1: error: this return value is not supported in this version."},
+		{"error_1752_slice_field.pa", ":1:1: error: unsupported struct field type."},
+		{"error_1753_slice_elem.pa", ":1:1: error: a part of an array ('@[:]T') cannot be an element of another type in this version."},
+		// A part is passed with its count, so a function taking one is not a `@[]T`'s.
+		{"error_1754_slice_func_ptr.pa", ":2:1: error: cannot convert '@func(@[:]uint8)' to '@func(@uint8)'."},
+		{"error_1755_slice_overload_tie.pa", ":4:1: error: Ambiguous function call 'f': it can mean f(@[:]uint8), f(@[]uint8)."},
+		{"error_1756_slice_bound_float.pa", ":2:15: error: Array index expression must be an integer type."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

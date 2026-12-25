@@ -387,6 +387,10 @@ void PlnSemanticAnalyzer::requireKnownTypeNames(const json& locNode, const json&
 	bool isPointee = false;
 	while (t->value("type-kind","") == "arr" || t->value("type-kind","") == "pntr" || isDictAstType(*t)) {
 		isPointee = t->value("type-kind","") == "pntr";
+		if (t != &type && isSliceAstType(*t)) {
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_SliceNotOuter) << endl;
+			exit(1);
+		}
 		if (isFuncPtr(*t) && t->value("mutable", false)) {
 			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_FuncPtrMutable) << endl;
 			exit(1);
@@ -964,8 +968,12 @@ void PlnSemanticAnalyzer::rejectNotImplSig(const json& f)
 			exit(1);
 		}
 	}
+	if (f.contains("ret-type") && isSliceAstType(f["ret-type"])) {
+		cerr << locPrefix(f) << PlnSaMessage::getMessage(E_RetNotImplemented) << endl;
+		exit(1);
+	}
 	for (auto& r : f.value("rets", json::array()))
-		if (!r.contains("var-type")) {
+		if (!r.contains("var-type") || isSliceAstType(r["var-type"])) {
 			cerr << locPrefix(r.contains("loc") ? r : f)
 			     << PlnSaMessage::getMessage(E_RetNotImplemented) << endl;
 			exit(1);

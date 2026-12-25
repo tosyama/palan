@@ -307,6 +307,9 @@ enum PlnSaMessageCode {
 	E_CFreesPalanStorage,	// arg1: C function name, arg2: the argument, quoted or described, arg3: the variable, or "" for a temporary
 	W_MaybeNotC,	// arg1: C function name, arg2: the argument, quoted or described
 	E_UnionLitOneVariant,	// arg1: union name
+	E_SliceOfUnsized,	// the part's end left out of a '@[]T', which has no length
+	E_SliceNeedsLength,	// arg1: the argument's type display name
+	E_SliceNotOuter,
 };
 
 class PlnSaMessage

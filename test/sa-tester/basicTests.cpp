@@ -1115,6 +1115,47 @@ TEST(sa, str_join)
 	ASSERT_EQ(labels[st[2]["body"]["args"][1]["label"]], "abc");
 }
 
+// A part is where it starts, typed as an array sized at run time, and its count
+// in a variable or an argument of its own.
+TEST(sa, slice)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1744_slice.pa");
+	ASSERT_TRUE(jout.is_object());
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	const json part = json::parse(R"({"type-kind": "pntr", "run-size": true, "mutable": false,
+		"base-type": {"type-kind": "prim", "type-name": "uint8"}})");
+	const auto& f = jout["functions"][0];
+	ASSERT_EQ(f["name"], "_1744_slice..count.LRuint8");
+	ASSERT_EQ(f["parameters"], json::parse(R"([{"name": "s", "var-type": {"type-kind": "pntr", "run-size": true,
+		"mutable": false, "base-type": {"type-kind": "prim", "type-name": "uint8"}}},
+		{"name": "__s_d0", "var-type": {"type-kind": "prim", "type-name": "uint64"}}])"));
+	const auto& st = jout["statements"];
+	const auto& a = st[6]["vars"];
+	ASSERT_EQ(a[0]["init"]["expr-type"], "arr-index");
+	ASSERT_EQ(a[0]["init"]["addr-only"], true);
+	ASSERT_EQ(a[0]["init"]["index"]["value"], "2");
+	ASSERT_EQ(a[0]["init"]["value-type"], part);
+	ASSERT_EQ(a[1]["name"], "__a_d0");
+	ASSERT_EQ(a[1]["init"]["src"]["value"], "3");
+	const auto& b = st[7]["vars"];
+	ASSERT_EQ(b[0]["init"]["offset"], 16);  // a [+]T's data
+	ASSERT_EQ(b[1]["init"]["src"]["offset"], 0);
+	// `@buf[at():] -> a`: at() once, then the count, before a is rebound.
+	ASSERT_EQ(st[8]["vars"][0]["init"]["expr-type"], "call");
+	ASSERT_EQ(st[9]["vars"][0]["init"]["right"]["src"]["name"], st[8]["vars"][0]["name"]);
+	ASSERT_EQ(st[10]["name"], "a");
+	ASSERT_EQ(st[10]["value"]["index"]["name"], st[8]["vars"][0]["name"]);
+	ASSERT_EQ(st[11]["name"], "__a_d0");
+	ASSERT_EQ(st[11]["value"]["name"], st[9]["vars"][0]["name"]);
+	const auto& args = st[12]["body"]["args"];
+	ASSERT_EQ(args.size(), 2);
+	ASSERT_EQ(args[1]["expr-type"], "sub");
+	ASSERT_EQ(args[1]["value-type"], u64);
+	ASSERT_EQ(st[13]["body"]["args"][0]["value-type"], part);
+	ASSERT_EQ(st[13]["body"]["args"][1]["src"]["offset"], 0);
+}
+
 // A rotation is typed as a shift: x's type, the count converted to it, and a
 // literal x taking the context's type.
 TEST(sa, rotate)

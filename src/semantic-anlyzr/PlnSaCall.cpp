@@ -236,7 +236,9 @@ ArgFit PlnSemanticAnalyzer::argFit(const CallArg& arg, const json& param, size_t
 	auto fitOf = [&](const json& ast, const json& sa0) {
 		json sa = takesVarrData(sa0["value-type"], &paramVT, isCFunc) ? varrData(sa0) : sa0;
 		if (callArgMismatch(ast, isCFunc ? sa : typedNull(sa, paramVT), param, argIdx, isCFunc, funcName)) return ArgFit::None;
-		return typeFit(sa["value-type"], paramVT);
+		// An array whose length is known is the part `@a[:]` would be.
+		json view = !isCFunc && isSliceType(paramVT) ? sliceViewType(sa["value-type"]) : json();
+		return typeFit(view.is_null() ? sa["value-type"] : view, paramVT);
 	};
 	if (!arg.pending) return fitOf(arg.ast, arg.sa);
 	if (isAggregateLitArg(arg.ast)) {
@@ -1363,6 +1365,14 @@ optional<SaDiag> PlnSemanticAnalyzer::callArgMismatch(const json& argAst, const 
 		const json& param, size_t argIdx, bool isCFunc, const string& funcName)
 {
 	const json& paramVT = param["var-type"];
+	if (!isCFunc && isSliceType(paramVT) && !isSliceType(saArg["value-type"])) {
+		if (auto d = bareArrToSlice(saArg)) return d;
+		json view = sliceViewType(saArg["value-type"]);
+		if (view.is_null()) return SaDiag{E_SliceNeedsLength, typeDisplayName(saArg["value-type"])}; // LCOV_EXCL_BR_LINE
+		json given = saArg;
+		given["value-type"] = move(view);
+		return callArgMismatch(argAst, given, param, argIdx, isCFunc, funcName);
+	}
 	// What an owned parameter takes is copied into it.
 	if (!isCFunc && isOwnedBlock(paramVT)) {
 		if (givenIn(argAst) && isArrLevel(paramVT)) {
@@ -1452,7 +1462,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		bool constBase = vt["base-type"].value("const", false)
 		              || (paramVT && (*paramVT).value("base-type", json::object()).value("const", false)); // LCOV_EXCL_BR_LINE
 		bool writable = borrow ? vt.value("mutable", false) && !constBase : !constBase;
-		bool elements = vt.contains("arr-size") || vt.contains("unsized");
+		bool elements = vt.contains("arr-size") || vt.contains("unsized") || vt.contains("run-size");
 		vector<string> paths = safety_.pointedPaths(argAst, storages, place);
 		argOrigins.pointing.push_back({move(storages), vt["base-type"], elements, writable, argAst, vt, argOrigins.byArg.size() - 1,
 		                               move(paths)});
@@ -1477,6 +1487,8 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 	json saArgs = json::array();
 	vector<json> argAsts;
 	json spreadCount;
+	// By argument: the count following a part given to a `@[:]T`.
+	vector<json> sliceCounts;
 	for (size_t argIdx = 0; argIdx < args.size(); argIdx++) {
 		CallArg& ca = args[argIdx];
 		if (ca.spread) {
@@ -1529,6 +1541,9 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		json argPlace = partPlace(argAst, saArg);
 		argOrigins.places.push_back(argPlace);
 		safety_.checkGuaranteedGiven(writtenParam(argIdx), arg, locNode, placeOrNull(argPlace));
+		sliceCounts.resize(saArgs.size() + 1);
+		if (!isCFunc && paramVT && isSliceType(*paramVT))
+			saArg = asSlice(move(saArg), locNode, sliceCounts.back());
 		if (takesVarrData(saArg["value-type"], paramVT, isCFunc))
 			saArg = varrData(move(saArg));
 		if (paramVT) {
@@ -1578,6 +1593,16 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		saArgs.push_back(variadicArrayArg(locNode, elemParam["var-type"], move(elems)));
 		saArgs.push_back({{"expr-type","lit-int"},{"value",to_string(count)}, // LCOV_EXCL_BR_LINE
 		                  {"value-type",{{"type-kind","prim"},{"type-name","uint64"}}}}); // LCOV_EXCL_BR_LINE
+	}
+	if (any_of(sliceCounts.begin(), sliceCounts.end(), [](const json& c) { return !c.is_null(); })) {
+		const json u64 = {{"type-kind","prim"},{"type-name","uint64"}}; // LCOV_EXCL_BR_LINE
+		json withCounts = json::array();
+		for (size_t i = 0; i < saArgs.size(); i++) {
+			withCounts.push_back(move(saArgs[i]));
+			if (i < sliceCounts.size() && !sliceCounts[i].is_null())
+				withCounts.push_back(wrapConvert(sliceCounts[i], u64));
+		}
+		saArgs = move(withCounts);
 	}
 	return saArgs;
 } // LCOV_EXCL_BR_LINE

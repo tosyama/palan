@@ -82,7 +82,7 @@ string Writer::type(const json& t) const
 	if (kind == "dict") return string("[\"\"]") + (t.value("embedded", false) ? "$" : "") + type(t["base-type"]);
 	// Only "arr" is left: the other kinds come from C headers, whose declarations are not written.
 	string mark = t["specifier"] == "variable" ? "+"
-		: t["specifier"] == "variadic" ? "..." : "";
+		: t["specifier"] == "variadic" ? "..." : t["specifier"] == "slice" ? ":" : "";
 	string size = t["size-expr"].is_null() ? "" : expr(t["size-expr"]);
 	return "[" + mark + size + "]" + (t.value("embedded", false) ? "$" : "") + type(t["base-type"]);
 }

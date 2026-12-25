@@ -347,6 +347,8 @@ Variable type
     - specifier\* - Array kind string:
       - "raw"      — `[expr]type` or `[]type`    raw heap array (C-array equivalent, no count stored)
       - "variable" — `[+expr]type` or `[+]type`  variable-size array (size-expr = initial capacity)
+      - "slice"    — `[:]type`   a part of an array, only under a `pntr` (`@[:]T`, `@![:]T`); size-expr
+        is always null
       - "variadic" — `[...]type`  a variadic parameter, only as the outermost type of the last
         parameter of a function or a function pointer type (size-expr is always null); gen-ast
         rejects one followed by another parameter
@@ -652,7 +654,7 @@ Statement model
 
 Expression model
 ----------------
-- expr-type\* - Expression type string: "lit-str" "lit-int" "lit-uint" "lit-flo" "id" "add" "sub" "mul" "div" "mod" "neg" "cmp" "call" "cast" "arr-index" "field-access" "member-call" "logical-and" "logical-or" "logical-not" "addr-of" "not-impl" "bitand" "bitor" "bitxor" "shl" "shr" "append" "bitnot" "arr-lit" "dict-lit" "sizeof" "chain-call" "transfer" "call-ptr" "spread" "is"
+- expr-type\* - Expression type string: "lit-str" "lit-int" "lit-uint" "lit-flo" "id" "add" "sub" "mul" "div" "mod" "neg" "cmp" "call" "cast" "arr-index" "field-access" "member-call" "logical-and" "logical-or" "logical-not" "addr-of" "not-impl" "bitand" "bitor" "bitxor" "shl" "shr" "append" "bitnot" "arr-lit" "dict-lit" "sizeof" "chain-call" "transfer" "call-ptr" "spread" "is" "slice"
 - loc\* - Location Array
   1. lit-str - String literal
     - value\* - The bytes as escaped text: printable ASCII and valid UTF-8 characters as they
@@ -834,6 +836,12 @@ Expression model
     - bind - The variable bound, in the form of a `for` statement's `elem`: `name` (the variant's,
       or the other name given), `borrow`, `mutable` (only when `borrow`) and `loc`; omitted when
       nothing is bound
+  38. slice - A borrow of a part of an array, `@a[s:e]` (`@!` mutable): the elements from `s` up to
+      `e`, `e` not included. The array is a `store_loc`, as for `addr-of`.
+    - array\* - The array expression, as `addr-of`'s object
+    - start - The first index; omitted for `@a[:e]` (from 0)
+    - end - The index the part ends before; omitted for `@a[s:]` (to the array's end)
+    - mutable\* - `true` for `@!`, `false` for `@`
 
 Note: Unary minus on a `lit-int` without `value-type` is folded into a single `lit-int` with a negative
 `value` (`-42` → `"value":"-42"`), so SA range-checks it as one value. Any other operand (including a

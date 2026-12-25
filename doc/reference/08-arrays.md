@@ -270,6 +270,39 @@ func fill(@![H][W]int32 g, int32 x) {
   printf("[%s]\n", t -> cstr());     // []
   ```
 
+## Parts of Arrays (`@[:]T`)
+
+`@a[s:e]` borrows the elements of `a` from index `s` up to `e`, `e` not included; `@!a[s:e]`
+borrows them writable. Either bound may be left out: `@a[:e]` starts at 0, and `@a[s:]` ends at
+the end of `a`, which needs `a`'s length (an unsized `@[]T` has none, so it needs `e`). The type of
+a part is `@[:]T` (or `@![:]T`), which keeps the count of its elements: `len`, `for` and indexes
+work on it as on an array, the indexes counting from the part's first element. Nothing is copied.
+
+```palan
+func count(@[:]uint8 s, uint8 c) -> int64 {
+    int64 n = 0;
+    for copy x in s { if x == c { n + 1 -> n; } }
+    return n;
+}
+
+[+]uint8 text = "banana";
+@[:]uint8 tail = @text[2:];               // "nana" and the NUL
+printf("%ld %ld\n", count(@text, 'a'), count(tail, 'n'));   // 3 2
+printf("%ld %d\n", len(tail), tail[0]);   // 5 110
+```
+
+- A part can be taken of an array, a `[+]T`, a borrowed array, a `@[]T` (with `e`) and another
+  part, whose own part then counts from its first element too (`@tail[1:]`). The array is named as
+  it is for `@a`: a variable, a field or an element of another array.
+- An array whose length is known (`[n]T`, `[+]T`, `@[n]T`, a part) is given to a `@[:]T` as the
+  part of all its elements (`count(@text, 'a')`), written with `@`/`@!` as for any borrow. A
+  `@[]T` has no length to give, so it is given as a part of it (`@p[0:n]`).
+- A part is given to a `@[]T` parameter and a C function as where its elements start
+  (`strlen(tail)`).
+- A part is bound, passed on and rebound by name, as a borrowed array is (`@[:]uint8 t = tail;`,
+  `@text[1:3] -> tail`).
+- The bounds are integers, each evaluated once. Nothing checks that they lie in the array.
+
 ## Array of Pointer Slots (`[n]@![]T`)
 
 `[n]@![]T` declares an array of `n` writable pointer slots, each capable of holding a `[]T`
@@ -825,6 +858,7 @@ Array **variables** (this section) allow non-constant `n`, except a stack array 
 - Boundary checking is not performed.
 - `[n]$T` is not supported when `T` owns fields.
 - A `[][+]T` parameter is not supported; borrow the array as `@[n][+]T` or `@[+][+]T` instead.
+- A part (`@[:]T`) cannot be returned, be a struct field or be an element of another type yet.
 
 ---
 

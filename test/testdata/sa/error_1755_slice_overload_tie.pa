@@ -1,0 +1,4 @@
+func f(@[:]uint8 s) { }
+func f(@[]uint8 p) { }
+[3]uint8 a;
+f(@a);

@@ -823,6 +823,14 @@ TEST(build_mgr, str_join) {
 		"37 10\nabcd\nxyz\npq<>|r[]|uv\n");
 }
 
+TEST(build_mgr, slice) {
+	cleanTestEnv();
+	string expected = "at 294 700 532 209\nazzdefg z 6 7 244\nat 5 e o\n70 60\n5 2 2\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/548_slice.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/548_slice ../test/testdata/build-mgr/548_slice.pa"), "");
+	ASSERT_EQ(execTestCommand("out/548_slice"), expected);
+}
+
 TEST(build_mgr, unsigned_div) {
 	cleanTestEnv();
 	string expected = "87 2927 -140 171\n";

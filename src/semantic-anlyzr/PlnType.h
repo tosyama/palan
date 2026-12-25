@@ -23,7 +23,7 @@ enum class TypeCompat {
 
 // Type base class
 struct PlnType {
-    enum class Kind { Prim, Ptr, Struct, Enum, Func, Varr, Dict } kind;
+    enum class Kind { Prim, Ptr, Struct, Enum, Func, Varr, Dict, Slice } kind;
     virtual ~PlnType() = default;
 protected:
     PlnType(Kind k) : kind(k) {}
@@ -86,10 +86,18 @@ struct DictType : PlnType {
     DictType(const PlnType* e, bool emb) : PlnType(Kind::Dict), elem(e), embedded(emb) {}
 };
 
+// A part of an array (`@[:]T`): where its elements start and their count, two
+// values, so not a pointer. Permissions are checked on the JSON, as a pointer's.
+struct SliceType : PlnType {
+    const PlnType* elem;
+    SliceType(const PlnType* e) : PlnType(Kind::Slice), elem(e) {}
+};
+
 // Type registry — owns all type instances and interns them
 class PlnTypeRegistry {
     std::map<PrimType::Name, std::unique_ptr<PrimType>>  primCache_;
     std::map<const PlnType*, std::unique_ptr<PtrType>>   ptrCache_;
+    std::map<const PlnType*, std::unique_ptr<SliceType>> sliceCache_;
     std::map<std::pair<const PlnType*, bool>, std::unique_ptr<VarrType>> varrCache_;
     std::map<std::pair<const PlnType*, bool>, std::unique_ptr<DictType>> dictCache_;
     std::map<std::string, std::unique_ptr<StructType>>   structCache_;
@@ -98,6 +106,7 @@ class PlnTypeRegistry {
 public:
     const PrimType*  prim(PrimType::Name name);
     const PtrType*   ptr(const PlnType* base);
+    const SliceType* slice(const PlnType* elem);
     const VarrType*  varr(const PlnType* elem, bool embedded);
     const DictType*  dict(const PlnType* elem, bool embedded);
     const StructType* structType(const std::string& name);

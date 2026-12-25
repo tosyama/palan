@@ -109,7 +109,7 @@ void PlnSaSafety::borrowSlots(const json& vt, const string& at, vector<pair<stri
 			out.push_back({at, base});
 			return;
 		}
-		borrowSlots(base, vt.contains("arr-size") || vt.contains("unsized") ? at + elem : at, out, open); // LCOV_EXCL_BR_LINE
+		borrowSlots(base, vt.contains("arr-size") || vt.contains("unsized") || vt.contains("run-size") ? at + elem : at, out, open); // LCOV_EXCL_BR_LINE
 		return;
 	}
 	if (vt.contains("base-type")) {

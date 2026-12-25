@@ -50,6 +50,8 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	}
 	if (varType->contains("arr-size") && !isOwnedVar(name))
 		checkArrBorrowBinding(stmt, stmt["value"], value, *varType);
+	json count;
+	if (isSliceType(*varType)) value = asSlice(move(value), stmt, count);
 	json valuePlace = partPlace(stmt["value"], value);
 	value = convertForBinding(stmt, value, toType, registry_.toJson(toType));
 	checkElemShape(stmt, value, *varType);
@@ -58,7 +60,26 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	checkRangeBorrowBinding(stmt, stmt["value"], *varType);
 	safety_.noteBorrowRebound(targetAst, stmt["value"], stmt, nullptr, placeOrNull(valuePlace));
 	safety_.noteOrigins(targetAst, stmt["value"], &value, *varType, nullptr, placeOrNull(valuePlace));
-	return json::array({{{"stmt-type", "assign"}, {"name", name}, {"value", value}}}); // LCOV_EXCL_BR_LINE
+	if (count.is_null())
+		return json::array({{{"stmt-type", "assign"}, {"name", name}, {"value", value}}}); // LCOV_EXCL_BR_LINE
+	// LCOV_EXCL_BR_START
+	// The count and where the part starts are both read before either is
+	// rebound, after the temps the count reads are set.
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	json out = json::array();
+	if (value.value("expr-type", "") == "temp" && value["release"].empty()) {
+		for (auto& s : value["body"]) out.push_back(move(s));
+		value = json(value["value"]);
+	}
+	count = wrapConvert(count, u64);
+	if (constArrSize(count) < 0) {
+		string pinned = pinTemp(move(count), stmt, out);
+		count = {{"expr-type","id"},{"name",pinned},{"var-type",u64},{"value-type",u64}};
+	}
+	out.push_back({{"stmt-type", "assign"}, {"name", name}, {"value", value}});
+	out.push_back({{"stmt-type", "assign"}, {"name", "__" + name + "_d0"}, {"value", count}});
+	return out;
+	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
 // The name an array-literal diagnostic gives the target: the variable or

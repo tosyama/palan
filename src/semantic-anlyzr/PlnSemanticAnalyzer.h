@@ -601,6 +601,10 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// the type is fully representable.
 	void requireSupportedCGlobal(const json& entry, const string& globalName, const json& locNode);
 	json sa_expr_addr_of(const json& expr);
+	json sa_expr_slice(const json& expr);
+	json sliceLen(const json& saSlice);
+	json asSlice(json sa, const json& locNode, json& len);
+	json sliceViewType(const json& vt);
 
 	// PlnSaCall.cpp: calls
 	void        checkBuiltinElems(const string& name, const json& args, const json& locNode,

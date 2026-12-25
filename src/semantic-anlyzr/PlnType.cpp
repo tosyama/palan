@@ -58,6 +58,14 @@ const PtrType* PlnTypeRegistry::ptr(const PlnType* base)
     return ins->second.get();
 } // LCOV_EXCL_BR_LINE
 
+const SliceType* PlnTypeRegistry::slice(const PlnType* elem)
+{
+    auto it = sliceCache_.find(elem);
+    if (it != sliceCache_.end()) return it->second.get();
+    auto [ins, ok] = sliceCache_.emplace(elem, std::make_unique<SliceType>(elem));
+    return ins->second.get();
+} // LCOV_EXCL_BR_LINE
+
 const VarrType* PlnTypeRegistry::varr(const PlnType* elem, bool embedded)
 {
     auto it = varrCache_.find({elem, embedded});
@@ -162,6 +170,9 @@ const PlnType* PlnTypeRegistry::fromJson(const json& j)
         if (j.contains("enum")) return enumType(j["enum"].get<std::string>(), p);
         return p;
     }
+    // An owned array sized at run time keeps its length the same way, but is its block.
+    if (kind == "pntr" && j.value("run-size", false) && j.contains("mutable"))
+        return slice(fromJson(j["base-type"]));
     if (kind == "pntr")
         return ptr(fromJson(j["base-type"]));
     if (kind == "varr")
@@ -196,6 +207,10 @@ json PlnTypeRegistry::toJson(const PlnType* t)
     if (t->kind == PlnType::Kind::Ptr) {
         const auto* p = static_cast<const PtrType*>(t);
         return {{"type-kind", "pntr"}, {"base-type", toJson(p->base)}}; // LCOV_EXCL_BR_LINE
+    }
+    if (t->kind == PlnType::Kind::Slice) {
+        const auto* s = static_cast<const SliceType*>(t);
+        return {{"type-kind", "pntr"}, {"run-size", true}, {"mutable", false}, {"base-type", toJson(s->elem)}}; // LCOV_EXCL_BR_LINE
     }
     if (t->kind == PlnType::Kind::Varr) {
         const auto* v = static_cast<const VarrType*>(t);
@@ -253,6 +268,50 @@ static int primRank(PrimType::Name n)
     return -1; // LCOV_EXCL_LINE
 }
 
+// Pointers to fb and to tb, as one is given for the other. Bases are interned,
+// so pointer equality is sufficient.
+static TypeCompat ptrBaseCompat(const PlnType* fb, const PlnType* tb, const PlnTypeRegistry& registry)
+{
+    if (fb == tb) return TypeCompat::Identical;
+    // A header is not its elements, so it must not pass as `@void`.
+    auto isHeader = [](const PlnType* b) { return b->kind == PlnType::Kind::Varr || b->kind == PlnType::Kind::Dict; };
+    if (isHeader(fb) || isHeader(tb))
+        return TypeCompat::Incompatible;
+
+    bool fromIsVoid = fb->kind == PlnType::Kind::Prim
+        && static_cast<const PrimType*>(fb)->name == PrimType::Name::Void;
+    bool toIsVoid = tb->kind == PlnType::Kind::Prim
+        && static_cast<const PrimType*>(tb)->name == PrimType::Name::Void;
+    if (fromIsVoid || toIsVoid) return TypeCompat::Identical;  // pntr(void) is bidirectionally compatible with any pntr(T)
+
+    // Functions match when each parameter and the return would: a pointer
+    // passes through unconverted, so pntr(void) and pntr(T) are as good as
+    // the same type there too.
+    if (fb->kind == PlnType::Kind::Func && tb->kind == PlnType::Kind::Func) {
+        const auto* ff = static_cast<const FuncType*>(fb);
+        const auto* ft = static_cast<const FuncType*>(tb);
+        if (ff->params.size() != ft->params.size() || ff->variadic != ft->variadic) return TypeCompat::Incompatible;
+        for (size_t i = 0; i < ff->params.size(); i++)
+            if (typeCompat(ft->params[i], ff->params[i], registry) != TypeCompat::Identical)
+                return TypeCompat::Incompatible;
+        return typeCompat(ff->ret, ft->ret, registry) == TypeCompat::Identical
+            ? TypeCompat::Identical : TypeCompat::Incompatible;
+    }
+
+    // pntr(int8) <-> pntr(uint8) is Identical for string/byte-buffer C
+    // interop (the Language Reference's "Passing to C Functions"); the scalar
+    // types themselves remain distinct and still need an explicit cast.
+    if (fb->kind == PlnType::Kind::Prim && tb->kind == PlnType::Kind::Prim) {
+        auto bf = static_cast<const PrimType*>(fb)->name;
+        auto bt = static_cast<const PrimType*>(tb)->name;
+        bool fromIsByte = bf == PrimType::Name::Int8 || bf == PrimType::Name::Uint8;
+        bool toIsByte   = bt == PrimType::Name::Int8 || bt == PrimType::Name::Uint8;
+        if (fromIsByte && toIsByte) return TypeCompat::Identical;
+    }
+
+    return TypeCompat::Incompatible;
+}
+
 TypeCompat typeCompat(const PlnType* from, const PlnType* to,
                       const PlnTypeRegistry& registry)
 {
@@ -292,49 +351,14 @@ TypeCompat typeCompat(const PlnType* from, const PlnType* to,
         return TypeCompat::ExplicitCast;  // narrowing
     }
 
-    if (from->kind == PlnType::Kind::Ptr && to->kind == PlnType::Kind::Ptr) {
-        // base pointers are interned so pointer equality is sufficient
-        const auto* pf = static_cast<const PtrType*>(from);
-        const auto* pt = static_cast<const PtrType*>(to);
-        if (pf->base == pt->base) return TypeCompat::Identical;
-        // A header is not its elements, so it must not pass as `@void`.
-        auto isHeader = [](const PlnType* b) { return b->kind == PlnType::Kind::Varr || b->kind == PlnType::Kind::Dict; };
-        if (isHeader(pf->base) || isHeader(pt->base))
-            return TypeCompat::Incompatible;
-
-        bool fromIsVoid = pf->base->kind == PlnType::Kind::Prim
-            && static_cast<const PrimType*>(pf->base)->name == PrimType::Name::Void;
-        bool toIsVoid = pt->base->kind == PlnType::Kind::Prim
-            && static_cast<const PrimType*>(pt->base)->name == PrimType::Name::Void;
-        if (fromIsVoid || toIsVoid) return TypeCompat::Identical;  // pntr(void) is bidirectionally compatible with any pntr(T)
-
-        // Functions match when each parameter and the return would: a pointer
-        // passes through unconverted, so pntr(void) and pntr(T) are as good as
-        // the same type there too.
-        if (pf->base->kind == PlnType::Kind::Func && pt->base->kind == PlnType::Kind::Func) {
-            const auto* ff = static_cast<const FuncType*>(pf->base);
-            const auto* ft = static_cast<const FuncType*>(pt->base);
-            if (ff->params.size() != ft->params.size() || ff->variadic != ft->variadic) return TypeCompat::Incompatible;
-            for (size_t i = 0; i < ff->params.size(); i++)
-                if (typeCompat(ft->params[i], ff->params[i], registry) != TypeCompat::Identical)
-                    return TypeCompat::Incompatible;
-            return typeCompat(ff->ret, ft->ret, registry) == TypeCompat::Identical
-                ? TypeCompat::Identical : TypeCompat::Incompatible;
-        }
-
-        // pntr(int8) <-> pntr(uint8) is Identical for string/byte-buffer C
-        // interop (the Language Reference's "Passing to C Functions"); the scalar
-        // types themselves remain distinct and still need an explicit cast.
-        if (pf->base->kind == PlnType::Kind::Prim && pt->base->kind == PlnType::Kind::Prim) {
-            auto bf = static_cast<const PrimType*>(pf->base)->name;
-            auto bt = static_cast<const PrimType*>(pt->base)->name;
-            bool fromIsByte = bf == PrimType::Name::Int8 || bf == PrimType::Name::Uint8;
-            bool toIsByte   = bt == PrimType::Name::Int8 || bt == PrimType::Name::Uint8;
-            if (fromIsByte && toIsByte) return TypeCompat::Identical;
-        }
-
-        return TypeCompat::Incompatible;
-    }
+    // A part is given where a pointer to its elements is taken as where it starts.
+    auto sliceElem = [](const PlnType* t) { return static_cast<const SliceType*>(t)->elem; };
+    if (from->kind == PlnType::Kind::Slice && to->kind == PlnType::Kind::Slice)
+        return ptrBaseCompat(sliceElem(from), sliceElem(to), registry);
+    if (from->kind == PlnType::Kind::Slice && to->kind == PlnType::Kind::Ptr)
+        return ptrBaseCompat(sliceElem(from), static_cast<const PtrType*>(to)->base, registry);
+    if (from->kind == PlnType::Kind::Ptr && to->kind == PlnType::Kind::Ptr)
+        return ptrBaseCompat(static_cast<const PtrType*>(from)->base, static_cast<const PtrType*>(to)->base, registry);
 
     return TypeCompat::Incompatible;
 }
@@ -417,6 +441,7 @@ static std::string symbolPntr(const json& t)
     if (t.contains("stride")) s += "S" + std::to_string(t["stride"].get<int64_t>()) + "_";
     if (t.contains("arr-size")) s += "A" + std::to_string(t["arr-size"].get<int64_t>()) + "_";
     if (t.value("unsized", false)) s += "U";
+    if (t.value("run-size", false)) s += "L";
     if (!t.contains("mutable")) s += "P";
     else s += t["mutable"].get<bool>() ? "W" : "R";
     return s + symbolType(t["base-type"]);
@@ -429,7 +454,7 @@ std::string symbolType(const json& t)
     static const std::map<std::string, std::set<std::string>> knownKeys = {
         {"prim",   {"type-kind", "type-name", "enum"}},
         {"struct", {"type-kind", "type-name"}},
-        {"pntr",   {"type-kind", "base-type", "mutable", "embedded", "stride", "arr-size", "unsized", "variadic"}},
+        {"pntr",   {"type-kind", "base-type", "mutable", "embedded", "stride", "arr-size", "unsized", "variadic", "run-size"}},
         {"func",   {"type-kind", "parameters", "ret-type"}},
         {"varr",   {"type-kind", "base-type", "embedded"}},
         {"strdict", {"type-kind", "base-type", "embedded"}},

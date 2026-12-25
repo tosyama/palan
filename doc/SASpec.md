@@ -806,9 +806,10 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   `arr-size`, as in the owned `[n]@T`; the borrow's `mutable` stops at the slots. The element
   is any pointer type (`@!@T`, `@func(...)`), each level keeping its own `mutable`; a name
   other than a primitive's under it is `struct(T)`, its layout not needed. A `pntr` with
-  `mutable` and none of `arr-size`, `embedded` and `unsized` is a `@T`/`@!T` pointer, never an
-  array level. A borrowed level without `arr-size` has `"unsized": true` beside its `mutable`, so
-  that it stays an array level: `@name` of an array whose size is known only at run time.
+  `mutable` and none of `arr-size`, `run-size`, `embedded` and `unsized` is a `@T`/`@!T` pointer,
+  never an array level. `@name` of an array whose size is known only at run time keeps
+  `run-size` beside its `mutable`, which makes it a part (see Parts of arrays); another borrowed
+  level without `arr-size` has `"unsized": true` instead, so that it stays an array level.
   Without the outer size, `@[]T` / `@![]T` becomes the element type of a `[n]@[]T` / `[n]@![]T`
   slot, `pntr(T, mutable)`, so it is the same type as `@T` / `@!T`. Every other size must be constant
   (`E_ArrBorrowSizeNotConst`) and `T` primitive, struct or a pointer to one, with neither a
@@ -1666,6 +1667,34 @@ it, the registry's function type compares it (so a C callback type never matches
   (`____va_<n>_d0` holding a length known at run time). The `temp` frees only the block (and a
   `[+]T`'s header) after the call, since the callee releases the elements; the count is the
   source's length, or the copy's own.
+
+### Parts of arrays
+
+An AST `@[:]T` (`specifier: "slice"`) is normalized as `@[]T` is, with `"run-size": true` beside
+its `mutable`: `{"type-kind":"pntr","run-size":true,"mutable":<bool>,"base-type":E}` (`embedded`
+and `stride` for `$T`). The same type is `@name` of an array sized at run time. The registry keeps
+it as a type of its own, not a pointer, so a function type or an overload tells it from `@[]T`; it
+converts to a pointer to E where one is taken (a `@[]T`, a C function), is shown as `@[:]T`, and a
+symbol encodes it as `L` before the permission. A return or a field of it is E_RetNotImplemented
+or E_UnsupportedStructFieldType, and an element of another type (`[n]@[:]T`) E_SliceNotOuter, in
+this version.
+
+- A variable `s` of it is two: `s` and `__s_d0` (`uint64`), the count, declared in the same
+  `var-decl` (0 without an initializer). An `assign` to `s` is followed by one to `__s_d0`; a count
+  that is not a constant is first evaluated into `__pin_<n>`, so both are read before either is
+  rebound. In `functions` a parameter is two the same way, and a call gives the count as the
+  argument after the part's.
+- `slice` (AST) is the `arr-index` of its start (0 when left out) with `"addr-only": true`, typed
+  as above with the array's permission (`@!` through a read-only one is E_WriteThroughReadOnlyPtr),
+  and `"lens"`: the count `end - start` (a `lit-int` when both are constant). A left-out end is the
+  array's length, which a `@[]T` does not have (E_SliceOfUnsized). A call in the array or a bound
+  is evaluated once, into `__pin_<n>` in the `body` of a `temp` keeping the same `lens`.
+- An array whose length is known is given where a part is taken (a variable, an `assign`, a
+  parameter) as the part of all its elements: the same value retyped, its count its `arr-size` or
+  its kept length, or for a `[+]T` its data (as `varrData`), its count the header's (the header
+  pinned when it has a call). An array without `@` is E_ArrBorrowNeedsAddrOf or
+  E_VarrBorrowNeedsAddrOf, one without a length E_SliceNeedsLength. Among overloads such an array
+  fits a `@[:]T` exactly, as it fits a `@[]T`.
 
 ### String literal conversion
 

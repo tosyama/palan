@@ -258,6 +258,14 @@ json PlnSemanticAnalyzer::normalizeArrBorrowType(const json& locNode, const json
 	const json& arr = type["base-type"];
 	if (arr.value("specifier","") == "variable")
 		return varrBorrowType(locNode, arr, type.value("mutable", false));
+	// `@[:]T` borrows elements as `@[]T` does, and their count with them.
+	if (arr.value("specifier","") == "slice") {
+		json raw = type;
+		raw["base-type"]["specifier"] = "raw";
+		json vt = ptrSlotElemType(locNode, raw);
+		vt["run-size"] = true;
+		return vt;
+	}
 	// `@[]T` borrows elements of no known count, as a slot of `[n]@[]T` does.
 	if (arr["size-expr"].is_null())
 		return ptrSlotElemType(locNode, type);
@@ -270,6 +278,10 @@ json PlnSemanticAnalyzer::normalizeArrBorrowType(const json& locNode, const json
 // be a struct whose layout is not resolved yet, so it is not looked up.
 json PlnSemanticAnalyzer::ptrFieldType(const json& locNode, const json& pntr)
 {
+	if (isSliceAstType(pntr)) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UnsupportedStructFieldType) << endl;
+		exit(1);
+	}
 	string bk = pntr["base-type"].value("type-kind", "");
 	json vt = normalizeArrBorrowType(locNode, pntr);
 	return bk == "arr" || bk == "dict" ? deepNormalizePrimToStruct(locNode, vt) : pointeeNamesAsStructs(vt); // LCOV_EXCL_BR_LINE

@@ -536,6 +536,129 @@ json PlnSemanticAnalyzer::storageBorrowType(const string& name, const json& varT
 	return nullptr;
 }
 
+// `@a[s:e]` is the address of a's slot s, its count e - s kept as "lens"
+// for whatever takes the part. The bounds are read twice, so a call among them
+// or in a runs once, into a temp.
+json PlnSemanticAnalyzer::sa_expr_slice(const json& expr)
+{
+	// LCOV_EXCL_BR_START
+	bool isMutable = expr["mutable"].get<bool>();
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	json body = json::array();
+	json arrAst = hasCall(expr["array"]) ? pinLocation(expr["array"], body) : expr["array"];
+	auto bound = [&](const char* key) {
+		const json& b = expr[key];
+		return hasCall(b) ? pinValue(sa_expression(b), b, body) : b;
+	};
+	json startAst = expr.contains("start") ? bound("start") : json{{"expr-type","lit-int"},{"value","0"}};
+	json endLen;
+	if (expr.contains("end")) {
+		endLen = sa_expression(bound("end"));
+	} else {
+		json arr = sa_expression(arrAst);
+		const json& vt = arr["value-type"];
+		if (!isVarrPntr(vt) && !vt.contains("arr-size") && !vt.value("run-size", false)) {
+			cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_SliceOfUnsized) << endl;
+			exit(1);
+		}
+		endLen = isVarrPntr(vt) ? varrLen(arr) : valueLens(arr)[0];
+	}
+	json idxAst = {{"expr-type","arr-index"},{"array",arrAst},{"index",startAst}};
+	if (expr.contains("loc")) idxAst["loc"] = expr["loc"];
+	json slot = sa_expr_arr_index(idxAst, isMutable);
+	json start = slot["index"];
+	if (isFloatPrim(registry_.fromJson(endLen["value-type"]))) {
+		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_ArrayIndexNotInteger) << endl;
+		exit(1);
+	}
+	const json& arrType = slot["array"]["value-type"];
+	json vt = {{"type-kind","pntr"},{"run-size",true},{"mutable",isMutable},{"base-type",arrType["base-type"]}};
+	if (arrType.value("embedded", false)) {
+		vt["embedded"] = true;
+		vt["stride"] = arrType["stride"];
+	}
+	if (isMutable && !isWritableThrough(arrType)) {
+		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_WriteThroughReadOnlyPtr) << endl;
+		exit(1);
+	}
+	slot["addr-only"] = true;
+	slot["value-type"] = vt;
+	int64_t s = constArrSize(start), e = constArrSize(endLen);
+	json len = s >= 0 && e >= 0 ? lenLit(e - s)
+	         : s == 0 ? wrapConvert(endLen, u64)
+	         : json{{"expr-type","sub"},{"left",wrapConvert(endLen, u64)},{"right",wrapConvert(start, u64)},{"value-type",u64}};
+	slot["lens"] = json::array({move(len)});
+	if (body.empty()) return slot;
+	json out = {{"expr-type","temp"},{"body",move(body)},{"release",json::array()},
+	            {"value-type",vt},{"lens",slot["lens"]},{"value",move(slot)}};
+	return out;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// The count of the part the analyzed slice-typed value gives.
+json PlnSemanticAnalyzer::sliceLen(const json& saSlice)
+{
+	if (saSlice.value("expr-type", "") == "temp") return sliceLen(saSlice["value"]);
+	return valueLens(saSlice)[0];
+}
+
+// The type an array whose length is known has as a part of itself (`@[:]T`);
+// null when its length is not known.
+json PlnSemanticAnalyzer::sliceViewType(const json& vt)
+{
+	// LCOV_EXCL_BR_START
+	if (isSliceType(vt)) return vt;
+	json view;
+	if (isVarrPntr(vt)) {
+		view = valuesDataType(vt, false);
+		view["mutable"] = isWritableThrough(vt);
+	} else if (isArrLevel(vt) && (vt.contains("arr-size") || vt.value("run-size", false))) {
+		view = vt;
+		view.erase("arr-size");
+		view["mutable"] = isWritableThrough(vt);
+	} else {
+		return json();
+	}
+	view["run-size"] = true;
+	return view;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// An array whose length is known, given as a part of itself: where its
+// elements start, typed by sliceViewType, and their count in `len`.
+json PlnSemanticAnalyzer::asSlice(json sa, const json& locNode, json& len)
+{
+	// LCOV_EXCL_BR_START
+	const json vt = sa["value-type"];
+	if (auto d = bareArrToSlice(sa)) reportDiag(locNode, *d);
+	json view = sliceViewType(vt);
+	if (view.is_null()) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_SliceNeedsLength, typeDisplayName(vt)) << endl;
+		exit(1);
+	}
+	if (isSliceType(vt)) {
+		len = sliceLen(sa);
+		return sa;
+	}
+	if (!isVarrPntr(vt)) {
+		len = vt.contains("arr-size") ? lenLit(vt["arr-size"].get<int64_t>()) : valueLens(sa)[0];
+		sa["value-type"] = move(view);
+		return sa;
+	}
+	// The header is read twice, for the count and for the data.
+	json body = json::array();
+	if (hasCall(sa) && sa.value("expr-type", "") != "id") {
+		string name = pinTemp(move(sa), locNode, body);
+		sa = {{"expr-type","id"},{"name",name},{"var-type",vt},{"value-type",vt}};
+	}
+	len = varrLen(sa);
+	json data = varrData(move(sa));
+	data["value-type"] = view;
+	if (body.empty()) return data;
+	return {{"expr-type","temp"},{"body",move(body)},{"release",json::array()},{"value-type",move(view)},{"value",move(data)}};
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
 json PlnSemanticAnalyzer::sa_expr_addr_of(const json& expr)
 {
 	bool isMutable = expr.value("mutable", false);
@@ -1214,6 +1337,9 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 
 	} else if (expr_type == "addr-of") {
 		return sa_expr_addr_of(expr);
+
+	} else if (expr_type == "slice") {
+		return sa_expr_slice(expr);
 
 	} else if (expr_type == "add" || expr_type == "sub"
 	        || expr_type == "mul" || expr_type == "div" || expr_type == "mod"

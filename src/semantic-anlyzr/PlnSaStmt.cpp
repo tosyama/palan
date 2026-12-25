@@ -303,6 +303,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 			safety_.noteParam(p["name"], p["var-type"], vt);
 			declareVar(p["name"], vt, &funcDef);
 			safety_.noteParamDeclared(p["name"], vt);
+			if (isSliceType(vt)) declareVar("__" + p["name"].get<string>() + "_d0", u64, &funcDef);
 		}
 	if (sig.contains("rets"))
 		for (auto& r : sig["rets"]) {
@@ -379,6 +380,16 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	if (!variadic.empty()) {
 		saFunc["parameters"].back()["var-type"] = variadicType;
 		saFunc["parameters"].push_back({{"name","__" + variadic + "_d0"},{"var-type",u64}}); // LCOV_EXCL_BR_LINE
+	}
+	// A part's count follows it as a parameter of its own, as a variadic one's.
+	if (saFunc.contains("parameters")) {
+		json params = json::array();
+		for (auto& p : saFunc["parameters"]) {
+			params.push_back(p);
+			if (isSliceType(p["var-type"]))
+				params.push_back({{"name","__" + p["name"].get<string>() + "_d0"},{"var-type",u64}}); // LCOV_EXCL_BR_LINE
+		}
+		saFunc["parameters"] = move(params);
 	}
 	// Single named return: add ret-type so codegen knows the return type
 	if (!saFunc.contains("ret-type") && saFunc.contains("rets") && saFunc["rets"].size() == 1)

@@ -641,7 +641,7 @@ struct BodyList {
 %type <string>	count_cmp field_name import_as func_name op_func_name library_decl library_name
 %type <JVal>	expression value term callee_term store_loc argument
 %type <PList<JVal>>	arguments
-%type <JVal>	array_desc array_row dict_desc empty_braces
+%type <JVal>	array_desc array_row dict_desc empty_braces slice_bound
 %type <PList<JVal>>	array_rows array_items dict_items
 %type <JVal>	type_expr fptr_ret
 %type <PList<JVal>>	fptr_params fptr_param_list
@@ -1386,6 +1386,10 @@ expression: term
 	{ $$ = {{"expr-type", "addr-of"}, {"object", storeLocToExpr($2)}, {"mutable", false}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| AT_EXCL store_loc %prec UNARY_MINUS
 	{ $$ = {{"expr-type", "addr-of"}, {"object", storeLocToExpr($2)}, {"mutable", true}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	| '@' store_loc '[' slice_bound ':' slice_bound ']' %prec UNARY_MINUS
+	{ $$ = sliceExpr(storeLocToExpr($2), move($4), move($6), false); LOC($$, @$); }
+	| AT_EXCL store_loc '[' slice_bound ':' slice_bound ']' %prec UNARY_MINUS
+	{ $$ = sliceExpr(storeLocToExpr($2), move($4), move($6), true); LOC($$, @$); }
 	| '@' array_desc %prec UNARY_MINUS
 	{ $$ = {{"expr-type", "addr-of"}, {"object", move($2)}, {"mutable", false}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| AT_EXCL array_desc %prec UNARY_MINUS
@@ -1625,6 +1629,12 @@ dict_items: field_name ':' value
 	{
 		$$ = $1.push(strKeyItem($3, @3, $5, @3, @5));
 	}
+	;
+
+slice_bound: /* empty */
+	{ $$ = JVal(); }
+	| expression
+	{ $$ = move($1); }
 	;
 
 store_loc
@@ -1963,6 +1973,10 @@ type_expr: ID
 	{ $$ = borrowTypeExpr(move($2), false); }
 	| AT_EXCL type_expr
 	{ $$ = borrowTypeExpr(move($2), true); }
+	| '@' '[' ':' ']' type_expr
+	{ $$ = borrowTypeExpr(sliceTypeExpr(move($5)), false); }
+	| AT_EXCL '[' ':' ']' type_expr
+	{ $$ = borrowTypeExpr(sliceTypeExpr(move($5)), true); }
 	| '@' KW_VOID
 	{ $$ = pntrTypeExpr(voidTypeExpr(), false); }
 	| AT_EXCL KW_VOID

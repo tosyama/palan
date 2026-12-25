@@ -714,6 +714,7 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 		json varType = deepNormalizePrimToStruct(stmt2, reshaped ? borrowType : var["var-type"]);
 		sa_var["var-type"] = varType;
 		set<Origin> origins;
+		json sliceCount = lenLit(0);
 		if (var.contains("init")) {
 			// Evaluate init before declaring the variable so that the variable
 			// itself is not in scope during its own initializer (e.g. `int32 z = z+1`
@@ -721,6 +722,7 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			const PlnType* toType = registry_.fromJson(varType);
 			json init = var.contains("_sa-init") ? var["_sa-init"]
 				: typedNull(sa_expression_for(literalConversion(var["init"], varType), varType), varType);
+			if (isSliceType(varType)) init = asSlice(move(init), stmt2, sliceCount);
 			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], init)), stmt2);
 			if (isArrBorrow)
 				checkArrBorrowBinding(stmt2, var["init"], init, varType);
@@ -735,6 +737,11 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 		declareVar(name, varType, &stmt2);
 		safety_.setOrigins(name, move(origins));
 		sa_stmt["vars"].push_back(sa_var);
+		if (isSliceType(varType)) {
+			const json u64 = {{"type-kind","prim"},{"type-name","uint64"}}; // LCOV_EXCL_BR_LINE
+			declareVar("__" + name + "_d0", u64);
+			sa_stmt["vars"].push_back({{"name","__" + name + "_d0"},{"var-type",u64},{"init",wrapConvert(sliceCount, u64)}}); // LCOV_EXCL_BR_LINE
+		}
 	}
 	return json::array({sa_stmt}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE

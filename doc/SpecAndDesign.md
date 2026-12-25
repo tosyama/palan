@@ -542,6 +542,27 @@ function, as code it does not see may change it.
   `&` emptied inside and not filled outside is an error outside. Not taken: trusting what `#unsafe`
   code leaves, which would hide errors far from it.
 
+### 3.14 Parts of Arrays
+
+The Language Reference's Arrays states the rules; this section keeps the design.
+
+- **What a part is.** `@buf[pos:n]` borrows `buf`'s elements from `pos` up to `n`, as `@!v[0]`
+  borrows one: the safety checks follow it into `buf`'s elements, so `push` or the end of `buf`'s
+  scope ends it. Not taken: a borrow of the array itself, which would outlive a `push` that moves
+  the elements.
+- **Two values.** A part's value is where it starts and its length, two 64-bit values. palan-sa
+  keeps the length as an array sized at run time keeps its own, in a variable `__<name>_d0`, and
+  gives it to a function as an argument of its own, as a variadic parameter's count: palan-codegen
+  sees two variables, two VRegs, and two registers as C passes `struct { const T *p; size_t n; }`
+  (but split when only one argument register is left). A return is `rax` and `rdx`, a field 16
+  bytes. Not taken: a two-word value in palan-codegen, a second representation of an array whose
+  length is kept at run time; an internal struct in sa.json, kept in memory and read at each use.
+- An array whose length is known (`[n]T`, `[+]T`, `@[n]T`, a part) is given to a `@[:]T` with its
+  length; a part is given to a `@[]T` (a C function's pointer too) as where it starts.
+- **Checks.** A debug build checks `0 <= pos <= n <= length` (`pos <= n` from a `@[]T`, whose length
+  is not known) as other checks of the writer's errors, by a function of rt; a release build checks
+  nothing, as an index is not checked.
+
 ## 4. Expression Value Categories
 
 palan-sa marks an expression whose value has, or needs, an owner with a `category` (SASpec.md).

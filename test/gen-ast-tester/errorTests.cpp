@@ -612,6 +612,14 @@ TEST(gen_ast_error, union_syntax) {
 	}
 }
 
+// A part of an array is only borrowed, so `[:]T` is written only after '@' or '@!'.
+TEST(gen_ast_error, slice_not_borrowed) {
+	cleanTestEnv();
+	string out = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/error_063_slice_not_borrowed.pa");
+	EXPECT_EQ(out.rfind("return1::", 0), 0u) << out;
+	EXPECT_NE(out.find(":1:2: error: syntax error, unexpected ':'"), string::npos) << out;
+}
+
 TEST(gen_ast_error, missing_semicolon) {
 	const pair<string, string> missing[] = {
 		{"int32 a = 1\nint32 b = 2;\n", ":1:12: "},

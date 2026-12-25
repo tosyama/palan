@@ -1218,6 +1218,36 @@ TEST(gen_ast, for_count) {
 	EXPECT_EQ(stmts[3]["stmt-type"], "for");
 }
 
+TEST(gen_ast, slice) {
+	cleanTestEnv();
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/188_slice.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json ast = json::parse(output)["ast"];
+	const json& stmts = ast["statements"];
+	ASSERT_EQ(stmts.size(), 3);
+	const json u8slice = json::parse(R"({"type-kind": "pntr", "mutable": false, "base-type":
+		{"type-kind": "arr", "specifier": "slice", "size-expr": null, "base-type": {"type-kind": "prim", "type-name": "uint8"}}})");
+	EXPECT_EQ(stmts[0]["vars"][0]["var-type"], u8slice);
+	EXPECT_EQ(stripLoc(stmts[0]["vars"][0]["init"]), json::parse(R"({"expr-type": "slice", "mutable": false,
+		"array": {"expr-type": "id", "name": "buf"}, "start": {"expr-type": "lit-int", "value": "1"},
+		"end": {"expr-type": "id", "name": "n"}})"));
+	EXPECT_EQ(stmts[0]["vars"][0]["init"]["loc"], json::parse("[1, 15, 1, 24]"));
+	const json& b = stmts[1]["vars"][0];
+	EXPECT_EQ(b["var-type"]["mutable"], true);
+	EXPECT_EQ(b["var-type"]["base-type"]["embedded"], true);
+	EXPECT_EQ(b["var-type"]["base-type"]["base-type"]["type-name"], "P");
+	EXPECT_EQ(b["init"]["mutable"], true);
+	EXPECT_EQ(b["init"]["array"]["expr-type"], "field-access");
+	EXPECT_FALSE(b["init"].contains("start"));
+	EXPECT_FALSE(stmts[2]["vars"][0]["init"].contains("start"));
+	EXPECT_FALSE(stmts[2]["vars"][0]["init"].contains("end"));
+	const json& f = ast["functions"][0];
+	EXPECT_EQ(f["parameters"][0]["var-type"], u8slice);
+	const json arg = f["block"]["body"][0]["body"]["args"][0];
+	EXPECT_EQ(arg["start"]["expr-type"], "add");
+	EXPECT_FALSE(arg.contains("end"));
+}
+
 TEST(gen_ast, linear_parse_time) {
 	cleanTestEnv();
 	const int n = 2000;
