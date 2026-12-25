@@ -8,22 +8,19 @@ language are the Reference's.
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-20)
-version: 0.3.8 — the open issues resolved
+### 2.1 Iteration Goal (2026-12-24)
+version: 0.3.9 — a fast HTTP parser, and SIMD the programmer writes
 
-- The five items doc/Issues.md had are resolved:
-  - A borrow of a sized array (`@[n]T`) can be an array's or a dictionary's element and what a
-    pointer points to, as `@[]T` can.
-  - A borrow a C function may keep in a handle it is given is followed even when the header or the
-    interface does not show the handle's contents. One kept where no argument shows it is not
-    checked, as a C declaration gives nothing to check by (3.13).
-  - In palan-codegen, the loop's test is copied into the branches of an if/else ending a loop, and
-    a value stored in one iteration of a loop and loaded in the next is kept in a register.
-  - A computation repeated in a later basic block is left as it is: counted, there was little to gain
-    (Optimization.md 7.2).
-- A release build starts functions and loops at cache-line boundaries, so a program's time does
-  not depend on where its functions land.
-- The optimizations are described in a document of their own (Optimization.md).
+- A sample parses HTTP requests and responses without copying: the method, the path and each
+  header's name and value are borrows of parts of the input. Input that ends early is reported as
+  incomplete, to be given again with more. It is compared with picohttpparser.
+- A borrow of a part of an array (`@buf[pos:n]`, of type `@[:]T`) holds where the part starts and
+  its length.
+- `pack for copy s, i in a` runs its body once for each pack of `a`'s elements: `s` is a
+  `simd_uint8`, the last one shorter, and built-in functions on it, such as `findInRanges`, are
+  SIMD instructions. Which instructions may be used is a compile option, by default those of the
+  machine compiling.
+- String constants joined with `+` are one string literal.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
