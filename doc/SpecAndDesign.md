@@ -548,8 +548,10 @@ The Language Reference's Arrays states the rules; this section keeps the design.
 
 - **What a part is.** `@buf[pos:n]` borrows `buf`'s elements from `pos` up to `n`, as `@!v[0]`
   borrows one: the safety checks follow it into `buf`'s elements, so `push` or the end of `buf`'s
-  scope ends it. Not taken: a borrow of the array itself, which would outlive a `push` that moves
-  the elements.
+  scope ends it. The AST writes it as `@` of the location `buf[pos:n]` (`arr-range`), an element
+  at an index not known, so whatever handles `@` of a location handles it. Not taken: a borrow of
+  the array itself, which would outlive a `push` that moves the elements; a node of its own, which
+  each use of `@` would have to be taught.
 - **Two values.** A part's value is where it starts and its length, two 64-bit values. palan-sa
   keeps the length as an array sized at run time keeps its own, in a variable `__<name>_d0`, and
   gives it to a function as an argument of its own, as a variadic parameter's count: palan-codegen
@@ -561,9 +563,10 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   at each use.
 - An array whose length is known (`[n]T`, `[+]T`, `@[n]T`, a part) is given to a `@[:]T` with its
   length; a part is given to a `@[]T` (a C function's pointer too) as where it starts.
-- **Checks.** A debug build checks `0 <= pos <= n <= length` (`pos <= n` from a `@[]T`, whose length
-  is not known) as other checks of the writer's errors, by a function of rt; a release build checks
-  nothing, as an index is not checked.
+- **Checks.** A debug build checks `0 <= pos <= n <= length` (`0 <= pos <= n` from a `@[]T`, whose
+  length is not known) where the part is made, as the other checks of the writer's errors: palan-sa
+  compares, and a function of rt reports and aborts. A release build checks nothing, as an index is
+  not checked.
 
 ## 4. Expression Value Categories
 

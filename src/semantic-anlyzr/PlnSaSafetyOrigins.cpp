@@ -213,7 +213,7 @@ json PlnSaSafety::writtenTypeAt(const json& location, const json* place) const
 		BOOST_ASSERT(f != def->fields.end());
 		return f->written.is_object() ? f->written : json::object();
 	}
-	if (et == "arr-index") {
+	if (et == "arr-index" || et == "arr-range") {
 		json t = unwrap(writtenTypeAt(location["array"]));
 		string tk = t.value("type-kind", "");
 		return tk == "arr" || tk == "dict" ? t["base-type"] : json::object();
@@ -296,13 +296,15 @@ optional<PlnSaSafety::GivenPath> PlnSaSafety::givenPath(const json& location, bo
 		return GivenPath{name, location.value("shown", name)}; // LCOV_EXCL_BR_LINE
 	}
 	bool field = et == "field-access";
-	if (!field && et != "arr-index") return nullopt;
+	if (!field && et != "arr-index" && et != "arr-range") return nullopt;
 	optional<GivenPath> p = givenPath(location[field ? "object" : "array"], true);
 	if (!p) return nullopt;
 	GivenPath at;
 	if (field) {
 		const string& name = location["field"].get_ref<const string&>();
 		at = {p->key + GivenStepSep + "." + name, p->shown + "." + name}; // LCOV_EXCL_BR_LINE
+	} else if (et == "arr-range") {
+		at = {p->key + GivenStepSep + "[]", p->shown + "[" + rangeShown(location) + "]"}; // LCOV_EXCL_BR_LINE
 	} else {
 		string shown;
 		string step = givenIndexStep(location["index"], shown);
@@ -404,6 +406,10 @@ set<PlnSaSafety::Origin> PlnSaSafety::resultOrigins(const json& sa, bool copied)
 		held.insert({K::Temp, "", true});
 		return held;
 	}
+	// A returned part is received in the temp, from the call its body makes.
+	if (sa.value("expr-type", "") == "temp" && isSliceType(sa.value("value-type", json())) // LCOV_EXCL_BR_LINE
+	    && !sa["body"].empty() && sa["body"].back().value("stmt-type", "") == "tapple-decl") // LCOV_EXCL_BR_LINE
+		return resultOrigins(sa["body"].back()["value"], copied);
 	if (returnsBorrow(sa))
 		if (set<Origin> kept = keptOrigins(sa); !kept.empty()) return kept;
 	if (isExpiringOwned(sa)) return copied ? keptOrigins(sa) : set<Origin>{{K::Temp}}; // LCOV_EXCL_BR_LINE
@@ -425,7 +431,9 @@ set<PlnSaSafety::Origin> PlnSaSafety::keptOrigins(const json& call)
 // A temporary given to a call is one its result may point into.
 set<PlnSaSafety::Origin> PlnSaSafety::argOriginsOf(const json& argAst, const json& saArg, const json* place)
 {
-	if (saArg.value("expr-type", "") != "temp") return originsOf(argAst, &saArg, false, place);
+	// A part's temp holds only its bounds or its count, and releases nothing.
+	if (saArg.value("expr-type", "") != "temp" || (isSliceType(saArg["value-type"]) && saArg["release"].empty())) // LCOV_EXCL_BR_LINE
+		return originsOf(argAst, &saArg, false, place);
 	set<Origin> origins = keptOrigins(saArg["value"]);
 	origins.insert({Origin::Kind::Temp});
 	return origins;

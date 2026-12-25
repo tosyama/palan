@@ -1387,9 +1387,17 @@ expression: term
 	| AT_EXCL store_loc %prec UNARY_MINUS
 	{ $$ = {{"expr-type", "addr-of"}, {"object", storeLocToExpr($2)}, {"mutable", true}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| '@' store_loc '[' slice_bound ':' slice_bound ']' %prec UNARY_MINUS
-	{ $$ = sliceExpr(storeLocToExpr($2), move($4), move($6), false); LOC($$, @$); }
+	{
+		json range = arrRangeExpr(storeLocToExpr($2), move($4), move($6));
+		LOC_BE(range, @2, @7); // LCOV_EXCL_BR_LINE
+		$$ = {{"expr-type", "addr-of"}, {"object", move(range)}, {"mutable", false}}; LOC($$, @$); // LCOV_EXCL_BR_LINE
+	}
 	| AT_EXCL store_loc '[' slice_bound ':' slice_bound ']' %prec UNARY_MINUS
-	{ $$ = sliceExpr(storeLocToExpr($2), move($4), move($6), true); LOC($$, @$); }
+	{
+		json range = arrRangeExpr(storeLocToExpr($2), move($4), move($6));
+		LOC_BE(range, @2, @7); // LCOV_EXCL_BR_LINE
+		$$ = {{"expr-type", "addr-of"}, {"object", move(range)}, {"mutable", true}}; LOC($$, @$); // LCOV_EXCL_BR_LINE
+	}
 	| '@' array_desc %prec UNARY_MINUS
 	{ $$ = {{"expr-type", "addr-of"}, {"object", move($2)}, {"mutable", false}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| AT_EXCL array_desc %prec UNARY_MINUS

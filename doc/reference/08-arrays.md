@@ -313,7 +313,11 @@ printf("%ld %d\n", len(tail), tail[0]);   // 5 110
   Header h = {name: @line[0:4], value: @line[6:7]};
   printf("%ld %ld %c\n", len(h.name), len(rest(h.name)), h.value[0]);   // 4 3 a
   ```
-- The bounds are integers, each evaluated once. Nothing checks that they lie in the array.
+- The bounds are integers, each evaluated once. A debug build checks `0 <= s <= e <= len(a)`
+  where the part is taken (`runtime error: a part outside its array`); without `a`'s length
+  (`@[]T`), only `0 <= s <= e`. An index into a part is not checked, as an array's is not.
+- A part points into `a` as a borrow of an element `@a[i]` does, and ends when that would (see
+  [Borrow Lifetimes](11-ownership.md#borrow-lifetimes)); a part of a part points into `a` too.
 
 ## Array of Pointer Slots (`[n]@![]T`)
 

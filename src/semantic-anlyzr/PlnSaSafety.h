@@ -321,6 +321,7 @@ public:
 	optional<GivenPath> givenPath(const json& location, bool asStorage = false, const json* place = nullptr);
 	// An index's step in a path, and how it is shown.
 	string      givenIndexStep(const json& index, string& shown);
+	string      rangeShown(const json& range);
 	bool        mayHoldBorrow(const json& vt) const;
 	static set<Origin> resultOrigins(const json& sa, bool copied = false);
 	set<Origin> argOriginsOf(const json& argAst, const json& saArg, const json* place = nullptr);

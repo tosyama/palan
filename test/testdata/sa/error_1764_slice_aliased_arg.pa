@@ -1,0 +1,3 @@
+[+]uint8 v = "abc";
+func g(@[:]uint8 s, @![+]uint8 w) { }
+g(@v[0:1], @!v);

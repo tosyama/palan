@@ -654,7 +654,7 @@ Statement model
 
 Expression model
 ----------------
-- expr-type\* - Expression type string: "lit-str" "lit-int" "lit-uint" "lit-flo" "id" "add" "sub" "mul" "div" "mod" "neg" "cmp" "call" "cast" "arr-index" "field-access" "member-call" "logical-and" "logical-or" "logical-not" "addr-of" "not-impl" "bitand" "bitor" "bitxor" "shl" "shr" "append" "bitnot" "arr-lit" "dict-lit" "sizeof" "chain-call" "transfer" "call-ptr" "spread" "is" "slice"
+- expr-type\* - Expression type string: "lit-str" "lit-int" "lit-uint" "lit-flo" "id" "add" "sub" "mul" "div" "mod" "neg" "cmp" "call" "cast" "arr-index" "field-access" "member-call" "logical-and" "logical-or" "logical-not" "addr-of" "not-impl" "bitand" "bitor" "bitxor" "shl" "shr" "append" "bitnot" "arr-lit" "dict-lit" "sizeof" "chain-call" "transfer" "call-ptr" "spread" "is" "arr-range"
 - loc\* - Location Array
   1. lit-str - String literal
     - value\* - The bytes as escaped text: printable ASCII and valid UTF-8 characters as they
@@ -764,6 +764,7 @@ Expression model
       call `x.f(...)` (`@v.f()`, `@M.f()`, `@f().g()`), the inner expression for a parenthesized
       one (`@(x)`). gen-ast rejects a type-name cast there (`@int32(x)`, `x -> int32()`). A call or
       a parenthesized expression may also be the base of the chain (`@f().x`, `@(p as @!P).x`).
+      A part of an array `@a[s:e]` borrows an `arr-range` (38).
     - mutable\* - `true` for `@!`, `false` for `@`
   22. not-impl - An expression the grammar parses but the compiler does not implement (e.g. a
       type-name cast with several arguments `int32(a, b)`, `sizeof` of a `[+]` type, a value
@@ -836,12 +837,11 @@ Expression model
     - bind - The variable bound, in the form of a `for` statement's `elem`: `name` (the variant's,
       or the other name given), `borrow`, `mutable` (only when `borrow`) and `loc`; omitted when
       nothing is bound
-  38. slice - A borrow of a part of an array, `@a[s:e]` (`@!` mutable): the elements from `s` up to
-      `e`, `e` not included. The array is a `store_loc`, as for `addr-of`.
+  38. arr-range - The elements of an array from `s` up to `e`, `e` not included, as the object of
+      the `addr-of` of a part `@a[s:e]` (`@!` mutable); nowhere else. The array is a `store_loc`.
     - array\* - The array expression, as `addr-of`'s object
     - start - The first index; omitted for `@a[:e]` (from 0)
     - end - The index the part ends before; omitted for `@a[s:]` (to the array's end)
-    - mutable\* - `true` for `@!`, `false` for `@`
 
 Note: Unary minus on a `lit-int` without `value-type` is folded into a single `lit-int` with a negative
 `value` (`-42` → `"value":"-42"`), so SA range-checks it as one value. Any other operand (including a

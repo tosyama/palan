@@ -1141,19 +1141,45 @@ TEST(sa, slice)
 	const auto& b = st[7]["vars"];
 	ASSERT_EQ(b[0]["init"]["offset"], 16);  // a [+]T's data
 	ASSERT_EQ(b[1]["init"]["src"]["offset"], 0);
-	// `@buf[at():] -> a`: at() once, then the count, before a is rebound.
+	// `@buf[at():] -> a`: at() once, checked against buf's length, then the
+	// count, before a is rebound.
 	ASSERT_EQ(st[8]["vars"][0]["init"]["expr-type"], "call");
-	ASSERT_EQ(st[9]["vars"][0]["init"]["right"]["src"]["name"], st[8]["vars"][0]["name"]);
-	ASSERT_EQ(st[10]["name"], "a");
-	ASSERT_EQ(st[10]["value"]["index"]["name"], st[8]["vars"][0]["name"]);
-	ASSERT_EQ(st[11]["name"], "__a_d0");
-	ASSERT_EQ(st[11]["value"]["name"], st[9]["vars"][0]["name"]);
-	const auto& args = st[12]["body"]["args"];
+	ASSERT_EQ(st[9]["stmt-type"], "if");
+	ASSERT_EQ(st[9]["cond"]["op"], ">");
+	ASSERT_EQ(st[9]["cond"]["left"]["src"]["name"], st[8]["vars"][0]["name"]);
+	ASSERT_EQ(st[9]["cond"]["right"]["src"]["value"], "8");
+	ASSERT_EQ(st[9]["then"]["body"][0]["body"]["name"], "__pln_bad_part");
+	ASSERT_EQ(st[10]["vars"][0]["init"]["right"]["src"]["name"], st[8]["vars"][0]["name"]);
+	ASSERT_EQ(st[11]["name"], "a");
+	ASSERT_EQ(st[11]["value"]["index"]["name"], st[8]["vars"][0]["name"]);
+	ASSERT_EQ(st[12]["name"], "__a_d0");
+	ASSERT_EQ(st[12]["value"]["name"], st[10]["vars"][0]["name"]);
+	// `@buf[1:a[0]]`: 1 <= a[0] and a[0] <= 8.
+	const auto& args = st[13]["body"]["args"];
 	ASSERT_EQ(args.size(), 2);
+	ASSERT_EQ(args[0]["expr-type"], "temp");
+	ASSERT_EQ(args[0]["body"].size(), 2);
+	ASSERT_EQ(args[0]["body"][0]["cond"]["left"]["src"]["value"], "1");
+	ASSERT_EQ(args[0]["body"][1]["cond"]["right"]["src"]["value"], "8");
 	ASSERT_EQ(args[1]["expr-type"], "sub");
 	ASSERT_EQ(args[1]["value-type"], u64);
-	ASSERT_EQ(st[13]["body"]["args"][0]["value-type"], part);
-	ASSERT_EQ(st[13]["body"]["args"][1]["src"]["offset"], 0);
+	ASSERT_EQ(st[14]["body"]["args"][0]["value-type"], part);
+	ASSERT_EQ(st[14]["body"]["args"][1]["src"]["offset"], 0);
+	// A constant part within its array is not checked.
+	ASSERT_EQ(a[0]["init"]["expr-type"], "arr-index");
+}
+
+// A release build leaves out the checks of a part's bounds.
+TEST(sa, slice_unchecked_in_release)
+{
+	cleanTestEnv();
+	string pa = "../test/testdata/sa/1744_slice.pa";
+	genModuleAst(pa);
+	ASSERT_EQ(execTestCommand("palan-sa --release " + moduleAstPath(pa) + " -o out/test.sa.json"), "");
+	json jout = json::parse(ifstream("out/test.sa.json"));
+	const auto& st = jout["statements"];
+	ASSERT_EQ(st[9]["vars"][0]["init"]["expr-type"], "sub");
+	ASSERT_EQ(st[12]["body"]["args"][0]["expr-type"], "arr-index");
 }
 
 // A returned part is two return values; a part field is 16 bytes, the count after where it starts.
@@ -1169,10 +1195,11 @@ TEST(sa, slice_ret_field)
 	ASSERT_EQ(rest["rets"][0]["var-type"]["run-size"], true);
 	ASSERT_EQ(rest["rets"][1], json({{"name","____rsl_d0"},{"var-type",u64}}));
 	const auto& body = rest["body"];
-	ASSERT_EQ(body[1]["name"], "__rsl");
-	ASSERT_EQ(body[2]["name"], "____rsl_d0");
-	ASSERT_EQ(body[2]["value"]["name"], body[0]["vars"][0]["name"]);
-	ASSERT_EQ(body[3], json({{"stmt-type","return"}}));
+	ASSERT_EQ(body[0]["stmt-type"], "if");  // 1 <= s's count
+	ASSERT_EQ(body[2]["name"], "__rsl");
+	ASSERT_EQ(body[3]["name"], "____rsl_d0");
+	ASSERT_EQ(body[3]["value"]["name"], body[1]["vars"][0]["name"]);
+	ASSERT_EQ(body[4], json({{"stmt-type","return"}}));
 	const auto& named = jout["functions"][1];
 	ASSERT_EQ(named["rets"][0]["name"], "r");
 	ASSERT_EQ(named["rets"][1], json({{"name","__r_d0"},{"var-type",u64}}));

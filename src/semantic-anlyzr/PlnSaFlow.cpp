@@ -401,6 +401,10 @@ bool PlnSemanticAnalyzer::locationPath(const json& e, vector<string>& path)
 			path.push_back("[]");
 		return true;
 	}
+	if (et == "arr-range" && locationPath(e["array"], path)) {
+		path.push_back("[]");
+		return true;
+	}
 	return false;
 }
 

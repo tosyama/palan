@@ -143,9 +143,10 @@ inline json sliceTypeExpr(json base)
 } // LCOV_EXCL_BR_LINE
 
 // `@a[s:e]`: a bound left out is not emitted.
-inline json sliceExpr(json array, json start, json end, bool mut)
+// A part `@a[s:e]` borrows the location `a[s:e]`, as `@a[i]` borrows `a[i]`.
+inline json arrRangeExpr(json array, json start, json end)
 {
-	json e = {{"expr-type","slice"},{"array",std::move(array)},{"mutable",mut}}; // LCOV_EXCL_BR_LINE
+	json e = {{"expr-type","arr-range"},{"array",std::move(array)}}; // LCOV_EXCL_BR_LINE
 	if (!start.is_null()) e["start"] = std::move(start);
 	if (!end.is_null()) e["end"] = std::move(end);
 	return e;

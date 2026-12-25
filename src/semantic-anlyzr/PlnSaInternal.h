@@ -541,15 +541,21 @@ inline bool isValuesData(const json& sa)
 	const json& from = sa["ptr-expr"].value("value-type", json::object());
 	return isVarrPntr(from) || isDictPntr(from);
 }
-// A field or an element of what is above it.
+// `@a[s:e]`, `@!a[s:e]`.
+inline bool isPartBorrow(const json& e)
+{
+	return e.value("expr-type", "") == "addr-of" && e["object"].value("expr-type", "") == "arr-range";
+}
+
+// A field, an element or a range of elements of what is above it.
 inline bool isPartExpr(const json& e)
 {
 	string et = e.value("expr-type", "");
-	return et == "arr-index" || et == "field-access";
+	return et == "arr-index" || et == "field-access" || et == "arr-range";
 }
 inline const json& partOwner(const json& part)
 {
-	return part[part.value("expr-type", "") == "arr-index" ? "array" : "object"];
+	return part[part.value("expr-type", "") == "field-access" ? "object" : "array"];
 }
 // How many fields and elements a location is below what it starts from.
 inline size_t partDepth(const json& location)
@@ -590,7 +596,7 @@ inline const json* placeOrNull(const json& place) { return place.is_null() ? nul
 inline bool isLocationExpr(const json& e)
 {
 	string et = e.value("expr-type", "");
-	return et == "id" || et == "arr-index" || et == "field-access";
+	return et == "id" || et == "arr-index" || et == "field-access" || et == "arr-range";
 }
 // An arithmetic operator is a call when an operator function defines it.
 inline bool isCallBorrow(const json& expr)
@@ -1229,7 +1235,7 @@ inline string astRoot(const json& ast)
 	string et = ast.value("expr-type", "");
 	if (et == "id") return ast["name"];
 	if (et == "field-access") return astRoot(ast["object"]);
-	if (et == "arr-index") return astRoot(ast["array"]);
+	if (et == "arr-index" || et == "arr-range") return astRoot(ast["array"]);
 	return "";
 }
 

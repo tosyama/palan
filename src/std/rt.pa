@@ -44,6 +44,11 @@ cexport func __pln_negative_size()
 	fail("runtime error: negative array size\n", 35);
 }
 
+cexport func __pln_bad_part()
+{
+	fail("runtime error: a part outside its array\n", 40);
+}
+
 // A union's tag is its first 4 bytes.
 cexport func __pln_variant(@!void p, uint32 k) -> @!void q
 {

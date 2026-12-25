@@ -1,0 +1,6 @@
+type H { @[:]uint8 e; };
+[+]uint8 v = "abc";
+H h;
+@v[0:1] -> h.e;
+1 -> v.push();
+uint8 c = h.e[0];

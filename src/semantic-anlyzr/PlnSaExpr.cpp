@@ -543,29 +543,45 @@ json PlnSemanticAnalyzer::sa_expr_slice(const json& expr)
 {
 	// LCOV_EXCL_BR_START
 	bool isMutable = expr["mutable"].get<bool>();
+	const json& range = expr["object"];
 	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	const json i64 = {{"type-kind","prim"},{"type-name","int64"}};
 	json body = json::array();
-	json arrAst = hasCall(expr["array"]) ? pinLocation(expr["array"], body) : expr["array"];
+	json arrAst = hasCall(range["array"]) ? pinLocation(range["array"], body) : range["array"];
 	auto bound = [&](const char* key) {
-		const json& b = expr[key];
+		const json& b = range[key];
 		return hasCall(b) ? pinValue(sa_expression(b), b, body) : b;
 	};
-	json startAst = expr.contains("start") ? bound("start") : json{{"expr-type","lit-int"},{"value","0"}};
-	json endLen;
-	if (expr.contains("end")) {
-		endLen = sa_expression(bound("end"));
-	} else {
+	json startAst = range.contains("start") ? bound("start") : json{{"expr-type","lit-int"},{"value","0"}};
+	// The array's length, when it is known: what a left-out end is, and what a
+	// debug build checks the end against.
+	json arrLen;
+	{
 		json arr = sa_expression(arrAst);
 		const json& vt = arr["value-type"];
-		if (!isVarrPntr(vt) && !vt.contains("arr-size") && !vt.value("run-size", false)) {
+		if (isVarrPntr(vt)) arrLen = varrLen(arr);
+		else if (vt.contains("arr-size") || vt.value("run-size", false)) arrLen = valueLens(arr)[0];
+	}
+	json endLen;
+	if (range.contains("end")) {
+		endLen = sa_expression(bound("end"));
+	} else {
+		if (arrLen.is_null()) {
 			cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_SliceOfUnsized) << endl;
 			exit(1);
 		}
-		endLen = isVarrPntr(vt) ? varrLen(arr) : valueLens(arr)[0];
+		endLen = arrLen;
 	}
 	json idxAst = {{"expr-type","arr-index"},{"array",arrAst},{"index",startAst}};
 	if (expr.contains("loc")) idxAst["loc"] = expr["loc"];
 	json slot = sa_expr_arr_index(idxAst, isMutable);
+	json place = move(slot["_place"]);
+	slot.erase("_place");
+	json elemType = place.back()["type"];
+	place.erase(place.size() - 1);
+	extendPlace(place, range, move(elemType));
+	safety_.checkLocation(range, &place, true);
+	requireOwnedBase(slot["array"], range);
 	json start = slot["index"];
 	if (isFloatPrim(registry_.fromJson(endLen["value-type"]))) {
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_ArrayIndexNotInteger) << endl;
@@ -588,9 +604,34 @@ json PlnSemanticAnalyzer::sa_expr_slice(const json& expr)
 	         : s == 0 ? wrapConvert(endLen, u64)
 	         : json{{"expr-type","sub"},{"left",wrapConvert(endLen, u64)},{"right",wrapConvert(start, u64)},{"value-type",u64}};
 	slot["lens"] = json::array({move(len)});
-	if (body.empty()) return slot;
+	if (checks_) {
+		auto failIf = [&](json l, const char* op, json r, const json& type) {
+			json cond = {{"expr-type","cmp"},{"op",op},{"left",wrapConvert(move(l), type)},{"right",wrapConvert(move(r), type)},
+			             {"value-type",{{"type-kind","prim"},{"type-name","bool"}}}};
+			json fail = {{"stmt-type","expr"},{"body",{{"expr-type","call"},{"name","__pln_bad_part"},
+			             {"func-type","c"},{"args",json::array()}}}};
+			body.push_back({{"stmt-type","if"},{"cond",move(cond)},
+			                {"then",{{"stmt-type","block"},{"body",json::array({move(fail)})}}}});
+		};
+		auto known = [&](const json& l, const json& r) {
+			int64_t a = constArrSize(l), b = constArrSize(r);
+			return a >= 0 && b >= 0 && a <= b;
+		};
+		// Read unsigned, a negative bound is past any length or a later end.
+		if (range.contains("start") && !known(start, endLen)) failIf(start, ">", endLen, u64);
+		if (arrLen.is_null()) {
+			if (constArrSize(endLen) < 0) failIf(endLen, "<", lenLit(0), i64);
+		} else if (range.contains("end") && !known(endLen, arrLen)) {
+			failIf(endLen, ">", arrLen, u64);
+		}
+	}
+	if (body.empty()) {
+		slot["_object-place"] = move(place);
+		return slot;
+	}
 	json out = {{"expr-type","temp"},{"body",move(body)},{"release",json::array()},
 	            {"value-type",vt},{"lens",slot["lens"]},{"value",move(slot)}};
+	out["_object-place"] = move(place);
 	return out;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
@@ -670,6 +711,7 @@ json PlnSemanticAnalyzer::sa_expr_addr_of(const json& expr)
 	string obj_type = obj.value("expr-type", "");
 	if (isMutable)
 		checkRangeChange(expr, obj, RangeChange::Borrow);
+	if (obj_type == "arr-range") return sa_expr_slice(expr);
 	if (obj_type == "id") safety_.checkHolderFilled(obj);
 
 	// A literal operand is accepted only as a call argument (sa_lit_arg).
@@ -967,7 +1009,7 @@ const json* PlnSemanticAnalyzer::lenOperand(const json& expr)
 		arr = &expr["value"];
 	}
 	const json& given = *arr;
-	if (arr->value("expr-type", "") == "addr-of") {
+	if (arr->value("expr-type", "") == "addr-of" && !isPartBorrow(*arr)) {
 		const json& addrOf = *arr;
 		arr = &addrOf["object"];
 		if (namesArrBorrow(*arr)) {
@@ -1351,9 +1393,6 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 
 	} else if (expr_type == "addr-of") {
 		return sa_expr_addr_of(expr);
-
-	} else if (expr_type == "slice") {
-		return sa_expr_slice(expr);
 
 	} else if (expr_type == "add" || expr_type == "sub"
 	        || expr_type == "mul" || expr_type == "div" || expr_type == "mod"
@@ -2397,6 +2436,10 @@ void PlnSemanticAnalyzer::extendPlace(json& place, const json& part, json type)
 		string field = part["field"].get<string>();
 		level["step"] = "." + field;
 		shown += "." + field;
+	} else if (part.value("expr-type", "") == "arr-range") {
+		// A range of elements may hold any of them.
+		level["step"] = "[]";
+		shown += "[" + safety_.rangeShown(part) + "]";
 	} else {
 		string index;
 		level["step"] = safety_.givenIndexStep(part["index"], index);

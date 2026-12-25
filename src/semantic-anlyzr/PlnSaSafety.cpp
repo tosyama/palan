@@ -190,6 +190,22 @@ void PlnSaSafety::noteCallOnGlobals(const json& locNode)
 	}
 } // LCOV_EXCL_BR_LINE
 
+// `s:e` of a range of elements as written, each bound as an index is shown.
+string PlnSaSafety::rangeShown(const json& range)
+{
+	string text;
+	auto bound = [&](const char* key) {
+		if (!range.contains(key)) return;
+		string shown;
+		givenIndexStep(range[key], shown);
+		text += shown;
+	};
+	bound("start");
+	text += ":";
+	bound("end");
+	return text;
+}
+
 // An index as a step of a path: a constant, a computation of local variables
 // and constants (the same element while none of them is written), or "[]".
 string PlnSaSafety::givenIndexStep(const json& index, string& shown)
@@ -807,11 +823,13 @@ static vector<string> pathKeys(const json& e)
 	vector<string> keys;
 	if (et == "id") {
 		keys.push_back("v:" + e["name"].get<string>());
-	} else if (et == "field-access" || et == "arr-index") {
+	} else if (et == "field-access" || et == "arr-index" || et == "arr-range") {
 		bool field = et == "field-access";
 		keys = pathKeys(e[field ? "object" : "array"]);
 		if (!keys.empty())
-			keys.push_back(field ? "." + e["field"].get<string>() : "[" + withoutLoc(e["index"]).dump() + "]");
+			keys.push_back(field ? "." + e["field"].get<string>()
+			             : et == "arr-range" ? "[" + withoutLoc(e.value("start", json())).dump() + ":" + withoutLoc(e.value("end", json())).dump() + "]"
+			             : "[" + withoutLoc(e["index"]).dump() + "]");
 	}
 	return keys;
 }

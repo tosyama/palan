@@ -1362,6 +1362,15 @@ TEST(sa_error, slice)
 		{"error_1754_slice_func_ptr.pa", ":2:1: error: cannot convert '@func(@[:]uint8)' to '@func(@uint8)'."},
 		{"error_1755_slice_overload_tie.pa", ":4:1: error: Ambiguous function call 'f': it can mean f(@[:]uint8), f(@[]uint8)."},
 		{"error_1756_slice_bound_float.pa", ":2:15: error: Array index expression must be an integer type."},
+		// A part points where its first element is, as `@a[s]` does.
+		{"error_1758_slice_after_push.pa", ":4:11: error: 's' points into 'v', which has changed since, moving or freeing what it held."},
+		{"error_1759_slice_scope_end.pa", ":3:11: error: 's' points into 'a', freed at the end of its scope."},
+		{"error_1760_slice_return_local.pa", ":1:37: error: a borrow of the storage of 'a' cannot be returned; it ends with the function."},
+		{"error_1761_slice_of_slice.pa", ":5:11: error: 't' points into 'v', which has changed since, moving or freeing what it held."},
+		{"error_1762_slice_field.pa", ":6:11: error: 'h.e' points into 'v', which has changed since, moving or freeing what it held."},
+		{"error_1763_slice_returned.pa", ":5:11: warning: 't' may point into 'v', which may have changed since"},
+		{"error_1764_slice_aliased_arg.pa", ":3:1: warning: the call is given '@!v' and '@v[0:1]', which points inside it"},
+		{"error_1765_slice_for_range.pa", ":2:30: error: cannot change what a 'for' loop iterates over"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

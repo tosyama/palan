@@ -557,6 +557,7 @@ TEST(build_mgr, runtime_errors) {
 		{"444_dict_missing_key", "--debug", "key \"b\" is not in the dictionary"},
 		{"444_dict_missing_key", "--release", "key \"b\" is not in the dictionary"},
 		{"474_union_wrong_variant", "--debug", "a union read as a variant it does not hold"},
+		{"550_slice_past_end", "--debug", "a part outside its array"},
 	};
 	for (auto& c : cases) {
 		cleanTestEnv();
@@ -568,6 +569,23 @@ TEST(build_mgr, runtime_errors) {
 		string expected = string("status 134\nruntime error: ") + c.error + "\n";
 		EXPECT_EQ(out.substr(0, expected.size()), expected) << c.file << " " << c.mode;
 	}
+}
+
+// Without the array's length, a part's start is checked against its end.
+TEST(build_mgr, slice_start_after_end) {
+	cleanTestEnv();
+	string bin = "/tmp/palan_551_slice_start_after_end";
+	ASSERT_EQ(execTestCommand("bin/palan -o " + bin + " --debug ../test/testdata/build-mgr/551_slice_start_after_end.pa"), "");
+	string expected = "status 134\nruntime error: a part outside its array\n";
+	EXPECT_EQ(execTestCommand("ulimit -c 0; " + bin + " 2>out/stderr; echo status $?; cat out/stderr").substr(0, expected.size()), expected);
+}
+
+// Unchecked, a part past its array's end has the count its bounds give.
+TEST(build_mgr, slice_unchecked_release) {
+	cleanTestEnv();
+	string bin = "/tmp/palan_550_slice_past_end";
+	ASSERT_EQ(execTestCommand("bin/palan --release -o " + bin + " ../test/testdata/build-mgr/550_slice_past_end.pa"), "");
+	EXPECT_EQ(execTestCommand(bin), "8\n");
 }
 
 // Unchecked, the contents are read as the other variant's: making the union

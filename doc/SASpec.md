@@ -1683,11 +1683,19 @@ E_SliceNotOuter in this version. A `null` part has the count 0.
   that is not a constant is first evaluated into `__pin_<n>`, so both are read before either is
   rebound. In `functions` a parameter is two the same way, and a call gives the count as the
   argument after the part's.
-- `slice` (AST) is the `arr-index` of its start (0 when left out) with `"addr-only": true`, typed
-  as above with the array's permission (`@!` through a read-only one is E_WriteThroughReadOnlyPtr),
-  and `"lens"`: the count `end - start` (a `lit-int` when both are constant). A left-out end is the
-  array's length, which a `@[]T` does not have (E_SliceOfUnsized). A call in the array or a bound
-  is evaluated once, into `__pin_<n>` in the `body` of a `temp` keeping the same `lens`.
+- The `addr-of` of an `arr-range` (AST) is the `arr-index` of its start (0 when left out) with
+  `"addr-only": true`, typed as above with the array's permission (`@!` through a read-only one is
+  E_WriteThroughReadOnlyPtr), and `"lens"`: the count `end - start` (a `lit-int` when both are
+  constant). A left-out end is the array's length, which a `@[]T` does not have
+  (E_SliceOfUnsized). A call in the array or a bound is evaluated once, into `__pin_<n>` in the
+  `body` of a `temp` keeping the same `lens`.
+- Without `--release`, that `body` also checks the bounds, with `if`s that call
+  `__pln_bad_part()` (std/rt): `uint64(start) > uint64(end)`, and `uint64(end) > uint64(length)`
+  when the end is given and the length known, or `int64(end) < 0` when it is not known. A check
+  constants decide to pass is left out.
+- The safety analysis takes the part as `@a[i]` at an index not known: what invalidates a borrow
+  of an element invalidates it, a part of a part points where the first does, and a call's
+  returned part may point where its arguments do.
 - An array whose length is known is given where a part is taken (a variable, an `assign`, a
   parameter) as the part of all its elements: the same value retyped, its count its `arr-size` or
   its kept length, or for a `[+]T` its data (as `varrData`), its count the header's (the header

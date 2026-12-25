@@ -17,8 +17,8 @@ the intermediate files under `~/.palan/work/`, not in the current directory.
 
 A build is a debug build when the program is run directly and a release build with `-o` (`--lib`
 too). A run-time check that fails prints `runtime error: <what>` and aborts the program. A
-release build leaves out the checks of the writer's errors (a negative array size, `pop` and
-`resize` of a variable-length array), so what they would stop is undefined; a failed allocation
+release build leaves out the checks of the writer's errors (a negative array size, a part outside
+its array, `pop` and `resize` of a variable-length array), so what they would stop is undefined; a failed allocation
 (`out of memory`) is checked in either. A release build also expands small functions where they
 are called, those of imported files and libraries too, so a debugger follows a debug build.
 `--debug` and `--release` choose the mode either way. A library keeps the checks of the mode it was
