@@ -613,12 +613,21 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	const json& rangeAst = stmt["range"];
 	bool viaAddrOf = rangeAst.value("expr-type", "") == "addr-of";
 	vector<string> path;
-	bool pinned = locationPath(viaAddrOf ? rangeAst["object"] : rangeAst, path);
-	if (pinned) pinnedRanges_.push_back({move(path), isDict || isVarrPntr(arrType), !viaAddrOf && rangeBorrow});
+	const json& rangeLoc = viaAddrOf ? rangeAst["object"] : rangeAst;
+	bool resizable = isDict || isVarrPntr(arrType), holdsBorrow = !viaAddrOf && rangeBorrow;
+	// Going over a part holds the storage of the array it is of.
+	bool isPart = rangeLoc.value("expr-type", "") == "arr-range";
+	if (isPart) {
+		const json& whole = rangePlace[rangePlace.size() - 2]["type"];
+		resizable = isVarrPntr(whole);
+		holdsBorrow = whole.contains("mutable");
+	}
+	bool pinned = locationPath(isPart ? rangeLoc["array"] : rangeLoc, path);
+	if (pinned) pinnedRanges_.push_back({move(path), resizable, holdsBorrow});
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
 	string held = "__for_held_" + to_string(tempVarCounter_++);
-	safety_.enterRangeLoop(held, viaAddrOf ? rangeAst["object"] : rangeAst, {idx, idxName}, idxName, stmt, placeOrNull(rangePlace));
+	safety_.enterRangeLoop(held, rangeLoc, {idx, idxName}, idxName, stmt, placeOrNull(rangePlace));
 	json body = sa_loop_body(astBody, heads, move(step));
 	safety_.leaveRangeLoop(held);
 	forIndexVars_.erase(idxName);

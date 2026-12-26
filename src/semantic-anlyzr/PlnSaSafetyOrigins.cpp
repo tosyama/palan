@@ -177,6 +177,11 @@ json PlnSaSafety::writtenTypeAt(const json& location, const json* place) const
 		while (t.value("type-kind", "") == "pntr" || t.value("type-kind", "") == "embed") t = t["base-type"]; // LCOV_EXCL_BR_LINE
 		return t;
 	};
+	// A range of elements is an array of the type its array is.
+	if (location.value("expr-type", "") == "arr-range") {
+		json above = arrayPlace(location, place);
+		return writtenTypeAt(location["array"], placeOrNull(above));
+	}
 	if (place && place->size() == partDepth(location) + 1) {
 		const json& root = (*place)[0];
 		auto w = root.contains("name") ? given_.written.find(root["name"].get<string>()) : given_.written.end();
@@ -213,7 +218,7 @@ json PlnSaSafety::writtenTypeAt(const json& location, const json* place) const
 		BOOST_ASSERT(f != def->fields.end());
 		return f->written.is_object() ? f->written : json::object();
 	}
-	if (et == "arr-index" || et == "arr-range") {
+	if (et == "arr-index") {
 		json t = unwrap(writtenTypeAt(location["array"]));
 		string tk = t.value("type-kind", "");
 		return tk == "arr" || tk == "dict" ? t["base-type"] : json::object();

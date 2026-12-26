@@ -565,6 +565,15 @@ inline size_t partDepth(const json& location)
 	return depth;
 }
 
+// The place of the array a range of elements is of, from the range's.
+inline json arrayPlace(const json& range, const json* place)
+{
+	if (!place) return json();
+	json p = *place;
+	if (p.size() == partDepth(range) + 1) p.erase(p.size() - 1);
+	return p;
+}
+
 // What a value reads, below its casts and a transfer.
 inline const json& readSource(const json& ast)
 {

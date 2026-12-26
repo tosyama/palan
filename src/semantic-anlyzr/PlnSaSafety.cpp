@@ -700,7 +700,14 @@ void PlnSaSafety::noteContinue()
 void PlnSaSafety::enterRangeLoop(const string& held, const json& rangeLoc, vector<string> steps, const string& forIndex,
                                  const json& locNode, const json* place)
 {
-	setOrigins(held, isLocationExpr(rangeLoc) ? originsBelow(containerOrigins(rangeLoc, place), ValuesStep) : set<Origin>{});
+	set<Origin> origins;
+	if (rangeLoc.value("expr-type", "") == "arr-range") {
+		json at = arrayPlace(rangeLoc, place);
+		if (isLocationExpr(rangeLoc["array"])) origins = originsBelow(containerOrigins(rangeLoc["array"], placeOrNull(at)), ValuesStep);
+	} else if (isLocationExpr(rangeLoc)) {
+		origins = originsBelow(containerOrigins(rangeLoc, place), ValuesStep);
+	}
+	setOrigins(held, move(origins));
 	enterLoop(move(steps), forIndex);
 	optional<GivenPath> shownRange = isLocationExpr(rangeLoc) ? givenPath(rangeLoc, true, place) : nullopt;
 	given_.loops.back().exposedBorrow.emplace(held, GivenLoop::BorrowUse{{locNode, allowedWarnings()},
@@ -816,20 +823,21 @@ static json withoutLoc(const json& e)
 }
 
 // The steps of a location path from its variable: "v:name", ".field",
-// "[index]"; empty for anything but a path.
+// "[index]"; empty for anything but a path. A range of elements reaches what
+// its array does.
 static vector<string> pathKeys(const json& e)
 {
 	string et = e.value("expr-type", "");
 	vector<string> keys;
 	if (et == "id") {
 		keys.push_back("v:" + e["name"].get<string>());
-	} else if (et == "field-access" || et == "arr-index" || et == "arr-range") {
+	} else if (et == "arr-range") {
+		return pathKeys(e["array"]);
+	} else if (et == "field-access" || et == "arr-index") {
 		bool field = et == "field-access";
 		keys = pathKeys(e[field ? "object" : "array"]);
 		if (!keys.empty())
-			keys.push_back(field ? "." + e["field"].get<string>()
-			             : et == "arr-range" ? "[" + withoutLoc(e.value("start", json())).dump() + ":" + withoutLoc(e.value("end", json())).dump() + "]"
-			             : "[" + withoutLoc(e["index"]).dump() + "]");
+			keys.push_back(field ? "." + e["field"].get<string>() : "[" + withoutLoc(e["index"]).dump() + "]");
 	}
 	return keys;
 }

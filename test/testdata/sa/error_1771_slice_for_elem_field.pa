@@ -1,0 +1,4 @@
+type R { [+]uint8 b; };
+func g(@![:]R r) { }
+[3]R d;
+for copy c in @d[0].b { g(@!d[0:2]); }

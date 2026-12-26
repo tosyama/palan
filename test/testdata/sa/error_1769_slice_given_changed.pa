@@ -1,0 +1,6 @@
+type P { int32 x; };
+func h(@![:]P ps) -> int32 { P q; 7 -> q.x; q ->> ps[0]; return 1; }
+func g(P p, int32 n) { }
+[3]P v;
+5 -> v[0].x;
+g(v[0]>>, h(@!v[0:2]));

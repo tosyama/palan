@@ -1371,6 +1371,10 @@ TEST(sa_error, slice)
 		{"error_1763_slice_returned.pa", ":5:11: warning: 't' may point into 'v', which may have changed since"},
 		{"error_1764_slice_aliased_arg.pa", ":3:1: warning: the call is given '@!v' and '@v[0:1]', which points inside it"},
 		{"error_1765_slice_for_range.pa", ":2:30: error: cannot change what a 'for' loop iterates over"},
+		// A part reaches what its array does.
+		{"error_1769_slice_given_changed.pa", ":6:13: error: 'v[..]' is given away with '>>' and set to null just before the call, but this later argument"},
+		{"error_1770_slice_weakens_guarantee.pa", ":7:4: warning: 'w[0:2]' was lent as '@!' without its elements' '&', so they may be null here. [maybe_empty]"},
+		{"error_1771_slice_for_elem_field.pa", ":4:27: error: cannot change what a 'for' loop iterates over ('d[0].b')."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1380,4 +1384,12 @@ TEST(sa_error, slice)
 		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+}
+
+// Over a part, a loop holds what one over its whole array does and no more.
+TEST(sa, slice_for_body)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1772_slice_for_body.pa -o out/test.ast.json"), "");
+	ASSERT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
