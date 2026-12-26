@@ -1564,7 +1564,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		argOrigins.places.push_back(argPlace);
 		safety_.checkGuaranteedGiven(writtenParam(argIdx), arg, locNode, placeOrNull(argPlace));
 		sliceCounts.resize(saArgs.size() + 1);
-		if (!isCFunc && paramVT && isSliceType(*paramVT))
+		if (paramVT && isSliceType(*paramVT))
 			saArg = asSlice(move(saArg), locNode, sliceCounts.back());
 		if (takesVarrData(saArg["value-type"], paramVT, isCFunc))
 			saArg = varrData(move(saArg));

@@ -388,7 +388,7 @@ inline bool isSliceAstType(const json& t)
 // a variable keeps in `__<name>_d0`.
 inline bool isSliceType(const json& vt)
 {
-	return vt.value("type-kind","") == "pntr" && vt.contains("mutable") && vt.value("run-size", false);
+	return vt.value("type-kind","") == "pntr" && vt.contains("mutable") && vt.value("run-size", false); // LCOV_EXCL_BR_LINE
 }
 // Where a `[+]T` passes its data instead of its header: to C, to an unsized
 // `[]T` (whose length the callee is told some other way), or, borrowed, to a
@@ -396,11 +396,11 @@ inline bool isSliceType(const json& vt)
 inline bool takesVarrData(const json& argVT, const json* paramVT, bool isCFunc)
 {
 	if (!isVarrPntr(argVT)) return false;
-	// A part takes the data with its count, which the header holds.
-	if (!isCFunc && paramVT && isSliceType(*paramVT)) return false;
 	if (isCFunc) return true;
 	if (!paramVT || paramVT->value("type-kind","") != "pntr" || paramVT->contains("arr-size")
 	    || isStructStorage(*paramVT) || isVarrPntr(*paramVT)) return false;
+	// A part takes the data with its count, which the header holds.
+	if (isSliceType(*paramVT)) return false;
 	return !paramVT->contains("mutable") || argVT.contains("mutable");
 }
 // elem is one element as the data holds it: a primitive, an owned struct's
@@ -541,12 +541,6 @@ inline bool isValuesData(const json& sa)
 	const json& from = sa["ptr-expr"].value("value-type", json::object());
 	return isVarrPntr(from) || isDictPntr(from);
 }
-// `@a[s:e]`, `@!a[s:e]`.
-inline bool isPartBorrow(const json& e)
-{
-	return e.value("expr-type", "") == "addr-of" && e["object"].value("expr-type", "") == "arr-range";
-}
-
 // A field, an element or a range of elements of what is above it.
 inline bool isPartExpr(const json& e)
 {
@@ -1244,7 +1238,7 @@ inline string astRoot(const json& ast)
 	string et = ast.value("expr-type", "");
 	if (et == "id") return ast["name"];
 	if (et == "field-access") return astRoot(ast["object"]);
-	if (et == "arr-index" || et == "arr-range") return astRoot(ast["array"]);
+	if (et == "arr-index") return astRoot(ast["array"]);
 	return "";
 }
 

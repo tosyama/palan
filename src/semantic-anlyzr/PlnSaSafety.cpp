@@ -204,7 +204,7 @@ string PlnSaSafety::rangeShown(const json& range)
 	text += ":";
 	bound("end");
 	return text;
-}
+} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 
 // An index as a step of a path: a constant, a computation of local variables
 // and constants (the same element while none of them is written), or "[]".

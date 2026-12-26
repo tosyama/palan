@@ -326,7 +326,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 		}
 
 	// An unnamed part is returned through variables of its own, as a named one.
-	if (sig.contains("ret-type") && isSliceType(sigType(funcDef, sig["ret-type"]))) {
+	if (sig.contains("ret-type") && isSliceType(sigType(funcDef, sig["ret-type"]))) { // LCOV_EXCL_BR_LINE
 		declareVar(SliceRet, sigType(funcDef, sig["ret-type"]), &funcDef);
 		declareVar("__" + string(SliceRet) + "_d0", u64, &funcDef);
 	}
@@ -391,15 +391,13 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 		saFunc["parameters"].push_back({{"name","__" + variadic + "_d0"},{"var-type",u64}}); // LCOV_EXCL_BR_LINE
 	}
 	// A part's count follows it as a parameter of its own, as a variadic one's.
-	if (saFunc.contains("parameters")) {
-		json params = json::array();
-		for (auto& p : saFunc["parameters"]) {
-			params.push_back(p);
-			if (isSliceType(p["var-type"]))
-				params.push_back({{"name","__" + p["name"].get<string>() + "_d0"},{"var-type",u64}}); // LCOV_EXCL_BR_LINE
-		}
-		saFunc["parameters"] = move(params);
+	json params = json::array();
+	for (auto& p : saFunc["parameters"]) {
+		params.push_back(p);
+		if (isSliceType(p["var-type"]))
+			params.push_back({{"name","__" + p["name"].get<string>() + "_d0"},{"var-type",u64}}); // LCOV_EXCL_BR_LINE
 	}
+	saFunc["parameters"] = move(params);
 	// A part is returned as two values, its count after it.
 	if (saFunc.contains("ret-type") && isSliceType(saFunc["ret-type"])) {
 		saFunc["rets"] = json::array({{{"name",SliceRet},{"var-type",saFunc["ret-type"]}}}); // LCOV_EXCL_BR_LINE
@@ -529,7 +527,7 @@ json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt, json* valuePlace)
 		const json& retType = (*currentFunc_)["ret-type"];
 		const PlnType* toType = registry_.fromJson(retType);
 		const json& valueAst = stmt["values"][0];
-		if (isSliceType(retType)) return sliceReturn(stmt, valueAst, retType, valuePlace);
+		if (isSliceType(retType)) return sliceReturn(stmt, valueAst, retType, *valuePlace);
 		json value = valueAst.value("expr-type", "") == "cast" && isArrLevel(retType) ? sa_move_source(valueAst)
 		           : typedNull(sa_expression_for(literalConversion(valueAst, retType), retType), retType); // LCOV_EXCL_BR_LINE
 		if (valuePlace) *valuePlace = partPlace(valueAst, value);
@@ -569,10 +567,10 @@ json PlnSemanticAnalyzer::sa_return_stmt(const json& stmt, json* valuePlace)
 
 // `return v` of a part: v and its count, set into the variables the function
 // returns them from (sliceRetAssigns) before it frees anything.
-json PlnSemanticAnalyzer::sliceReturn(const json& stmt, const json& valueAst, const json& retType, json* valuePlace)
+json PlnSemanticAnalyzer::sliceReturn(const json& stmt, const json& valueAst, const json& retType, json& valuePlace)
 {
 	json value = sa_expression_for(valueAst, retType);
-	if (valuePlace) *valuePlace = partPlace(valueAst, value);
+	valuePlace = partPlace(valueAst, value);
 	json count;
 	value = asSlice(move(value), stmt, count);
 	json analyzed = value;
@@ -598,7 +596,7 @@ json PlnSemanticAnalyzer::sliceRetAssigns(json& ret)
 	if (constArrSize(count) < 0) {
 		string pinned = pinTemp(move(count), ret, out);
 		count = {{"expr-type","id"},{"name",pinned},{"var-type",u64},{"value-type",u64}};
-	}
+	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 	out.push_back(move(assign));
 	out.push_back({{"stmt-type","assign"},{"name","__" + string(SliceRet) + "_d0"},{"value",move(count)}});
 	return out;

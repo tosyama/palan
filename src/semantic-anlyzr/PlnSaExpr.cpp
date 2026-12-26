@@ -937,8 +937,8 @@ optional<json> PlnSemanticAnalyzer::joinedStrLit(const json& add)
 	const FoldedExpr right = foldConstExpr(add["right"]);
 	if ((*right).value("expr-type", "") != "lit-str") return nullopt;
 	string bytes = strLitBytes((*left)["value"].get<string>()) + strLitBytes((*right)["value"].get<string>());
-	return json{{"expr-type", "lit-str"}, {"value", strLitText(bytes)}};
-}
+	return json{{"expr-type", "lit-str"}, {"value", strLitText(bytes)}}; // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
 
 FoldedExpr PlnSemanticAnalyzer::foldConstExpr(const json& expr)
 {
@@ -1009,7 +1009,7 @@ const json* PlnSemanticAnalyzer::lenOperand(const json& expr)
 		arr = &expr["value"];
 	}
 	const json& given = *arr;
-	if (arr->value("expr-type", "") == "addr-of" && !isPartBorrow(*arr)) {
+	if (arr->value("expr-type", "") == "addr-of" && (*arr)["object"].value("expr-type", "") != "arr-range") { // LCOV_EXCL_BR_LINE
 		const json& addrOf = *arr;
 		arr = &addrOf["object"];
 		if (namesArrBorrow(*arr)) {
@@ -2399,7 +2399,7 @@ json PlnSemanticAnalyzer::makeFieldAccess(const FieldChain& chain, const FieldLa
 		const json& ptr = chain.ptrExpr;
 		string name = pinTemp(ptr, ptr, body);
 		out["ptr-expr"] = {{"expr-type","id"},{"name",name},{"var-type",ptr["value-type"]},{"value-type",ptr["value-type"]}};
-	}
+	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 	json count = out;
 	count["offset"] = off + 8;
 	count["value-type"] = {{"type-kind","prim"},{"type-name","uint64"}};

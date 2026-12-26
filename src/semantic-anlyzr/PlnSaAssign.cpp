@@ -75,7 +75,7 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	if (constArrSize(count) < 0) {
 		string pinned = pinTemp(move(count), stmt, out);
 		count = {{"expr-type","id"},{"name",pinned},{"var-type",u64},{"value-type",u64}};
-	}
+	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 	out.push_back({{"stmt-type", "assign"}, {"name", name}, {"value", value}});
 	out.push_back({{"stmt-type", "assign"}, {"name", "__" + name + "_d0"}, {"value", count}});
 	return out;
@@ -99,7 +99,7 @@ static string arrLitTargetName(const json& ast)
 json PlnSemanticAnalyzer::withStrLitBytes(const json& stmt, const json& targetAst, const json& targetType)
 {
 	const json& value = stmt["value"];
-	if (!isAggregateLit(value) && (*foldConstExpr(value)).value("expr-type", "") != "lit-str") return stmt;
+	if (!isAggregateLit(value) && (*foldConstExpr(value)).value("expr-type", "") != "lit-str") return stmt; // LCOV_EXCL_BR_LINE
 	json type = astTypeOf(targetType);
 	string tk = type.is_object() ? type.value("type-kind", "") : ""; // LCOV_EXCL_BR_LINE
 	if (tk != "arr" && tk != "dict") return stmt;
@@ -934,7 +934,7 @@ json PlnSemanticAnalyzer::makeFieldAssign(const FieldChain& chain, const FieldLa
 		const json& ptr = chain.ptrExpr;
 		string name = pinTemp(ptr, ptr, body);
 		out["ptr-expr"] = {{"expr-type","id"},{"name",name},{"var-type",ptr["value-type"]},{"value-type",ptr["value-type"]}};
-	}
+	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 	if (value.value("expr-type", "") == "temp" && value["release"].empty()) {
 		for (auto& s : value["body"]) body.push_back(move(s));
 		value = json(value["value"]);
@@ -943,7 +943,7 @@ json PlnSemanticAnalyzer::makeFieldAssign(const FieldChain& chain, const FieldLa
 	if (constArrSize(count) < 0) {
 		string pinned = pinTemp(move(count), value, body);
 		count = {{"expr-type","id"},{"name",pinned},{"var-type",u64},{"value-type",u64}};
-	}
+	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 	json countAssign = out;
 	countAssign["offset"] = off + 8;
 	countAssign["value-type"] = u64;

@@ -1,0 +1,4 @@
+func f(@[:]uint8 s) { }
+func f(int32 x) { }
+[3]uint8 a;
+f(a);

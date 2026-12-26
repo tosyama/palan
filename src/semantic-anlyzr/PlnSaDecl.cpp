@@ -743,7 +743,7 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			const json u64 = {{"type-kind","prim"},{"type-name","uint64"}}; // LCOV_EXCL_BR_LINE
 			declareVar("__" + name + "_d0", u64);
 			sa_stmt["vars"].push_back({{"name","__" + name + "_d0"},{"var-type",u64},{"init",wrapConvert(sliceCount, u64)}}); // LCOV_EXCL_BR_LINE
-		}
+		} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 	}
 	return json::array({sa_stmt}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE

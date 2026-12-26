@@ -831,6 +831,14 @@ TEST(build_mgr, slice) {
 	ASSERT_EQ(execTestCommand("out/548_slice"), expected);
 }
 
+// The array a part is of is reached once, a part comes with variadic
+// arguments, and int8 and uint8 parts are given as each other.
+TEST(build_mgr, slice_args) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/552_slice_args.pa"),
+		"pick pick 4 b 4\n300 303 411\n3 y\n4 7\n");
+}
+
 // A part a function returns or a field holds keeps its count, also through a module's interface.
 TEST(build_mgr, slice_ret_field) {
 	cleanTestEnv();
