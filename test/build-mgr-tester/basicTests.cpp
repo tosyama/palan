@@ -839,6 +839,17 @@ TEST(build_mgr, slice_args) {
 		"pick pick 4 b 4\n300 303 411\n3 y\n4 7\n");
 }
 
+// The first byte in a set of ranges, for the parts of an HTTP head: every byte
+// value, and every place in parts of 0 to 33 bytes.
+TEST(build_mgr, find_in_ranges) {
+	cleanTestEnv();
+	string expected = "path: 34 stops, 595 places, 0 wrong\nname: 181 stops, 595 places, 0 wrong\n"
+		"value: 32 stops, 595 places, 0 wrong\nline: 2 stops, 595 places, 0 wrong\n"
+		"[/index.html?q=1] [Host] [example.com]\n";
+	ASSERT_EQ(execTestCommand("bin/palan --debug ../test/testdata/build-mgr/553_find_in_ranges.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release ../test/testdata/build-mgr/553_find_in_ranges.pa"), expected);
+}
+
 // A part a function returns or a field holds keeps its count, also through a module's interface.
 TEST(build_mgr, slice_ret_field) {
 	cleanTestEnv();
