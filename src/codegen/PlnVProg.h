@@ -99,7 +99,7 @@ struct Sqrt { VReg dst; VReg src; VRegType type; string fallback; vector<PhysReg
 struct PackLoad { VReg dst; VReg base; VReg idx; VReg len; };
 // The index in the pack src, whose first len bytes are its elements, of the
 // first one in one of the ranges (both ends included), or len.
-struct ByteRange { int lo, hi; };
+struct ByteRange { int lo, hi; auto operator<=>(const ByteRange&) const = default; };
 struct FindInRanges { VReg dst; VReg src; VReg len; vector<ByteRange> ranges; };
 // dst holds the byte src 16 times.
 struct Splat { VReg dst; VReg src; };

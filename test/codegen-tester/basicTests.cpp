@@ -1943,6 +1943,19 @@ TEST(codegen, pack_for) {
     EXPECT_NE(asm_text.find("\t.p2align 4\n.LCbytes25:\n\t.fill 16, 1, 25\n"), string::npos);
 }
 
+// With SSE4.2 one instruction takes the ranges as they are; it gives 16 for none, not the count.
+TEST(codegen, pack_for_sse42) {
+    cleanTestEnv();
+    ASSERT_EQ(execTestCommand("palan-codegen --cpu x86-64-v2 ../test/testdata/codegen/103_pack_for.sa.json -o out/103_v2.s"), "");
+    string asm_text = readFile("out/103_v2.s");
+    EXPECT_NE(asm_text.find("\tmovdqa .LCranges0(%rip), %xmm8\n\tmovl $6, %eax\n"), string::npos);
+    size_t search = asm_text.find("\tpcmpestri $4, %xmm0, %xmm8\n\tcmovncq ");
+    ASSERT_NE(search, string::npos);
+    EXPECT_NE(asm_text.find(", %rcx\n", search), string::npos);
+    EXPECT_NE(asm_text.find("\t.p2align 4\n.LCranges0:\n\t.byte 0, 32\n\t.byte 65, 90\n\t.byte 58, 58\n\t.fill 10, 1, 0\n"), string::npos);
+    EXPECT_EQ(asm_text.find("psubusb"), string::npos);
+}
+
 // An order is asked for with the lower of two bytes, '< 32' as '<= 31'; a value
 // that is not a constant is repeated in a register, once and before the loop when inlining.
 TEST(codegen, pack_mask) {

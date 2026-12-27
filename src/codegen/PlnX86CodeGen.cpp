@@ -174,6 +174,12 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         emitSectionOf(".rodata", label);
         out << "\t.p2align 4\n" << label << ":\n\t.fill 16, 1, " << b << "\n";
     }
+    for (auto& [ranges, label] : rangeLabels) {
+        emitSectionOf(".rodata", label);
+        out << "\t.p2align 4\n" << label << ":\n";
+        for (auto [lo, hi] : ranges) out << "\t.byte " << lo << ", " << hi << "\n";
+        out << "\t.fill " << 16 - 2 * ranges.size() << ", 1, 0\n";
+    }
     // andps/andpd read a 16-byte aligned operand.
     if (absMask[0]) {
         emitSectionOf(".rodata", ".LCabs32");

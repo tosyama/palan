@@ -495,6 +495,10 @@ void PlnX86CodeGen::emitInstrPackLoad(const PackLoad& p, const RegMap& rm)
 void PlnX86CodeGen::emitInstrFindInRanges(const FindInRanges& f, const RegMap& rm)
 {
     if (!rm.count(f.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    if (rangeSearch) {
+        emitPcmpestri(f, rm);
+        return;
+    }
     string src = srcOperand(rm.at(f.src));
     const char* load = rm.at(f.src).isStack() ? "movdqu " : "movdqa ";
     auto op = [&](const char* name, int byte, const char* reg) {
@@ -511,6 +515,21 @@ void PlnX86CodeGen::emitInstrFindInRanges(const FindInRanges& f, const RegMap& r
     out << "\tpxor %xmm9, %xmm9\n";
     out << "\tpcmpeqb %xmm9, %xmm8\n";
     emitFirstSet("%xmm8", f.dst, f.len, rm);
+}
+
+// The instruction gives 16 when it finds none, with the carry clear. It reads a
+// stack slot as it is, unlike the others that need aligned memory.
+void PlnX86CodeGen::emitPcmpestri(const FindInRanges& f, const RegMap& rm)
+{
+    const PhysLoc& dst = rm.at(f.dst);
+    string count = srcOperand(rm.at(f.len));
+    auto label = rangeLabels.emplace(f.ranges, ".LCranges" + std::to_string(rangeLabels.size())).first;
+    out << "\tmovdqa " << label->second << "(%rip), %xmm8\n";
+    out << "\tmovl $" << 2 * f.ranges.size() << ", %eax\n";
+    out << "\tmovq " << count << ", %rdx\n";
+    out << "\tpcmpestri $4, " << srcOperand(rm.at(f.src)) << ", %xmm8\n";
+    out << "\tcmovncq " << count << ", %rcx\n";
+    if (dst.isStack() || dst.reg != RCX) out << "\tmovq %rcx, " << srcOperand(dst) << "\n";
 }
 
 // The index of the first byte set in the mask register, or len, whose bit is

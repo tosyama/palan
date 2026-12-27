@@ -267,8 +267,9 @@ printf("%ld\n", findLineEnd(@reply));   // 15
   passed, returned or stored elsewhere, and is not a condition: `if s == ' '` is a compile error, as
   it could mean any element or all; write `if findFirst(s == ' ') < len(s)`.
 - The 8 in `simd_mask8` is the width in bits of the elements compared, not their number.
-- A search for a few fixed bytes reads best as comparisons, and one for several ranges as
-  `findInRanges`. In this version neither is much faster than the other.
+- For processors with SSE4.2 ([`--cpu`](01-command-line.md)) `findInRanges` is one instruction,
+  `pcmpestri`, which takes the same time for 1 range as for 8. A search for up to 3 bytes or ranges
+  is faster as comparisons, and one for more ranges as `findInRanges`.
 
 ## break / continue
 

@@ -228,14 +228,15 @@ int main(int argc, char* argv[])
 		}
 	}
 
+	const PlnTarget& target = x86TargetFor(cpu);
 	vector<RegAllocResult> allocs;
 	allocs.reserve(vprog.funcs.size());
 	for (auto& func : vprog.funcs) {
-		transformFunc(func, x86Target, inline_calls, vprog.floatData);
-		allocs.push_back(allocateRegisters(func, x86Target, inline_calls));
+		transformFunc(func, target, inline_calls, vprog.floatData);
+		allocs.push_back(allocateRegisters(func, target, inline_calls));
 	}
 
-	PlnX86CodeGen codegen(asmfile, inline_calls ? x86Target.cacheLine : 16, inline_calls);
+	PlnX86CodeGen codegen(asmfile, inline_calls ? target.cacheLine : 16, inline_calls, target.rangeSearch);
 	codegen.emit(vprog, allocs);
 
 	return 0;

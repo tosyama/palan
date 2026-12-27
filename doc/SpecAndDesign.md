@@ -609,7 +609,9 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   stands after the function's code and takes no registers from it. With SSE2 each range is compared
   with the 16 bytes at once and the results are joined in a bit mask, where the bit at `len(s)` is
   set before the lowest is looked for: that gives `len(s)` when none is found, and what lies past a
-  short pack is never seen.
+  short pack is never seen. With SSE4.2 the search is `pcmpestri`, given `len(s)` as the length; it
+  gives 16 when none is found, which a conditional move on its carry flag makes `len(s)`. Its three
+  fixed registers are clobbers of the target description for that level.
 - **Which instructions** may be used is `palan --cpu`: a level of x86-64 processors, `x86-64` (SSE2)
   or `x86-64-v2` (up to SSE4.2), named as gcc's `-march` names them. Not taken: an option for each
   instruction set, whose combinations would each need work files. The default, `native`, is the

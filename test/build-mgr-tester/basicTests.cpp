@@ -857,8 +857,11 @@ TEST(build_mgr, pack_for) {
 	string expected = "0\npath: 595 places, 0 wrong\nname: 595 places, 0 wrong\n"
 		"value: 595 places, 0 wrong\nline: 595 places, 0 wrong\n"
 		"[0: 16 3] 8 0\n[16: 16 3] 1 0\n[32: 16 2] 2 0\n[48: 4 4] 2 0\n12.0 42\n0 0\n32 0\n124\n1922\n6\n619\n";
-	ASSERT_EQ(execTestCommand("bin/palan --debug ../test/testdata/build-mgr/554_pack_for.pa"), expected);
-	ASSERT_EQ(execTestCommand("bin/palan --release ../test/testdata/build-mgr/554_pack_for.pa"), expected);
+	// The level this machine has may be the older one too.
+	for (string cpu : {"x86-64", "native"})
+		for (string mode : {"--debug", "--release"})
+			ASSERT_EQ(execTestCommand("bin/palan --cpu=" + cpu + " " + mode + " ../test/testdata/build-mgr/554_pack_for.pa"), expected)
+				<< cpu << mode;
 }
 
 // Comparisons of a pack are those of its elements, for every byte value and in either order.

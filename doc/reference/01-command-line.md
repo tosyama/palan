@@ -35,7 +35,8 @@ built in. In either mode, a program holds only the functions and data it reaches
 
 A program for `x86-64-v2` may stop with an illegal instruction on a processor without SSE4.2, so give
 `--cpu=x86-64` for an executable or a library that others will run. The standard library is built for
-every x86-64.
+every x86-64. valgrind does not run every instruction of SSE4.2 (`findInRanges` stops it), so give
+it a program built with `--cpu=x86-64`.
 
 What the compiler cannot decide about memory safety is a warning,
 `<file>:<line>:<col>: warning: <message> [<kind>]`, and the build goes on (see
