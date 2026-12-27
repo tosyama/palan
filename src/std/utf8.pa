@@ -51,7 +51,7 @@ func looser(utf8mode a, utf8mode b) -> utf8mode
 func pushBytes(@!utf8 s, @[]uint8 b, int64 i, int64 k)
 {
 	int64 j = 0;
-	while j < k { s.bytes.push(b[i + j]); j + 1 -> j; }
+	while j < k { s.bytes.push(b[i + j]); j++; }
 }
 
 // Adds b[from] to b[end - 1] by the rules of s's mode.
@@ -104,7 +104,7 @@ func bytePos(@utf8 s, int64 cp) -> int64
 	int64 k = 0;
 	while k < cp && pos < byteLen(s) {
 		step(s, pos) -> pos;
-		k + 1 -> k;
+		k++;
 	}
 	return pos;
 }
@@ -172,7 +172,7 @@ func nextChar(@utf8 s, @!int64 pos) -> int32
 	int64 j = 1;
 	while j < k {
 		c * 64 + (s.bytes[i + j] & 63) -> c;
-		j + 1 -> j;
+		j++;
 	}
 	return c;
 }
@@ -183,7 +183,7 @@ export func charCount(@utf8 s) -> int64 n
 	int64 pos = 0;
 	while pos < byteLen(s) {
 		step(s, pos) -> pos;
-		n + 1 -> n;
+		n++;
 	}
 }
 
@@ -240,7 +240,7 @@ func graphemeEnd(@utf8 s, int64 i) -> int64
 		(pict && g == gcbProp.ZWJ) -> pictZwj;
 		(ext || (pict && g == gcbProp.EXTEND)) -> pict;
 		(k == incbProp.LINKER || (linker && k == incbProp.EXTEND)) -> linker;
-		if g == gcbProp.REGIONAL_INDICATOR { flags + 1 -> flags; } else { 0 -> flags; }
+		if g == gcbProp.REGIONAL_INDICATOR { flags++; } else { 0 -> flags; }
 		g -> prev;
 		pos -> end;
 		if pos >= byteLen(s) { return end; }
@@ -277,7 +277,7 @@ export func graphemeCount(@utf8 s) -> int64 n
 	int64 pos = 0;
 	while pos < byteLen(s) {
 		graphemeEnd(s, pos) -> pos;
-		n + 1 -> n;
+		n++;
 	}
 }
 
@@ -407,13 +407,13 @@ export func find(@utf8 s, @utf8 x, int64 from = 0) -> int64
 	int64 k = 0;
 	while k < from && pos < byteLen(s) {
 		step(s, pos) -> pos;
-		k + 1 -> k;
+		k++;
 	}
 	if k < from { return -1; }
 	while pos + byteLen(x) <= byteLen(s) {
 		if at(s, pos, x) { return k; }
 		step(s, pos) -> pos;
-		k + 1 -> k;
+		k++;
 	}
 	return -1;
 }
@@ -576,7 +576,7 @@ func appendMapped(@!utf8 r, int32 c, int32 kind)
 		int32 m = 0;
 		if kind == 0 { upperFullAt(i, k) -> m; } else if kind == 1 { lowerFullAt(i, k) -> m; } else { foldFullAt(i, k) -> m; }
 		appendChar(r, m);
-		k + 1 -> k;
+		k++;
 	}
 }
 
@@ -676,7 +676,7 @@ func decompose(@![+]int32 buf, int32 c, bool compat)
 			int64 k = 0;
 			while k < compatDecompLen(i) {
 				buf.push(compatDecompAt(i, k));
-				k + 1 -> k;
+				k++;
 			}
 			return;
 		}
@@ -689,7 +689,7 @@ func decompose(@![+]int32 buf, int32 c, bool compat)
 	int64 k = 0;
 	while k < canonDecompLen(i) {
 		buf.push(canonDecompAt(i, k));
-		k + 1 -> k;
+		k++;
 	}
 }
 
@@ -703,10 +703,10 @@ func reorder(@![+]int32 buf)
 		int64 j = i;
 		while k != 0 && j > 0 && cccOf(buf[j - 1]) > k {
 			buf[j - 1] -> buf[j];
-			j - 1 -> j;
+			j--;
 		}
 		c -> buf[j];
-		i + 1 -> i;
+		i++;
 	}
 }
 
@@ -730,7 +730,7 @@ func compose(@![+]int32 buf)
 	while i < len(buf) {
 		int32 c = buf[i];
 		int32 k = cccOf(c);
-		i + 1 -> i;
+		i++;
 		if starter >= 0 && (last == 0 || last < k) {
 			int32 m = composePair(buf[starter], c);
 			if m >= 0 {
@@ -741,7 +741,7 @@ func compose(@![+]int32 buf)
 		if k == 0 { w -> starter; }
 		k -> last;
 		c -> buf[w];
-		w + 1 -> w;
+		w++;
 	}
 	buf.resize(w);
 }
@@ -770,7 +770,7 @@ export func normalize(@!utf8 s, normForm f = normForm.NFC) -> @!utf8
 		int64 k = 0;
 		while k < len(@buf) {
 			appendChar(@!r, buf[k]);
-			k + 1 -> k;
+			k++;
 		}
 		buf.resize(0);
 		if i >= byteLen(s) { break; }
@@ -830,7 +830,7 @@ func testRead()
 	int64 n = 0;
 	for copy c, i in s {
 		if c != expected[i] { fail("for"); }
-		n + 1 -> n;
+		n++;
 	}
 	if n != 6 || s -> charCount() != 6 { fail("charCount"); }
 	utf8 flag = "\u{1F1EF}\u{1F1F5}";
@@ -1043,7 +1043,7 @@ func expectGraphemes(@utf8 s, @[]uint8 what, [...]@utf8 expected)
 			printf("%ld: [%s]\n", i, g -> cstr());
 			fail(what);
 		}
-		n + 1 -> n;
+		n++;
 	}
 	if n != len(@expected) || graphemeCount(s) != n { fail(what); }
 }
@@ -1067,7 +1067,7 @@ func testGraphemes()
 	for copy g, i in k -> graphemes() {
 		if g.mode != utf8mode.KEEP_INVALID { fail("grapheme mode"); }
 		if i == 1 && g != "\xE2\x82" || i == 2 && g != "\u{301}" || i == 3 && g != "\xFF" { fail("invalid graphemes"); }
-		n + 1 -> n;
+		n++;
 	}
 	if n != 5 || k -> graphemeCount() != 5 { fail("invalid grapheme count"); }
 

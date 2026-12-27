@@ -63,7 +63,7 @@ func failAt(@!parser p, @[]uint8 what, int64 at)
 	at -> p.errAt;
 	int64 k = 0;
 	p.message.resize(0);
-	while what[k] != 0 { p.message.push(what[k]); k + 1 -> k; }
+	while what[k] != 0 { p.message.push(what[k]); k++; }
 	p.message.push(0);
 }
 
@@ -82,7 +82,7 @@ func skipSpace(@!parser p)
 	while p.i < p.n {
 		uint8 c = p.b[p.i];
 		if c != ' ' && c != '\t' && c != '\n' && c != '\r' { return; }
-		p.i + 1 -> p.i;
+		p.i++;
 	}
 }
 
@@ -91,8 +91,8 @@ func expectWord(@!parser p, @[]uint8 word) -> bool
 	int64 k = 0;
 	while word[k] != 0 {
 		if !at(p, word[k]) { unexpected(p); return false; }
-		p.i + 1 -> p.i;
-		k + 1 -> k;
+		p.i++;
+		k++;
 	}
 	return true;
 }
@@ -114,8 +114,8 @@ func hex4(@!parser p) -> int32 v
 		if p.i < p.n { hexDigit(int32(p.b[p.i])) -> d; }
 		if d < 0 { unexpected(p); return; }
 		v * 16 + d -> v;
-		p.i + 1 -> p.i;
-		k + 1 -> k;
+		p.i++;
+		k++;
 	}
 }
 
@@ -144,7 +144,7 @@ func escape(@!parser p) -> int32
 	int64 from = p.i - 1;
 	if p.i >= p.n { fail(p, "unterminated string"); return -1; }
 	uint8 e = p.b[p.i];
-	p.i + 1 -> p.i;
+	p.i++;
 	if e == '"' || e == '\\' || e == '/' { return int32(e); }
 	if e == 'b' { return 8; }
 	if e == 'f' { return 12; }
@@ -171,14 +171,14 @@ func escape(@!parser p) -> int32
 func parseString(@!parser p) -> utf8 s
 {
 	[+]uint8 buf = [];
-	p.i + 1 -> p.i;
+	p.i++;
 	while true {
 		int64 from = p.i;
 		while p.i < p.n {
 			uint8 c = p.b[p.i];
 			if c == '"' || c == '\\' || c < 32 { break; }
 			if c < 128 {
-				p.i + 1 -> p.i;
+				p.i++;
 				continue;
 			}
 			int64 k = scan(p.b, p.i, p.n);
@@ -192,9 +192,9 @@ func parseString(@!parser p) -> utf8 s
 		}
 		if p.i >= p.n { fail(p, "unterminated string"); return; }
 		uint8 c = p.b[p.i];
-		if c == '"' { p.i + 1 -> p.i; break; }
+		if c == '"' { p.i++; break; }
 		if c < 32 { fail(p, "control character in string"); return; }
-		p.i + 1 -> p.i;
+		p.i++;
 		int32 u = escape(p);
 		if u < 0 { return; }
 		pushUtf8(@!buf, u);
@@ -212,30 +212,30 @@ func toFlo(@[]uint8 text) -> flo64 v
 
 func isDigit(@parser p) -> bool { return p.i < p.n && p.b[p.i] >= '0' && p.b[p.i] <= '9'; }
 
-func skipDigits(@!parser p) { while isDigit(p) { p.i + 1 -> p.i; } }
+func skipDigits(@!parser p) { while isDigit(p) { p.i++; } }
 
 // The number at p.i, starting with '-' or a digit.
 func parseNumber(@!parser p) -> json r
 {
 	int64 from = p.i;
 	bool neg = at(p, '-');
-	if neg { p.i + 1 -> p.i; }
+	if neg { p.i++; }
 	if !isDigit(p) { unexpected(p); return; }
 	int64 digits = p.i;
-	if at(p, '0') { p.i + 1 -> p.i; }
+	if at(p, '0') { p.i++; }
 	else { skipDigits(p); }
 	int64 end = p.i;
 	bool whole = true;
 	if at(p, '.') {
 		false -> whole;
-		p.i + 1 -> p.i;
+		p.i++;
 		if !isDigit(p) { unexpected(p); return; }
 		skipDigits(p);
 	}
 	if at(p, 'e') || at(p, 'E') {
 		false -> whole;
-		p.i + 1 -> p.i;
-		if at(p, '+') || at(p, '-') { p.i + 1 -> p.i; }
+		p.i++;
+		if at(p, '+') || at(p, '-') { p.i++; }
 		if !isDigit(p) { unexpected(p); return; }
 		skipDigits(p);
 	}
@@ -248,7 +248,7 @@ func parseNumber(@!parser p) -> json r
 			int64 d = int64(p.b[k]) - '0';
 			if v < -922337203685477580 || (v == -922337203685477580 && d > 8) { false -> fits; break; }
 			v * 10 - d -> v;
-			k + 1 -> k;
+			k++;
 		}
 		if fits && !neg && v == -9223372036854775807 - 1 { false -> fits; }
 		if fits && !(neg && v == 0) {
@@ -274,9 +274,9 @@ func parseValue(@!parser p, int64 depth) -> json r
 	if (c == '{' || c == '[') && depth >= p.maxDepth { fail(p, "nesting too deep"); return; }
 	if c == '{' {
 		[""]json m = {};
-		p.i + 1 -> p.i;
+		p.i++;
 		skipSpace(p);
-		if at(p, '}') { p.i + 1 -> p.i; m ->> r.members; return; }
+		if at(p, '}') { p.i++; m ->> r.members; return; }
 		while true {
 			skipSpace(p);
 			if !at(p, '"') { unexpected(p); return; }
@@ -284,29 +284,29 @@ func parseValue(@!parser p, int64 depth) -> json r
 			if p.failed { return; }
 			skipSpace(p);
 			if !at(p, ':') { unexpected(p); return; }
-			p.i + 1 -> p.i;
+			p.i++;
 			json v = parseValue(p, depth + 1);
 			if p.failed { return; }
 			v ->> m[key -> cstr()];
 			skipSpace(p);
-			if at(p, ',') { p.i + 1 -> p.i; continue; }
-			if at(p, '}') { p.i + 1 -> p.i; break; }
+			if at(p, ',') { p.i++; continue; }
+			if at(p, '}') { p.i++; break; }
 			unexpected(p);
 			return;
 		}
 		m ->> r.members;
 	} else if c == '[' {
 		[+]json items = [];
-		p.i + 1 -> p.i;
+		p.i++;
 		skipSpace(p);
-		if at(p, ']') { p.i + 1 -> p.i; items ->> r.items; return; }
+		if at(p, ']') { p.i++; items ->> r.items; return; }
 		while true {
 			json v = parseValue(p, depth + 1);
 			if p.failed { return; }
 			items.push(v>>);
 			skipSpace(p);
-			if at(p, ',') { p.i + 1 -> p.i; continue; }
-			if at(p, ']') { p.i + 1 -> p.i; break; }
+			if at(p, ',') { p.i++; continue; }
+			if at(p, ']') { p.i++; break; }
 			unexpected(p);
 			return;
 		}
@@ -356,9 +356,9 @@ export func parseJson(@utf8 s, int64 maxDepth = 512) -> jsonresult r
 	while i < p.errAt {
 		int64 k = scan(p.b, i, p.n);
 		if k < 0 { 0 - k -> k; }
-		if p.b[i] == '\n' { e.line + 1 -> e.line; 1 -> e.col; }
-		else { e.col + 1 -> e.col; }
-		e.pos + 1 -> e.pos;
+		if p.b[i] == '\n' { e.line++; 1 -> e.col; }
+		else { e.col++; }
+		e.pos++;
 		i + k -> i;
 	}
 	e ->> r.error;
@@ -377,7 +377,7 @@ func runtimeError(@[]uint8 msg)
 func pushText(@![+]uint8 buf, @[]uint8 cs)
 {
 	int64 k = 0;
-	while cs[k] != 0 { buf.push(cs[k]); k + 1 -> k; }
+	while cs[k] != 0 { buf.push(cs[k]); k++; }
 }
 
 func pushHex(@![+]uint8 buf, uint8 v)
@@ -401,7 +401,7 @@ func emitString(@![+]uint8 buf, @[]uint8 b, int64 n)
 				i - k -> i;
 				continue;
 			}
-			while k > 0 { buf.push(b[i]); i + 1 -> i; k - 1 -> k; }
+			while k > 0 { buf.push(b[i]); i++; k--; }
 			continue;
 		}
 		if c == '"' || c == '\\' {
@@ -419,7 +419,7 @@ func emitString(@![+]uint8 buf, @[]uint8 b, int64 n)
 			pushHex(buf, c >>> 4);
 			pushHex(buf, c & 15);
 		}
-		i + 1 -> i;
+		i++;
 	}
 	buf.push('"');
 }
@@ -437,7 +437,7 @@ func emitFlo(@![+]uint8 buf, flo64 f)
 	while p < 17 {
 		snprintf(@!t, 32, "%.*e", p - 1, f);
 		if strtod(@t, null) == f { break; }
-		p + 1 -> p;
+		p++;
 	}
 	snprintf(@!t, 32, "%.*e", p - 1, f);
 	uselocale(old);
@@ -448,39 +448,39 @@ func emitFlo(@![+]uint8 buf, flo64 f)
 	int64 i = 0;
 	if t[0] == '-' { buf.push('-'); 1 -> i; }
 	while t[i] != 'e' {
-		if t[i] != '.' { t[i] -> d[k]; k + 1 -> k; }
-		i + 1 -> i;
+		if t[i] != '.' { t[i] -> d[k]; k++; }
+		i++;
 	}
-	while k > 1 && d[k - 1] == '0' { k - 1 -> k; }
+	while k > 1 && d[k - 1] == '0' { k--; }
 	bool minus = t[i + 1] == '-';
 	int64 x = 0;
 	i + 2 -> i;
-	while t[i] != 0 { x * 10 + int64(t[i]) - 48 -> x; i + 1 -> i; }
+	while t[i] != 0 { x * 10 + int64(t[i]) - 48 -> x; i++; }
 	if minus { 0 - x -> x; }
 	int64 n = x + 1;
 
 	if k <= n && n <= 21 {
 		0 -> i;
-		while i < k { buf.push(d[i]); i + 1 -> i; }
-		while i < n { buf.push('0'); i + 1 -> i; }
+		while i < k { buf.push(d[i]); i++; }
+		while i < n { buf.push('0'); i++; }
 		pushText(buf, ".0");
 	} else if 0 < n && n <= 21 {
 		0 -> i;
 		while i < k {
 			if i == n { buf.push('.'); }
 			buf.push(d[i]);
-			i + 1 -> i;
+			i++;
 		}
 	} else if -6 < n && n <= 0 {
 		pushText(buf, "0.");
-		while n < 0 { buf.push('0'); n + 1 -> n; }
+		while n < 0 { buf.push('0'); n++; }
 		0 -> i;
-		while i < k { buf.push(d[i]); i + 1 -> i; }
+		while i < k { buf.push(d[i]); i++; }
 	} else {
 		buf.push(d[0]);
 		if k > 1 { buf.push('.'); }
 		1 -> i;
-		while i < k { buf.push(d[i]); i + 1 -> i; }
+		while i < k { buf.push(d[i]); i++; }
 		buf.push('e');
 		if n < 1 { buf.push('-'); } else { buf.push('+'); }
 		if n < 1 { 1 - n -> x; } else { n - 1 -> x; }
@@ -494,7 +494,7 @@ func newline(@![+]uint8 buf, int64 indent, int64 level)
 	if indent <= 0 { return; }
 	buf.push('\n');
 	int64 k = 0;
-	while k < indent * level { buf.push(' '); k + 1 -> k; }
+	while k < indent * level { buf.push(' '); k++; }
 }
 
 func emit(@json j, @![+]uint8 buf, int64 indent, int64 level)
@@ -529,7 +529,7 @@ func emit(@json j, @![+]uint8 buf, int64 indent, int64 level)
 				buf.push(':');
 				if indent > 0 { buf.push(' '); }
 				emit(@v, buf, indent, level + 1);
-				k + 1 -> k;
+				k++;
 			}
 			if k > 0 { newline(buf, indent, level); }
 			buf.push('}');
@@ -669,7 +669,7 @@ func show(@json j, @!utf8 out)
 				if k > 0 { out << ","; }
 				out << key << ":";
 				show(@v, out);
-				k + 1 -> k;
+				k++;
 			}
 			out << "}";
 		}
@@ -781,9 +781,9 @@ func testErrors()
 func nested(int64 depth) -> utf8 s
 {
 	int64 k = 0;
-	while k < depth { s << "["; k + 1 -> k; }
+	while k < depth { s << "["; k++; }
 	0 -> k;
-	while k < depth { s << "]"; k + 1 -> k; }
+	while k < depth { s << "]"; k++; }
 }
 
 func testDepth()

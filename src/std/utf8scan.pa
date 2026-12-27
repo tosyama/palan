@@ -22,7 +22,7 @@ export func scan(@[]uint8 b, int64 i, int64 n) -> int64
 		if i + k >= n || b[i + k] < lo || b[i + k] > hi { return -k; }
 		128 -> lo;
 		191 -> hi;
-		k + 1 -> k;
+		k++;
 	}
 	return k;
 }
