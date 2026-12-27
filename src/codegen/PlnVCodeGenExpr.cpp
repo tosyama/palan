@@ -250,6 +250,16 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
             func.emit(PackLoad{dst, array, index, count});
             return dst;
         }
+        case ExprKind::PackCmp:
+            return lowerPackCmpExpr(static_cast<const PackCmpExpr&>(expr), func);
+        case ExprKind::FindFirst: {
+            auto& e = static_cast<const FindFirstExpr&>(expr);
+            VReg mask = lowerExpr(*e.mask, func);
+            VReg count = lowerExpr(*e.count, func);
+            VReg dst = allocVReg();
+            func.emit(FindFirst{dst, mask, count});
+            return dst;
+        }
         case ExprKind::FindInRanges: {
             auto& e = static_cast<const FindInRangesExpr&>(expr);
             VReg pack = lowerExpr(*e.pack, func);
@@ -286,6 +296,37 @@ static std::optional<int> literalOffset(const Expr& idx, int scale)
     long double off = stold(text) * scale;
     if (off < INT32_MIN || off > INT32_MAX) return std::nullopt;
     return (int)off;
+}
+
+// A target compares bytes for equality and for the lower or the higher of two,
+// so '<', '>' and '!=' are the opposite of another comparison, but for a
+// constant next to which there is one more.
+VReg PlnVCodeGen::lowerPackCmpExpr(const PackCmpExpr& e, VFunc& func)
+{
+    VReg pack = lowerExpr(*e.pack, func);
+    bool less = e.op == "<", more = e.op == ">";
+    PackCmpOp op = e.op == "==" || e.op == "!=" ? PackCmpOp::Eq
+                 : e.op == "<=" || more ? PackCmpOp::Le : PackCmpOp::Ge;
+    bool opposite = less || more || e.op == "!=";
+    VReg dst = allocVReg();
+    if (auto literal = literalOffset(*e.value, 1)) {
+        int imm = *literal;
+        if ((less && imm > 0) || (more && imm < 255)) {
+            op = less ? PackCmpOp::Le : PackCmpOp::Ge;
+            imm += less ? -1 : 1;
+            opposite = false;
+        }
+        func.emit(PackCmpImm{dst, pack, imm, op});
+    } else {
+        VReg value = lowerExpr(*e.value, func);
+        VReg splat = allocVReg();
+        func.emit(Splat{splat, value});
+        func.emit(PackCmp{dst, pack, splat, op});
+    }
+    if (!opposite) return dst;
+    VReg flipped = allocVReg();
+    func.emit(BitNot{flipped, dst, VRegType::Vec128});
+    return flipped;
 }
 
 VReg PlnVCodeGen::lowerArrIndexExpr(const ArrIndexExpr& e, VFunc& func)

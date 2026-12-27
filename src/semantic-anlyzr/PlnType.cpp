@@ -146,6 +146,7 @@ std::string unrepresentableTypeName(const json& j)
             return "function pointer";
         return "";
     }
+    if (kind == "simd")  return j["type-name"].get<std::string>(); // LCOV_EXCL_BR_LINE
     if (kind == "union") return "union";
     if (kind == "enum")  return "enum";
     // "strct": c2ast's struct tag. normalizeCType folds a named one to

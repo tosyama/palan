@@ -20,6 +20,9 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 		exit(1);
 	}
 	requireAssignable(name, stmt);
+	if (isMaskType(*varType))
+		return json::array({{{"stmt-type","assign"},{"name",name}, // LCOV_EXCL_BR_LINE
+		                     {"value",sa_mask(stmt["value"], E_MaskVarNotMask, name)}}}); // LCOV_EXCL_BR_LINE
 	if (isRetParam(name) && varType->value("type-kind", "") == "pntr" && !isOwnedBlock(*varType)) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_RetParamRebound, name) << endl;
 		exit(1);

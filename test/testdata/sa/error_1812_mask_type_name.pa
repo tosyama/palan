@@ -1,0 +1,1 @@
+type simd_mask8 = int32;

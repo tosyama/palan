@@ -681,7 +681,7 @@ void PlnSemanticAnalyzer::holdCallTemps(json& node)
 // pack's size and s the elements from i on.
 json PlnSemanticAnalyzer::sa_pack_for(const json& stmt)
 {
-	if (inPackLoop_) {
+	if (!packVar_.empty()) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_PackForNested) << endl;
 		exit(1);
 	}
@@ -697,9 +697,9 @@ json PlnSemanticAnalyzer::sa_pack_for(const json& stmt)
 		cerr << locPrefix(stmt["range"]) << PlnSaMessage::getMessage(E_PackForRange, typeDisplayName(vt)) << endl; // LCOV_EXCL_BR_LINE
 		exit(1);
 	}
-	inPackLoop_ = true;
+	packVar_ = stmt["elem"]["name"].get<string>();
 	json out = sa_for_array(stmt, move(range));
-	inPackLoop_ = false;
+	packVar_.clear();
 	return out;
 } // LCOV_EXCL_BR_LINE
 

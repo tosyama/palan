@@ -102,9 +102,9 @@ inline string negInstrForType(VRegType type) {
     return intMnemonic("neg", type);
 }
 
-// Bitwise operators are integer-only (rejected on float operands in SA); no float case needed.
-inline string andInstrForType(VRegType type) { return intMnemonic("and", type); }
-inline string orInstrForType(VRegType type)  { return intMnemonic("or",  type); }
+// Bitwise operators take integers and masks (SA rejects float operands).
+inline string andInstrForType(VRegType type) { return type == VRegType::Vec128 ? "pand" : intMnemonic("and", type); } // LCOV_EXCL_BR_LINE
+inline string orInstrForType(VRegType type)  { return type == VRegType::Vec128 ? "por" : intMnemonic("or",  type); } // LCOV_EXCL_BR_LINE
 inline string xorInstrForType(VRegType type) { return intMnemonic("xor", type); }
 inline string notInstrForType(VRegType type) { return intMnemonic("not", type); }
 

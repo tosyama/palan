@@ -44,7 +44,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	string            symbolScope_;
 	int               blockSymbolSeq_ = 0;       // blocks with functions seen in this function
 	int               loopDepth_     = 0;        // nesting depth of while loops
-	bool              inPackLoop_    = false;
+	string            packVar_;                 // the variable of the 'pack for' being analyzed, or ""
 	size_t            funcBodyScopeIdx_ = 0;     // 0 = top-level (no function)
 
 	vector<map<string, json>> varScopes;
@@ -516,6 +516,13 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_expr_rotate(const json& call, const PlnType* expectedType);
 	static bool isRotateCall(const json& expr);
 	json packCall(const json& expr) const;
+	bool isPackVar(const json& expr) const;
+	bool givesMask(const json& expr) const;
+	json sa_mask(const json& expr, PlnSaMessageCode code, const string& arg);
+	json sa_pack_cmp(const json& expr);
+	json sa_mask_logic(const json& expr);
+	json sa_mask_var_decl(const json& stmt);
+	json packCount(const json& locNode);
 	json sa_expr_pack_call(const json& call);
 	json sa_expr_cmp(const json& expr);
 	void readHexLit(json& lit);

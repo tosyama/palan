@@ -123,7 +123,7 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 			} else {
 				int sz = elemSizeBytes(tname);
 				if (sz < 0) {
-					cerr << errPrefix << PlnSaMessage::getMessage(E_UnknownType, tname) << endl;
+					cerr << errPrefix << PlnSaMessage::getMessage(unknownTypeCode(tname), tname) << endl;
 					exit(1);
 				}
 				int at = place(sz, sz);
@@ -412,6 +412,20 @@ json PlnSemanticAnalyzer::numberLitType(const json& items, const json& stmt, con
 	return common ? registry_.toJson(common) : json();
 }
 
+json PlnSemanticAnalyzer::sa_mask_var_decl(const json& stmt)
+{
+	const json& var = stmt["vars"][0];
+	const string& name = var["name"].get_ref<const string&>();
+	if (!var.contains("init")) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_MaskVarNoInit, name) << endl;
+		exit(1);
+	}
+	json init = sa_mask(var["init"], E_MaskVarNotMask, name);
+	declareVar(name, maskType(), &stmt);
+	return json::array({{{"stmt-type","var-decl"}, // LCOV_EXCL_BR_LINE
+		{"vars",json::array({{{"name",name},{"var-type",maskType()},{"init",move(init)}}})}}}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
 // Gives a variable declared without a type the type of its initializer
 // (SpecAndDesign 3.4). A literal is typed here, as its analysis depends on the
 // type; any other initializer is analyzed now, once, and kept for the
@@ -427,6 +441,10 @@ void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
 	if (findVar(name)) fail(E_UntypedVarRedeclared);
 	if (!var.contains("init")) fail(E_UntypedVarNoInit);
 	const json& init = var["init"];
+	if (givesMask(init)) {
+		var["var-type"] = {{"type-kind","prim"},{"type-name","simd_mask8"}}; // LCOV_EXCL_BR_LINE
+		return;
+	}
 	const json folded = foldConstExpr(init).copy();
 	string et = folded.value("expr-type", "");
 	json type;
@@ -479,7 +497,9 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	bool untyped = any_of(declVars.begin(), declVars.end(), [](const json& v) { return !v.contains("var-type"); });
 	// A variable without a type is declared once those before it are, since its
 	// initializer, analyzed to type it, may read them.
-	if (untyped && declVars.size() > 1) {
+	bool masks = any_of(declVars.begin(), declVars.end(),
+		[](const json& v) { return v.contains("var-type") && writesMaskType(v["var-type"]); });
+	if ((untyped || masks) && declVars.size() > 1) {
 		json result = json::array();
 		for (auto& v : declVars) {
 			json one = stmt;
@@ -490,6 +510,7 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	}
 	json stmt2 = stmt;
 	if (untyped) inferVarType(stmt2, stmt2["vars"][0]);
+	if (writesMaskType(stmt2["vars"][0]["var-type"]) && !packVar_.empty()) return sa_mask_var_decl(stmt2);
 	vector<VarStorage> storage;
 	bool takes = false;
 	for (auto& var : stmt2["vars"]) {
@@ -1559,7 +1580,7 @@ void PlnSemanticAnalyzer::enterBlockDecls(const json& stmts)
 		if (!isTypeDecl(t) && t != "const-decl") continue;
 		string name = stmt["name"].get<string>();
 		bool varTaken = t == "const-decl" && (findVar(name) || vars.count(name));
-		if (varTaken || isDeclNameTaken(name) || find(names.begin(), names.end(), name) != names.end()) {
+		if (varTaken || isSimdTypeName(name) || isDeclNameTaken(name) || find(names.begin(), names.end(), name) != names.end()) {
 			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(
 				t == "const-decl" ? E_DuplicateConstDecl : E_DuplicateTypeName, name) << endl;
 			exit(1);

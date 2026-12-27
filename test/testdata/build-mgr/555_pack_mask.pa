@@ -1,0 +1,247 @@
+cinclude <stdio.h>;
+
+// What the packs' first places add up to, found an element at a time: op 0 to 5
+// is ==, !=, <, <=, > and >=.
+func holds(uint8 c, int64 op, uint8 v) -> bool {
+	if op == 0 { return c == v; }
+	if op == 1 { return c != v; }
+	if op == 2 { return c < v; }
+	if op == 3 { return c <= v; }
+	if op == 4 { return c > v; }
+	return c >= v;
+}
+func places(@[:]uint8 a, int64 op, uint8 v) -> int64 {
+	int64 sum = 0;
+	int64 found = 0;
+	for copy c, i in a {
+		if i % 16 == 0 { 0 -> found; }
+		if found == 0 && holds(c, op, v) { 1 -> found; }
+		if found == 0 { sum + 1 -> sum; }
+		sum * 3 & 0xffffffffff -> sum;
+	}
+	return sum;
+}
+// The same sum from the place found in each pack.
+func add(int64 sum, int64 first, int64 count) -> int64 {
+	for k < count {
+		if k < first { sum + 1 -> sum; }
+		sum * 3 & 0xffffffffff -> sum;
+	}
+	return sum;
+}
+
+func eq(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(s == v), len(s)) -> sum; }
+	return sum;
+}
+func eqTurned(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(v == s), len(s)) -> sum; }
+	return sum;
+}
+func ne(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(s != v), len(s)) -> sum; }
+	return sum;
+}
+func neTurned(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(v != s), len(s)) -> sum; }
+	return sum;
+}
+func lt(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(s < v), len(s)) -> sum; }
+	return sum;
+}
+func ltTurned(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(v > s), len(s)) -> sum; }
+	return sum;
+}
+func le(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(s <= v), len(s)) -> sum; }
+	return sum;
+}
+func leTurned(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(v >= s), len(s)) -> sum; }
+	return sum;
+}
+func gt(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(s > v), len(s)) -> sum; }
+	return sum;
+}
+func gtTurned(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(v < s), len(s)) -> sum; }
+	return sum;
+}
+func ge(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(s >= v), len(s)) -> sum; }
+	return sum;
+}
+func geTurned(@[:]uint8 a, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in a { add(sum, findFirst(v <= s), len(s)) -> sum; }
+	return sum;
+}
+
+func firstOf(@[:]uint8 a, int64 op, uint8 v) -> int64 {
+	for copy c, i in a { if holds(c, op, v) { return i; } }
+	return len(a);
+}
+func constants(@[:]uint8 a) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		if findFirst(s == 0) != firstOf(@a[i:i + len(s)], 0, 0) { wrong + 1 -> wrong; }
+		if findFirst(s == 1) != firstOf(@a[i:i + len(s)], 0, 1) { wrong + 1 -> wrong; }
+		if findFirst(s == 127) != firstOf(@a[i:i + len(s)], 0, 127) { wrong + 1 -> wrong; }
+		if findFirst(s == 128) != firstOf(@a[i:i + len(s)], 0, 128) { wrong + 1 -> wrong; }
+		if findFirst(s == 254) != firstOf(@a[i:i + len(s)], 0, 254) { wrong + 1 -> wrong; }
+		if findFirst(s == 255) != firstOf(@a[i:i + len(s)], 0, 255) { wrong + 1 -> wrong; }
+		if findFirst(s != 0) != firstOf(@a[i:i + len(s)], 1, 0) { wrong + 1 -> wrong; }
+		if findFirst(s != 1) != firstOf(@a[i:i + len(s)], 1, 1) { wrong + 1 -> wrong; }
+		if findFirst(s != 127) != firstOf(@a[i:i + len(s)], 1, 127) { wrong + 1 -> wrong; }
+		if findFirst(s != 128) != firstOf(@a[i:i + len(s)], 1, 128) { wrong + 1 -> wrong; }
+		if findFirst(s != 254) != firstOf(@a[i:i + len(s)], 1, 254) { wrong + 1 -> wrong; }
+		if findFirst(s != 255) != firstOf(@a[i:i + len(s)], 1, 255) { wrong + 1 -> wrong; }
+		if findFirst(s < 0) != firstOf(@a[i:i + len(s)], 2, 0) { wrong + 1 -> wrong; }
+		if findFirst(s < 1) != firstOf(@a[i:i + len(s)], 2, 1) { wrong + 1 -> wrong; }
+		if findFirst(s < 127) != firstOf(@a[i:i + len(s)], 2, 127) { wrong + 1 -> wrong; }
+		if findFirst(s < 128) != firstOf(@a[i:i + len(s)], 2, 128) { wrong + 1 -> wrong; }
+		if findFirst(s < 254) != firstOf(@a[i:i + len(s)], 2, 254) { wrong + 1 -> wrong; }
+		if findFirst(s < 255) != firstOf(@a[i:i + len(s)], 2, 255) { wrong + 1 -> wrong; }
+		if findFirst(s <= 0) != firstOf(@a[i:i + len(s)], 3, 0) { wrong + 1 -> wrong; }
+		if findFirst(s <= 1) != firstOf(@a[i:i + len(s)], 3, 1) { wrong + 1 -> wrong; }
+		if findFirst(s <= 127) != firstOf(@a[i:i + len(s)], 3, 127) { wrong + 1 -> wrong; }
+		if findFirst(s <= 128) != firstOf(@a[i:i + len(s)], 3, 128) { wrong + 1 -> wrong; }
+		if findFirst(s <= 254) != firstOf(@a[i:i + len(s)], 3, 254) { wrong + 1 -> wrong; }
+		if findFirst(s <= 255) != firstOf(@a[i:i + len(s)], 3, 255) { wrong + 1 -> wrong; }
+		if findFirst(s > 0) != firstOf(@a[i:i + len(s)], 4, 0) { wrong + 1 -> wrong; }
+		if findFirst(s > 1) != firstOf(@a[i:i + len(s)], 4, 1) { wrong + 1 -> wrong; }
+		if findFirst(s > 127) != firstOf(@a[i:i + len(s)], 4, 127) { wrong + 1 -> wrong; }
+		if findFirst(s > 128) != firstOf(@a[i:i + len(s)], 4, 128) { wrong + 1 -> wrong; }
+		if findFirst(s > 254) != firstOf(@a[i:i + len(s)], 4, 254) { wrong + 1 -> wrong; }
+		if findFirst(s > 255) != firstOf(@a[i:i + len(s)], 4, 255) { wrong + 1 -> wrong; }
+		if findFirst(s >= 0) != firstOf(@a[i:i + len(s)], 5, 0) { wrong + 1 -> wrong; }
+		if findFirst(s >= 1) != firstOf(@a[i:i + len(s)], 5, 1) { wrong + 1 -> wrong; }
+		if findFirst(s >= 127) != firstOf(@a[i:i + len(s)], 5, 127) { wrong + 1 -> wrong; }
+		if findFirst(s >= 128) != firstOf(@a[i:i + len(s)], 5, 128) { wrong + 1 -> wrong; }
+		if findFirst(s >= 254) != firstOf(@a[i:i + len(s)], 5, 254) { wrong + 1 -> wrong; }
+		if findFirst(s >= 255) != firstOf(@a[i:i + len(s)], 5, 255) { wrong + 1 -> wrong; }
+	}
+	return wrong;
+}
+
+[259]uint8 bytes;
+for i < 259 { uint8(i * 167 + 13 & 255) -> bytes[i]; }
+int64 wrong = 0;
+for value < 256 {
+	uint8 v = uint8(value);
+	int64 eqSum = places(@bytes, 0, v);
+	if eq(@bytes, v) != eqSum || eqTurned(@bytes, v) != eqSum { wrong + 1 -> wrong; }
+	int64 neSum = places(@bytes, 1, v);
+	if ne(@bytes, v) != neSum || neTurned(@bytes, v) != neSum { wrong + 1 -> wrong; }
+	int64 ltSum = places(@bytes, 2, v);
+	if lt(@bytes, v) != ltSum || ltTurned(@bytes, v) != ltSum { wrong + 1 -> wrong; }
+	int64 leSum = places(@bytes, 3, v);
+	if le(@bytes, v) != leSum || leTurned(@bytes, v) != leSum { wrong + 1 -> wrong; }
+	int64 gtSum = places(@bytes, 4, v);
+	if gt(@bytes, v) != gtSum || gtTurned(@bytes, v) != gtSum { wrong + 1 -> wrong; }
+	int64 geSum = places(@bytes, 5, v);
+	if ge(@bytes, v) != geSum || geTurned(@bytes, v) != geSum { wrong + 1 -> wrong; }
+}
+printf("%ld %ld\n", wrong, constants(@bytes));
+
+// Masks combined, held, changed and looked at more than once.
+[+]uint8 text = "GET /a?b=1 HTTP/1.1\r\nHost: example\r\n\r\n";
+pack for copy s, i in text {
+	simd_mask8 end = s == '\r' || s == '\n';
+	word = s >= 'A' && s <= 'Z' || s >= 'a' && s <= 'z';
+	other = !(word || end);
+	printf("[%ld: %ld %ld %ld", i, findFirst(end), word -> findFirst(), findFirst(other));
+	if findFirst(end) == len(s) { (s == ' ') -> end; }
+	simd_mask8 none = s == 'x' && s == 'y', all = !none;
+	printf(" %ld %ld %ld]\n", findFirst(end), findFirst(none), findFirst(all));
+	// The right mask is used no more, the left one is.
+	upper = s < 'a', letter = s >= 'A';
+	both = upper && letter;
+	printf("%ld %ld\n", findFirst(both), findFirst(upper));
+}
+
+// The program's own function takes what is not a mask.
+func findFirst(int32 a) -> int32 { return a * 2; }
+int32 simd = 21;
+printf("%d\n", findFirst(simd));
+
+// More masks live over calls than there are registers.
+func half(int64 n) -> int64 { return n / 2; }
+func crowded(@[:]uint8 text, uint8 v) -> int64 {
+	int64 sum = 0;
+	pack for copy s in text {
+		m0 = s == 97 || s == v;
+		m1 = s == 98;
+		m2 = s == 99;
+		m3 = s == 100;
+		m4 = s == 101;
+		m5 = s == 102 || s == v;
+		m6 = s == 103;
+		m7 = s == 104;
+		m8 = s == 105;
+		m9 = s == 106;
+		m10 = s == 107 || s == v;
+		m11 = s == 108;
+		m12 = s == 109;
+		m13 = s == 110;
+		m14 = s == 111;
+		m15 = s == 112 || s == v;
+		m16 = s == 113;
+		m17 = s == 114;
+		for i < 2 { half(sum) + 1 -> sum; }
+		half(sum) + half(sum + 3) -> sum;
+		n0 = m0 || m1;
+		n1 = !m1 && !m2;
+		n2 = !(m2 || m3);
+		n3 = m3 || m4;
+		n4 = !m4 && !m5;
+		n5 = !(m5 || m6);
+		n6 = m6 || m7;
+		n7 = !m7 && !m8;
+		n8 = !(m8 || m9);
+		n9 = m9 || m10;
+		n10 = !m10 && !m11;
+		n11 = !(m11 || m12);
+		n12 = m12 || m13;
+		n13 = !m13 && !m14;
+		n14 = !(m14 || m15);
+		n15 = m15 || m16;
+		n16 = !m16 && !m17;
+		n17 = !(m17 || m0);
+		half(sum) + half(sum + 5) -> sum;
+		sum + findFirst(n0) * 1 + findFirst(m0) -> sum;
+		sum + findFirst(n1) * 2 + findFirst(m1) -> sum;
+		sum + findFirst(n2) * 3 + findFirst(m2) -> sum;
+		sum + findFirst(n3) * 4 + findFirst(m3) -> sum;
+		sum + findFirst(n4) * 5 + findFirst(m4) -> sum;
+		sum + findFirst(n5) * 6 + findFirst(m5) -> sum;
+		sum + findFirst(n6) * 7 + findFirst(m6) -> sum;
+		sum + findFirst(n7) * 8 + findFirst(m7) -> sum;
+		sum + findFirst(n8) * 9 + findFirst(m8) -> sum;
+		sum + findFirst(n9) * 10 + findFirst(m9) -> sum;
+		sum + findFirst(n10) * 11 + findFirst(m10) -> sum;
+		sum + findFirst(n11) * 12 + findFirst(m11) -> sum;
+		sum + findFirst(n12) * 13 + findFirst(m12) -> sum;
+		sum + findFirst(n13) * 14 + findFirst(m13) -> sum;
+		sum + findFirst(n14) * 15 + findFirst(m14) -> sum;
+		sum + findFirst(n15) * 16 + findFirst(m15) -> sum;
+		sum + findFirst(n16) * 17 + findFirst(m16) -> sum;
+		sum + findFirst(n17) * 18 + findFirst(m17) -> sum;
+	}
+	return sum;
+}
+printf("%ld\n", crowded(@text, 'H'));

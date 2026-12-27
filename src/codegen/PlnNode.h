@@ -33,6 +33,8 @@ enum class ExprKind {
     BitNot,
     PackLoad,
     FindInRanges,
+    PackCmp,
+    FindFirst,
     Shift,
     Cmp,
     Convert,
@@ -230,6 +232,19 @@ struct FindInRangesExpr : Expr {
     unique_ptr<Expr> pack;
     unique_ptr<Expr> count;
     vector<ByteRange> ranges;
+};
+
+struct PackCmpExpr : Expr {
+    PackCmpExpr() : Expr(ExprKind::PackCmp) {}
+    string op;
+    unique_ptr<Expr> pack;
+    unique_ptr<Expr> value;
+};
+
+struct FindFirstExpr : Expr {
+    FindFirstExpr() : Expr(ExprKind::FindFirst) {}
+    unique_ptr<Expr> mask;
+    unique_ptr<Expr> count;
 };
 
 struct BitNotExpr : Expr {

@@ -861,6 +861,14 @@ TEST(build_mgr, pack_for) {
 	ASSERT_EQ(execTestCommand("bin/palan --release ../test/testdata/build-mgr/554_pack_for.pa"), expected);
 }
 
+// Comparisons of a pack are those of its elements, for every byte value and in either order.
+TEST(build_mgr, pack_mask) {
+	cleanTestEnv();
+	string expected = "0 0\n[0: 16 0 3 3 16 0]\n0 0\n[16: 3 5 0 3 16 0]\n5 0\n[32: 2 0 6 2 7 0]\n7 2\n42\n707\n";
+	ASSERT_EQ(execTestCommand("bin/palan --debug ../test/testdata/build-mgr/555_pack_mask.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release ../test/testdata/build-mgr/555_pack_mask.pa"), expected);
+}
+
 // A part a function returns or a field holds keeps its count, also through a module's interface.
 TEST(build_mgr, slice_ret_field) {
 	cleanTestEnv();

@@ -790,7 +790,14 @@ inline string PlnSemanticAnalyzer::structDisplayName(const string& structName) c
 constexpr int PackLen = 16;
 
 inline json packType() { return {{"type-kind","simd"},{"type-name","simd_uint8"}}; } // LCOV_EXCL_BR_LINE
-inline bool isPackType(const json& t) { return t.value("type-kind", "") == "simd"; }
+inline json maskType() { return {{"type-kind","simd"},{"type-name","simd_mask8"}}; } // LCOV_EXCL_BR_LINE
+inline bool isSimdType(const json& t) { return t.value("type-kind", "") == "simd"; }
+inline bool isPackType(const json& t) { return isSimdType(t) && t["type-name"] == "simd_uint8"; }
+inline bool isMaskType(const json& t) { return isSimdType(t) && t["type-name"] == "simd_mask8"; }
+inline bool isSimdTypeName(const string& name) { return name == "simd_uint8" || name == "simd_mask8"; }
+inline PlnSaMessageCode unknownTypeCode(const string& name) { return isSimdTypeName(name) ? E_SimdTypePlace : E_UnknownType; }
+// Whether a declaration writes the mask type, which the grammar takes as any type's name.
+inline bool writesMaskType(const json& t) { return t.value("type-kind", "") == "prim" && t.value("type-name", "") == "simd_mask8"; } // LCOV_EXCL_BR_LINE
 
 inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (!t.is_object() || !t.contains("type-kind")) // LCOV_EXCL_BR_LINE -- no real producer emits this

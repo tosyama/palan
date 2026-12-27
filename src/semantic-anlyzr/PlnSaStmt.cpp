@@ -262,7 +262,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	auto savedEscapedVars    = move(escapedVars_);
 	auto savedForIndexVars   = move(forIndexVars_);
 	auto savedPinnedRanges   = move(pinnedRanges_);
-	bool savedInPackLoop     = exchange(inPackLoop_, false);
+	string savedPackVar      = exchange(packVar_, "");
 	auto savedPendingAliases = pendingAliases_;
 	auto savedSymbolScope    = symbolScope_;
 	auto savedBlockSymbolSeq = blockSymbolSeq_;
@@ -489,7 +489,7 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 	retSlot_         = savedRetSlot;
 	escapedVars_     = move(savedEscapedVars);
 	forIndexVars_    = move(savedForIndexVars);
-	inPackLoop_      = savedInPackLoop;
+	packVar_         = move(savedPackVar);
 	pinnedRanges_    = move(savedPinnedRanges);
 	pendingAliases_  = savedPendingAliases;
 	symbolScope_     = savedSymbolScope;

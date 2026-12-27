@@ -33,7 +33,7 @@ enum class VRegType {
     Float32,
     Float64,
     Float80,  // x87 extended precision in a 16-byte stack slot, never in a register
-    Vec128,   // 16 bytes taken as a whole: loaded, stored, copied and searched
+    Vec128,   // 16 bytes taken as a whole
 };
 
 // An SSE float, which travels in an XMM register.
@@ -101,6 +101,15 @@ struct PackLoad { VReg dst; VReg base; VReg idx; VReg len; };
 // first one in one of the ranges (both ends included), or len.
 struct ByteRange { int lo, hi; };
 struct FindInRanges { VReg dst; VReg src; VReg len; vector<ByteRange> ranges; };
+// dst holds the byte src 16 times.
+struct Splat { VReg dst; VReg src; };
+// A mask, every bit of a byte set where the comparison (unsigned) of lhs's byte
+// with rhs's, or with imm, holds; and, or and not on Vec128 combine them.
+enum class PackCmpOp { Eq, Le, Ge };
+struct PackCmp    { VReg dst; VReg lhs; VReg rhs; PackCmpOp op; };
+struct PackCmpImm { VReg dst; VReg src; int imm; PackCmpOp op; };
+// The index of the first byte set in the mask src, whose first len bytes are its elements, or len.
+struct FindFirst  { VReg dst; VReg src; VReg len; };
 struct Cmp      { VReg dst; string op; VReg lhs; VReg rhs; VRegType type; }; // dst (uint8) = (lhs op rhs) ? 1 : 0
 struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (to)src
 // dsts/retTypes hold zero (statement-level, no return used), one (an ordinary
@@ -162,7 +171,7 @@ enum class UpdateOp { Add, Sub, And, Or, Xor };
 struct DerefUpdate   { VReg ptr; VReg idx; int scale; int offset; VReg src; UpdateOp op; VRegType type; };
 
 using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, MulHigh, Div, Mod, Neg,
-                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, FindInRanges, Cmp, Convert,
+                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, FindInRanges, Splat, PackCmp, PackCmpImm, FindFirst, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
                              Jmp, CondJmp, CmpJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
@@ -215,6 +224,10 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<Abs>(&instr))         return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<Sqrt>(&instr))        return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<FindInRanges>(&instr)) return bin(i->dst, i->src, i->len, VRegType::Int64);
+    if (auto* i = std::get_if<Splat>(&instr))       return un(i->dst, i->src, VRegType::Vec128);
+    if (auto* i = std::get_if<PackCmp>(&instr))     return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
+    if (auto* i = std::get_if<PackCmpImm>(&instr))  return un(i->dst, i->src, VRegType::Vec128);
+    if (auto* i = std::get_if<FindFirst>(&instr))   return bin(i->dst, i->src, i->len, VRegType::Int64);
     if (auto* i = std::get_if<PackLoad>(&instr))    return O{{i->base, i->idx, i->len}, {{i->dst, VRegType::Vec128}}};
     if (auto* i = std::get_if<Cmp>(&instr))         return bin(i->dst, i->lhs, i->rhs, VRegType::Uint8);
     if (auto* i = std::get_if<Convert>(&instr))     return un(i->dst, i->src, i->to);

@@ -12,6 +12,10 @@ using namespace std;
 
 void PlnX86CodeGen::emitBinArith(const string& op, VReg dst, VReg lhs, VReg rhs, VRegType type, const RegMap& rm)
 {
+    if (type == VRegType::Vec128) {
+        emitPackLogic(op, dst, lhs, rhs, rm);
+        return;
+    }
     if (!rm.count(dst)) return;  // dead: result never used
     const PhysLoc& dst_loc = rm.at(dst);
     const PhysLoc& lhs_loc = rm.at(lhs);
@@ -243,6 +247,16 @@ void PlnX86CodeGen::emitInstrNeg(const Neg& n, const RegMap& rm)
 
 void PlnX86CodeGen::emitInstrBitNot(const BitNot& n, const RegMap& rm)
 {
+    if (n.type == VRegType::Vec128) {
+        if (!rm.count(n.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+        const PhysLoc& dst = rm.at(n.dst);
+        string d = dst.isStack() ? "%xmm8" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
+        string src = packReg(n.src, "%xmm8", rm);
+        if (src != d) out << "\tmovdqa " << src << ", " << d << "\n";
+        out << "\tpxor " << byteSplat(255) << ", " << d << "\n";
+        if (dst.isStack()) out << "\tmovdqu %xmm8, " << srcOperand(dst) << "\n";
+        return;
+    }
     emitUnArith(notInstrForType(n.type), n.dst, n.src, n.type, rm);
 }
 
@@ -372,6 +386,67 @@ void PlnX86CodeGen::emitInstrSqrt(const Sqrt& sq, const RegMap& rm)
     frame = entryFrame;
 }
 
+// The memory operand of a byte repeated 16 times.
+string PlnX86CodeGen::byteSplat(int byte)
+{
+    byteSplats.insert(byte);
+    return ".LCbytes" + std::to_string(byte) + "(%rip)";
+}
+
+// The register of a Vec128, loaded into the scratch one from the stack: the
+// SSE2 instructions read only aligned memory, which a stack slot is not.
+string PlnX86CodeGen::packReg(VReg v, const char* scratch, const RegMap& rm)
+{
+    const PhysLoc& loc = rm.at(v);
+    if (!loc.isStack()) return x86RegName(loc.reg);
+    out << "\tmovdqu " << srcOperand(loc) << ", " << scratch << "\n";
+    return scratch;
+}
+
+void PlnX86CodeGen::emitPackLogic(const string& op, VReg dst, VReg lhs, VReg rhs, const RegMap& rm)
+{
+    if (!rm.count(dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const PhysLoc& dstLoc = rm.at(dst);
+    string d = dstLoc.isStack() ? "%xmm8" : x86RegName(dstLoc.reg); // LCOV_EXCL_BR_LINE
+    string l = packReg(lhs, "%xmm8", rm), r = packReg(rhs, "%xmm9", rm);
+    if (r == d) swap(l, r);
+    if (l != d) out << "\tmovdqa " << l << ", " << d << "\n";
+    out << "\t" << op << " " << r << ", " << d << "\n";
+    if (dstLoc.isStack()) out << "\tmovdqu %xmm8, " << srcOperand(dstLoc) << "\n";
+}
+
+void PlnX86CodeGen::emitInstrSplat(const Splat& s, const RegMap& rm)
+{
+    if (!rm.count(s.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const PhysLoc& dst = rm.at(s.dst);
+    const PhysLoc& src = rm.at(s.src);
+    string d = dst.isStack() ? "%xmm8" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
+    out << "\tmovzbl " << srcOperand(PhysLoc{src.reg, VRegType::Uint8, src.stackOffset}) << ", %eax\n"; // LCOV_EXCL_BR_LINE
+    out << "\tmovd %eax, " << d << "\n";
+    out << "\tpunpcklbw " << d << ", " << d << "\n";
+    out << "\tpshuflw $0, " << d << ", " << d << "\n";
+    out << "\tpunpcklqdq " << d << ", " << d << "\n";
+    if (dst.isStack()) out << "\tmovdqu %xmm8, " << srcOperand(dst) << "\n";
+}
+
+// x <= c is where the lower of the two is x, and x >= c where the higher is.
+void PlnX86CodeGen::emitPackCmp(VReg dst, VReg src, const string& with, PackCmpOp op, const RegMap& rm)
+{
+    if (!rm.count(dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const PhysLoc& dstLoc = rm.at(dst);
+    const PhysLoc& srcLoc = rm.at(src);
+    string s = srcOperand(srcLoc);
+    string d = dstLoc.isStack() ? "%xmm8" : x86RegName(dstLoc.reg); // LCOV_EXCL_BR_LINE
+    string x = d;
+    out << "\t" << (srcLoc.isStack() ? "movdqu " : "movdqa ") << s << ", " << d << "\n";
+    if (op != PackCmpOp::Eq) {
+        out << "\t" << (op == PackCmpOp::Le ? "pminub " : "pmaxub ") << with << ", " << d << "\n";
+        x = packReg(src, "%xmm9", rm);
+    }
+    out << "\tpcmpeqb " << (op == PackCmpOp::Eq ? with : x) << ", " << d << "\n";
+    if (dstLoc.isStack()) out << "\tmovdqu %xmm8, " << srcOperand(dstLoc) << "\n";
+}
+
 // A short pack is made of two loads of 8, 4 or 2 bytes, the first from the start
 // and the second up to the end: the second, which overlaps the first for most
 // lengths, is shifted to its place. It does not go through memory, where a
@@ -416,17 +491,14 @@ void PlnX86CodeGen::emitInstrPackLoad(const PackLoad& p, const RegMap& rm)
 
 // Each byte of the pack becomes 0 for a range it is in, and something else for
 // any other: x - lo, less hi - lo and stopping at 0. The least of these over
-// the ranges is 0 for a byte in one of them. The bit set at the count is found
-// when no element's is, and stands before what lies past the elements.
+// the ranges is 0 for a byte in one of them.
 void PlnX86CodeGen::emitInstrFindInRanges(const FindInRanges& f, const RegMap& rm)
 {
     if (!rm.count(f.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
-    const PhysLoc& dst = rm.at(f.dst);
-    string src = srcOperand(rm.at(f.src)), count = srcOperand(PhysLoc{rm.at(f.len)});
+    string src = srcOperand(rm.at(f.src));
     const char* load = rm.at(f.src).isStack() ? "movdqu " : "movdqa ";
     auto op = [&](const char* name, int byte, const char* reg) {
-        byteSplats.insert(byte);
-        out << "\t" << name << " .LCbytes" << byte << "(%rip), " << reg << "\n";
+        out << "\t" << name << " " << byteSplat(byte) << ", " << reg << "\n";
     };
     for (size_t k = 0; k < f.ranges.size(); k++) {
         const char* reg = k ? "%xmm9" : "%xmm8";
@@ -438,8 +510,18 @@ void PlnX86CodeGen::emitInstrFindInRanges(const FindInRanges& f, const RegMap& r
     }
     out << "\tpxor %xmm9, %xmm9\n";
     out << "\tpcmpeqb %xmm9, %xmm8\n";
-    out << "\tpmovmskb %xmm8, %eax\n";
-    string at = rm.at(f.len).isStack() ? "%r11" : count;
+    emitFirstSet("%xmm8", f.dst, f.len, rm);
+}
+
+// The index of the first byte set in the mask register, or len, whose bit is
+// set too and stands before what lies past the elements.
+void PlnX86CodeGen::emitFirstSet(const string& mask, VReg dstReg, VReg len, const RegMap& rm)
+{
+    if (!rm.count(dstReg)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const PhysLoc& dst = rm.at(dstReg);
+    string count = srcOperand(rm.at(len));
+    out << "\tpmovmskb " << mask << ", %eax\n";
+    string at = rm.at(len).isStack() ? "%r11" : count;
     if (at != count) out << "\tmovq " << count << ", %r11\n";
     out << "\tbtsq " << at << ", %rax\n";
     out << "\tbsfq %rax, " << (dst.isStack() ? "%rax" : x86RegName(dst.reg)) << "\n";

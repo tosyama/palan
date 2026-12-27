@@ -422,7 +422,7 @@ void PlnSemanticAnalyzer::requireKnownTypeNames(const json& locNode, const json&
 	string tname = t->value("type-name","");
 	if (awaitsLayout(tname)) return;
 	if (isPointee ? isKnownPointeeTypeName(tname) : isKnownTypeName(tname)) return;
-	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UnknownType, tname) << endl;
+	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(unknownTypeCode(tname), tname) << endl;
 	exit(1);
 }
 
@@ -1187,7 +1187,7 @@ void PlnSemanticAnalyzer::indexTopDecls(const json& stmts)
 		string t = stmt.value("stmt-type", "");
 		if (!isTypeDecl(t) && t != "const-decl") continue;
 		string name = stmt["name"].get<string>();
-		bool clash = topDecls_.at(name).stmt != &stmt || isWrittenNameTaken(name);
+		bool clash = isSimdTypeName(name) || topDecls_.at(name).stmt != &stmt || isWrittenNameTaken(name);
 		if (t == "const-decl") clash = clash || vars.count(name) || findVar(name);
 		if (clash) {
 			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(

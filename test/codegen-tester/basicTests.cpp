@@ -1942,3 +1942,21 @@ TEST(codegen, pack_for) {
     EXPECT_GT(asm_text.find("\n.Lpack0:\n"), asm_text.find("\tret\n"));
     EXPECT_NE(asm_text.find("\t.p2align 4\n.LCbytes25:\n\t.fill 16, 1, 25\n"), string::npos);
 }
+
+// An order is asked for with the lower of two bytes, '< 32' as '<= 31'; a value
+// that is not a constant is repeated in a register, once and before the loop when inlining.
+TEST(codegen, pack_mask) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/104_pack_mask.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/104_pack_mask.s"), "");
+    string asm_text = readFile("out/104_pack_mask.s");
+    EXPECT_NE(asm_text.find("\tmovdqa %xmm0, %xmm1\n\tpcmpeqb .LCbytes13(%rip), %xmm1\n"
+        "\tmovdqa %xmm0, %xmm2\n\tpminub .LCbytes31(%rip), %xmm2\n\tpcmpeqb %xmm0, %xmm2\n"
+        "\tpor %xmm2, %xmm1\n\tpmovmskb %xmm1, %eax\n\tbtsq "), string::npos);
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/104_pack_mask.s"), "");
+    asm_text = readFile("out/104_pack_mask.s");
+    size_t splat = asm_text.find("\tpshuflw $0, ");
+    ASSERT_NE(splat, string::npos);
+    EXPECT_LT(splat, asm_text.find("Lwhile3_body:\n"));
+    EXPECT_EQ(asm_text.find("\tpshuflw $0, ", splat + 1), string::npos);
+}

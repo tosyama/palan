@@ -228,13 +228,47 @@ printf("%ld\n", findBreak(@text));   // 26
   when none is; both are `int64`. `ranges` is a constant string of 1 to 8 pairs, each the lowest and
   the highest byte of a range: `"09af"` is `0` to `9` and `a` to `f`, and `"::"` is `:` alone.
   `s -> findInRanges(ranges)` is the same call.
-- A pack is given only to these built-in functions in this version: assigning, passing, returning
-  or indexing `s` is a compile error. A function of your own named `findInRanges` is still called
-  with any other argument.
+- `s == '\r'` compares every element with a value and gives a *mask*, described below.
+- A pack is only compared and given to these built-in functions in this version: assigning, passing,
+  returning or indexing `s` is a compile error. A function of your own named `findInRanges` or
+  `findFirst` is still called with any other argument.
 - The array is what `for` goes over (see [For Loops](#for-loops)), with the same rules on changing
   it in the body and on writing a type before `i`. Its elements must be `uint8`, and the variable
   `copy`. A `pack for` inside another is not supported in this version.
 - `pack` is an ordinary name everywhere but before `for`.
+
+A comparison of a pack gives a mask, of type `simd_mask8`: a yes or no for each element, where
+comparing one element gives a `bool`.
+
+```palan
+cinclude <stdio.h>;
+
+// The index of the end of the line, or len(text).
+func findLineEnd(@[:]uint8 text) -> int64 {
+    pack for copy s, i in text {
+        simd_mask8 end = s == '\r' || s == '\n';
+        int64 n = findFirst(end);
+        if n < len(s) { return i + n; }
+    }
+    return len(text);
+}
+[+]uint8 reply = "HTTP/1.1 200 OK\r\nServer: palan\r\n";
+printf("%ld\n", findLineEnd(@reply));   // 15
+```
+
+- `==`, `!=`, `<`, `<=`, `>` and `>=` take a pack and a `uint8` value, a constant or not, in either
+  order.
+- `&&`, `||` and `!` combine masks element by element, with the precedence they have on `bool`. Both
+  sides are always computed. A mask and a `bool` cannot be combined.
+- `findFirst(m)` is the index of the first element that is a yes, or `len(s)` when none is.
+  `m -> findFirst()` is the same call.
+- A variable holds a mask, as `simd_mask8 end = ...` or `end = ...`, and can be assigned another. It
+  is declared in the body of a `pack for`, with its first value. In this version a mask is not
+  passed, returned or stored elsewhere, and is not a condition: `if s == ' '` is a compile error, as
+  it could mean any element or all; write `if findFirst(s == ' ') < len(s)`.
+- The 8 in `simd_mask8` is the width in bits of the elements compared, not their number.
+- A search for a few fixed bytes reads best as comparisons, and one for several ranges as
+  `findInRanges`. In this version neither is much faster than the other.
 
 ## break / continue
 

@@ -901,7 +901,7 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   `if` setting it to 16 when greater, and `s`, whose var-type is `{"type-kind":"simd",
   "type-name":"simd_uint8"}`, from a `pack-load`. The elements must be `uint8` (E_PackForRange),
   the variable `copy` (E_PackForNeedsCopy), and the loop in no other `pack for` (E_PackForNested).
-  `s` is read only by the calls below; any other use of it is E_PackUse.
+  `s` is read only by comparisons and the calls below; any other use of it is E_PackUse.
 
   Over a struct `s` (`for copy c, i in s`), SA lowers it to a `block` holding, in order:
   - the iterator `__pin_N` that the call `iter(@s)` (or `iter(@!s)`) returns. When `s` is a value
@@ -1261,6 +1261,14 @@ SA-only expression kinds (not present in AST JSON):
   - pack\*, count\* - Expression models of the pack and its elements' count
   - ranges\* - List of `[lowest, highest]` byte pairs, 1 to 8, both ends included
   - value-type\* - `int64`
+- pack-cmp - A comparison of each element of a pack with a value
+  - op\* - `==`, `!=`, `<`, `<=`, `>` or `>=`, with the pack on its left (turned if written on the right)
+  - pack\*, value\* - Expression models of the pack and the value (`uint8`)
+  - value-type\* - `simd_mask8`: every bit of an element's byte is set where the comparison holds;
+    what it holds past the pack's elements is not specified
+- find-first - The index of a mask's first yes, or the count
+  - mask\*, count\* - Expression models of the mask and its pack's elements' count
+  - value-type\* - `int64`
 - convert - Type conversion inserted by SA. Wraps an expression whose value-type
   differs from the required type. Used for both implicit widening and explicit casts
   (narrowing, signed↔unsigned, and the pointer casts below). The `cast` AST node is consumed by SA and replaced
@@ -1525,6 +1533,15 @@ the built-in one, whatever functions of the name the program has. `len(s)` is th
 `findInRanges(s, ranges)` is a `find-in-ranges` node; `ranges` must fold to a string literal
 (E_PackRangesNotConst) of 1 to 8 pairs of bytes (E_PackRangesCount), each in order
 (E_PackRangeOrder). Neither is a constant expression.
+
+A `cmp` with a pack operand is a `pack-cmp`, its other operand converted to `uint8` as an
+initializer is. `&&`, `||` and `!` with such a mask are `bitand`, `bitor` and `bitnot` of type
+`simd_mask8`, both sides computed; every operand must be a mask (E_MaskWithOther). `findFirst(m)`
+or `m -> findFirst()` given a mask is a `find-first`. A mask is otherwise only the initializer or
+the assigned value of a variable of type `{"type-kind":"simd","type-name":"simd_mask8"}`
+(E_MaskVarNotMask, E_MaskVarNoInit), declared in the body of a `pack for`; any other use is
+E_MaskUse. `simd_mask8` anywhere else, and `simd_uint8`, written as a type is E_SimdTypePlace, and
+neither names a type of the program's.
 
 A pointer or struct operand (non-Prim) has no common type: `usualArithConv` returns none, and
 an arithmetic operator diagnoses E_ArithOpNotNumeric. A comparison of pointers instead leaves both

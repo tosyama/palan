@@ -96,6 +96,12 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrPackLoad(const PackLoad& i, const RegMap& rm);
     void emitInstrAbs(const Abs& i, const RegMap& rm);
     void emitInstrSqrt(const Sqrt& i, const RegMap& rm);
+    void emitPackLogic(const string& op, VReg dst, VReg lhs, VReg rhs, const RegMap& rm);
+    string packReg(VReg v, const char* scratch, const RegMap& rm);
+    void emitInstrSplat(const Splat& i, const RegMap& rm);
+    void emitPackCmp(VReg dst, VReg src, const string& with, PackCmpOp op, const RegMap& rm);
+    void emitFirstSet(const string& mask, VReg dst, VReg len, const RegMap& rm);
+    string byteSplat(int byte);
     void emitInstrFindInRanges(const FindInRanges& i, const RegMap& rm);
     void emitInstrCmp(const Cmp& i, const RegMap& rm);
     void emitInstrCmpJmp(const CmpJmp& i, const RegMap& rm);

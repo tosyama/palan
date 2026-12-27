@@ -17,6 +17,7 @@ syn match   palanDirective      "#\%(allow\|unsafe\|strict\)\>"
 
 syn keyword palanType           int8 int16 int32 int64 uint8 uint16 uint32 uint64
 syn keyword palanType           flo32 flo64 flo80 bool void
+syn keyword palanType           simd_mask8
 syn keyword palanBoolean        true false
 syn keyword palanConstant       null
 

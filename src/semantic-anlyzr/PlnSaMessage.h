@@ -314,6 +314,11 @@ enum PlnSaMessageCode {
 	E_PackForRange,	// arg1: the range's type display name
 	E_PackForNested,
 	E_PackUse,	// arg1: the pack's name
+	E_MaskUse,
+	E_MaskWithOther,	// arg1: '&&', '||' or '!'
+	E_MaskVarNoInit,	// arg1: variable name
+	E_MaskVarNotMask,	// arg1: variable name
+	E_SimdTypePlace,	// arg1: type name
 	E_PackRangesNotConst,	// arg1: built-in function name
 	E_PackRangesCount,	// arg1: built-in function name, arg2: the constant's bytes
 	E_PackRangeOrder,	// arg1: built-in function name, arg2: the pair, from 1, arg3: its two bytes

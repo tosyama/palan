@@ -574,8 +574,8 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   `for` into it, nor say when it cannot. How many elements a pack has is the target's, so a program
   reads it as `len(s)` and `i` is the index of its first. `pack` is a word only before `for`, as
   `copy` is only in one.
-- **What a pack is.** `s`'s type, `simd_uint8`, is for built-in functions and `len` alone in this
-  version: it has no layout, so it is not stored, passed, returned or declared. A built-in function
+- **What a pack is.** `s`'s type, `simd_uint8`, is for comparisons, built-in functions and `len`
+  alone in this version: it has no layout, so it is not stored, passed, returned or declared. A built-in function
   is chosen by an argument of this type, so its name needs no `__` and hides no function of the
   program's.
 - **Two values.** As a part of an array, a pack is two variables: its elements, and their count in
@@ -590,9 +590,21 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   that does not have.
 - **`findInRanges(s, ranges)`** is the index in `s` of its first element in one of the ranges, or
   `len(s)`: no test and no `-1` to turn into a length. The ranges are a constant, up to 8 pairs of a
-  lowest and a highest byte, as one `pcmpestri` takes, so palan-sa checks them and the target may
-  choose its instructions by them.
-- **To the target whole.** Loading a pack and the search are each one expression of sa.json and one
+  lowest and a highest byte, as one `pcmpestri` takes. It stands for that instruction: a target
+  without one compares each range instead, but none chooses by the number of ranges. A search that
+  is faster as comparisons is written as them.
+- **Comparisons and masks.** `s == '\r'` compares every element with the value, a `uint8`, and gives
+  a mask, of type `simd_mask8`: a yes or no for each element, as the comparison of one element gives
+  a `bool`. `==`, `!=`, `<`, `<=`, `>` and `>=` take a pack and a value in either order, and `&&`,
+  `||` and `!` take masks, element by element. So that a condition on an element is one on a pack,
+  they are the operators and the precedence of `bool`; unlike there, the right side is always
+  computed, as no one element decides it. A mask is not a `bool`: an `if` on one is an error, as it
+  could mean any element or all.
+- **`findFirst(m)`** is the index of the first yes in a mask, or `len(s)`, as `findInRanges` gives.
+- **Holding a mask.** A variable may be declared of a mask, `simd_mask8 m = s == '\r';` or `m = ...`,
+  in the body of a `pack for`, whose pack's count is also the mask's. It is not passed, returned,
+  stored in a field or an element, or declared outside the loop in this version.
+- **To the target whole.** Loading a pack, a search and a comparison are each one expression of sa.json and one
   VProg instruction, and become machine instructions only in the x86-64 emitter. The short load
   stands after the function's code and takes no registers from it. With SSE2 each range is compared
   with the 16 bytes at once and the results are joined in a bit mask, where the bit at `len(s)` is

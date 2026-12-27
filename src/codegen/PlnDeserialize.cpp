@@ -231,6 +231,19 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->count = deserializeExpr(j["count"]);
         return e;
     }
+    if (expr_type == "pack-cmp") {
+        auto e = make_unique<PackCmpExpr>();
+        e->op    = j["op"];
+        e->pack  = deserializeExpr(j["pack"]);
+        e->value = deserializeExpr(j["value"]);
+        return e;
+    }
+    if (expr_type == "find-first") {
+        auto e = make_unique<FindFirstExpr>();
+        e->mask  = deserializeExpr(j["mask"]);
+        e->count = deserializeExpr(j["count"]);
+        return e;
+    }
     if (expr_type == "find-in-ranges") {
         auto e = make_unique<FindInRangesExpr>();
         e->pack  = deserializeExpr(j["pack"]);

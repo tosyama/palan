@@ -132,6 +132,10 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<PackLoad> (&instr)) emitInstrPackLoad(*i, rm);
                 else if (auto* i  = std::get_if<Abs>      (&instr)) emitInstrAbs(*i, rm);
                 else if (auto* i  = std::get_if<Sqrt>     (&instr)) emitInstrSqrt(*i, rm);
+                else if (auto* i  = std::get_if<Splat>    (&instr)) emitInstrSplat(*i, rm);
+                else if (auto* i  = std::get_if<PackCmp>  (&instr)) emitPackCmp(i->dst, i->lhs, packReg(i->rhs, "%xmm9", rm), i->op, rm);
+                else if (auto* i  = std::get_if<PackCmpImm>(&instr)) emitPackCmp(i->dst, i->src, byteSplat(i->imm), i->op, rm);
+                else if (auto* i  = std::get_if<FindFirst>(&instr)) emitFirstSet(packReg(i->src, "%xmm8", rm), i->dst, i->len, rm);
                 else if (auto* i  = std::get_if<FindInRanges>(&instr)) emitInstrFindInRanges(*i, rm);
                 else if (auto* i  = std::get_if<Cmp>      (&instr)) emitInstrCmp(*i, rm);
                 else if (auto* i  = std::get_if<Convert>  (&instr)) emitInstrConvert(*i, rm);

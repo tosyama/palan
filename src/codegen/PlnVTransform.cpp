@@ -560,7 +560,8 @@ static bool isComputation(const VInstr& instr)
         || holds_alternative<Div>(instr) || holds_alternative<Mod>(instr) || holds_alternative<BitAnd>(instr)
         || holds_alternative<BitOr>(instr) || holds_alternative<BitXor>(instr) || holds_alternative<Shift>(instr)
         || holds_alternative<ShiftImm>(instr) || holds_alternative<Neg>(instr) || holds_alternative<BitNot>(instr)
-        || holds_alternative<Convert>(instr) || holds_alternative<CalcAddrIdx>(instr);
+        || holds_alternative<Convert>(instr) || holds_alternative<CalcAddrIdx>(instr)
+        || holds_alternative<Splat>(instr) || holds_alternative<PackCmp>(instr) || holds_alternative<PackCmpImm>(instr);
 }
 
 // The key of a computation whose value depends only on its operands, given
@@ -588,6 +589,8 @@ static optional<vector<long long>> exprKey(const VInstr& instr, const function<l
             return vector<long long>{kind, ty(i.from), ty(i.to), val(i.src)};
         else if constexpr (is_same_v<T, CalcAddrIdx>)
             return vector<long long>{kind, i.scale, i.offset, val(i.base), val(i.idx)};
+        else if constexpr (is_same_v<T, Splat>)
+            return vector<long long>{kind, val(i.src)};
         else return nullopt;
     }, instr);
 }
