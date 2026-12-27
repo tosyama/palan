@@ -84,7 +84,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 		bool              storage = false;  // see bindStatic
 	};
 	map<string, GlobalVar> globals_;
-	// Set once an alias import brings a global or a const, so `M.count` may appear.
+	// Set once an import or cinclude has an alias, so `M.count` may appear.
 	bool qualifiedNames_ = false;
 	// The C globals a `global` statement has named, with the functions it permits.
 	map<string, map<string, bool>> cGlobalPermits_;

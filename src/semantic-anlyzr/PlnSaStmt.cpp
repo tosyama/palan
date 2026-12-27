@@ -145,14 +145,14 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 json PlnSemanticAnalyzer::resolveQualifiedNames(const json& node) const
 {
 	// LCOV_EXCL_BR_START
-	// The global or const `M.count` that a field access, or a field-assign's target, names.
+	// The global, const or function `M.count` that a field access, or a field-assign's target, names.
 	auto globalOf = [&](const json& n) -> string {
 		if (n.value("expr-type", "") != "field-access" && n.value("stmt-type", "") != "field-assign") return "";
 		if (n["object"].value("expr-type", "") != "id") return "";
 		string alias = typeNameWritten(n["object"]);
 		if (alias.empty()) return "";
 		string q = alias + "." + n["field"].get<string>();
-		return findVar(q) || globals_.count(q) || constDecls_.count(q) ? q : "";
+		return findVar(q) || globals_.count(q) || constDecls_.count(q) || !findCallees(q).empty() ? q : "";
 	};
 	if (node.is_object()) {
 		if (node.value("stmt-type", "") == "block") return json();

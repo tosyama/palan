@@ -116,9 +116,12 @@ vector<Callee> PlnSemanticAnalyzer::findCalleesByAlias(const string& alias, cons
 } // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 
 // The functions a call by `name` can mean: C functions, Palan functions,
-// unqualified imports and `[+]T` built-ins alike, each once.
+// unqualified imports and `[+]T` built-ins alike, each once. `M.f` is the name
+// resolveQualifiedNames gives a function under an alias.
 vector<Callee> PlnSemanticAnalyzer::findCallees(const string& name) const
 {
+	size_t dot = name.find('.');
+	if (dot != string::npos) return findCalleesByAlias(name.substr(0, dot), name.substr(dot + 1)); // LCOV_EXCL_BR_LINE
 	vector<Callee> cands;
 	map<string, size_t> seen;
 	// A C-named function takes the place of its C declaration, keeping its own types.

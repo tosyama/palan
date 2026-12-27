@@ -1,0 +1,24 @@
+cinclude <stdio.h>;
+cinclude <stdlib.h> as C;
+import "alias_func.pa" as M;
+func apply(@func(int64) -> int64 f, int64 a) -> int64 { return f(a); }
+func applyF(@func(flo64) -> flo64 f, flo64 a) -> flo64 { return f(a); }
+func pick(bool b) -> @func(int64) -> int64 { if b { return M.twice; } return M.neg; }
+
+@func(int64) -> int64 g = M.twice;
+printf("%ld %ld %ld\n", g(5), apply(M.twice, 6), M.twice(7));
+M.neg -> g;
+printf("%ld %g\n", g(5), applyF(M.neg, 1.5));
+M.Op op = {f: M.twice};
+[2]@func(int64) -> int64 table;
+M.neg -> op.f;
+M.neg -> table[0]; M.twice -> table[1];
+printf("%ld %ld %ld\n", op.f(1), table[0](2), table[1](3));
+printf("%ld %ld\n", pick(true)(4), pick(false)(4));
+printf("%d %d\n", g == M.twice, 3 -> M.twice() == 6);
+@func(int64) -> int64 h = C.labs;
+printf("%ld %ld\n", h(-9), apply(C.labs, -8));
+{
+	import "alias_func.pa" as N;
+	printf("%ld\n", apply(N.twice, 10));
+}

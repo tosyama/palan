@@ -753,6 +753,29 @@ TEST(build_mgr, export_const) {
 			"20 100 12 hi\r\nhi\r\nhi\r\n5\n") << mode;
 }
 
+// A function under an import's or a cinclude's alias, as a value.
+TEST(build_mgr, alias_func_value) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/559_alias_func_value.pa"),
+			"10 12 14\n-5 -1.5\n-1 -2 6\n8 -4\n0 1\n9 8\n20\n") << mode;
+}
+
+TEST(build_mgr, alias_func_value_errors) {
+	const pair<string, string> cases[] = {
+		{"x = M.none;", ":2:5: error: Undefined variable 'M'."},
+		{"@func(int32) -> int32 g = M.twice;", ":2:1: error: cannot convert '@func(int64) -> int64' to '@func(int32) -> int32'."},
+		{"x = M.neg;", ":2:5: error: 'M.neg' names M.neg(int64), M.neg(flo64); it must be given where a function pointer type chooses one."},
+		{"x = M.two;", ":2:5: error: function 'M.two' cannot be used as a function pointer: it returns multiple values."},
+	};
+	for (auto& [stmt, error] : cases) {
+		cleanTestEnv();
+		ofstream("out/main.pa") << "import \"../../test/testdata/build-mgr/alias_func.pa\" as M;\n" << stmt << "\n";
+		string out = execTestCommand("bin/palan out/main.pa");
+		EXPECT_NE(out.find("main.pa" + error), string::npos) << stmt << "\n" << out;
+	}
+}
+
 TEST(build_mgr, step) {
 	cleanTestEnv();
 	for (string mode : {"--debug", "--release"})

@@ -1728,6 +1728,7 @@ void PlnSemanticAnalyzer::sa_cinclude(const json &stmt)
 	if (stmt.contains("functions")) {
 		if (stmt.contains("alias")) {
 			const string& alias = stmt["alias"].get<string>();
+			qualifiedNames_ = true;
 			auto& currentScope = importScopes.back();
 			for (auto& f : stmt["functions"]) {
 				string fname = f["name"].get<string>();
@@ -1894,7 +1895,7 @@ PlnSemanticAnalyzer& PlnSemanticAnalyzer::importModule(const json& stmt, PlnSema
 	importGlobals(stmt, sub);
 
 	string alias = stmt.value("alias", "");
-	bool hasAlias = !alias.empty();
+	if (!alias.empty()) qualifiedNames_ = true;
 
 	set<string> targets;
 	bool selective = stmt.contains("targets");
@@ -1977,10 +1978,7 @@ void PlnSemanticAnalyzer::importGlobals(const json& stmt, PlnSemanticAnalyzer& s
 			swap(staticBindings_, initBindings_);
 			registerGlobal(written, label, type, writtenType, &d);
 		}
-		if (!alias.empty()) {
-			importScopes.back()[alias];
-			qualifiedNames_ = true;
-		}
+		if (!alias.empty()) importScopes.back()[alias];
 	}
 	// LCOV_EXCL_BR_STOP
 }

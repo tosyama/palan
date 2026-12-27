@@ -83,6 +83,7 @@ printf("%ld\n", L.cube(2));    // 8
 ```
 
 - All calls must use the `L.f()` qualified form. Unqualified `square()` is a compile error.
+- `L.f` without a call is the function as a [value](07-functions.md#function-pointers).
 - Operator functions apply unqualified (`a + b`), since an operator cannot be written with `L.`.
 - A variable named `L` hides the alias: `L.f()` is then a [method-form call](07-functions.md#method-form-calls) on the variable.
 

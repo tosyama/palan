@@ -290,7 +290,7 @@ printf("%d\n", o.op(4));           // 8
   allowed. The last parameter can be [variadic](#variadic-arguments) (`[...]T`).
 - A function becomes a function pointer by writing its name where a value is expected. This works
   for a Palan function returning nothing or one value (a single named return counts as one), an
-  imported function, and a C function that is not variadic. A function with several return
+  imported function (`M.f` under an alias), and a C function that is not variadic. A function with several return
   values, a variadic C function, a C function taking or returning a struct by value, and a
   `syscall` cannot be used this way. A variable of the same
   name is used in preference to the function.
