@@ -1,0 +1,2 @@
+[4]uint8 a = 0;
+pack for copy s in a { 1 -> s; }

@@ -4,6 +4,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #pragma once
+#include <set>
 #include <ostream>
 #include <sstream>
 #include "PlnCodeGen.h"
@@ -36,6 +37,8 @@ class PlnX86CodeGen : public PlnCodeGen {
     std::ostringstream cold;
     int coldLabels = 0;
     bool absMask[2] = {false, false};  // flo32's, flo64's
+
+    std::set<int> byteSplats;  // the bytes repeated 16 times some instruction reads
 
     string srcOperand(const PhysLoc& loc) const;
     string indexedAddr(const PhysLoc& base, const PhysLoc& idx, int scale, int offset);
@@ -90,8 +93,10 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrShift(const Shift& i, const RegMap& rm);
     void emitInstrShiftImm(const ShiftImm& i, const RegMap& rm);
     void emitInstrPackF32x2(const PackF32x2& i, const RegMap& rm);
+    void emitInstrPackLoad(const PackLoad& i, const RegMap& rm);
     void emitInstrAbs(const Abs& i, const RegMap& rm);
     void emitInstrSqrt(const Sqrt& i, const RegMap& rm);
+    void emitInstrFindInRanges(const FindInRanges& i, const RegMap& rm);
     void emitInstrCmp(const Cmp& i, const RegMap& rm);
     void emitInstrCmpJmp(const CmpJmp& i, const RegMap& rm);
     void emitInstrCMov(const CMov& i, const RegMap& rm);

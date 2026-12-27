@@ -850,6 +850,17 @@ TEST(build_mgr, find_in_ranges) {
 	ASSERT_EQ(execTestCommand("bin/palan --release ../test/testdata/build-mgr/553_find_in_ranges.pa"), expected);
 }
 
+// 'pack for' finds what a loop over the elements does, reads nothing past the
+// array, and keeps the pack over calls.
+TEST(build_mgr, pack_for) {
+	cleanTestEnv();
+	string expected = "0\npath: 595 places, 0 wrong\nname: 595 places, 0 wrong\n"
+		"value: 595 places, 0 wrong\nline: 595 places, 0 wrong\n"
+		"[0: 16 3] 8 0\n[16: 16 3] 1 0\n[32: 16 2] 2 0\n[48: 4 4] 2 0\n12.0 42\n0 0\n32 0\n124\n1922\n6\n619\n";
+	ASSERT_EQ(execTestCommand("bin/palan --debug ../test/testdata/build-mgr/554_pack_for.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release ../test/testdata/build-mgr/554_pack_for.pa"), expected);
+}
+
 // A part a function returns or a field holds keeps its count, also through a module's interface.
 TEST(build_mgr, slice_ret_field) {
 	cleanTestEnv();

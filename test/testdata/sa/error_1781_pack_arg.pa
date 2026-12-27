@@ -1,0 +1,4 @@
+func f(int32 a) { }
+func f(@[]uint8 a) { }
+[4]uint8 a = 0;
+pack for copy s in a { f(s); }

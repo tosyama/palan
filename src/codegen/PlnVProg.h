@@ -33,7 +33,7 @@ enum class VRegType {
     Float32,
     Float64,
     Float80,  // x87 extended precision in a 16-byte stack slot, never in a register
-    Vec128,   // 16 bytes taken as a whole, only loaded, stored and copied
+    Vec128,   // 16 bytes taken as a whole: loaded, stored, copied and searched
 };
 
 // An SSE float, which travels in an XMM register.
@@ -94,6 +94,13 @@ struct PackF32x2 { VReg dst; VReg lo; VReg hi; };                               
 // allocation fills in.
 struct Abs  { VReg dst; VReg src; VRegType type; };
 struct Sqrt { VReg dst; VReg src; VRegType type; string fallback; vector<PhysReg> saved = {}; };
+// The pack of the bytes from base + idx on: 16, or the first len when that is
+// less, with none past them read; the rest of dst is then unspecified.
+struct PackLoad { VReg dst; VReg base; VReg idx; VReg len; };
+// The index in the pack src, whose first len bytes are its elements, of the
+// first one in one of the ranges (both ends included), or len.
+struct ByteRange { int lo, hi; };
+struct FindInRanges { VReg dst; VReg src; VReg len; vector<ByteRange> ranges; };
 struct Cmp      { VReg dst; string op; VReg lhs; VReg rhs; VRegType type; }; // dst (uint8) = (lhs op rhs) ? 1 : 0
 struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (to)src
 // dsts/retTypes hold zero (statement-level, no return used), one (an ordinary
@@ -155,7 +162,7 @@ enum class UpdateOp { Add, Sub, And, Or, Xor };
 struct DerefUpdate   { VReg ptr; VReg idx; int scale; int offset; VReg src; UpdateOp op; VRegType type; };
 
 using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, MulHigh, Div, Mod, Neg,
-                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, Cmp, Convert,
+                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, FindInRanges, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
                              Jmp, CondJmp, CmpJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
@@ -207,6 +214,8 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<PackF32x2>(&instr))   return bin(i->dst, i->lo, i->hi, VRegType::Float64);
     if (auto* i = std::get_if<Abs>(&instr))         return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<Sqrt>(&instr))        return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<FindInRanges>(&instr)) return bin(i->dst, i->src, i->len, VRegType::Int64);
+    if (auto* i = std::get_if<PackLoad>(&instr))    return O{{i->base, i->idx, i->len}, {{i->dst, VRegType::Vec128}}};
     if (auto* i = std::get_if<Cmp>(&instr))         return bin(i->dst, i->lhs, i->rhs, VRegType::Uint8);
     if (auto* i = std::get_if<Convert>(&instr))     return un(i->dst, i->src, i->to);
     if (auto* i = std::get_if<CallC>(&instr))       return call(i->callee, i->args, i->dsts, i->retTypes);
@@ -243,6 +252,7 @@ inline void renameReads(VInstr& instr, const std::map<VReg, VReg>& to)
         if constexpr (requires { i.src = 0; }) r(i.src);
         if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
         if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
+        if constexpr (requires { i.len; }) r(i.len);
         if constexpr (requires { i.base; }) r(i.base);
         if constexpr (requires { i.idx; }) r(i.idx);
         if constexpr (requires { i.ptr; }) r(i.ptr);

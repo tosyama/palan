@@ -241,6 +241,23 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         }
         case ExprKind::Temp:
             return lowerTempExpr(static_cast<const TempExpr&>(expr), func);
+        case ExprKind::PackLoad: {
+            auto& e = static_cast<const PackLoadExpr&>(expr);
+            VReg array = lowerExpr(*e.array, func);
+            VReg index = lowerExpr(*e.index, func);
+            VReg count = lowerExpr(*e.count, func);
+            VReg dst = allocVReg();
+            func.emit(PackLoad{dst, array, index, count});
+            return dst;
+        }
+        case ExprKind::FindInRanges: {
+            auto& e = static_cast<const FindInRangesExpr&>(expr);
+            VReg pack = lowerExpr(*e.pack, func);
+            VReg count = lowerExpr(*e.count, func);
+            VReg dst = allocVReg();
+            func.emit(FindInRanges{dst, pack, count, e.ranges});
+            return dst;
+        }
         case ExprKind::ArrIndex:
             return lowerArrIndexExpr(static_cast<const ArrIndexExpr&>(expr), func);
         case ExprKind::FieldAccess: {

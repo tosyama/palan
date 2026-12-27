@@ -1,0 +1,7 @@
+func find(@[:]uint8 a) -> int64 {
+	pack for copy s, i in a {
+		int64 n = findInRanges(s, "\x00 AZ::");
+		if n < len(s) { return i + n; }
+	}
+	return len(a);
+}

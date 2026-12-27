@@ -1,0 +1,2 @@
+[""]uint8 d;
+pack for k in keys(@d) { }

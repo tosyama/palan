@@ -1389,6 +1389,37 @@ TEST(sa_error, slice)
 	}
 }
 
+TEST(sa_error, pack)
+{
+	const pair<string, string> cases[] = {
+		{"error_1773_pack_borrow.pa", ":2:10: error: 'pack for' copies the elements into 's': write 'pack for copy s'."},
+		{"error_1774_pack_elem.pa", ":2:20: error: 'pack for' goes over an array of 'uint8' in this version, not '[4]int32'."},
+		{"error_1775_pack_not_array.pa", ":2:20: error: 'pack for' goes over an array of 'uint8' in this version, not 'int32'."},
+		{"error_1776_pack_keys.pa", ":2:21: error: 'pack for' goes over an array of 'uint8' in this version, not '[\"\"]uint8'."},
+		{"error_1777_pack_nested.pa", ":3:18: error: a 'pack for' inside another is not supported in this version."},
+		{"error_1778_pack_init.pa", ":2:28: error: 's' is a pack ('simd_uint8'), which is only given to 'len' and to built-in functions such as 'findInRanges' in this version."},
+		{"error_1779_pack_assign.pa", ":2:24: error: 's' is a pack"},
+		{"error_1780_pack_index.pa", ": error: 's' is a pack"},
+		{"error_1781_pack_arg.pa", ":4:26: error: 's' is a pack"},
+		{"error_1782_pack_borrowed.pa", ": error: 's' is a pack"},
+		{"error_1783_pack_ranges_var.pa", ":3:40: error: the ranges of 'findInRanges' must be a constant string."},
+		{"error_1784_pack_ranges_odd.pa", ":2:40: error: the ranges of 'findInRanges' are 1 to 8 pairs of a lowest and a highest byte, but this constant has 3 bytes."},
+		{"error_1785_pack_ranges_many.pa", "but this constant has 18 bytes."},
+		{"error_1786_pack_ranges_order.pa", ":2:40: error: range 2 of 'findInRanges' has its lowest byte above its highest: 0xff, 0x7a."},
+		{"error_1787_pack_arg_count.pa", ":2:24: error: "},
+		{"error_1788_pack_change_range.pa", ": error: cannot change what a 'for' loop iterates over"},
+		{"error_1789_pack_undefined_find.pa", ":2:1: error: "},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
 // Over a part, a loop holds what one over its whole array does and no more.
 TEST(sa, slice_for_body)
 {

@@ -786,6 +786,12 @@ inline string PlnSemanticAnalyzer::structDisplayName(const string& structName) c
 // storage as "T", a borrow as "@T"/"@!T", an array as "[20][10]int32" or
 // "[3]$[?]int32" (an unknown size shows as "?"), with a borrowed array's
 // "@"/"@!" in front.
+// The elements a 'pack for' reads at a time: the 16 bytes of a Vec128.
+constexpr int PackLen = 16;
+
+inline json packType() { return {{"type-kind","simd"},{"type-name","simd_uint8"}}; } // LCOV_EXCL_BR_LINE
+inline bool isPackType(const json& t) { return t.value("type-kind", "") == "simd"; }
+
 inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (!t.is_object() || !t.contains("type-kind")) // LCOV_EXCL_BR_LINE -- no real producer emits this
 		return "malformed type"; // LCOV_EXCL_LINE

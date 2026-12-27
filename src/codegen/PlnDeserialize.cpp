@@ -29,6 +29,7 @@ static Eightbyte toEightbyte(const json& eb) {
 
 static VRegType toVRegType(const json& vt) {
     if (vt["type-kind"] == "pntr") return VRegType::Ptr64;
+    if (vt["type-kind"] == "simd") return VRegType::Vec128;
     string name = vt["type-name"].get<string>();
     if (name == "int8")   return VRegType::Int8;
     if (name == "int16")  return VRegType::Int16;
@@ -221,6 +222,20 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         auto e     = make_unique<BitNotExpr>();
         e->operand = deserializeExpr(j["operand"]);
         e->type    = j.contains("value-type") ? toVRegType(j["value-type"]) : VRegType::Int64;
+        return e;
+    }
+    if (expr_type == "pack-load") {
+        auto e = make_unique<PackLoadExpr>();
+        e->array = deserializeExpr(j["array"]);
+        e->index = deserializeExpr(j["index"]);
+        e->count = deserializeExpr(j["count"]);
+        return e;
+    }
+    if (expr_type == "find-in-ranges") {
+        auto e = make_unique<FindInRangesExpr>();
+        e->pack  = deserializeExpr(j["pack"]);
+        e->count = deserializeExpr(j["count"]);
+        for (auto& r : j["ranges"]) e->ranges.push_back({r[0], r[1]});
         return e;
     }
     if (expr_type == "cmp") {

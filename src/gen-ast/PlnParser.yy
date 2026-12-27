@@ -743,6 +743,16 @@ block_stmt: standalone_block
 	{ $$ = $1; }
 	| for_loop
 	{ $$ = $1; }
+	| ID for_loop
+	{
+		if ($1 != "pack")
+			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @1.begin.line, @1.begin.column,
+				PlnGenAstMessage::getMessage(E_ExpectedPackKeyword, $1)));
+		LazyNode f = *$2;
+		f.self["pack"] = true;
+		LOC(f.self, @$); // LCOV_EXCL_BR_LINE
+		$$ = std::make_shared<const LazyNode>(move(f)); // LCOV_EXCL_BR_LINE
+	}
 	| for_count
 	{ $$ = $1; }
 	| while_loop

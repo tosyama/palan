@@ -896,6 +896,13 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   type on `k` is E_ForDictKeyTyped. A store `x -> d[k]` into the range is E_ChangeForRange too,
   as it may add a key; one into a value's field is not.
 
+  With `pack` (`pack for copy s, i in arr`), the step is `index + 16`, and in place of the element
+  the body starts with `__s_d0`, an `int64` count of the elements left (`__for_len_N - index`), an
+  `if` setting it to 16 when greater, and `s`, whose var-type is `{"type-kind":"simd",
+  "type-name":"simd_uint8"}`, from a `pack-load`. The elements must be `uint8` (E_PackForRange),
+  the variable `copy` (E_PackForNeedsCopy), and the loop in no other `pack for` (E_PackForNested).
+  `s` is read only by the calls below; any other use of it is E_PackUse.
+
   Over a struct `s` (`for copy c, i in s`), SA lowers it to a `block` holding, in order:
   - the iterator `__pin_N` that the call `iter(@s)` (or `iter(@!s)`) returns. When `s` is a value
     a call returns, it is first held in a `__pin_N` of its own, which the block frees if it owns it.
@@ -1244,6 +1251,16 @@ Same structure as AST expressions (see ASTSpec.md) with the following additions:
 
 SA-only expression kinds (not present in AST JSON):
 
+- pack-load - The pack of a `pack for`'s iteration
+  - array\* - Expression model of the pointer to the array's first element
+  - index\* - Expression model of the pack's first element's index (`int64`)
+  - count\* - Expression model of its elements' count, 1 to 16; nothing past them is read, and
+    what the rest of the pack holds is not specified
+  - value-type\* - `simd_uint8`
+- find-in-ranges - The index in a pack of its first element in one of the ranges, or its count
+  - pack\*, count\* - Expression models of the pack and its elements' count
+  - ranges\* - List of `[lowest, highest]` byte pairs, 1 to 8, both ends included
+  - value-type\* - `int64`
 - convert - Type conversion inserted by SA. Wraps an expression whose value-type
   differs from the required type. Used for both implicit widening and explicit casts
   (narrowing, signed↔unsigned, and the pointer casts below). The `cast` AST node is consumed by SA and replaced
@@ -1502,6 +1519,12 @@ A call of the built-in `__rotl(x, n)` or `__rotr(x, n)` is a `rotl` or `rotr` no
 modulo the width. It takes two arguments (`E_ArgCountMismatch`), both integers
 (`E_RotateNotInteger`), is not a constant expression, and has no method form
 (`E_MethodNeedsMutableFirstParam`).
+
+A call of `len` or `findInRanges` whose first argument is a pack, `f(s, ...)` or `s -> f(...)`, is
+the built-in one, whatever functions of the name the program has. `len(s)` is the `id` `__s_d0`.
+`findInRanges(s, ranges)` is a `find-in-ranges` node; `ranges` must fold to a string literal
+(E_PackRangesNotConst) of 1 to 8 pairs of bytes (E_PackRangesCount), each in order
+(E_PackRangeOrder). Neither is a constant expression.
 
 A pointer or struct operand (non-Prim) has no common type: `usualArithConv` returns none, and
 an arithmetic operator diagnoses E_ArithOpNotNumeric. A comparison of pointers instead leaves both

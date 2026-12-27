@@ -1368,6 +1368,29 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' has no length to give a part of an array ('@[:]T'): give a part of it, as in '@a[0:n]'.";
 
+		case E_PackForNeedsCopy:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'pack for' copies the elements into '" + arg1 + "': write 'pack for copy " + arg1 + "'.";
+		case E_PackForRange:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'pack for' goes over an array of 'uint8' in this version, not '" + arg1 + "'.";
+		case E_PackForNested:
+			return "a 'pack for' inside another is not supported in this version.";
+		case E_PackUse:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' is a pack ('simd_uint8'), which is only given to 'len' and to built-in functions "
+			       "such as 'findInRanges' in this version.";
+		case E_PackRangesNotConst:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "the ranges of '" + arg1 + "' must be a constant string.";
+		case E_PackRangesCount:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the ranges of '" + arg1 + "' are 1 to 8 pairs of a lowest and a highest byte, but this constant has "
+			       + arg2 + " bytes.";
+		case E_PackRangeOrder:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01" && arg3 != "\x01");
+			return "range " + arg2 + " of '" + arg1 + "' has its lowest byte above its highest: " + arg3 + ".";
+
 		case W_MaybeNotC:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "'" + arg1 + "' is given " + arg2 + ", which may point into storage C did not allocate.";

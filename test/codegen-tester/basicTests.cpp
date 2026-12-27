@@ -1926,3 +1926,19 @@ TEST(codegen, inline_from) {
     EXPECT_NE(execTestCommand("palan-codegen --inline " + sa + " -o out/091_inline_from.s"
                               " --inline-out out/no-such-dir/x.json").find("Could not open output file"), string::npos);
 }
+
+// Each range takes a subtraction for a lowest byte above 0 and one for a
+// highest above it; the pack left at the end is loaded out of the loop's way.
+TEST(codegen, pack_for) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/103_pack_for.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/103_pack_for.s"), "");
+    string asm_text = readFile("out/103_pack_for.s");
+    EXPECT_NE(asm_text.find("\tjl .Lpack0\n\tmovdqu (%rdi, %r9, 1), %xmm0\n.Lpack0_back:\n"
+        "\tmovdqa %xmm0, %xmm8\n\tpsubusb .LCbytes32(%rip), %xmm8\n"
+        "\tmovdqa %xmm0, %xmm9\n\tpsubb .LCbytes65(%rip), %xmm9\n\tpsubusb .LCbytes25(%rip), %xmm9\n\tpminub %xmm9, %xmm8\n"
+        "\tmovdqa %xmm0, %xmm9\n\tpsubb .LCbytes58(%rip), %xmm9\n\tpminub %xmm9, %xmm8\n"
+        "\tpxor %xmm9, %xmm9\n\tpcmpeqb %xmm9, %xmm8\n\tpmovmskb %xmm8, %eax\n\tbtsq "), string::npos);
+    EXPECT_GT(asm_text.find("\n.Lpack0:\n"), asm_text.find("\tret\n"));
+    EXPECT_NE(asm_text.find("\t.p2align 4\n.LCbytes25:\n\t.fill 16, 1, 25\n"), string::npos);
+}

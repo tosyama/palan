@@ -310,6 +310,13 @@ enum PlnSaMessageCode {
 	E_SliceOfUnsized,	// the part's end left out of a '@[]T', which has no length
 	E_SliceNeedsLength,	// arg1: the argument's type display name
 	E_SliceNotOuter,
+	E_PackForNeedsCopy,	// arg1: loop variable name
+	E_PackForRange,	// arg1: the range's type display name
+	E_PackForNested,
+	E_PackUse,	// arg1: the pack's name
+	E_PackRangesNotConst,	// arg1: built-in function name
+	E_PackRangesCount,	// arg1: built-in function name, arg2: the constant's bytes
+	E_PackRangeOrder,	// arg1: built-in function name, arg2: the pair, from 1, arg3: its two bytes
 };
 
 class PlnSaMessage

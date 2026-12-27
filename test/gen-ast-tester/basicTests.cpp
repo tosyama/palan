@@ -1865,3 +1865,17 @@ TEST(gen_ast, subscript_func)
 	ASSERT_EQ(f[1]["name"], "->[]");
 	ASSERT_EQ(f[1]["parameters"].size(), 3u);
 }
+
+TEST(gen_ast, pack_for)
+{
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/189_pack_for.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json s = json::parse(output)["ast"]["statements"];
+	ASSERT_EQ(s[0]["stmt-type"], "for");
+	ASSERT_EQ(s[0]["pack"], true);
+	ASSERT_EQ(s[0]["index"], "i");
+	ASSERT_EQ(s[0]["loc"], json::array({1, 1, 1, 28}));
+	ASSERT_EQ(s[1]["pack"], true);
+	ASSERT_EQ(s[2]["vars"][0]["name"], "pack");
+	ASSERT_FALSE(s[3].contains("pack"));
+}

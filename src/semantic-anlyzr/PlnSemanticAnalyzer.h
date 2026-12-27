@@ -44,6 +44,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	string            symbolScope_;
 	int               blockSymbolSeq_ = 0;       // blocks with functions seen in this function
 	int               loopDepth_     = 0;        // nesting depth of while loops
+	bool              inPackLoop_    = false;
 	size_t            funcBodyScopeIdx_ = 0;     // 0 = top-level (no function)
 
 	vector<map<string, json>> varScopes;
@@ -426,6 +427,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_for_stmt(const json& stmt);
 	json sa_for_count(const json& stmt);
 	json sa_for_array(const json& stmt, json range);
+	json sa_pack_for(const json& stmt);
+	json sa_pack_decl(const json& head);
 	void  holdCallTemps(json& node);
 	json sa_for_struct(const json& stmt, const json& rangeVT, json* rangeSa);
 	json forIndexHead(const json& stmt, const string& idx, const json* arrType);
@@ -512,6 +515,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_expr_shift(const json& expr, const PlnType* expectedType);
 	json sa_expr_rotate(const json& call, const PlnType* expectedType);
 	static bool isRotateCall(const json& expr);
+	json packCall(const json& expr) const;
+	json sa_expr_pack_call(const json& call);
 	json sa_expr_cmp(const json& expr);
 	void readHexLit(json& lit);
 	void checkIntLiteralRange(const json& lit);

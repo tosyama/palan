@@ -47,6 +47,7 @@ static void rename(VInstr& instr, const function<VReg(VReg)>& reg, const functio
         if constexpr (requires { i.src = 0; }) i.src = reg(i.src);
         if constexpr (requires { i.lhs; i.rhs; }) { i.lhs = reg(i.lhs); i.rhs = reg(i.rhs); }
         if constexpr (requires { i.lo; i.hi; }) { i.lo = reg(i.lo); i.hi = reg(i.hi); }
+        if constexpr (requires { i.len; }) i.len = reg(i.len);
         if constexpr (requires { i.base; }) i.base = reg(i.base);
         if constexpr (requires { i.idx; }) i.idx = reg(i.idx);
         if constexpr (requires { i.ptr; }) i.ptr = reg(i.ptr);

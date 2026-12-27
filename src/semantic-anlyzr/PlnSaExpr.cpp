@@ -1135,6 +1135,7 @@ optional<ConstVal> PlnSemanticAnalyzer::evalConst(const json& expr)
 		return ConstVal{K::Uint, 0, (uint64_t)typeByteSize(expr, resolveKnownType(expr, expr["type"]))};
 	}
 	if (et == "call" || et == "chain-call") {
+		if (!packCall(expr).is_null()) return nullopt;
 		optional<int64_t> n = constArrLen(expr);
 		if (!n) return nullopt;
 		return ConstVal{K::Int, *n};
@@ -1458,6 +1459,9 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 	} else if (expr_type == "cast") {
 		return sa_expr_cast(expr, false);
 
+	} else if (json onPack = packCall(expr); !onPack.is_null()) {
+		return sa_expr_pack_call(onPack);
+
 	} else if (expr_type == "call") {
 		if (isRotateCall(expr)) return sa_expr_rotate(expr, expectedType);
 		if (expr.contains("converts-to")) return sa_expr_call(expr);
@@ -1591,6 +1595,70 @@ json PlnSemanticAnalyzer::sa_expr_rotate(const json& call, const PlnType* expect
 	return sa_expr_shift(shift, expectedType);
 } // LCOV_EXCL_BR_LINE
 
+// The call of a built-in function given a pack, `f(s, ...)` or `s -> f(...)`,
+// in the first form; null for any other expression. The pack chooses the
+// built-in, so a program's function of the same name takes everything else.
+json PlnSemanticAnalyzer::packCall(const json& expr) const
+{
+	string et = expr.value("expr-type", "");
+	bool chained = et == "chain-call";
+	if (!chained && et != "call") return json();
+	const json& call = chained ? expr["call"] : expr;
+	if (call.value("expr-type", "") != "call") return json();
+	const string& name = call["name"].get_ref<const string&>();
+	if ((name != "len" && name != "findInRanges") || findVar(name)) return json();
+	const json& args = call["args"];
+	if (!chained && args.empty()) return json();
+	const json& first = chained ? expr["value"] : args[0];
+	if (first.value("expr-type", "") != "id") return json();
+	const json* vt = findVar(first["name"].get<string>());
+	if (!vt || !isPackType(*vt)) return json();
+	json out = call;
+	if (chained) out["args"].insert(out["args"].begin(), first);
+	return out;
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::sa_expr_pack_call(const json& call)
+{
+	const string& name = call["name"].get_ref<const string&>();
+	const json& args = call["args"];
+	size_t argc = name == "len" ? 1 : 2;
+	if (args.size() != argc) {
+		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_ArgCountMismatch, name, to_string(argc),
+			to_string(args.size())) << endl;
+		exit(1);
+	}
+	const string& pack = args[0]["name"].get_ref<const string&>();
+	json count = sa_expression({{"expr-type", "id"}, {"name", "__" + pack + "_d0"}, {"loc", call["loc"]}}); // LCOV_EXCL_BR_LINE
+	if (name == "len") return count;
+
+	const FoldedExpr folded = foldConstExpr(args[1]);
+	if ((*folded).value("expr-type", "") != "lit-str") {
+		cerr << locPrefix(args[1]) << PlnSaMessage::getMessage(E_PackRangesNotConst, name) << endl;
+		exit(1);
+	}
+	string bytes = strLitBytes((*folded)["value"].get<string>());
+	if (bytes.empty() || bytes.size() % 2 || bytes.size() > 16) {
+		cerr << locPrefix(args[1]) << PlnSaMessage::getMessage(E_PackRangesCount, name, to_string(bytes.size())) << endl;
+		exit(1);
+	}
+	json ranges = json::array();
+	for (size_t i = 0; i < bytes.size(); i += 2) {
+		int lo = (unsigned char)bytes[i], hi = (unsigned char)bytes[i + 1];
+		if (lo > hi) {
+			char shown[16];
+			snprintf(shown, sizeof(shown), "0x%02x, 0x%02x", lo, hi);
+			cerr << locPrefix(args[1]) << PlnSaMessage::getMessage(E_PackRangeOrder, name, to_string(i / 2 + 1), shown) << endl;
+			exit(1);
+		}
+		ranges.push_back({lo, hi});
+	}
+	const json* vt = findVar(pack);
+	return {{"expr-type", "find-in-ranges"}, {"pack", {{"expr-type", "id"}, {"name", pack}, {"value-type", *vt}}}, // LCOV_EXCL_BR_LINE
+	        {"count", move(count)}, {"ranges", move(ranges)}, // LCOV_EXCL_BR_LINE
+	        {"value-type", {{"type-kind", "prim"}, {"type-name", "int64"}}}}; // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
 static const set<string> arithOps = {"add", "sub", "mul", "div", "mod", "bitand", "bitor", "bitxor"};
 
 // Whether expectedType changes what sa_expression makes of `rawExpr`: it must
@@ -1633,7 +1701,7 @@ json PlnSemanticAnalyzer::knownValueType(const json& expr)
 	string et = expr.value("expr-type", "");
 	if (et == "id") {
 		const json* vt = findVar(expr["name"].get<string>());
-		return vt ? *vt : json();
+		return vt && !isPackType(*vt) ? *vt : json();
 	}
 	if (et == "field-access") {
 		json objType = knownValueType(expr["object"]);
@@ -1651,6 +1719,7 @@ json PlnSemanticAnalyzer::knownValueType(const json& expr)
 		if (isVarrPntr(at)) return at["base-type"]["base-type"];
 		return json();
 	}
+	if (!packCall(expr).is_null()) return {{"type-kind", "prim"}, {"type-name", "int64"}}; // LCOV_EXCL_BR_LINE
 	if (isRotateCall(expr))
 		return expr["args"].size() == 2 && !takesExpectedType(expr["args"][0]) ? knownValueType(expr["args"][0]) : json();
 	if (et == "call") {

@@ -129,8 +129,10 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<Shift>    (&instr)) emitInstrShift(*i, rm);
                 else if (auto* i  = std::get_if<ShiftImm> (&instr)) emitInstrShiftImm(*i, rm);
                 else if (auto* i  = std::get_if<PackF32x2>(&instr)) emitInstrPackF32x2(*i, rm);
+                else if (auto* i  = std::get_if<PackLoad> (&instr)) emitInstrPackLoad(*i, rm);
                 else if (auto* i  = std::get_if<Abs>      (&instr)) emitInstrAbs(*i, rm);
                 else if (auto* i  = std::get_if<Sqrt>     (&instr)) emitInstrSqrt(*i, rm);
+                else if (auto* i  = std::get_if<FindInRanges>(&instr)) emitInstrFindInRanges(*i, rm);
                 else if (auto* i  = std::get_if<Cmp>      (&instr)) emitInstrCmp(*i, rm);
                 else if (auto* i  = std::get_if<Convert>  (&instr)) emitInstrConvert(*i, rm);
                 else if (auto* i  = std::get_if<CallC>    (&instr)) emitInstrCallC(*i, rm);
@@ -162,6 +164,12 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         cold.str("");
     }
 
+    // The SSE2 instructions read a 16-byte aligned operand.
+    for (int b : byteSplats) {
+        string label = ".LCbytes" + std::to_string(b);
+        emitSectionOf(".rodata", label);
+        out << "\t.p2align 4\n" << label << ":\n\t.fill 16, 1, " << b << "\n";
+    }
     // andps/andpd read a 16-byte aligned operand.
     if (absMask[0]) {
         emitSectionOf(".rodata", ".LCabs32");

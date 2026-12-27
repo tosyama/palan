@@ -568,6 +568,37 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   compares, and a function of rt reports and aborts. A release build checks nothing, as an index is
   not checked.
 
+### 3.15 Packs
+
+- **The loop.** `pack for copy s, i in a` is SIMD the programmer writes: the compiler does not turn a
+  `for` into it, nor say when it cannot. How many elements a pack has is the target's, so a program
+  reads it as `len(s)` and `i` is the index of its first. `pack` is a word only before `for`, as
+  `copy` is only in one.
+- **What a pack is.** `s`'s type, `simd_uint8`, is for built-in functions and `len` alone in this
+  version: it has no layout, so it is not stored, passed, returned or declared. A built-in function
+  is chosen by an argument of this type, so its name needs no `__` and hides no function of the
+  program's.
+- **Two values.** As a part of an array, a pack is two variables: its elements, and their count in
+  `__<name>_d0`. The loop is an ordinary `while` stepping by the pack's size, with one copy of the
+  body. Not taken: a second body for the last pack, which would let the others' count be a constant
+  but double the code.
+- **The last pack** has the elements left. Nothing outside the array is read: two loads that may
+  overlap, of 8, 4 or 2 bytes, are shifted into place in integer registers, which make the pack.
+  Not taken: copying the elements to 16 bytes of the frame and loading those, which takes 3 times as
+  long, as the load has to wait for the smaller stores; reading past the end where the page allows
+  it, which memory checkers report; loading the array's last 16 bytes, which an array shorter than
+  that does not have.
+- **`findInRanges(s, ranges)`** is the index in `s` of its first element in one of the ranges, or
+  `len(s)`: no test and no `-1` to turn into a length. The ranges are a constant, up to 8 pairs of a
+  lowest and a highest byte, as one `pcmpestri` takes, so palan-sa checks them and the target may
+  choose its instructions by them.
+- **To the target whole.** Loading a pack and the search are each one expression of sa.json and one
+  VProg instruction, and become machine instructions only in the x86-64 emitter. The short load
+  stands after the function's code and takes no registers from it. With SSE2 each range is compared
+  with the 16 bytes at once and the results are joined in a bit mask, where the bit at `len(s)` is
+  set before the lowest is looked for: that gives `len(s)` when none is found, and what lies past a
+  short pack is never seen.
+
 ## 4. Expression Value Categories
 
 palan-sa marks an expression whose value has, or needs, an owner with a `category` (SASpec.md).

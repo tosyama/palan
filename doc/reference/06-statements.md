@@ -13,6 +13,7 @@ if expr { ... }            // conditional
 if expr { ... } else { ... }  // conditional with else
 while expr { ... }         // loop
 for copy a, i in arr { ... }  // loop over an array's elements, or a struct's
+pack for copy s, i in arr { ... }  // over a uint8 array, several elements at a time
 ```
 
 ## If / If-Else Statements
@@ -198,6 +199,42 @@ printf("\n");
   `for uint32 u = n - 1 >= 0` reaches 0 and stops, and `<= 255` with a `uint8` stops at 255.
   When the comparison does not hold for the start, the body does not run.
 - `continue` goes on to the next value of `i`; `break` leaves the loop.
+
+## Pack Loops
+
+`pack for copy s, i in arr { body }` goes over a `uint8` array several elements at a time: `s` is a
+*pack* of elements next to each other, which built-in functions take as a whole with the
+processor's SIMD instructions. `i` is the index in `arr` of the pack's first element.
+
+```palan
+cinclude <stdio.h>;
+
+// The index of the first space or control character, or len(line).
+func findBreak(@[:]uint8 line) -> int64 {
+    pack for copy s, i in line {
+        int64 n = findInRanges(s, "\x00 \x7f\x7f");
+        if n < len(s) { return i + n; }
+    }
+    return len(line);
+}
+[+]uint8 text = "GET-the-first-word-of-this and the rest";
+printf("%ld\n", findBreak(@text));   // 26
+```
+
+- `len(s)` is the number of elements in the pack. It depends on the processor (16 in this version),
+  and is less for the last pack when the length does not divide evenly, so write `len(s)` rather
+  than a number. No element past the end of the array is read, and an empty array runs no iteration.
+- `findInRanges(s, ranges)` is the index in `s` of the first element in one of `ranges`, or `len(s)`
+  when none is; both are `int64`. `ranges` is a constant string of 1 to 8 pairs, each the lowest and
+  the highest byte of a range: `"09af"` is `0` to `9` and `a` to `f`, and `"::"` is `:` alone.
+  `s -> findInRanges(ranges)` is the same call.
+- A pack is given only to these built-in functions in this version: assigning, passing, returning
+  or indexing `s` is a compile error. A function of your own named `findInRanges` is still called
+  with any other argument.
+- The array is what `for` goes over (see [For Loops](#for-loops)), with the same rules on changing
+  it in the body and on writing a type before `i`. Its elements must be `uint8`, and the variable
+  `copy`. A `pack for` inside another is not supported in this version.
+- `pack` is an ordinary name everywhere but before `for`.
 
 ## break / continue
 

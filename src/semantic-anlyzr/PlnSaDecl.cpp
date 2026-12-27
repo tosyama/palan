@@ -2467,6 +2467,10 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 const json* PlnSemanticAnalyzer::lookupVar(const string& name, const json& locNode, bool use)
 {
 	if (const json* vt = findVar(name)) {
+		if (isPackType(*vt)) {
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_PackUse, name) << endl;
+			exit(1);
+		}
 		if (use) safety_.checkNotGiven(name, locNode);
 		return vt;
 	}

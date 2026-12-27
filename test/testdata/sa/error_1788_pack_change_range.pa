@@ -1,0 +1,2 @@
+[+]uint8 a = "abc";
+pack for copy s in a { a.push(1); }

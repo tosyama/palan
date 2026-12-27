@@ -9,6 +9,8 @@ syn keyword palanDeclaration    func type enum opaque union const global syscall
 syn keyword palanInclude        library export cexport import cinclude from
 syn keyword palanConditional    if else
 syn keyword palanRepeat         while for in
+" A name anywhere else.
+syn match   palanRepeat         "\<pack\ze\s\+for\>"
 syn keyword palanStatement      return break continue release
 syn keyword palanOperatorWord   as is sizeof
 syn match   palanDirective      "#\%(allow\|unsafe\|strict\)\>"
