@@ -34,6 +34,7 @@ enum PlnMessageCode {
 	E_InterfaceNoTarget,
 	E_NestedCIncludeExport,
 	E_NestedImportExport,
+	E_NestedConstExport,
 	E_ExportImportAlias,
 	E_UnexpectedString,		// the identifier before it
 	E_MissingSemicolon,

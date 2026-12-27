@@ -16,8 +16,8 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 	json result = json::array();
 	for (auto& rawStmt : stmts) {
 		// A type declaration is tracked by its address (prescannedDecls_).
-		json resolved = qualifiedGlobals_ && !isTypeDecl(rawStmt["stmt-type"])
-		              ? resolveQualifiedGlobals(rawStmt) : json();
+		json resolved = qualifiedNames_ && !isTypeDecl(rawStmt["stmt-type"])
+		              ? resolveQualifiedNames(rawStmt) : json();
 		const json& stmt = resolved.is_null() ? rawStmt : resolved;
 		auto allow = safety_.allowing(stmt);
 		string t = stmt["stmt-type"];
@@ -141,17 +141,17 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 // Null when nothing changes. A statement list (a block's, a loop's body) is
 // left to sa_statements, which reaches it in its own scope; an `else if`'s
 // condition is not, so it is resolved here with its `if`.
-json PlnSemanticAnalyzer::resolveQualifiedGlobals(const json& node) const
+json PlnSemanticAnalyzer::resolveQualifiedNames(const json& node) const
 {
 	// LCOV_EXCL_BR_START
-	// The global `M.count` that a field access, or a field-assign's target, names.
+	// The global or const `M.count` that a field access, or a field-assign's target, names.
 	auto globalOf = [&](const json& n) -> string {
 		if (n.value("expr-type", "") != "field-access" && n.value("stmt-type", "") != "field-assign") return "";
 		if (n["object"].value("expr-type", "") != "id") return "";
 		string alias = typeNameWritten(n["object"]);
 		if (alias.empty()) return "";
 		string q = alias + "." + n["field"].get<string>();
-		return findVar(q) || globals_.count(q) ? q : "";
+		return findVar(q) || globals_.count(q) || constDecls_.count(q) ? q : "";
 	};
 	if (node.is_object()) {
 		if (node.value("stmt-type", "") == "block") return json();
@@ -167,14 +167,14 @@ json PlnSemanticAnalyzer::resolveQualifiedGlobals(const json& node) const
 			assign["name"] = q;
 			assign.erase("object");
 			assign.erase("field");
-			json value = resolveQualifiedGlobals(assign["value"]);
+			json value = resolveQualifiedNames(assign["value"]);
 			if (!value.is_null()) assign["value"] = move(value);
 			return assign;
 		}
 		json out;
 		for (auto& [k, v] : node.items()) {
 			if (k == "functions") continue;
-			json r = resolveQualifiedGlobals(v);
+			json r = resolveQualifiedNames(v);
 			if (r.is_null()) continue;
 			if (out.is_null()) out = node;
 			out[k] = move(r);
@@ -185,7 +185,7 @@ json PlnSemanticAnalyzer::resolveQualifiedGlobals(const json& node) const
 		if (!node.empty() && node[0].is_object() && node[0].contains("stmt-type")) return json();
 		json out;
 		for (size_t i = 0; i < node.size(); i++) {
-			json r = resolveQualifiedGlobals(node[i]);
+			json r = resolveQualifiedNames(node[i]);
 			if (r.is_null()) continue;
 			if (out.is_null()) out = node;
 			out[i] = move(r);

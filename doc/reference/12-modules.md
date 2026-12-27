@@ -134,6 +134,36 @@ flo32 l = len2(@p);
 - Two files may import each other and use each other's types anywhere, including in type
   declarations, as long as no type contains itself (see [Declaration order](09-structs.md#declaration-order)).
 
+## Exporting Constants
+
+`export const` makes a top-level [constant](04-variables.md#constant-declarations) importable, by the
+rules of an exported type (visible in the whole importing file, `V.X` under an alias, listed in a
+selective import):
+
+```palan
+// parser.pa
+const Unit = 1024;
+export const Bad = -1, Incomplete = -2;
+export const MaxHead = Unit * 8;
+```
+
+```palan
+// main.pa
+import "parser.pa";
+import "parser.pa" as P;
+[P.MaxHead]uint8 head;
+int64 r = Bad;
+```
+
+- The importer writes the value in place of the name, as the declaring file does, so it may stand
+  wherever a constant may: an array size, another constant, a default.
+- The value may use what the file does not export, such as `Unit`. It must be known from the
+  declarations: the length of an array whose size only its initializer gives is a compile error.
+- Two files may export constants of the same name; a file importing both writes at least one of
+  them with its alias. An imported constant's name cannot also be a constant, type or variable of
+  the importing file, except under an alias.
+- `export const` is written at the top level only.
+
 ## Re-exporting
 
 `export import` imports a module and publishes what it publishes as this file's own, so a file
@@ -287,7 +317,8 @@ small functions a release build of a program may expand where it calls them.
 
 - The interface holds the main file's `export`s and whatever private types and constants those
   need, including the constants and type aliases of other files. Any `export` of an imported file
-  is visible only inside the library.
+  is visible only inside the library: a constant the main file exports from another file's is
+  declared there (`export const Max = L.Max;`).
 - A type the library publishes is declared in the main file, which the other files may import. A
   public declaration using a struct or enum of another file, directly, through a type alias or
   through a field, is a compile error; an [opaque type](#opaque-types) of the main file may hold

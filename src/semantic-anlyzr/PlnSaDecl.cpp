@@ -1616,7 +1616,11 @@ void PlnSemanticAnalyzer::leaveBlockDecls()
 	}
 	blockDeclNames_.pop_back();
 	// An imported type stays registered: a type the block used may depend on it.
-	for (auto& written : blockImportedTypes_.back()) typeAliases_.erase(written);
+	for (auto& written : blockImportedTypes_.back()) {
+		typeAliases_.erase(written);
+		constDecls_.erase(written);
+		importedConsts_.erase(written);
+	}
 	blockImportedTypes_.pop_back();
 }
 
@@ -2198,10 +2202,26 @@ void PlnSemanticAnalyzer::bindImportedTypeName(const json& locNode, const string
 {
 	bool cType = (structDefs_.count(name) || enumDefs_.count(name)) && namesPalanType(type);
 	auto [it, isNew] = typeAliases_.emplace(name, type);
-	if (cType || (!isNew && it->second != type)) {
+	if (cType || constDecls_.count(name) || (!isNew && it->second != type)) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_DuplicateTypeName, name) << endl;
 		exit(1);
 	}
+}
+
+// The same const may come in through two imports.
+void PlnSemanticAnalyzer::adoptConst(const json& locNode, const json& decl, PlnSemanticAnalyzer& sub, const string& written)
+{
+	if (&sub == this) return;
+	auto known = importedConsts_.find(written);
+	if (known != importedConsts_.end() && known->second == &decl) return;
+	bool cType = structDefs_.count(written) || enumDefs_.count(written);
+	if (cType || constDecls_.count(written) || typeAliases_.count(written) || findVar(written)) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_DuplicateConstDecl, written) << endl;
+		exit(1);
+	}
+	constDecls_[written] = sub.constDecls_.at(decl["name"]);
+	importedConsts_[written] = &decl;
+	if (locNode.contains("alias")) qualifiedNames_ = true;
 }
 
 void PlnSemanticAnalyzer::setTypeNameable(const string& name, bool nameable, const string& alias)
@@ -2223,11 +2243,11 @@ void PlnSemanticAnalyzer::adoptExportedTypes(const json& stmt, PlnSemanticAnalyz
 
 	string alias = stmt.value("alias", "");
 	for (auto& e : sub.exports()) {
-		if (e.kind != ModuleExport::Type) continue;
+		if (e.kind != ModuleExport::TypeOrConst) continue;
 		string name = e.name();
 		if (selective && !targets.count(name)) continue;
 		string written = alias.empty() ? name : alias + "." + name;
-		bool wasWritable = typeAliases_.count(written);
+		bool wasWritable = typeAliases_.count(written) || constDecls_.count(written);
 		adoptExportedType(stmt, *e.decl, *e.module);
 		if (!blockImportedTypes_.empty() && !wasWritable) blockImportedTypes_.back().push_back(written);
 	}
@@ -2240,7 +2260,9 @@ void PlnSemanticAnalyzer::adoptExportedType(const json& stmt, const json& decl, 
 	string name = decl["name"].get<string>();
 	sub.ensureTypeName(name, false);
 	string kind = decl["stmt-type"].get<string>();
-	if (declaresStructType(kind)) {
+	if (kind == "const-decl") {
+		adoptConst(stmt, decl, sub, alias.empty() ? name : alias + "." + name);
+	} else if (declaresStructType(kind)) {
 		string id = sub.topTypeIdentity(name);
 		adoptStruct(sub, id, name, alias, stmt);
 		if (!alias.empty())

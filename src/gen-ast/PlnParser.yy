@@ -329,7 +329,7 @@ struct BodyList {
 		return j;
 	} // LCOV_EXCL_BR_LINE
 
-	// Only a top-level cinclude or import is part of what a module publishes.
+	// Only a top-level cinclude, import or const is part of what a module publishes.
 	static void rejectNestedExport(const json& node, const string& file)
 	{
 		if (node.is_object() && node.value("stmt-type", "") == "cinclude") {
@@ -344,6 +344,9 @@ struct BodyList {
 					PlnGenAstMessage::getMessage(E_NestedImportExport)));
 			return;
 		}
+		if (node.is_object() && node.value("stmt-type", "") == "const-decl" && node.value("export", false))
+			throw runtime_error(PlnGenAstMessage::locatedError(file, node["loc"][0], node["loc"][1],
+				PlnGenAstMessage::getMessage(E_NestedConstExport)));
 		if (node.is_structured())
 			for (auto& child : node) rejectNestedExport(child, file);
 	}
@@ -699,7 +702,7 @@ module: strict_mark library_decl statements
 		ast["ast"]["statements"] = LazyNode::toJsonArray($3);
 		for (auto& stmt : ast["ast"]["statements"]) {
 			string kind = stmt.value("stmt-type", "");
-			if (kind != "cinclude" && kind != "import") rejectNestedExport(stmt, lexer.inputFile);
+			if (kind != "cinclude" && kind != "import" && kind != "const-decl") rejectNestedExport(stmt, lexer.inputFile);
 		}
 		rejectNestedExport(ast["ast"]["functions"], lexer.inputFile);
 		if (isInterfaceFile(lexer.inputFile) && !ast.contains("built"))
@@ -887,6 +890,14 @@ expr_stmt: check_mark expr_stmt
 	| ID STRING
 	{ $$ = interfaceStmt(ast, $1, $2, lexer.inputFile, buildTarget, @$); }
 	| const_decl
+	| KW_EXPORT const_decl
+	{
+		vector<json> decls = $2->is_array() ? $2->get<vector<json>>() : vector<json>(1, *$2);
+		for (auto& d : decls) d["export"] = true;
+		decls[0]["loc"][0] = @1.begin.line;
+		decls[0]["loc"][1] = @1.begin.column;
+		$$ = decls.size() == 1 ? move(decls[0]) : json(move(decls)); // LCOV_EXCL_BR_LINE
+	}
 	| type_decl
 	{
 		if ($1->contains("alias-of")) {

@@ -566,6 +566,12 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "the initializer of global '" + arg2 + "' cannot use top-level variable '" + arg1
 			       + "': globals are initialized before the top level runs.";
 
+		case E_ExportedConstNotKnown:
+			BOOST_ASSERT(arg1 != "\x01");
+			BOOST_ASSERT(arg2 != "\x01");
+			return "exported const '" + arg1 + "' uses '" + arg2
+				+ "', which is not a top-level array declared with its type before the const: an importer cannot know its value.";
+
 		case E_ExportedGlobalSizeNotConst:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "the sizes of exported global '" + arg1

@@ -944,11 +944,10 @@ FoldedExpr PlnSemanticAnalyzer::foldConstExpr(const json& expr)
 {
 	string et = expr.value("expr-type", "");
 	json lit;
-	if (et == "id") {
-		string name = expr["name"].get<string>();
-		auto cit = constDecls_.find(name);
-		if (cit == constDecls_.end()) return FoldedExpr(expr);
-		lit = cit->second;
+	if (et == "id" || et == "field-access") {
+		const json* value = findConst(expr);
+		if (!value) return FoldedExpr(expr);
+		lit = *value;
 	} else if (optional<json> joined = et == "add" ? joinedStrLit(expr) : nullopt) {
 		lit = move(*joined);
 	} else if (foldableOps.count(et) || et == "call" || et == "chain-call") {
@@ -1140,11 +1139,10 @@ optional<ConstVal> PlnSemanticAnalyzer::evalConst(const json& expr)
 		if (!n) return nullopt;
 		return ConstVal{K::Int, *n};
 	}
-	if (et == "id") {
-		const FoldedExpr litFolded = foldConstExpr(expr);
-		const json& lit = *litFolded;
-		if (lit.value("expr-type", "") == "id" || lit.value("expr-type", "") == "lit-str") return nullopt;
-		return evalConst(lit);
+	if (et == "id" || et == "field-access") {
+		const json* lit = findConst(expr);
+		if (!lit || (*lit)["expr-type"] == "lit-str") return nullopt;
+		return evalConst(*lit);
 	}
 	if (et == "neg" || et == "bitnot") {
 		optional<ConstVal> v = evalConst(expr["operand"]);

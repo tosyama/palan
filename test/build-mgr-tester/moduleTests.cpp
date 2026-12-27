@@ -745,6 +745,60 @@ TEST(build_mgr, reuse_import_changed) {
 	EXPECT_EQ(after.c, before.c);
 }
 
+TEST(build_mgr, export_const) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/556_export_const.pa"),
+			"bad\nincomplete\n23 20 3 20\n4 21 101 21\n1.5 hi\r\nhi\r\n7 7 20 -1\n20 60\n100 200\n5\n"
+			"20 100 12 hi\r\nhi\r\nhi\r\n5\n") << mode;
+}
+
+// An importer holds the value, not a reference to it.
+TEST(build_mgr, reuse_imported_const_changed) {
+	cleanReuseEnv();
+	writeOldSource("c.pa", "const Base = 1;\nexport const N = Base;\n");
+	writeOldSource("a.pa", "cinclude <stdio.h>;\nimport \"c.pa\" as C;\nprintf(\"%d\\n\", C.N);\n");
+	ASSERT_EQ(execTestCommand("bin/palan out/a.pa"), "1\n");
+	ofstream("out/c.pa") << "const Base = 2;\nexport const N = Base;\n";
+	ASSERT_EQ(execTestCommand("bin/palan out/a.pa"), "2\n");
+}
+
+TEST(build_mgr, export_const_errors) {
+	cleanTestEnv();
+	writeModule("out/c1.pa", "export const X = 1;\n");
+	writeModule("out/c2.pa", "export const X = 1;\n");
+	writeModule("out/t.pa", "export type X { int32 a; };\n");
+	writeModule("out/g.pa", "export global int32 X = 4;\n");
+	writeModule("out/run.pa", "int32 v = 3;\nexport const X = v;\n");
+	writeModule("out/loop1.pa", "import \"loop2.pa\";\nexport const X = Y + 1;\n");
+	writeModule("out/loop2.pa", "import \"loop1.pa\";\nexport const Y = X + 1;\n");
+	const string taken = "error: Constant 'X' is already defined.", takenVar = "error: Variable 'X' is already declared.";
+	const string notKnown = "run.pa:2:1: error: exported const 'X' uses 'v', which is not a top-level array declared with "
+		"its type before the const: an importer cannot know its value.";
+	const pair<string, string> cases[] = {
+		{"import \"c1.pa\";\nimport \"c2.pa\";\n", "main.pa:2:1: " + taken},
+		{"import \"c1.pa\" as M;\nimport \"c2.pa\" as M;\n", "main.pa:2:1: error: Constant 'M.X' is already defined."},
+		{"import \"t.pa\";\nimport \"c1.pa\";\n", "main.pa:2:1: " + taken},
+		{"import \"c1.pa\";\nimport \"t.pa\";\n", "main.pa:2:1: error: type 'X' is already defined."},
+		{"import \"c1.pa\";\nimport \"g.pa\";\n", "main.pa:2:1: " + takenVar},
+		{"import \"c1.pa\";\nconst X = 2;\n", "main.pa:2:1: " + taken},
+		{"import \"c1.pa\";\nint32 X = 2;\n", "main.pa:2:1: " + takenVar},
+		{"int32 X = 2;\n{\n\timport \"c1.pa\";\n}\n", "main.pa:3:2: " + taken},
+		{"import \"c1.pa\" as M;\nint32 a = X;\n", "main.pa:2:11: error: Undefined variable 'X'."},
+		{"{\n\timport \"c1.pa\" as M;\n}\nint32 a = M.X;\n", "main.pa:4:11: error: Undefined variable 'M'."},
+		{"import \"c1.pa\" as M;\n1 -> M.X;\n", "main.pa:2:1: error: Undefined variable 'M.X'."},
+		{"import \"run.pa\";\n", notKnown},
+		{"import \"loop1.pa\";\n", "error: type 'X' depends on itself: X -> Y -> X."},
+	};
+	for (auto& [source, expected] : cases) {
+		writeModule("out/main.pa", source);
+		string out = execTestCommand("bin/palan out/main.pa");
+		EXPECT_NE(out.find(expected), string::npos) << source << out;
+	}
+	string out = execTestCommand("bin/palan out/run.pa");
+	EXPECT_NE(out.find(notKnown), string::npos) << out;
+}
+
 TEST(build_mgr, reuse_indirect_import_changed) {
 	writeImportChain();
 	ASSERT_EQ(execTestCommand("bin/palan out/a.pa"), "1\n");

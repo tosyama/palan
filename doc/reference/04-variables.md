@@ -84,6 +84,8 @@ printf("%ld\n", MaxLen);   // 256
 - A const cannot share its name with another const, a type, or a variable (including a parameter)
   in the same or an enclosing scope. A const is visible from the top of its block, so a variable
   declared before it in the same block clashes too.
+- `export const` lets other files import it (see
+  [Exporting Constants](12-modules.md#exporting-constants)).
 - Like the literal it names, a const takes its type from where it is used: `const N = 20;` can be
   passed to an `int32` parameter, used in `N + 2` for an `int16` variable, or assigned to `flo64`.
 

@@ -33,8 +33,8 @@ Export declaration list
 -------------------------
 Each entry is a Function definition model (see below) for an `export func` or `export syscall`
 declaration, with the `block` field omitted (signature only; a `syscall` declaration has none).
-An exported type is not listed here: its `struct-def`/`type-alias`/`enum-def` statement carries
-`export` instead, since an importer needs the module's other declarations to resolve it.
+An exported type or const is not listed here: its `struct-def`/`type-alias`/`enum-def`/`const-decl`
+statement carries `export` instead, since an importer needs the module's other declarations to resolve it.
 
 - name\* - Function name string
 - func-type\* - Function type string: "palan" "syscall"
@@ -549,6 +549,7 @@ Statement model
      `const A = 1, B = 2;` is one const-decl per name, the first located from `const`, each other from its name
     - name\* - Constant name string
     - value\* - Literal expression model (lit-int, lit-uint, lit-flo, or lit-str; see Expression model)
+    - export - true for `export const` (top level only; omitted otherwise)
   10. field-assign - struct field assignment (`value -> obj.field` or `value ->> obj.field`)
     - object\* - Base object expression model: `id` for a plain variable, `arr-index` or
       `field-access` for a nested chain (e.g. `s.f[0].sub`, `pts[0].x`), or any other expression

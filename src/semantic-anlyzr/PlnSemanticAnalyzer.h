@@ -84,8 +84,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 		bool              storage = false;  // see bindStatic
 	};
 	map<string, GlobalVar> globals_;
-	// Set once an alias import brings a global, so `M.count` may appear.
-	bool qualifiedGlobals_ = false;
+	// Set once an alias import brings a global or a const, so `M.count` may appear.
+	bool qualifiedNames_ = false;
 	// The C globals a `global` statement has named, with the functions it permits.
 	map<string, map<string, bool>> cGlobalPermits_;
 	// This module's top-level Palan functions: written name -> their symbols.
@@ -208,7 +208,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// A declaration a module publishes: its own, or one an `export import`
 	// passes on, with the module that declares it.
 	struct ModuleExport {
-		enum Kind { Type, Func, Global };
+		enum Kind { TypeOrConst, Func, Global };
 		Kind                 kind;
 		PlnSemanticAnalyzer* module;
 		const json*          decl;
@@ -238,7 +238,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json                    moduleAst_;  // an imported module's AST, which topDecls_ point into
 	const json*             moduleAstRoot_ = nullptr;  // this module's AST, wherever it is held
 	// Registered const declarations (name -> {"value": <SA'd literal expr>, "value-type": <type>})
+	// An imported one is under the name written, `X` or `V.X`.
 	map<string, json>      constDecls_;
+	map<string, const json*> importedConsts_;  // the declaration each imported name stands for
 	// Library names collected from cinclude `link` clauses. A set: the same
 	// library named by two cinclude statements is emitted once, and the
 	// ordering makes the sa.json "libs" section deterministic.
@@ -369,6 +371,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void  emitFieldInitFuncs();
 	void  validateVariadicSig(const json& funcDef);
 	void  validateCExportSig(const json& funcDef);
+	const json* findConst(const json& expr) const;
 	const json* firstNonConstName(const json& expr) const;
 	void nonConstNames(const json& expr, vector<const json*>& ids) const;
 	optional<SaDiag> elemShapeMismatch(const json& saValue, const json& dstType);
@@ -398,9 +401,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 
 	// PlnSaStmt.cpp: statements, blocks, functions, returns
 	bool isRetParam(const string& name) const override;
-	// `M.count` of an imported global, written as a field access, becomes its
+	// `M.count` of an imported global or const, written as a field access, becomes its
 	// id, so later passes meet one shape whatever reads the statement raw.
-	json        resolveQualifiedGlobals(const json& node) const;
+	json        resolveQualifiedNames(const json& node) const;
 	json sa_statements(const json& stmts);
 	json returnIntoSlot(const json& stmt, json& ret, const string& returned);
 	void sa_functions(const json& funcs);
@@ -759,6 +762,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void requireNotPalanType(const string& name, const json& locNode) const;
 	bool namesPalanType(const json& binding) const;  // a binding in typeAliases_
 	// Binds a type an import makes writable; exits if the name is bound to another type.
+	void adoptConst(const json& locNode, const json& decl, PlnSemanticAnalyzer& sub, const string& written);
 	void bindImportedTypeName(const json& locNode, const string& name, const json& type);
 	// Exits if `written` names a Palan type this scope cannot write.
 	void requireWritableTypeName(const json& locNode, const string& written) const;

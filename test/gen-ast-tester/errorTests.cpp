@@ -233,6 +233,20 @@ TEST(gen_ast_error, cinclude_export_not_top_level) {
 	}
 }
 
+TEST(gen_ast_error, export_const_not_top_level) {
+	const string message = "error: 'export const' is accepted only at the top level.";
+	struct { string source, location; } cases[] = {
+		{"{\n\texport const A = 1;\n}\n", "m.pa:2:2: "},
+		{"func f() {\n\texport const A = 1, B = 2;\n}\n", "m.pa:2:2: "},
+	};
+	for (auto& c : cases) {
+		cleanTestEnv();
+		ofstream("out/m.pa") << c.source;
+		string out = execTestCommand("palan-gen-ast out/m.pa");
+		ASSERT_NE(out.find(c.location + message), string::npos) << c.source << out;
+	}
+}
+
 TEST(gen_ast_error, export_import_not_top_level) {
 	const string message = "error: 'export import' is accepted only at the top level.";
 	struct { string source, location; } cases[] = {

@@ -1544,3 +1544,21 @@ TEST(gen_ast, untyped_decl) {
 	ASSERT_EQ(stmts[4]["global"], true);
 	ASSERT_FALSE(stmts[4]["vars"][0].contains("var-type"));
 }
+
+TEST(gen_ast, export_const) {
+	cleanTestEnv();
+	ofstream("out/m.pa") << "export const A = 1;\nexport const B = 2, C = A;\nconst D = 3;\n";
+	string output = execTestCommand("palan-gen-ast out/m.pa");
+	ASSERT_TRUE(checkerr(output));
+	json jout = json::parse(output);
+	const auto& stmts = jout["ast"]["statements"];
+	ASSERT_EQ(stmts.size(), 4);
+	for (int i = 0; i < 3; i++) {
+		EXPECT_EQ(stmts[i]["stmt-type"], "const-decl");
+		EXPECT_EQ(stmts[i]["export"], true);
+	}
+	EXPECT_EQ(stmts[0]["loc"], json::array({1, 1, 1, 19}));
+	EXPECT_EQ(stmts[1]["loc"], json::array({2, 1, 2, 19}));
+	EXPECT_EQ(stmts[2]["loc"], json::array({2, 21, 2, 26}));
+	EXPECT_FALSE(stmts[3].contains("export"));
+}

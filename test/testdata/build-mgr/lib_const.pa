@@ -1,0 +1,13 @@
+import "lib_const_b.pa";
+[]int32 table = [2, 3, 5];
+const HIDDEN = 10;
+export const BAD = -1, INCOMPLETE = BAD - 1;
+export const MAX = HIDDEN * 2, LEN = len(@table), RATE = 1.5;
+export const CRLF = "\r\n", GREETING = "hi" + CRLF;
+export const FROM_B = B_BASE + 1;
+export type Row { [MAX]uint8 text; };
+export func status(int32 n) -> int64 {
+	if n < 0 { return BAD; }
+	if n == 0 { return INCOMPLETE; }
+	return n;
+}

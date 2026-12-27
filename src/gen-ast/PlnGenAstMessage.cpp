@@ -60,6 +60,9 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 		case E_NestedImportExport:
 			return "'export import' is accepted only at the top level.";
 
+		case E_NestedConstExport:
+			return "'export const' is accepted only at the top level.";
+
 		case E_ExportImportAlias:
 			return "'export import' cannot take an alias: the alias is a name of this file only.";
 

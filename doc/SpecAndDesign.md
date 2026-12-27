@@ -309,6 +309,12 @@ generates the `.pai`'s AST and passes it with `--library`. A package found under
 error. palan-gen-ast makes an `import "..."` absolute with links resolved, so one file reached two ways
 is one module.
 
+**Exported consts.** An importer takes a const as it takes a type: resolved in its own module when
+first named, so its value may use what that module keeps private, and entered under the name the
+importer writes (`X` or `V.X`). `V.X` stays one name, as a type's does, since only palan-sa knows `V`
+is an alias. Its value must be known from declarations alone, as an importer runs nothing. Before:
+a const could not be exported, so a module's users repeated its values.
+
 **Interface (`.pai`).** Palan source a person reads and palan-gen-ast reads like any source, so
 palan-sa has one kind of input.
 

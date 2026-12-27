@@ -1053,6 +1053,14 @@ void PlnSemanticAnalyzer::preregisterFunc(const json& f, const string& scope)
 	registerPlnFunc(funcEntry["name"], funcEntry, f);
 }
 
+// The value of the const a name (`X` or `V.X`) stands for, or null.
+const json* PlnSemanticAnalyzer::findConst(const json& expr) const
+{
+	string et = expr.value("expr-type", "");
+	auto c = constDecls_.find(et == "id" ? expr["name"].get<string>() : et == "field-access" ? typeNameWritten(expr) : "");
+	return c == constDecls_.end() ? nullptr : &c->second;
+}
+
 const json* PlnSemanticAnalyzer::firstNonConstName(const json& expr) const
 {
 	vector<const json*> ids;
@@ -1063,7 +1071,8 @@ const json* PlnSemanticAnalyzer::firstNonConstName(const json& expr) const
 void PlnSemanticAnalyzer::nonConstNames(const json& expr, vector<const json*>& ids) const
 {
 	if (expr.is_object()) {
-		if (expr.value("expr-type","") == "id" && !constDecls_.count(expr.value("name",""))) {
+		if (findConst(expr)) return;
+		if (expr.value("expr-type","") == "id") {
 			ids.push_back(&expr);
 			return;
 		}
@@ -1171,7 +1180,7 @@ void PlnSemanticAnalyzer::indexTopDecls(const json& stmts)
 			if (stmt.contains("targets"))
 				for (auto& tg : stmt["targets"]) targets.insert(tg.get<string>());
 			for (auto& e : mod.exports()) {
-				if (e.kind != ModuleExport::Type) continue;
+				if (e.kind != ModuleExport::TypeOrConst) continue;
 				string name = e.name();
 				if (stmt.contains("targets") && !targets.count(name)) continue;
 				importedTypes_.emplace(alias.empty() ? name : alias + "." + name, ImportedType{&stmt, e.module, e.decl});
@@ -1346,6 +1355,10 @@ bool PlnSemanticAnalyzer::resolveTopConst(TopDecl& d)
 			auto c = topDecls_.find(name);
 			bool waits = c != topDecls_.end() && !c->second.deferredBy.empty();
 			d.deferredBy = waits ? c->second.deferredBy : name;
+			if (stmt.value("export", false)) {
+				cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ExportedConstNotKnown, stmt["name"], d.deferredBy) << endl;
+				exit(1);
+			}
 			return false;
 		}
 		vars[name] = *vt;
@@ -1813,7 +1826,7 @@ void PlnSemanticAnalyzer::collectExports(vector<ModuleExport>& out, set<const js
 	const json& stmts = root["ast"].contains("statements") ? root["ast"]["statements"] : none; // LCOV_EXCL_BR_LINE
 	for (auto& d : stmts) {
 		if (!d.value("export", false)) continue;
-		if (isTypeDecl(d["stmt-type"])) add({ModuleExport::Type, this, &d});
+		if (isTypeDecl(d["stmt-type"]) || d["stmt-type"] == "const-decl") add({ModuleExport::TypeOrConst, this, &d});
 		else if (d.value("global", false)) add({ModuleExport::Global, this, &d});
 	}
 	for (auto& f : root.contains("export") ? root["export"] : none)
@@ -1966,7 +1979,7 @@ void PlnSemanticAnalyzer::importGlobals(const json& stmt, PlnSemanticAnalyzer& s
 		}
 		if (!alias.empty()) {
 			importScopes.back()[alias];
-			qualifiedGlobals_ = true;
+			qualifiedNames_ = true;
 		}
 	}
 	// LCOV_EXCL_BR_STOP
