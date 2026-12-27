@@ -3,6 +3,7 @@
 /// @file arrayTests.cpp
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
+#include <fstream>
 #include <gtest/gtest.h>
 #include "../test-base/testBase.h"
 #include "buildMgrTestUtil.h"
@@ -836,6 +837,36 @@ TEST(build_mgr, runtime_len_mtrace) {
 // its header from std/rt; every header is freed once.
 TEST(build_mgr, dict_mtrace) {
 	expectMtraceRun("442_dict_mtrace", "ok\n", 10);
+}
+
+// A value read from the dictionary it is stored into: by its key, through a
+// borrow a function returns, moved within it.
+TEST(build_mgr, dict_self_store_mtrace) {
+	expectMtraceRun("558_dict_self_store_mtrace", "6 6\n1 2 1 41 3\n2 1 6\n8 7\n", 268);
+}
+
+// Reading the key comes before the store adds it.
+TEST(build_mgr, dict_self_store_missing_key) {
+	const pair<string, string> cases[] = {
+		{"int32", "d[\"x\"] + 1 -> d[\"x\"];"},
+		{"int32", "d[\"x\"]++;"},
+		{"int32", "d[\"x\"] -> d[\"x\"] -> d[\"y\"];"},
+		{"@S", "d[\"x\"] -> d[\"x\"];"},
+		{"$S", "d[\"x\"] -> d[\"x\"];"},
+		{"$[3]int32", "d[\"x\"] -> d[\"x\"];"},
+		{"O", "d[\"x\"] -> d[\"x\"];"},
+		{"O", "d[\"x\"] ->> d[\"x\"];"},
+		{"J", "[d[\"x\"]] -> d[\"x\"];"},
+	};
+	for (auto& [elem, stmt] : cases) {
+		cleanTestEnv();
+		ofstream("out/d.pa") << "type S { int32 a = 0; };\ntype O { [+]int32 v; };\n"
+			"type J union { Null; int32 i; [+]J items; };\nfunc J([+]J v) -> J { return J.items(v>>); }\n[\"\"]" << elem << " d;\n" << stmt << "\n";
+		ASSERT_EQ(execTestCommand("bin/palan -o out/d out/d.pa"), "") << elem << stmt;
+		string out = execTestCommand("ulimit -c 0; out/d 2>out/stderr; echo status $?; cat out/stderr");
+		string expected = "status 134\nruntime error: key \"x\" is not in the dictionary\n";
+		EXPECT_EQ(out.substr(0, expected.size()), expected) << elem << stmt;
+	}
 }
 
 // The values of numbers and structs are added, replaced, read, removed and

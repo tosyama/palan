@@ -91,8 +91,8 @@ json PlnSemanticAnalyzer::sa_step_stmt(const json& stmt)
 			exit(1);
 		}
 		for (auto& s : sa_store_stmt(store)) body.push_back(move(s));
-	});
-}
+	}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
 
 // What emit adds to its list, in a block when it declares a temp or leaves one to release.
 json PlnSemanticAnalyzer::inTempScope(const function<void(json&)>& emit)
@@ -501,8 +501,8 @@ json PlnSemanticAnalyzer::pinValue(json saValue, const json& astValue, json& bod
 } // LCOV_EXCL_BR_LINE
 
 // `x -> d[k]` adds k if it is not there, which may move the values, so x is
-// evaluated first (`len(@d) -> d["n"]` counts without "n") and stored at the
-// address the adding returns.
+// evaluated first (`len(@d) -> d["n"]` counts without "n", `d[k] -> d[k]` finds
+// no k) and stored at the address the adding returns.
 json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr, json* targetPlace,
                                              json* valuePlace)
 {
@@ -523,13 +523,25 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 	}
 	// LCOV_EXCL_BR_START
 	const json& target = stmt["target"];
-	json body = json::array();
+	json body = json::array(), post = json::array();
 	json store = stmt;
 	json valueAt;
-	if (hasCall(value)) {
-		json saValue = stmt.value("ownership-transfer", false) ? sa_move_source(value) : sa_expression(value);
+	bool transfer = stmt.value("ownership-transfer", false);
+	// Values kept in the dictionary itself move as it grows.
+	bool embedded = saDict["value-type"]["base-type"].value("embedded", false);
+	json saValue = transfer ? sa_move_source(value) : embedded ? sa_expression(value)
+	             : sa_expression_for(literalConversion(value, elem), elem);
+	// Reading a dictionary is a call only once analyzed; so is a literal's
+	// conversion, which alone reads none.
+	bool first = hasCall(value) || (hasCall(saValue) && (!isAggregateLit(value) || hasIndex(value)));
+	if (first) {
 		valueAt = partPlace(value, saValue);
-		store["value"] = pinValue(move(saValue), value, body);
+		if (transfer && !isExpiringOwned(saValue) && !(hasCall(value) && !isLocationExpr(value)))
+			takeValueFirst(store, elem, false, body, post);
+		else if (embedded && !isExpiringOwned(saValue))
+			store["value"] = snapshotCopy(saValue, value, body, post);
+		else
+			store["value"] = pinValue(move(saValue), value, body);
 	}
 	json dictPlace = saDict["_place"];
 	extendPlace(dictPlace, target, json());
@@ -537,9 +549,10 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 	store["target"] = {{"expr-type","arr-index"},{"array",pinValue(move(addr), target, body)},
 	                   {"index",{{"expr-type","lit-int"},{"value","0"}}},{"loc",target.value("loc", json::array())}};
 	json storedAt;
-	for (auto& s : sa_arr_assign_stmt(store, nullptr, &storedAt, hasCall(value) ? nullptr : &valueAt)) body.push_back(move(s));
+	for (auto& s : sa_arr_assign_stmt(store, nullptr, &storedAt, first ? nullptr : &valueAt)) body.push_back(move(s));
+	for (auto& p : post) body.push_back(move(p));
 	// The store above writes through the address, which names no key.
-	if (!stmt.value("ownership-transfer", false))
+	if (!transfer)
 		safety_.noteBorrowRebound(target, value, stmt, &dictPlace, placeOrNull(valueAt));
 	safety_.noteOrigins(target, value, nullptr, elem, &dictPlace, placeOrNull(valueAt));
 	if (valuePlace) *valuePlace = valueAt;

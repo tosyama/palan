@@ -521,6 +521,11 @@ inline bool chainsFromStore(const json& e)
 	if (isStoreStmt(e)) return true;
 	return e.value("expr-type", "") == "chain-call" && chainsFromStore(e["value"]);
 }
+inline bool hasIndex(const json& e)
+{
+	if (e.is_object() && e.value("expr-type", "") == "arr-index") return true;
+	return e.is_structured() && any_of(e.begin(), e.end(), hasIndex);
+}
 inline bool hasCall(const json& e)
 {
 	if (e.is_object()) {
