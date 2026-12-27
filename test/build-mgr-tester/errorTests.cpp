@@ -61,6 +61,12 @@ TEST(build_mgr_error, unsupported_target) {
 	ASSERT_NE(out.find("palan: unsupported target 'aarch64-linux-gnu'"), string::npos);
 }
 
+TEST(build_mgr_error, unsupported_cpu) {
+	cleanTestEnv();
+	string out = execTestCommand("bin/palan --cpu=sse4.2 no_such_file.pa");
+	ASSERT_NE(out.find("palan: unsupported cpu 'sse4.2' (native, x86-64 or x86-64-v2)"), string::npos);
+}
+
 TEST(build_mgr_error, block_import_scope_out) {
 	cleanTestEnv();
 	string out = execTestCommand("bin/palan ../test/testdata/build-mgr/error_045_block_import_scope.pa");

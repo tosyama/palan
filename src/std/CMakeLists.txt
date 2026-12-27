@@ -13,8 +13,9 @@ foreach(main ${PALAN_STD_MAINS})
 	list(APPEND std_outputs ${std_dir}/std/${main}.pai ${std_dir}/std/${main}.a)
 	# The work files stay in the build tree: a build must not write to the user's home, which a
 	# package build may not even have.
+	# For every x86-64: a package is built on another machine than those it is installed on.
 	list(APPEND std_commands COMMAND ${CMAKE_COMMAND} -E env PALAN_WORK=${CMAKE_BINARY_DIR}/std-work
-		$<TARGET_FILE:palan> --lib -o ${std_dir} ${CMAKE_CURRENT_SOURCE_DIR}/${main}.pa)
+		$<TARGET_FILE:palan> --cpu=x86-64 --lib -o ${std_dir} ${CMAKE_CURRENT_SOURCE_DIR}/${main}.pa)
 endforeach()
 
 # Every main again on any change, since --lib does not detect an older copy of a module two mains share.

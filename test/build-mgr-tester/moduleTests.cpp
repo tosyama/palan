@@ -61,7 +61,7 @@ TEST(build_mgr, escaped_file_names_coexist) {
 TEST(build_mgr, library_module_same_for_any_entry) {
 	cleanTestEnv();
 	string dir = fs::weakly_canonical("../test/testdata/build-mgr").string();
-	string obj = targetWorkDir() + dir + "/lib_module_id/entry_demo.pa.debug.o";
+	string obj = targetWorkDir() + dir + "/lib_module_id/entry_demo.pa." + objTag("debug") + ".o";
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/397_library_entry_demo.pa"), "15\n");
 	fs::copy_file(obj, "out/entry_demo_imported.o");
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/lib_module_id/entry_demo.pa"), "demo 12\n");
@@ -75,8 +75,8 @@ TEST(build_mgr, module_same_at_any_location) {
 	fs::copy_file("../test/testdata/build-mgr/lib_module_id/local_type.pa", "out/local_type.pa");
 	ASSERT_EQ(execTestCommand("bin/palan out/local_type.pa"), "7\n");
 	string moved = fs::weakly_canonical("out").string();
-	ASSERT_EQ(execTestCommand("cmp " + targetWorkDir() + dir + "/local_type.pa.debug.s "
-		+ targetWorkDir() + moved + "/local_type.pa.debug.s"), "");
+	ASSERT_EQ(execTestCommand("cmp " + targetWorkDir() + dir + "/local_type.pa." + objTag("debug") + ".s "
+		+ targetWorkDir() + moved + "/local_type.pa." + objTag("debug") + ".s"), "");
 }
 
 TEST(build_mgr, import_basic) {
@@ -528,7 +528,7 @@ TEST(build_mgr, chain_method_mtrace) {
 TEST(build_mgr, entry_at_link) {
 	cleanTestEnv();
 	string dir = fs::weakly_canonical("../test/testdata/build-mgr").string();
-	string libObj = targetWorkDir() + dir + "/lib_entry_demo.pa.debug.o";
+	string libObj = targetWorkDir() + dir + "/lib_entry_demo.pa." + objTag("debug") + ".o";
 
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/358_entry_at_link.pa"), "15\n");
 	fs::copy_file(libObj, "out/lib_entry_demo_imported.o");
@@ -680,7 +680,7 @@ static string reusePath(const string& name) {
 }
 
 static fs::file_time_type objTime(const string& source) {
-	return fs::last_write_time(reusePath(source) + ".debug.o");
+	return fs::last_write_time(reusePath(source) + "." + objTag("debug") + ".o");
 }
 
 // writeOldSource's times go back, which a work file left by an earlier run would hide.
@@ -859,7 +859,7 @@ TEST(build_mgr, reuse_allocators) {
 	cleanReuseEnv();
 	writeOldSource("alloc.pa", "cinclude <stdio.h>;\n[+]int32 v = [1, 2];\nprintf(\"%d\\n\", int32(len(@v)));\n");
 	ASSERT_EQ(execTestCommand("bin/palan out/alloc.pa"), "2\n");
-	string allocators = reusePath("alloc.pa") + ".debug.d/" PALAN_ALLOCATORS_MODULE ".pa.debug.o";
+	string allocators = reusePath("alloc.pa") + ".debug.d/" PALAN_ALLOCATORS_MODULE ".pa." + objTag("debug") + ".o";
 	auto before = fs::last_write_time(allocators);
 
 	ofstream("out/alloc.pa") << "cinclude <stdio.h>;\n[+]int32 v = [1, 2, 3];\nprintf(\"%d\\n\", int32(len(@v)));\n";
@@ -887,9 +887,40 @@ TEST(build_mgr, modes_kept_apart) {
 	auto astTime = fs::last_write_time(reusePath("mode.pa") + ".ast.json");
 	ASSERT_EQ(execTestCommand("bin/palan -o out/mode_bin out/mode.pa"), "");
 	ASSERT_EQ(execTestCommand("out/mode_bin"), "0\n");
-	EXPECT_TRUE(fs::exists(reusePath("mode.pa") + ".release.o"));
+	EXPECT_TRUE(fs::exists(reusePath("mode.pa") + "." + objTag("release") + ".o"));
 	EXPECT_EQ(objTime("mode.pa"), debugObj);
 	EXPECT_EQ(fs::last_write_time(reusePath("mode.pa") + ".ast.json"), astTime);
+}
+
+// Each level has its own objects, and one sa.json serves both.
+TEST(build_mgr, cpu_levels_kept_apart) {
+	cleanReuseEnv();
+	writeOldSource("cpu.pa", "cinclude <stdio.h>;\n[+]int32 v = [1, 2];\nprintf(\"%d\\n\", v.pop());\n");
+	string base = reusePath("cpu.pa") + ".debug";
+	ASSERT_EQ(execTestCommand("bin/palan --cpu=x86-64 out/cpu.pa"), "2\n");
+	EXPECT_TRUE(fs::exists(base + ".x86-64.o"));
+	EXPECT_FALSE(fs::exists(base + ".x86-64-v2.o"));
+	auto objOld = fs::last_write_time(base + ".x86-64.o"), saOld = fs::last_write_time(base + ".sa.json");
+	// Only built: the machine may not run it.
+	ASSERT_EQ(execTestCommand("bin/palan --cpu=x86-64-v2 --debug -o out/cpu_v2 out/cpu.pa"), "");
+	EXPECT_TRUE(fs::exists(base + ".x86-64-v2.o"));
+	EXPECT_TRUE(fs::exists(base + ".d/" PALAN_ALLOCATORS_MODULE ".pa.debug.x86-64-v2.o"));
+	EXPECT_EQ(fs::last_write_time(base + ".x86-64.o"), objOld);
+	EXPECT_EQ(fs::last_write_time(base + ".sa.json"), saOld);
+	ASSERT_EQ(execTestCommand("bin/palan --cpu=native out/cpu.pa"), "2\n");
+	EXPECT_TRUE(fs::exists(reusePath("cpu.pa") + "." + objTag("debug") + ".o"));
+}
+
+// A package's std is built on another machine than it runs on.
+TEST(build_mgr, std_for_every_cpu) {
+	int objects = 0;
+	for (auto& e : fs::recursive_directory_iterator("std-work")) {
+		string name = e.path().filename().string();
+		if (!name.ends_with(".o") || name.find(".pa.release.x86-64") == string::npos) continue;
+		objects++;
+		EXPECT_TRUE(name.ends_with(".pa.release.x86-64.o")) << name;
+	}
+	EXPECT_GT(objects, 0);
 }
 
 TEST(build_mgr, mode_decides_checks) {
@@ -1036,8 +1067,8 @@ TEST(build_mgr, ret_param_mtrace) {
 TEST(build_mgr, lib_library_module_has_its_own_allocators) {
 	expectMtraceRun("398_library_allocators", "1 3\n", 13);
 	string dir = fs::weakly_canonical("../test/testdata/build-mgr").string();
-	EXPECT_TRUE(fs::exists(targetWorkDir() + dir + "/lib_build/shapes.pa.release.alloc/" PALAN_ALLOCATORS_MODULE ".pa.release.o"));
-	EXPECT_TRUE(fs::exists(targetWorkDir() + dir + "/398_library_allocators.pa.release.d/" PALAN_ALLOCATORS_MODULE ".pa.release.o"));
+	EXPECT_TRUE(fs::exists(targetWorkDir() + dir + "/lib_build/shapes.pa.release.alloc/" PALAN_ALLOCATORS_MODULE ".pa." + objTag("release") + ".o"));
+	EXPECT_TRUE(fs::exists(targetWorkDir() + dir + "/398_library_allocators.pa.release.d/" PALAN_ALLOCATORS_MODULE ".pa." + objTag("release") + ".o"));
 }
 
 TEST(build_mgr, lib_errors) {
@@ -1078,7 +1109,7 @@ TEST(build_mgr, inline_imported) {
 	ASSERT_EQ(execTestCommand("bin/palan -o out/510_inline " + src), "");
 	ASSERT_EQ(execTestCommand("out/510_inline"), expected);
 
-	ifstream f(targetWorkDir() + fs::weakly_canonical(src).string() + ".release.s");
+	ifstream f(targetWorkDir() + fs::weakly_canonical(src).string() + "." + objTag("release") + ".s");
 	string asm_text((istreambuf_iterator<char>(f)), istreambuf_iterator<char>());
 	for (string kept : {"lib_inline..counted", "lib_inline..factPlus"})
 		EXPECT_NE(asm_text.find("call " + kept), string::npos) << kept;

@@ -24,6 +24,8 @@ string PlnCodegenMessage::getMessage(PlnCodegenMessageCode msg_code, string arg1
 				"                       module's ..init, then its ..main), instead of\n"
 				"                       compiling an SA file.\n"
 				" --target <name>       With -e, specify the target.\n"
+				" --cpu <level>         Use the instructions of <level>: x86-64 (the\n"
+				"                       default) or x86-64-v2.\n"
 				" --inline              Expand calls to small functions and to functions\n"
 				"                       called once, move what a loop does not change\n"
 				"                       out of it, and start functions and loops at\n"
@@ -41,6 +43,10 @@ string PlnCodegenMessage::getMessage(PlnCodegenMessageCode msg_code, string arg1
 		case E_UnsupportedTarget:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "palan-codegen: unsupported target '" + arg1 + "'";
+
+		case E_UnsupportedCpu:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "palan-codegen: unsupported cpu '" + arg1 + "'";
 
 		case E_UnknownType:
 			BOOST_ASSERT(arg1 != "\x01");

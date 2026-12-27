@@ -692,7 +692,7 @@ printf("%d %d\n", f(1), f(2));
 )");
 	ASSERT_EQ(execTestCommand("bin/palan -o out/app/main out/app/main.pa"), "");
 	EXPECT_EQ(execTestCommand("out/app/main"), "3 5\n");
-	ifstream f(targetWorkDir() + fs::weakly_canonical("out/app/main.pa").string() + ".release.s");
+	ifstream f(targetWorkDir() + fs::weakly_canonical("out/app/main.pa").string() + "." + objTag("release") + ".s");
 	string asm_text((istreambuf_iterator<char>(f)), istreambuf_iterator<char>());
 	EXPECT_EQ(asm_text.find("call calc.arith..twice"), string::npos);
 

@@ -575,9 +575,9 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   reads it as `len(s)` and `i` is the index of its first. `pack` is a word only before `for`, as
   `copy` is only in one.
 - **What a pack is.** `s`'s type, `simd_uint8`, is for comparisons, built-in functions and `len`
-  alone in this version: it has no layout, so it is not stored, passed, returned or declared. A built-in function
-  is chosen by an argument of this type, so its name needs no `__` and hides no function of the
-  program's.
+  alone in this version: it has no layout, so it is not stored, passed, returned or declared. A
+  built-in function is chosen by an argument of this type, so its name needs no `__` and hides no
+  function of the program's.
 - **Two values.** As a part of an array, a pack is two variables: its elements, and their count in
   `__<name>_d0`. The loop is an ordinary `while` stepping by the pack's size, with one copy of the
   body. Not taken: a second body for the last pack, which would let the others' count be a constant
@@ -604,12 +604,18 @@ The Language Reference's Arrays states the rules; this section keeps the design.
 - **Holding a mask.** A variable may be declared of a mask, `simd_mask8 m = s == '\r';` or `m = ...`,
   in the body of a `pack for`, whose pack's count is also the mask's. It is not passed, returned,
   stored in a field or an element, or declared outside the loop in this version.
-- **To the target whole.** Loading a pack, a search and a comparison are each one expression of sa.json and one
-  VProg instruction, and become machine instructions only in the x86-64 emitter. The short load
+- **To the target whole.** Loading a pack, a search and a comparison are each one expression of
+  sa.json and one VProg instruction, and become machine instructions only in the x86-64 emitter. The short load
   stands after the function's code and takes no registers from it. With SSE2 each range is compared
   with the 16 bytes at once and the results are joined in a bit mask, where the bit at `len(s)` is
   set before the lowest is looked for: that gives `len(s)` when none is found, and what lies past a
   short pack is never seen.
+- **Which instructions** may be used is `palan --cpu`: a level of x86-64 processors, `x86-64` (SSE2)
+  or `x86-64-v2` (up to SSE4.2), named as gcc's `-march` names them. Not taken: an option for each
+  instruction set, whose combinations would each need work files. The default, `native`, is the
+  newer one of the machine compiling. Only `palan` looks at the machine: palan-codegen is given a
+  level, `x86-64` if none, so its output does not depend on where it runs. Up to palan-sa nothing
+  depends on the level. An executable does not check the processor it runs on.
 
 ## 4. Expression Value Categories
 
@@ -633,14 +639,16 @@ The work directory is `<work>/<target>/`, `<work>` being `$PALAN_WORK` or `~/.pa
 ```
 ~/.palan/work/<target>/
   home/user/proj/util.pa.ast.json                            a module's AST, for both modes
-  home/user/proj/util.pa.<mode>.{sa.json,s,o,inline.json}    a module's, reused by every entry
+  home/user/proj/util.pa.<mode>.sa.json                      a module's, reused by every entry
+  home/user/proj/util.pa.<mode>.<cpu>.{s,o,inline.json}      a module's, reused by every entry
   home/user/proj/main.pa.<mode>.d/{__allocators.*,entry.*,out}  an entry's own
   home/user/proj/utf8.pa.<mode>.alloc/__allocators.*         a library module's allocators (3.6)
   home/user/proj/utf8.pa.<mode>.lib/{utf8.pai*,*.o}          what `--lib` builds from a main source
   home/user/libs/foo/bar.pai.ast.json                        the AST of a library's interface
 ```
 
-`<mode>` is `debug` or `release`. The AST, the slowest step with `cinclude`s, is shared by both.
+`<mode>` is `debug` or `release`, and `<cpu>` the level of `--cpu` (3.15). The AST, the slowest step
+with `cinclude`s, is shared by both modes.
 
 A module's files mirror its source's absolute path and do not depend on the entry, so `palan util.pa`
 (its tests) and `palan main.pa` share them. As with `make`, a step is skipped if its result is newer
@@ -700,7 +708,8 @@ declarations and the ABI information in them depend on it.
   version changes; testers are in `build/bin/`. CMake builds the tools, then `std` with them (all
   public mains in one `--lib` step, rerun when a tool or any `src/std/` source changes, as `--lib`
   does not detect a stale shared module), then the testers. Its work files go in the build tree through
-  `PALAN_WORK`.
+  `PALAN_WORK`. `std` is built with `--cpu=x86-64`, as a package runs on other machines than it is
+  built on; its functions a release build expands are compiled for the program's level.
 - Installation: `cmake --install`, every destination relative to the prefix; `uninstall`, the
   documents and the vim files are separate components a package can leave out.
 - Uninstallation: `lib/palan/<version>/uninstall` removes the version and repoints or removes
