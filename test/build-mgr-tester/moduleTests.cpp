@@ -776,6 +776,14 @@ TEST(build_mgr, alias_func_value_errors) {
 	}
 }
 
+// The parser's own tests: SIMD scans against plain ones, input cut anywhere.
+TEST(build_mgr, sample_http_parser) {
+	for (string mode : {"--debug", "--release", "--release --cpu=x86-64"}) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../samples/http-parser/test.pa"), "270 checked, 0 failed\n") << mode;
+	}
+}
+
 TEST(build_mgr, step) {
 	cleanTestEnv();
 	for (string mode : {"--debug", "--release"})

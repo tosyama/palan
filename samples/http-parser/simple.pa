@@ -1,0 +1,26 @@
+// What scan.pa does, a byte at a time. The test compares the two.
+
+export func skipToken(@[:]uint8 buf, int64 pos) -> int64 {
+	while pos < len(buf) && isTokenChar(buf[pos]) { pos++; }
+	return pos;
+}
+
+export func skipPath(@[:]uint8 buf, int64 pos) -> int64 {
+	while pos < len(buf) && isPathChar(buf[pos]) { pos++; }
+	return pos;
+}
+
+export func skipValue(@[:]uint8 buf, int64 pos) -> int64 {
+	while pos < len(buf) && isValueChar(buf[pos]) { pos++; }
+	return pos;
+}
+
+func isTokenChar(uint8 c) -> bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
+		|| c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+'
+		|| c == '-' || c == '.' || c == '^' || c == '_' || c == '`' || c == '|' || c == '~';
+}
+
+func isPathChar(uint8 c) -> bool { return c > ' ' && c != 127; }
+
+func isValueChar(uint8 c) -> bool { return c >= ' ' && c != 127 || c == '\t'; }
