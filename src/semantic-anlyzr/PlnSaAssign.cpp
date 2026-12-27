@@ -933,11 +933,7 @@ json PlnSemanticAnalyzer::makeFieldAssign(const FieldChain& chain, const FieldLa
 	// written, after the temps the count reads are set.
 	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
 	json body = json::array();
-	if (chain.isPointerBased && hasCall(chain.ptrExpr)) {
-		const json& ptr = chain.ptrExpr;
-		string name = pinTemp(ptr, ptr, body);
-		out["ptr-expr"] = {{"expr-type","id"},{"name",name},{"var-type",ptr["value-type"]},{"value-type",ptr["value-type"]}};
-	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+	if (chain.isPointerBased && hasCall(chain.ptrExpr)) out["ptr-expr"] = reachOnce(chain.ptrExpr, body);
 	if (value.value("expr-type", "") == "temp" && value["release"].empty()) {
 		for (auto& s : value["body"]) body.push_back(move(s));
 		value = json(value["value"]);

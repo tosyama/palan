@@ -461,10 +461,30 @@ string PlnSemanticAnalyzer::pinTemp(json saValue, const json& locNode, json& bod
 	// the rest of the statement uses it.
 	safety_.checkTempNotKept(saValue, locNode);
 	// LCOV_EXCL_BR_START
+	const json& type = saValue["value-type"];
+	optional<set<Origin>> origins;
+	if (safety_.mayHoldBorrow(type)) origins = safety_.originsOf(locNode, &saValue, isOwnedBlock(type));
+	string name = declareTemp(move(saValue), body);
+	if (origins) safety_.setOrigins(name, *origins);
+	return name;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// The pointer an access reads twice, evaluated once. No expression of the
+// source stands for the temp, so what it points into is not recorded.
+json PlnSemanticAnalyzer::reachOnce(const json& ptr, json& body)
+{
+	safety_.checkTempNotKept(ptr, ptr);
+	const json& type = ptr["value-type"];
+	return {{"expr-type","id"},{"name",declareTemp(ptr, body)},{"var-type",type},{"value-type",type}}; // LCOV_EXCL_BR_LINE
+}
+
+string PlnSemanticAnalyzer::declareTemp(json saValue, json& body)
+{
+	// LCOV_EXCL_BR_START
 	string name = "__pin_" + to_string(tempVarCounter_++);
 	const json type = saValue["value-type"];
 	declareVar(name, type);
-	if (safety_.mayHoldBorrow(type)) safety_.setOrigins(name, safety_.originsOf(locNode, &saValue, isOwnedBlock(type)));
 	// The pinned struct is a heap block like any other returned one.
 	if (isStructRetCall(saValue)) {
 		for (auto& s : declareStructRet(name, type, move(saValue), VarStorage::Heap)) body.push_back(move(s));

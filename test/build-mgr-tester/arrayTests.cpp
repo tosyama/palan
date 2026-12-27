@@ -845,6 +845,11 @@ TEST(build_mgr, dict_self_store_mtrace) {
 	expectMtraceRun("558_dict_self_store_mtrace", "6 6\n1 2 1 41 3\n2 1 6\n8 7\n", 268);
 }
 
+// A part held by a struct of the dictionary's, read and written.
+TEST(build_mgr, part_in_dict_mtrace) {
+	expectMtraceRun("561_part_in_dict_mtrace", "2 2 b key key c d e 3\n3 b\n2 y 1 x\n", 26);
+}
+
 // Reading the key comes before the store adds it.
 TEST(build_mgr, dict_self_store_missing_key) {
 	const pair<string, string> cases[] = {

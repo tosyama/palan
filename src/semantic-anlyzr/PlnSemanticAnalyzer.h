@@ -488,6 +488,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json storeTargetType(const json& stmt);
 	json pinLocation(json loc, json& body);
 	string pinTemp(json saValue, const json& locNode, json& body);
+	json reachOnce(const json& ptr, json& body);
+	string declareTemp(json saValue, json& body);
 	json pinValue(json saValue, const json& astValue, json& body);
 	bool valueFirst(json& s, json& pre, json& post, set<string>& roots);
 	json snapshotCopy(const json& saSrc, const json& locNode, json& pre, json& post);
