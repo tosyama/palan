@@ -1562,3 +1562,20 @@ TEST(gen_ast, export_const) {
 	EXPECT_EQ(stmts[2]["loc"], json::array({2, 21, 2, 26}));
 	EXPECT_FALSE(stmts[3].contains("export"));
 }
+
+TEST(gen_ast, step) {
+	cleanTestEnv();
+	ofstream("out/m.pa") << "x++;\na[i].n--;\n";
+	string output = execTestCommand("palan-gen-ast out/m.pa");
+	ASSERT_TRUE(checkerr(output));
+	json jout = json::parse(output);
+	const auto& stmts = jout["ast"]["statements"];
+	ASSERT_EQ(stmts.size(), 2);
+	EXPECT_EQ(stmts[0]["stmt-type"], "step");
+	EXPECT_EQ(stmts[0]["op"], "add");
+	EXPECT_EQ(stmts[0]["target"]["name"], "x");
+	EXPECT_EQ(stmts[0]["loc"], json::array({1, 1, 1, 4}));
+	EXPECT_EQ(stmts[1]["op"], "sub");
+	EXPECT_EQ(stmts[1]["target"]["expr-type"], "field-access");
+	EXPECT_EQ(stmts[1]["target"]["object"]["expr-type"], "arr-index");
+}

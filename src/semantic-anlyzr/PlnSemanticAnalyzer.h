@@ -477,7 +477,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_tapple_assign(const json& stmt);
 
 	// PlnSaStore.cpp: stores with '->'
-	json sa_store_scope(const json& stmt);  // returns json::array()
+	json sa_store_scope(const json& stmt);
+	json sa_step_stmt(const json& stmt);
+	json inTempScope(const function<void(json&)>& emit);  // returns json::array()
 	// Returns json::array(); `targetPlace`: set to the target's place, as storeInto sets it.
 	json sa_store_stmt(const json& stmt, json* litAddr = nullptr, json* targetPlace = nullptr);
 	json storeInto(const json& stmt, const json& target, json* litAddr, json* targetPlace);

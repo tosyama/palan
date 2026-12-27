@@ -82,6 +82,9 @@ Generates ast.json from Palan source with a Flex/Bison parser, running palan-c2a
   binds looser than arithmetic, so `n - 1 >= 0` splits as written); anything else after `=` is a
   syntax error. It is the statement `for-count`, apart from `for … in`, with which it shares only
   the keyword: GLR tells `for T i <` from `for copy a in` by reading on.
+- **`x++`, `x--`.** A statement only, postfix only, so no order of evaluation inside an expression
+  comes with them. `++` and `--` are tokens, so `5 --a` and `--a`, which negated before, are syntax
+  errors (`5 - -a` is not). Emitted as a statement `step` naming its target once.
 - A `.pai` is read as an interface (3.7). `--interface` writes a module's own declarations in that
   form. `libpath` is recorded as an absolute path.
 - **`missing ';'`.** On a syntax error the file is parsed again with a `;` before the first token of
@@ -183,6 +186,8 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   literals rather than variables, which codegen does not fold and which would take a register through
   the loop (rle: 0.43 s to 0.45 s). Not taken: stepping after the body (C's `for`), which
   overflows at a type's end and needs the step before each `continue`.
+- **`step`.** `x++` is lowered to the store `x + 1 -> x`, once the calls in its target are evaluated
+  into temps, so each runs once. Only a number steps: an operator function `+` is not called.
 - **Rotation.** A call of the built-in `__rotl(x, n)` or `__rotr(x, n)` becomes a `rotl`/`rotr`
   node typed as a shift is (the result is `x`'s type, `n` is converted to it, a literal `x` takes the
   context's type), the count taken modulo the width. A function, not an operator: no language writes

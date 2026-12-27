@@ -566,6 +566,11 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "the initializer of global '" + arg2 + "' cannot use top-level variable '" + arg1
 			       + "': globals are initialized before the top level runs.";
 
+		case E_StepNotNumber:
+			BOOST_ASSERT(arg1 != "\x01");
+			BOOST_ASSERT(arg2 != "\x01");
+			return "'" + arg1 + "' takes a number, not '" + arg2 + "'.";
+
 		case E_ExportedConstNotKnown:
 			BOOST_ASSERT(arg1 != "\x01");
 			BOOST_ASSERT(arg2 != "\x01");

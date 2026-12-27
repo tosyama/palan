@@ -29,6 +29,7 @@ json PlnSemanticAnalyzer::sa_statements(const json& stmts)
 		else if (t == "var-decl") { for (auto& s : sa_var_decl(stmt)) result.push_back(s); }
 		else if (t == "global-permit") sa_global_permit(stmt);
 		else if (isStoreStmt(stmt)) { for (auto& s : sa_store_scope(stmt)) result.push_back(s); }
+		else if (t == "step") { for (auto& s : sa_step_stmt(stmt)) result.push_back(s); }
 		else if (prescannedDecls_.count(&rawStmt)) continue;
 		else if (t == "struct-def")   sa_struct_def(stmt);
 		else if (t == "union-def")    sa_union_def(stmt);

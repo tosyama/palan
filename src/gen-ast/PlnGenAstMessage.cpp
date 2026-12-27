@@ -162,6 +162,10 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 		case E_ReceiveFromNonCall:
 			return "several values are received only from a call.";
 
+		case E_StepTarget:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' takes a variable, an element or a field.";
+
 		case E_ReceiveTarget:
 			return "a received value is stored only into a variable, an element or a field.";
 

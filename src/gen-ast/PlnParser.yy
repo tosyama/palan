@@ -329,6 +329,17 @@ struct BodyList {
 		return j;
 	} // LCOV_EXCL_BR_LINE
 
+	static json stepStmt(const string& file, const json& target, const char* op, const palan::PlnParser::location_type& loc)
+	{
+		string et = target.value("expr-type", "");
+		if (et != "id" && et != "arr-index" && et != "field-access")
+			throw runtime_error(PlnGenAstMessage::locatedError(file, loc.begin.line, loc.begin.column,
+				PlnGenAstMessage::getMessage(E_StepTarget, op == string("add") ? "++" : "--")));
+		json j = {{"stmt-type", "step"}, {"target", target}, {"op", op}}; // LCOV_EXCL_BR_LINE
+		LOC(j, loc); // LCOV_EXCL_BR_LINE
+		return j;
+	} // LCOV_EXCL_BR_LINE
+
 	// Only a top-level cinclude, import or const is part of what a module publishes.
 	static void rejectNestedExport(const json& node, const string& file)
 	{
@@ -621,6 +632,8 @@ struct BodyList {
 %token OPE_SHL	"<<<"
 %token OPE_SHR	">>>"
 %token OPE_APPEND	"<<"
+%token OPE_INC	"++"
+%token OPE_DEC	"--"
 %token ARROW	"->"
 %token DBL_ARROW	"->>"
 %token OPE_TAKE	"<<="
@@ -929,6 +942,10 @@ expr_stmt: check_mark expr_stmt
 			LOC($$, @$); // LCOV_EXCL_BR_LINE
 		}
 	}
+	| expression OPE_INC
+	{ $$ = stepStmt(lexer.inputFile, $1, "add", @$); }
+	| expression OPE_DEC
+	{ $$ = stepStmt(lexer.inputFile, $1, "sub", @$); }
 	| return
 	{
 		$$ = {{"stmt-type", "return"}}; // LCOV_EXCL_BR_LINE

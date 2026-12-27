@@ -468,7 +468,7 @@ Used in `func-def` bodies and standalone block statements.
 
 Statement model
 ---------------
-- stmt-type\* - Statement type: "import" "cinclude" "expr" "var-decl" "assign" "arr-assign" "struct-def" "type-alias" "const-decl" "field-assign" "return" "tapple-decl" "tapple-assign" "block" "if" "while" "for" "for-count" "break" "continue" "not-impl" "enum-def" "global-permit" "opaque-def" "union-def" "if-is"
+- stmt-type\* - Statement type: "import" "cinclude" "expr" "var-decl" "assign" "arr-assign" "struct-def" "type-alias" "const-decl" "field-assign" "return" "tapple-decl" "tapple-assign" "block" "if" "while" "for" "for-count" "break" "continue" "not-impl" "enum-def" "global-permit" "opaque-def" "union-def" "if-is" "step"
 - loc\* - Location Array
 - allow - Warning kind string list from `#allow(<kind>, ...)` written before the statement
   (omitted when none); palan-sa checks the kinds and does not emit it. A `#allow` before a
@@ -653,6 +653,9 @@ Statement model
     - op\* - "<" or "<=" (counting up), ">" or ">=" (counting down)
     - bound\* - Bound expression model
     - body\* - Statement model list (raw array, no block wrapper)
+  27. step - `target++;` or `target--;` (lowered by SA to a store; not emitted to sa.json)
+    - target\* - Expression model of what is stepped: `id`, `arr-index` or `field-access`
+    - op\* - "add" or "sub"
 
 Expression model
 ----------------

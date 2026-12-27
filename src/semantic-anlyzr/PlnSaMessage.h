@@ -202,6 +202,7 @@ enum PlnSaMessageCode {
 	E_GlobalPermitDuplicate,	// arg1: variable name, arg2: function name
 	E_GlobalInitUsesTopVar,	// arg1: variable name, arg2: global name
 	E_ExportedGlobalSizeNotConst,	// arg1: variable name
+	E_StepNotNumber,	// arg1: operator, arg2: type name
 	E_ExportedConstNotKnown,	// arg1: const name, arg2: the name its value waits for
 	E_InterfaceAsProgram,	// arg1: file path
 	E_OperatorFuncArity,	// arg1: operator, arg2: parameter counts it takes

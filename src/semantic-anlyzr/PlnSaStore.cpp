@@ -54,19 +54,52 @@ json PlnSemanticAnalyzer::sa_store_scope(const json& stmt)
 	string t = stmt["stmt-type"];
 	if (isStoreStmt(stmt) && !storePins(stmt))
 		return sa_store_stmt(stmt);
+	return inTempScope([&](json& body) {
+		if (t == "expr") {
+			json s = stmt;
+			hoistStores(s["body"], body);
+			body.push_back(sa_expression_stmt(s));
+		} else if (t == "tapple-assign") {
+			json s = stmt;
+			hoistStores(s["value"], body);
+			body.push_back(sa_tapple_assign(s));
+		} else {
+			sa_store_steps(stmt, body, false);
+		}
+	});
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::sa_step_stmt(const json& stmt)
+{
+	return inTempScope([&](json& body) {
+		const json target = pinLocation(stmt["target"], body);
+		string et = target["expr-type"];
+		// LCOV_EXCL_BR_START
+		json store = et == "id" ? json{{"stmt-type", "assign"}, {"name", target["name"]}}
+		           : et == "arr-index" ? json{{"stmt-type", "arr-assign"}, {"target", target}}
+		           : json{{"stmt-type", "field-assign"}, {"object", target["object"]}, {"field", target["field"]}};
+		store["loc"] = stmt["loc"];
+		store["value"] = {{"expr-type", stmt["op"]}, {"left", target}, {"loc", stmt["loc"]},
+		                  {"right", {{"expr-type", "lit-int"}, {"value", "1"}, {"loc", stmt["loc"]}}}};
+		// LCOV_EXCL_BR_STOP
+		const json* var = et == "id" ? lookupVar(target["name"], target) : nullptr;
+		if (et == "id" && !var) undefinedNameError(target, target, E_UndefinedVariable);
+		json type = var ? *var : storeTargetType(store);
+		if (type.value("type-kind", "") != "prim" || type.contains("enum") || type["type-name"] == "bool") { // LCOV_EXCL_BR_LINE
+			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_StepNotNumber, stmt["op"] == "add" ? "++" : "--",
+				typeDisplayName(type)) << endl;
+			exit(1);
+		}
+		for (auto& s : sa_store_stmt(store)) body.push_back(move(s));
+	});
+}
+
+// What emit adds to its list, in a block when it declares a temp or leaves one to release.
+json PlnSemanticAnalyzer::inTempScope(const function<void(json&)>& emit)
+{
 	enterScope();
 	json body = json::array();
-	if (t == "expr") {
-		json s = stmt;
-		hoistStores(s["body"], body);
-		body.push_back(sa_expression_stmt(s));
-	} else if (t == "tapple-assign") {
-		json s = stmt;
-		hoistStores(s["value"], body);
-		body.push_back(sa_tapple_assign(s));
-	} else {
-		sa_store_steps(stmt, body, false);
-	}
+	emit(body);
 	size_t idx = arrayScopeVars_.size() - 1;
 	json frees = collectFreeStmts(idx, idx + 1);
 	leaveScope();

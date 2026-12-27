@@ -103,7 +103,7 @@ TEST(gen_ast_error, unplanned_forms) {
 		{"type T { int32 x; func A.f() { } };\n", "m.pa:1:19: error: syntax error"},
 		{"construct T(int32 x) { }\n", "m.pa:1:12: error: syntax error"},
 		{"f = func (int32 x) { };\n", "m.pa:1:5: error: syntax error"},
-		{"x++;\n", "m.pa:1:3: error: syntax error"},
+		{"x += 1;\n", "m.pa:1:4: error: syntax error"},
 		{"type X;\n", "m.pa:1:7: error: syntax error"},
 		{"int32 >>b;\n", "m.pa:1:9: error: syntax error"},
 		{"func f(int32 >>b) { }\n", "m.pa:1:14: error: syntax error"},
@@ -230,6 +230,25 @@ TEST(gen_ast_error, cinclude_export_not_top_level) {
 		ofstream("out/m.pa") << c.source;
 		string out = execTestCommand("palan-gen-ast out/m.pa");
 		ASSERT_NE(out.find(c.location + message), string::npos) << c.source << out;
+	}
+}
+
+TEST(gen_ast_error, step_misuse) {
+	struct { string source, expected; } cases[] = {
+		{"b = a++;\n", "m.pa:1:6: error: syntax error, unexpected ++"},
+		{"++a;\n", "m.pa:1:1: error: syntax error, unexpected ++"},
+		{"f(a[i--]);\n", "m.pa:1:6: error: syntax error, unexpected --"},
+		{"x = 5 --a;\n", "m.pa:1:7: error: syntax error, unexpected --"},
+		{"a++\nb--;\n", "m.pa:1:4: error: missing ';'."},
+		{"(a + 1)++;\n", "m.pa:1:1: error: '++' takes a variable, an element or a field."},
+		{"f()--;\n", "m.pa:1:1: error: '--' takes a variable, an element or a field."},
+		{"2 -> a++;\n", "m.pa:1:1: error: '++' takes a variable, an element or a field."},
+	};
+	for (auto& c : cases) {
+		cleanTestEnv();
+		ofstream("out/m.pa") << c.source;
+		string out = execTestCommand("palan-gen-ast out/m.pa");
+		EXPECT_NE(out.find(c.expected), string::npos) << c.source << out;
 	}
 }
 

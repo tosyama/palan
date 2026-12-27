@@ -753,6 +753,32 @@ TEST(build_mgr, export_const) {
 			"20 100 12 hi\r\nhi\r\nhi\r\n5\n") << mode;
 }
 
+TEST(build_mgr, step) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/557_step.pa"),
+			"6 0 65535 0.5\n21 31 39 2\n-1 2 1.0 -1 3\n1 3 4\n2 1\n7 20 8\n11 40\n9\n1 3 8\n2\n") << mode;
+}
+
+TEST(build_mgr, step_errors) {
+	cleanTestEnv();
+	const pair<string, string> cases[] = {
+		{"bool b = true;\nb++;\n", "main.pa:2:1: error: '++' takes a number, not 'bool'."},
+		{"type E enum { A };\nE e = E.A;\ne--;\n", "main.pa:3:1: error: '--' takes a number, not 'E'."},
+		{"type T { int32 a; };\nfunc +(@T a, int32 b) -> T { T r; a.a + b -> r.a; return r; }\nT t;\nt++;\n",
+		 "main.pa:4:1: error: '++' takes a number, not 'T'."},
+		{"func f(@!int32 p) { p++; }\n", "main.pa:1:21: error: '++' takes a number, not '@!int32'."},
+		{"func f(@int32 p) { p[0]++; }\n", "main.pa:1:20: error: cannot write through read-only pointer"},
+		{"const N = 1;\nN++;\n", "main.pa:2:1: error: Undefined variable 'N'."},
+		{"for i < 3 { i++; }\n", "main.pa:1:13: error: cannot assign to 'i'"},
+	};
+	for (auto& [source, expected] : cases) {
+		writeModule("out/main.pa", source);
+		string out = execTestCommand("bin/palan out/main.pa");
+		EXPECT_NE(out.find(expected), string::npos) << source << out;
+	}
+}
+
 // An importer holds the value, not a reference to it.
 TEST(build_mgr, reuse_imported_const_changed) {
 	cleanReuseEnv();

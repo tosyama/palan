@@ -1,0 +1,56 @@
+cinclude <stdio.h>;
+import "lib_step.pa" as S;
+
+type Item { int32 count = 0; flo64 rate = 0.0; $[3]int8 small = [0, 0, 0]; };
+type Box { [2]Item items; int64 total = 0; };
+
+global int64 calls = 0 for at!;
+func at(int64 i) -> int64 { calls++; return i; }
+func bump(@!int32 p, @![]int32 a, int16 n) -> int16 { p[0]++; a[1]--; n++; return n; }
+
+int32 x = 5;
+x++; x++; x--;
+uint8 low = 255; low++;
+uint16 zero = 0; zero--;
+flo32 f = 1.5; f--;
+printf("%d %d %d %.1f\n", x, low, zero, f);
+
+[4]int32 a = [10, 20, 30, 40];
+a[1]++;
+a[at(2)]++;
+a[at(3)]--;
+printf("%d %d %d %ld\n", a[1], a[2], a[3], calls);
+
+Box b;
+b.total--;
+b.items[at(1)].count++;
+b.items[1].count++;
+b.items[1].rate++;
+b.items[1].small[2]--;
+printf("%ld %d %.1f %d %ld\n", b.total, b.items[1].count, b.items[1].rate, b.items[1].small[2], calls);
+
+[2][2]int64 m = [[0, 0], [0, 0]];
+m[1][at(0)]++;
+[+]int32 v = [1, 2];
+v[1]++;
+printf("%ld %d %ld\n", m[1][0], v[1], calls);
+
+[""]int32 words;
+0 -> words["a"]; 0 -> words["b"];
+words["a"]++; words["b"]++; words["a"]++;
+printf("%d %d\n", words["a"], words["b"]);
+
+int16 n = bump(@!x, @!a, 7);
+printf("%d %d %d\n", x, a[1], n);
+
+for @!c in a { c++; }
+printf("%d %d\n", a[0], a[3]);
+
+S.count++;
+printf("%d\n", S.count);
+
+int32 i = 0;
+while i < 3 { i++; if i == 2 { continue; } printf("%d ", i); }
+printf("%d\n", 5 - -i);
+if i == 3 { i-- }
+printf("%d\n", i)
