@@ -67,7 +67,7 @@ export func skipSpaces(@[:]uint8 buf, int64 pos) -> int64 {
 
 // "HTTP/1." and a digit.
 export func parseVersion(@[:]uint8 buf, int64 pos, @!int32 minor) -> int64 {
-	[7]uint8 name = ['H', 'T', 'T', 'P', '/', '1', '.'];
+	$[7]uint8 name = ['H', 'T', 'T', 'P', '/', '1', '.'];
 	for copy c, i in name {
 		if pos + i == len(buf) { return INCOMPLETE; }
 		if buf[pos + i] != c { return BAD; }
