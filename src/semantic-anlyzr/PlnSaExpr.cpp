@@ -1792,8 +1792,9 @@ json PlnSemanticAnalyzer::knownValueType(const json& expr)
 	if (et == "arr-index") {
 		json at = knownValueType(expr["array"]);
 		if (!at.is_object()) return json();
-		if (isArrLevel(at)) return at["base-type"];
-		if (isVarrPntr(at)) return at["base-type"]["base-type"];
+		if (isArrLevel(at)) return elemValueType(at["base-type"]);
+		if (isVarrPntr(at) || isDictPntr(at)) return elemValueType(at["base-type"]["base-type"]);
+		if (isStructPntr(at) && subscriptCallees("[]", at).empty()) return elemValueType(at["base-type"]);
 		return json();
 	}
 	if (!packCall(expr).is_null()) return {{"type-kind", "prim"}, {"type-name", "int64"}}; // LCOV_EXCL_BR_LINE
@@ -2727,14 +2728,13 @@ json PlnSemanticAnalyzer::indexElem(const json& expr, bool forWrite, json sa_arr
 			// [n]$T contiguous struct array: pts[i] -> pntr(struct(T)), inline address
 			// (stride = T.totalSize, carried on array_type; arr-index itself does not deref)
 			int64_t stride = array_type.value("stride", (int64_t)0);
-			json row_pntr = {{"type-kind","pntr"},{"base-type",elem_type}}; // LCOV_EXCL_BR_LINE
 			json elem_size_node = {
 				{"expr-type","lit-uint"},{"value",to_string(stride)},{"value-type",uint64_type}
 			}; // LCOV_EXCL_BR_LINE
 			sa_expr["array"]      = sa_array;
 			sa_expr["index"]      = sa_index;
 			sa_expr["elem-size"]  = elem_size_node;
-			sa_expr["value-type"] = row_pntr;
+			sa_expr["value-type"] = elemValueType(elem_type);
 			sa_expr["addr-only"]  = true;
 			return sa_expr;
 		}
@@ -2760,14 +2760,13 @@ json PlnSemanticAnalyzer::indexElem(const json& expr, bool forWrite, json sa_arr
 		// The element is the struct's storage, like a struct stored in an
 		// array; writes are checked against p's own permission.
 		int64_t stride = requireCompleteStruct(elem_type["type-name"].get<string>(), expr).totalSize;
-		json elem_pntr = {{"type-kind","pntr"},{"base-type",elem_type}}; // LCOV_EXCL_BR_LINE
 		json elem_size_node = {
 			{"expr-type","lit-uint"},{"value",to_string(stride)},{"value-type",uint64_type}
 		}; // LCOV_EXCL_BR_LINE
 		sa_expr["array"]      = sa_array;
 		sa_expr["index"]      = sa_index;
 		sa_expr["elem-size"]  = elem_size_node;
-		sa_expr["value-type"] = elem_pntr;
+		sa_expr["value-type"] = elemValueType(elem_type);
 		sa_expr["addr-only"]  = true;
 		return sa_expr;
 	}

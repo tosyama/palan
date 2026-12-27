@@ -670,6 +670,14 @@ inline json fieldValueType(const FieldLayout& f)
 }
 // LCOV_EXCL_BR_STOP
 
+// The type an indexed element has as a value: of a struct laid out in place,
+// its address.
+inline json elemValueType(const json& elem)
+{
+	if (elem.value("type-kind", "") != "struct") return elem;
+	return {{"type-kind","pntr"},{"base-type",elem}}; // LCOV_EXCL_BR_LINE
+}
+
 // A pointee type name that is primitive rather than a struct name. `void` is
 // accepted here but not as a standalone value type (PlnType.h PrimType::Name::Void).
 inline bool isPrimPointeeName(const string& name)

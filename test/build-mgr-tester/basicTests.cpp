@@ -839,6 +839,13 @@ TEST(build_mgr, slice_args) {
 		"pick pick 4 b 4\n300 303 411\n3 y\n4 7\n");
 }
 
+// A borrow in a struct laid out in an array is given by name, as any other is.
+TEST(build_mgr, len_field_of_elem) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/560_len_field_of_elem.pa"),
+		"2 2 2\n2 2 3\n2 2 2\n");
+}
+
 // The first byte in a set of ranges, for the parts of an HTTP head: every byte
 // value, and every place in parts of 0 to 33 bytes.
 TEST(build_mgr, find_in_ranges) {
