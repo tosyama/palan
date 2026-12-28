@@ -1,0 +1,9 @@
+func count(@[:]uint8 s) -> int64 { return len(s); }
+func at() -> int64 { return 1; }
+[8]uint8 buf;
+[+]uint8 v = "abc";
+@[:]uint8 a = @buf[2:5];
+@[:]uint8 b = @v;
+@buf[at():] -> a;
+count(@buf[1:a[0]]);
+count(@v);

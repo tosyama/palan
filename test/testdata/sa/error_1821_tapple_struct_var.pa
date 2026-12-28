@@ -1,0 +1,9 @@
+type H { @int64 name; int64 k; };
+func mk(@int64 p) -> H r, int64 n { p -> r.name; 1 -> n; }
+func f() -> H {
+	int64 t = 1;
+	int64 n;
+	H q;
+	mk(@t) -> (q, n);
+	return q;
+}

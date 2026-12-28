@@ -44,6 +44,11 @@ cexport func __pln_negative_size()
 	fail("runtime error: negative array size\n", 35);
 }
 
+cexport func __pln_bad_part()
+{
+	fail("runtime error: a part outside its array\n", 40);
+}
+
 // A union's tag is its first 4 bytes.
 cexport func __pln_variant(@!void p, uint32 k) -> @!void q
 {
@@ -89,7 +94,7 @@ func hashOf(@[]uint8 k) -> uint64 h
 	int64 i = 0;
 	while k[i] != 0 {
 		(h ^ uint64(k[i])) * 1099511628211u -> h;
-		i + 1 -> i;
+		i++;
 	}
 }
 
@@ -127,7 +132,7 @@ func rebuild(@!void h, int64 tsize)
 			while (table as @int64)[s] != 0 { (s + 1) & (tsize - 1) -> s; }
 			i + 1 -> (table as @!int64)[s];
 		}
-		i + 1 -> i;
+		i++;
 	}
 }
 
@@ -138,7 +143,7 @@ func freeKeys(@!void h)
 	int64 i = 0;
 	while i < n {
 		free(entKey(ents, i) as @!void);
-		i + 1 -> i;
+		i++;
 	}
 }
 
@@ -225,9 +230,9 @@ cexport func __pln_dict_settle(@!void h, int64 elemSize)
 				entKey(ents, i) -> (ents as @!int64)[2 * j + 1];
 				memmove((vals + j * elemSize) as @!void, (vals + i * elemSize) as @void, uint64(elemSize));
 			}
-			j + 1 -> j;
+			j++;
 		}
-		i + 1 -> i;
+		i++;
 	}
 	setWord(h, USED, live);
 	setWord(h, VLEN, live);
@@ -245,7 +250,7 @@ cexport func __pln_dict_key(@void h, int64 i) -> @uint8
 cexport func __pln_dict_next(@void h, int64 i) -> int64
 {
 	int64 n = word(h, USED);
-	while i < n && entKey(word(h, ENTS), i) == 0 { i + 1 -> i; }
+	while i < n && entKey(word(h, ENTS), i) == 0 { i++; }
 	return i;
 }
 
@@ -282,7 +287,7 @@ cexport func __pln_dict_copy(@!void dst, @void src)
 			memcpy(key as @!void, entKey(from, i) as @void, size);
 		}
 		key -> (to as @!int64)[2 * i + 1];
-		i + 1 -> i;
+		i++;
 	}
 	setWord(dst, USED, n);
 	setWord(dst, LIVE, word(src, LIVE));
@@ -323,13 +328,13 @@ func numKey(@!uint8 buf, int64 i) -> @[]uint8
 	int64 len = 1;
 	int64 m = i;
 	while true {
-		len + 1 -> len;
+		len++;
 		m / 10 -> m;
 		if m == 0 { break; }
 	}
 	0 -> buf[len];
 	while len > 1 {
-		len - 1 -> len;
+		len--;
 		uint8(48 + i % 10) -> buf[len];
 		i / 10 -> i;
 	}
@@ -357,11 +362,11 @@ func testDict()
 	int64 i = 0;
 	while i < 100 {
 		expect(__pln_dict_add(h, numKey(buf, i)) == i, "add many");
-		i + 1 -> i;
+		i++;
 	}
 	@!int64 vals = __pln_calloc(100u, 8u);
 	0 -> i;
-	while i < 100 { i -> vals[i]; i + 1 -> i; }
+	while i < 100 { i -> vals[i]; i++; }
 	setWord(h, VDATA, int64(vals));
 	setWord(h, VLEN, 100);
 	setWord(h, VLEN + 1, 100);
@@ -369,7 +374,7 @@ func testDict()
 	while i < 60 {
 		expect(__pln_dict_remove(h, numKey(buf, i)) >= 0, "remove");
 		__pln_dict_settle(h, 8);
-		i + 1 -> i;
+		i++;
 	}
 	expect(__pln_dict_remove(h, "k5") == -1, "remove a removed key");
 	// Settled at the 51st removal: k51 to k99 moved to the front.
@@ -381,7 +386,7 @@ func testDict()
 		int64 pos = __pln_dict_find(h, numKey(buf, i));
 		expect(pos > last && (word(h, VDATA) as @int64)[pos] == i, "value moved with its key");
 		pos -> last;
-		i + 1 -> i;
+		i++;
 	}
 	expect(__pln_dict_next(h, 0) == 9 && __pln_dict_next(h, 9) == 9, "next skips the removed");
 	expect(__pln_dict_add(h, "k5") == 49, "add a removed key again");

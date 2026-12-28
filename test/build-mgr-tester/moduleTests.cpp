@@ -61,7 +61,7 @@ TEST(build_mgr, escaped_file_names_coexist) {
 TEST(build_mgr, library_module_same_for_any_entry) {
 	cleanTestEnv();
 	string dir = fs::weakly_canonical("../test/testdata/build-mgr").string();
-	string obj = targetWorkDir() + dir + "/lib_module_id/entry_demo.pa.debug.o";
+	string obj = targetWorkDir() + dir + "/lib_module_id/entry_demo.pa." + objTag("debug") + ".o";
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/397_library_entry_demo.pa"), "15\n");
 	fs::copy_file(obj, "out/entry_demo_imported.o");
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/lib_module_id/entry_demo.pa"), "demo 12\n");
@@ -75,8 +75,8 @@ TEST(build_mgr, module_same_at_any_location) {
 	fs::copy_file("../test/testdata/build-mgr/lib_module_id/local_type.pa", "out/local_type.pa");
 	ASSERT_EQ(execTestCommand("bin/palan out/local_type.pa"), "7\n");
 	string moved = fs::weakly_canonical("out").string();
-	ASSERT_EQ(execTestCommand("cmp " + targetWorkDir() + dir + "/local_type.pa.debug.s "
-		+ targetWorkDir() + moved + "/local_type.pa.debug.s"), "");
+	ASSERT_EQ(execTestCommand("cmp " + targetWorkDir() + dir + "/local_type.pa." + objTag("debug") + ".s "
+		+ targetWorkDir() + moved + "/local_type.pa." + objTag("debug") + ".s"), "");
 }
 
 TEST(build_mgr, import_basic) {
@@ -528,7 +528,7 @@ TEST(build_mgr, chain_method_mtrace) {
 TEST(build_mgr, entry_at_link) {
 	cleanTestEnv();
 	string dir = fs::weakly_canonical("../test/testdata/build-mgr").string();
-	string libObj = targetWorkDir() + dir + "/lib_entry_demo.pa.debug.o";
+	string libObj = targetWorkDir() + dir + "/lib_entry_demo.pa." + objTag("debug") + ".o";
 
 	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/358_entry_at_link.pa"), "15\n");
 	fs::copy_file(libObj, "out/lib_entry_demo_imported.o");
@@ -680,7 +680,7 @@ static string reusePath(const string& name) {
 }
 
 static fs::file_time_type objTime(const string& source) {
-	return fs::last_write_time(reusePath(source) + ".debug.o");
+	return fs::last_write_time(reusePath(source) + "." + objTag("debug") + ".o");
 }
 
 // writeOldSource's times go back, which a work file left by an earlier run would hide.
@@ -743,6 +743,117 @@ TEST(build_mgr, reuse_import_changed) {
 	EXPECT_NE(after.a, before.a);
 	EXPECT_NE(after.b, before.b);
 	EXPECT_EQ(after.c, before.c);
+}
+
+TEST(build_mgr, export_const) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/556_export_const.pa"),
+			"bad\nincomplete\n23 20 3 20\n4 21 101 21\n1.5 hi\r\nhi\r\n7 7 20 -1\n20 60\n100 200\n5\n"
+			"20 100 12 hi\r\nhi\r\nhi\r\n5\n") << mode;
+}
+
+// A function under an import's or a cinclude's alias, as a value.
+TEST(build_mgr, alias_func_value) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/559_alias_func_value.pa"),
+			"10 12 14\n-5 -1.5\n-1 -2 6\n8 -4\n0 1\n9 8\n20\n") << mode;
+}
+
+TEST(build_mgr, alias_func_value_errors) {
+	const pair<string, string> cases[] = {
+		{"x = M.none;", ":2:5: error: Undefined variable 'M'."},
+		{"@func(int32) -> int32 g = M.twice;", ":2:1: error: cannot convert '@func(int64) -> int64' to '@func(int32) -> int32'."},
+		{"x = M.neg;", ":2:5: error: 'M.neg' names M.neg(int64), M.neg(flo64); it must be given where a function pointer type chooses one."},
+		{"x = M.two;", ":2:5: error: function 'M.two' cannot be used as a function pointer: it returns multiple values."},
+	};
+	for (auto& [stmt, error] : cases) {
+		cleanTestEnv();
+		ofstream("out/main.pa") << "import \"../../test/testdata/build-mgr/alias_func.pa\" as M;\n" << stmt << "\n";
+		string out = execTestCommand("bin/palan out/main.pa");
+		EXPECT_NE(out.find("main.pa" + error), string::npos) << stmt << "\n" << out;
+	}
+}
+
+// The parser's own tests: SIMD scans against plain ones, input cut anywhere.
+TEST(build_mgr, sample_http_parser) {
+	for (string mode : {"--debug", "--release", "--release --cpu=x86-64"}) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../samples/http-parser/test.pa"), "270 checked, 0 failed\n") << mode;
+	}
+}
+
+TEST(build_mgr, step) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/557_step.pa"),
+			"6 0 65535 0.5\n21 31 39 2\n-1 2 1.0 -1 3\n1 3 4\n2 1\n7 20 8\n11 40\n9\n1 3 8\n2\n") << mode;
+}
+
+TEST(build_mgr, step_errors) {
+	cleanTestEnv();
+	const pair<string, string> cases[] = {
+		{"bool b = true;\nb++;\n", "main.pa:2:1: error: '++' takes a number, not 'bool'."},
+		{"type E enum { A };\nE e = E.A;\ne--;\n", "main.pa:3:1: error: '--' takes a number, not 'E'."},
+		{"type T { int32 a; };\nfunc +(@T a, int32 b) -> T { T r; a.a + b -> r.a; return r; }\nT t;\nt++;\n",
+		 "main.pa:4:1: error: '++' takes a number, not 'T'."},
+		{"func f(@!int32 p) { p++; }\n", "main.pa:1:21: error: '++' takes a number, not '@!int32'."},
+		{"func f(@int32 p) { p[0]++; }\n", "main.pa:1:20: error: cannot write through read-only pointer"},
+		{"const N = 1;\nN++;\n", "main.pa:2:1: error: Undefined variable 'N'."},
+		{"for i < 3 { i++; }\n", "main.pa:1:13: error: cannot assign to 'i'"},
+	};
+	for (auto& [source, expected] : cases) {
+		writeModule("out/main.pa", source);
+		string out = execTestCommand("bin/palan out/main.pa");
+		EXPECT_NE(out.find(expected), string::npos) << source << out;
+	}
+}
+
+// An importer holds the value, not a reference to it.
+TEST(build_mgr, reuse_imported_const_changed) {
+	cleanReuseEnv();
+	writeOldSource("c.pa", "const Base = 1;\nexport const N = Base;\n");
+	writeOldSource("a.pa", "cinclude <stdio.h>;\nimport \"c.pa\" as C;\nprintf(\"%d\\n\", C.N);\n");
+	ASSERT_EQ(execTestCommand("bin/palan out/a.pa"), "1\n");
+	ofstream("out/c.pa") << "const Base = 2;\nexport const N = Base;\n";
+	ASSERT_EQ(execTestCommand("bin/palan out/a.pa"), "2\n");
+}
+
+TEST(build_mgr, export_const_errors) {
+	cleanTestEnv();
+	writeModule("out/c1.pa", "export const X = 1;\n");
+	writeModule("out/c2.pa", "export const X = 1;\n");
+	writeModule("out/t.pa", "export type X { int32 a; };\n");
+	writeModule("out/g.pa", "export global int32 X = 4;\n");
+	writeModule("out/run.pa", "int32 v = 3;\nexport const X = v;\n");
+	writeModule("out/loop1.pa", "import \"loop2.pa\";\nexport const X = Y + 1;\n");
+	writeModule("out/loop2.pa", "import \"loop1.pa\";\nexport const Y = X + 1;\n");
+	const string taken = "error: Constant 'X' is already defined.", takenVar = "error: Variable 'X' is already declared.";
+	const string notKnown = "run.pa:2:1: error: exported const 'X' uses 'v', which is not a top-level array declared with "
+		"its type before the const: an importer cannot know its value.";
+	const pair<string, string> cases[] = {
+		{"import \"c1.pa\";\nimport \"c2.pa\";\n", "main.pa:2:1: " + taken},
+		{"import \"c1.pa\" as M;\nimport \"c2.pa\" as M;\n", "main.pa:2:1: error: Constant 'M.X' is already defined."},
+		{"import \"t.pa\";\nimport \"c1.pa\";\n", "main.pa:2:1: " + taken},
+		{"import \"c1.pa\";\nimport \"t.pa\";\n", "main.pa:2:1: error: type 'X' is already defined."},
+		{"import \"c1.pa\";\nimport \"g.pa\";\n", "main.pa:2:1: " + takenVar},
+		{"import \"c1.pa\";\nconst X = 2;\n", "main.pa:2:1: " + taken},
+		{"import \"c1.pa\";\nint32 X = 2;\n", "main.pa:2:1: " + takenVar},
+		{"int32 X = 2;\n{\n\timport \"c1.pa\";\n}\n", "main.pa:3:2: " + taken},
+		{"import \"c1.pa\" as M;\nint32 a = X;\n", "main.pa:2:11: error: Undefined variable 'X'."},
+		{"{\n\timport \"c1.pa\" as M;\n}\nint32 a = M.X;\n", "main.pa:4:11: error: Undefined variable 'M'."},
+		{"import \"c1.pa\" as M;\n1 -> M.X;\n", "main.pa:2:1: error: Undefined variable 'M.X'."},
+		{"import \"run.pa\";\n", notKnown},
+		{"import \"loop1.pa\";\n", "error: type 'X' depends on itself: X -> Y -> X."},
+	};
+	for (auto& [source, expected] : cases) {
+		writeModule("out/main.pa", source);
+		string out = execTestCommand("bin/palan out/main.pa");
+		EXPECT_NE(out.find(expected), string::npos) << source << out;
+	}
+	string out = execTestCommand("bin/palan out/run.pa");
+	EXPECT_NE(out.find(notKnown), string::npos) << out;
 }
 
 TEST(build_mgr, reuse_indirect_import_changed) {
@@ -859,7 +970,7 @@ TEST(build_mgr, reuse_allocators) {
 	cleanReuseEnv();
 	writeOldSource("alloc.pa", "cinclude <stdio.h>;\n[+]int32 v = [1, 2];\nprintf(\"%d\\n\", int32(len(@v)));\n");
 	ASSERT_EQ(execTestCommand("bin/palan out/alloc.pa"), "2\n");
-	string allocators = reusePath("alloc.pa") + ".debug.d/" PALAN_ALLOCATORS_MODULE ".pa.debug.o";
+	string allocators = reusePath("alloc.pa") + ".debug.d/" PALAN_ALLOCATORS_MODULE ".pa." + objTag("debug") + ".o";
 	auto before = fs::last_write_time(allocators);
 
 	ofstream("out/alloc.pa") << "cinclude <stdio.h>;\n[+]int32 v = [1, 2, 3];\nprintf(\"%d\\n\", int32(len(@v)));\n";
@@ -887,9 +998,40 @@ TEST(build_mgr, modes_kept_apart) {
 	auto astTime = fs::last_write_time(reusePath("mode.pa") + ".ast.json");
 	ASSERT_EQ(execTestCommand("bin/palan -o out/mode_bin out/mode.pa"), "");
 	ASSERT_EQ(execTestCommand("out/mode_bin"), "0\n");
-	EXPECT_TRUE(fs::exists(reusePath("mode.pa") + ".release.o"));
+	EXPECT_TRUE(fs::exists(reusePath("mode.pa") + "." + objTag("release") + ".o"));
 	EXPECT_EQ(objTime("mode.pa"), debugObj);
 	EXPECT_EQ(fs::last_write_time(reusePath("mode.pa") + ".ast.json"), astTime);
+}
+
+// Each level has its own objects, and one sa.json serves both.
+TEST(build_mgr, cpu_levels_kept_apart) {
+	cleanReuseEnv();
+	writeOldSource("cpu.pa", "cinclude <stdio.h>;\n[+]int32 v = [1, 2];\nprintf(\"%d\\n\", v.pop());\n");
+	string base = reusePath("cpu.pa") + ".debug";
+	ASSERT_EQ(execTestCommand("bin/palan --cpu=x86-64 out/cpu.pa"), "2\n");
+	EXPECT_TRUE(fs::exists(base + ".x86-64.o"));
+	EXPECT_FALSE(fs::exists(base + ".x86-64-v2.o"));
+	auto objOld = fs::last_write_time(base + ".x86-64.o"), saOld = fs::last_write_time(base + ".sa.json");
+	// Only built: the machine may not run it.
+	ASSERT_EQ(execTestCommand("bin/palan --cpu=x86-64-v2 --debug -o out/cpu_v2 out/cpu.pa"), "");
+	EXPECT_TRUE(fs::exists(base + ".x86-64-v2.o"));
+	EXPECT_TRUE(fs::exists(base + ".d/" PALAN_ALLOCATORS_MODULE ".pa.debug.x86-64-v2.o"));
+	EXPECT_EQ(fs::last_write_time(base + ".x86-64.o"), objOld);
+	EXPECT_EQ(fs::last_write_time(base + ".sa.json"), saOld);
+	ASSERT_EQ(execTestCommand("bin/palan --cpu=native out/cpu.pa"), "2\n");
+	EXPECT_TRUE(fs::exists(reusePath("cpu.pa") + "." + objTag("debug") + ".o"));
+}
+
+// A package's std is built on another machine than it runs on.
+TEST(build_mgr, std_for_every_cpu) {
+	int objects = 0;
+	for (auto& e : fs::recursive_directory_iterator("std-work")) {
+		string name = e.path().filename().string();
+		if (!name.ends_with(".o") || name.find(".pa.release.x86-64") == string::npos) continue;
+		objects++;
+		EXPECT_TRUE(name.ends_with(".pa.release.x86-64.o")) << name;
+	}
+	EXPECT_GT(objects, 0);
 }
 
 TEST(build_mgr, mode_decides_checks) {
@@ -1036,8 +1178,8 @@ TEST(build_mgr, ret_param_mtrace) {
 TEST(build_mgr, lib_library_module_has_its_own_allocators) {
 	expectMtraceRun("398_library_allocators", "1 3\n", 13);
 	string dir = fs::weakly_canonical("../test/testdata/build-mgr").string();
-	EXPECT_TRUE(fs::exists(targetWorkDir() + dir + "/lib_build/shapes.pa.release.alloc/" PALAN_ALLOCATORS_MODULE ".pa.release.o"));
-	EXPECT_TRUE(fs::exists(targetWorkDir() + dir + "/398_library_allocators.pa.release.d/" PALAN_ALLOCATORS_MODULE ".pa.release.o"));
+	EXPECT_TRUE(fs::exists(targetWorkDir() + dir + "/lib_build/shapes.pa.release.alloc/" PALAN_ALLOCATORS_MODULE ".pa." + objTag("release") + ".o"));
+	EXPECT_TRUE(fs::exists(targetWorkDir() + dir + "/398_library_allocators.pa.release.d/" PALAN_ALLOCATORS_MODULE ".pa." + objTag("release") + ".o"));
 }
 
 TEST(build_mgr, lib_errors) {
@@ -1078,7 +1220,7 @@ TEST(build_mgr, inline_imported) {
 	ASSERT_EQ(execTestCommand("bin/palan -o out/510_inline " + src), "");
 	ASSERT_EQ(execTestCommand("out/510_inline"), expected);
 
-	ifstream f(targetWorkDir() + fs::weakly_canonical(src).string() + ".release.s");
+	ifstream f(targetWorkDir() + fs::weakly_canonical(src).string() + "." + objTag("release") + ".s");
 	string asm_text((istreambuf_iterator<char>(f)), istreambuf_iterator<char>());
 	for (string kept : {"lib_inline..counted", "lib_inline..factPlus"})
 		EXPECT_NE(asm_text.find("call " + kept), string::npos) << kept;

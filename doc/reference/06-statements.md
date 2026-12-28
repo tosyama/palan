@@ -3,6 +3,7 @@
 ```palan
 int64 x = 10;              // variable declaration
 x + 1 -> x;               // assignment statement
+x++;                       // the same: add 1 (x-- subtracts 1)
 printf("%ld\n", x);        // expression statement: only a call can be one
 return;                    // return from function (no value)
 return expr;               // return with single value
@@ -13,7 +14,26 @@ if expr { ... }            // conditional
 if expr { ... } else { ... }  // conditional with else
 while expr { ... }         // loop
 for copy a, i in arr { ... }  // loop over an array's elements, or a struct's
+pack for copy s, i in arr { ... }  // several elements at a time (see SIMD)
 ```
+
+## Increment and Decrement
+
+`x++;` adds 1 to `x` and `x--;` subtracts 1, as `x + 1 -> x` and `x - 1 -> x` do:
+
+```palan
+pos++;
+r.count--;
+a[i]++;
+words["the"]++;            // the key must be there, as for a read
+```
+
+- What is stepped is anywhere `->` can store: a variable, a field, an element, or a chain of them.
+  It must be an integer or a floating-point number.
+- A call in it runs once: `a[next()]++` calls `next` once.
+- They are statements, not expressions, and are written after their target: `a[i++]`, `f(x++)` and
+  `++x` are compile errors.
+- `--` is always this operator, so subtracting a negated value needs a space: `5 - -a`.
 
 ## If / If-Else Statements
 
@@ -198,6 +218,20 @@ printf("\n");
   `for uint32 u = n - 1 >= 0` reaches 0 and stops, and `<= 255` with a `uint8` stops at 255.
   When the comparison does not hold for the start, the body does not run.
 - `continue` goes on to the next value of `i`; `break` leaves the loop.
+
+## Pack Loops
+
+`pack for copy s, i in arr { body }` goes over a `uint8` array a pack of elements at a time, with the
+processor's SIMD instructions:
+
+```palan
+pack for copy s, i in text {
+    int64 n = findFirst(s == '\n');        // the place in the pack, or len(s)
+    if n < len(s) { return i + n; }
+}
+```
+
+The chapter [SIMD](15-simd.md) describes it, with examples.
 
 ## break / continue
 

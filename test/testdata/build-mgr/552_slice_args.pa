@@ -1,0 +1,20 @@
+cinclude <stdio.h>;
+func pick(@[+]uint8 v) -> @[+]uint8 { printf("pick "); return v; }
+func total(@[:]uint8 s, [...]int64 xs) -> int64 {
+	int64 t = len(s) * 100;
+	for copy x in xs { t + x -> t; }
+	return t;
+}
+[+]uint8 v = "abc";
+@[:]uint8 s = pick(@v);
+printf("%ld %c %ld\n", len(s), s[1], len(pick(@v)));
+[2]int64 xs = [5, 6];
+printf("%ld %ld %ld\n", total(@v[1:]), total(@v[1:], 1, 2), total(s, ...xs));
+[4]int8 a = [120, 121, 122, 0];
+@[:]uint8 u = @a;
+@[:]int8 t = @a[1:];
+t -> u;
+printf("%ld %c\n", len(u), u[0]);
+func over(@[:]uint8 s) -> int64 { return len(s); }
+func over(int32 x) -> int64 { return x; }
+printf("%ld %ld\n", over(@v), over(7));

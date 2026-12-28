@@ -1,0 +1,4 @@
+pack for copy s, i in a { }
+pack for copy s in a { }
+int32 pack = 1;
+for copy s in a { }

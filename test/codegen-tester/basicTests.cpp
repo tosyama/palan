@@ -491,8 +491,8 @@ TEST(codegen, while_loop) {
     ASSERT_NE(asm_text.find(".Lwhile0_start:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lwhile0_end:"),        string::npos);
     // rotated: the loop's test follows the body and jumps back to it when true; entered
-    // with a copy of the test, which jumps over the loop when false
-    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n\tjmp .Lwhile0_end\n"), string::npos);
+    // without one, as 0 < 3 is known
+    ASSERT_NE(asm_text.find("\tmovq $0, %rsi\n\t.p2align 4\n.Lwhile0_body:\n"), string::npos);
     ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
     // The function and the loop head start at 16-byte boundaries; the test, reached forward, does not.
@@ -838,8 +838,8 @@ TEST(codegen, if_not) {
     ASSERT_NE(asm_text.find("jne .Lwhile1_start"), string::npos);
     ASSERT_EQ(asm_text.find("je .Lif0_end"),     string::npos);
 
-    // while (!x): back to the body while x is zero
-    ASSERT_NE(asm_text.find("je .Lwhile1_body"), string::npos);
+    // while (!x) { break; }: a zero x leads through the body out of the loop
+    ASSERT_NE(asm_text.find("je .Lwhile1_end"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile1_start:"),  string::npos);
 }
 
@@ -900,7 +900,8 @@ TEST(codegen, if_or_complex) {
 
     // if (!a || b): lowerBranchCondTrue(LogicalNot) → je to lor skip label
     ASSERT_NE(asm_text.find("je .Llor1_skip"),  string::npos);
-    ASSERT_NE(asm_text.find("je .Lif0_end"),    string::npos);
+    // when b is zero, a is known not to be, which decides the next if too
+    ASSERT_NE(asm_text.find("je .Llor3_skip"),  string::npos);
 
     // if ((a || b) || c): lowerBranchCondTrue(LogicalOr) → two jne to lor skip label
     ASSERT_NE(asm_text.find("jne .Llor3_skip"), string::npos);
@@ -1732,7 +1733,7 @@ TEST(codegen, loop_reload) {
     EXPECT_NE(asm_text.find(".Lwhile7_end:\n\tmovq %rdx, 8(%rsp)\n"), string::npos);
     EXPECT_NE(asm_text.find(".Lwhile9_end:\n.Lif8_end:\n"), string::npos);
     // A result only moved into a kept value is computed in its register.
-    EXPECT_NE(asm_text.find("\tmovq %r12, %r9\n\tandq %rcx, %r9\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovl %r14d, %r9d\n\tandq %r8, %r9\n"), string::npos);
 }
 
 TEST(codegen, instr_select) {
@@ -1925,4 +1926,68 @@ TEST(codegen, inline_from) {
                               " -o out/091_inline_from.s").find("Usage: palan-codegen --inline-from"), string::npos);
     EXPECT_NE(execTestCommand("palan-codegen --inline " + sa + " -o out/091_inline_from.s"
                               " --inline-out out/no-such-dir/x.json").find("Could not open output file"), string::npos);
+}
+
+// Each range takes a subtraction for a lowest byte above 0 and one for a
+// highest above it; the pack left at the end is loaded out of the loop's way.
+TEST(codegen, pack_for) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/103_pack_for.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/103_pack_for.s"), "");
+    string asm_text = readFile("out/103_pack_for.s");
+    EXPECT_NE(asm_text.find("\tjl .Lpack0\n\tmovdqu (%rdi, %r9, 1), %xmm0\n.Lpack0_back:\n"
+        "\tmovdqa %xmm0, %xmm8\n\tpsubusb .LCbytes32(%rip), %xmm8\n"
+        "\tmovdqa %xmm0, %xmm9\n\tpsubb .LCbytes65(%rip), %xmm9\n\tpsubusb .LCbytes25(%rip), %xmm9\n\tpminub %xmm9, %xmm8\n"
+        "\tmovdqa %xmm0, %xmm9\n\tpsubb .LCbytes58(%rip), %xmm9\n\tpminub %xmm9, %xmm8\n"
+        "\tpxor %xmm9, %xmm9\n\tpcmpeqb %xmm9, %xmm8\n\tpmovmskb %xmm8, %eax\n\tbtsq "), string::npos);
+    EXPECT_GT(asm_text.find("\n.Lpack0:\n"), asm_text.find("\tret\n"));
+    EXPECT_NE(asm_text.find("\t.p2align 4\n.LCbytes25:\n\t.fill 16, 1, 25\n"), string::npos);
+}
+
+// A release build goes over the whole packs first, computing no count.
+TEST(codegen, pack_for_whole) {
+    cleanTestEnv();
+    for (string cpu : {"x86-64", "x86-64-v2"}) {
+        ASSERT_EQ(execTestCommand("palan-codegen --inline --cpu " + cpu + " ../test/testdata/codegen/103_pack_for.sa.json -o out/103_whole.s"), "");
+        string asm_text = readFile("out/103_whole.s");
+        size_t whole = asm_text.find("_body_whole:\n");
+        ASSERT_NE(whole, string::npos);
+        string loop = asm_text.substr(whole, asm_text.find("_start_whole:\n") - whole);
+        EXPECT_NE(loop.find("\tmovdqu ("), string::npos) << loop;
+        EXPECT_EQ(loop.find("\tcmov"), string::npos) << loop;
+        EXPECT_EQ(loop.find("\tjl .Lpack"), string::npos) << loop;
+    }
+}
+
+// With SSE4.2 one instruction takes the ranges as they are; it gives 16 for none, not the count.
+TEST(codegen, pack_for_sse42) {
+    cleanTestEnv();
+    ASSERT_EQ(execTestCommand("palan-codegen --cpu x86-64-v2 ../test/testdata/codegen/103_pack_for.sa.json -o out/103_v2.s"), "");
+    string asm_text = readFile("out/103_v2.s");
+    EXPECT_NE(asm_text.find("\tmovdqa .LCranges0(%rip), %xmm8\n\tmovl $6, %eax\n"), string::npos);
+    size_t search = asm_text.find("\tpcmpestri $4, %xmm0, %xmm8\n\tcmovncq ");
+    ASSERT_NE(search, string::npos);
+    EXPECT_NE(asm_text.find(", %rcx\n", search), string::npos);
+    EXPECT_NE(asm_text.find("\t.p2align 4\n.LCranges0:\n\t.byte 0, 32\n\t.byte 65, 90\n\t.byte 58, 58\n\t.fill 10, 1, 0\n"), string::npos);
+    EXPECT_EQ(asm_text.find("psubusb"), string::npos);
+}
+
+// An order is asked for with the lower of two bytes, '< 32' as '<= 31'; a value
+// that is not a constant is repeated in a register, once and before the loop when inlining,
+// where the whole packs have a loop of their own.
+TEST(codegen, pack_mask) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/104_pack_mask.sa.json";
+    ASSERT_EQ(run_codegen(sa, "out/104_pack_mask.s"), "");
+    string asm_text = readFile("out/104_pack_mask.s");
+    EXPECT_NE(asm_text.find("\tmovdqa %xmm0, %xmm1\n\tpcmpeqb .LCbytes13(%rip), %xmm1\n"
+        "\tmovdqa %xmm0, %xmm2\n\tpminub .LCbytes31(%rip), %xmm2\n\tpcmpeqb %xmm0, %xmm2\n"
+        "\tpor %xmm2, %xmm1\n\tpmovmskb %xmm1, %eax\n\tbtsq "), string::npos);
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/104_pack_mask.s"), "");
+    asm_text = readFile("out/104_pack_mask.s");
+    size_t whole = asm_text.find("\tpshuflw $0, "), rest = asm_text.find("\tpshuflw $0, ", whole + 1);
+    ASSERT_NE(rest, string::npos);
+    EXPECT_LT(whole, asm_text.find("Lwhile3_body_whole:\n"));
+    EXPECT_LT(rest, asm_text.find("Lwhile3_body:\n"));
+    EXPECT_EQ(asm_text.find("\tpshuflw $0, ", rest + 1), string::npos);
 }

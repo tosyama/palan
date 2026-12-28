@@ -1,0 +1,3 @@
+{
+	type simd_uint8 { int32 a; };
+}

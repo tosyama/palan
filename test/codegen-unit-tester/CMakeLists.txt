@@ -16,6 +16,8 @@ add_executable(codegen-unit-tester
     ../../src/codegen/PlnVDivide.cpp
     ../../src/codegen/PlnVRange.cpp
     ../../src/codegen/PlnVIndex.cpp
+    ../../src/codegen/PlnVPack.cpp
+    ../../src/codegen/PlnVCopy.cpp
     ../../src/codegen/PlnVInline.cpp
     ../../src/codegen/PlnCodegenMessage.cpp
 )

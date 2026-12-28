@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -82,7 +83,7 @@ string Writer::type(const json& t) const
 	if (kind == "dict") return string("[\"\"]") + (t.value("embedded", false) ? "$" : "") + type(t["base-type"]);
 	// Only "arr" is left: the other kinds come from C headers, whose declarations are not written.
 	string mark = t["specifier"] == "variable" ? "+"
-		: t["specifier"] == "variadic" ? "..." : "";
+		: t["specifier"] == "variadic" ? "..." : t["specifier"] == "slice" ? ":" : "";
 	string size = t["size-expr"].is_null() ? "" : expr(t["size-expr"]);
 	return "[" + mark + size + "]" + (t.value("embedded", false) ? "$" : "") + type(t["base-type"]);
 }
@@ -182,7 +183,7 @@ string Writer::statement(const json& s) const
 	string exported = s.value("export", false) ? "export " : "";
 	string kind = s["stmt-type"];
 	string name = s.value("name", "");
-	if (kind == "const-decl") return "const " + name + " = " + expr(s["value"]) + ";\n";
+	if (kind == "const-decl") return exported + "const " + name + " = " + expr(s["value"]) + ";\n";
 	if (kind == "type-alias") return exported + "type " + name + " = " + type(s["type"]) + ";\n";
 	if (kind == "opaque-def") {
 		string out = exported + "type " + name + " = opaque";
@@ -267,7 +268,7 @@ bool hasCall(const json& node)
 
 // The variable's type with each size its array literal gave filled in, if the
 // sizes are then known without running anything: all a const can read from it.
-optional<json> sizedArrayType(const json& var, const set<string>& consts)
+optional<json> sizedArrayType(const json& var, const function<bool(const string&)>& staysConst)
 {
 	if (!var.contains("var-type")) return nullopt;
 	json result = var["var-type"];
@@ -290,7 +291,7 @@ optional<json> sizedArrayType(const json& var, const set<string>& consts)
 			set<string> ids;
 			collectIds(size, ids);
 			for (auto& id : ids)
-				if (!consts.count(id)) return nullopt;
+				if (!staysConst(id)) return nullopt;
 			if (hasCall(size)) return nullopt;
 		}
 		rows = !rows->empty() && (*rows)[0].contains("items") ? &(*rows)[0]["items"] : &noRows;
@@ -304,11 +305,20 @@ string Writer::write()
 	const json& stmts = ast_["ast"]["statements"];
 
 	// A const stays if everything its value names does: another const staying,
-	// or a top-level array declared before it whose size is known. Any other
-	// could not be used by a declaration anyway (E_ConstUsedBeforeKnown).
-	set<string> consts;
-	for (auto& s : stmts)
-		if (s.value("stmt-type", "") == "const-decl") consts.insert(s["name"].get<string>());
+	// a top-level array declared before it whose size is known, or an import's
+	// const, a name nothing here declares. Any other could not be used by a
+	// declaration anyway (E_ConstUsedBeforeKnown).
+	set<string> consts, declared;
+	for (auto& s : stmts) {
+		string kind = s.value("stmt-type", "");
+		if (kind == "const-decl") {
+			consts.insert(s["name"].get<string>());
+			declared.insert(s["name"].get<string>());
+		} else if (kind == "var-decl" || kind == "tapple-decl") {
+			for (auto& v : s["vars"]) declared.insert(v[kind == "var-decl" ? "name" : "var-name"].get<string>());
+		}
+	}
+	auto staysConst = [&](const string& id) { return consts.count(id) || !declared.count(id); };
 	map<const json*, json> usedVars;
 	for (bool changed = true; changed;) {
 		changed = false;
@@ -318,7 +328,7 @@ string Writer::write()
 			string kind = s.value("stmt-type", "");
 			if (kind == "var-decl") {
 				for (auto& v : s["vars"]) {
-					auto sized = sizedArrayType(v, consts);
+					auto sized = sizedArrayType(v, staysConst);
 					if (sized) arrays[v["name"]] = {&v, *sized};
 				}
 			} else if (kind == "const-decl" && consts.count(s["name"])) {
@@ -328,7 +338,7 @@ string Writer::write()
 					auto arr = arrays.find(id);
 					if (arr != arrays.end()) {
 						usedVars[arr->second.first] = arr->second.second;
-					} else if (!consts.count(id)) {
+					} else if (!staysConst(id)) {
 						consts.erase(s["name"].get<string>());
 						changed = true;
 						break;
@@ -350,7 +360,7 @@ string Writer::write()
 		if (kind == "var-decl" && s.value("global", false) && s.value("export", false)) {
 			// The initializer is left in the module; the sizes it gives are not.
 			const json& v = s["vars"][0];
-			auto sized = sizedArrayType(v, consts);
+			auto sized = sizedArrayType(v, staysConst);
 			out += "export global " + type(sized ? *sized : v["var-type"]) + " " + v["name"].get<string>() + ";\n";
 		} else if (kind == "var-decl") {
 			for (auto& v : s["vars"]) {
@@ -512,6 +522,16 @@ void Merger::walk(json& node, int m, bool rename)
 	}
 	if (!node.is_object()) return;
 	string kind = node.value("expr-type", "");
+	if (kind == "field-access" && node["object"].value("expr-type", "") == "id") {
+		// `V.X` of an internal module V, which the .pai does not import.
+		json written = node["object"]["name"].get<string>() + "." + node["field"].get<string>();
+		auto key = find(m, written);
+		if (key && (*decls_[key->first].at(key->second).stmt)["stmt-type"] == "const-decl") {
+			ref(written, m, rename);
+			if (rename) node = {{"expr-type", "id"}, {"name", move(written)}}; // LCOV_EXCL_BR_LINE
+			return;
+		}
+	}
 	if (kind == "id" || kind == "call") ref(node["name"], m, rename);
 	if (node.contains("type-kind") && node.contains("type-name") && node["type-name"].is_string())
 		ref(node["type-name"], m, rename);
@@ -569,7 +589,8 @@ json Merger::merged()
 			throw runtime_error(at + ": error: a library cannot re-export its internal module '"
 				+ s["path"].get<string>() + "': import another main of the library as '<...>'.");
 		}
-		bool isDecl = kind == "struct-def" || kind == "union-def" || kind == "opaque-def" || kind == "enum-def" || kind == "type-alias";
+		bool isDecl = kind == "struct-def" || kind == "union-def" || kind == "opaque-def" || kind == "enum-def" || kind == "type-alias"
+			|| kind == "const-decl";
 		if (isDecl && s.value("export", false)) mark({0, s["name"]});
 		if (kind == "var-decl" && s.value("global", false) && s.value("export", false))
 			mark({0, s["vars"][0]["name"]});
@@ -643,7 +664,8 @@ json Merger::merged()
 				json decl = declBody(key);
 				walk(decl, m, true);
 				decl["name"] = finals_.at(key);
-				if (!isPublic(key)) decl.erase("export");
+				// An internal module's const is published only as part of what uses it.
+				if (!isPublic(key) || (kind == "const-decl" && m != 0)) decl.erase("export");
 				out.push_back(move(decl));
 			}
 		}

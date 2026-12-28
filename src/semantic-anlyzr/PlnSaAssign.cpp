@@ -20,6 +20,9 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 		exit(1);
 	}
 	requireAssignable(name, stmt);
+	if (isMaskType(*varType))
+		return json::array({{{"stmt-type","assign"},{"name",name}, // LCOV_EXCL_BR_LINE
+		                     {"value",sa_mask(stmt["value"], E_MaskVarNotMask, name)}}}); // LCOV_EXCL_BR_LINE
 	if (isRetParam(name) && varType->value("type-kind", "") == "pntr" && !isOwnedBlock(*varType)) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_RetParamRebound, name) << endl;
 		exit(1);
@@ -50,6 +53,8 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	}
 	if (varType->contains("arr-size") && !isOwnedVar(name))
 		checkArrBorrowBinding(stmt, stmt["value"], value, *varType);
+	json count;
+	if (isSliceType(*varType)) value = asSlice(move(value), stmt, count);
 	json valuePlace = partPlace(stmt["value"], value);
 	value = convertForBinding(stmt, value, toType, registry_.toJson(toType));
 	checkElemShape(stmt, value, *varType);
@@ -58,7 +63,26 @@ json PlnSemanticAnalyzer::sa_assign_stmt(const json& stmt)
 	checkRangeBorrowBinding(stmt, stmt["value"], *varType);
 	safety_.noteBorrowRebound(targetAst, stmt["value"], stmt, nullptr, placeOrNull(valuePlace));
 	safety_.noteOrigins(targetAst, stmt["value"], &value, *varType, nullptr, placeOrNull(valuePlace));
-	return json::array({{{"stmt-type", "assign"}, {"name", name}, {"value", value}}}); // LCOV_EXCL_BR_LINE
+	if (count.is_null())
+		return json::array({{{"stmt-type", "assign"}, {"name", name}, {"value", value}}}); // LCOV_EXCL_BR_LINE
+	// LCOV_EXCL_BR_START
+	// The count and where the part starts are both read before either is
+	// rebound, after the temps the count reads are set.
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	json out = json::array();
+	if (value.value("expr-type", "") == "temp" && value["release"].empty()) {
+		for (auto& s : value["body"]) out.push_back(move(s));
+		value = json(value["value"]);
+	}
+	count = wrapConvert(count, u64);
+	if (constArrSize(count) < 0) {
+		string pinned = pinTemp(move(count), stmt, out);
+		count = {{"expr-type","id"},{"name",pinned},{"var-type",u64},{"value-type",u64}};
+	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+	out.push_back({{"stmt-type", "assign"}, {"name", name}, {"value", value}});
+	out.push_back({{"stmt-type", "assign"}, {"name", "__" + name + "_d0"}, {"value", count}});
+	return out;
+	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
 // The name an array-literal diagnostic gives the target: the variable or
@@ -78,8 +102,7 @@ static string arrLitTargetName(const json& ast)
 json PlnSemanticAnalyzer::withStrLitBytes(const json& stmt, const json& targetAst, const json& targetType)
 {
 	const json& value = stmt["value"];
-	string et = value.value("expr-type", "");
-	if (!isAggregateLit(value) && et != "lit-str" && et != "id") return stmt;
+	if (!isAggregateLit(value) && (*foldConstExpr(value)).value("expr-type", "") != "lit-str") return stmt; // LCOV_EXCL_BR_LINE
 	json type = astTypeOf(targetType);
 	string tk = type.is_object() ? type.value("type-kind", "") : ""; // LCOV_EXCL_BR_LINE
 	if (tk != "arr" && tk != "dict") return stmt;
@@ -415,7 +438,7 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 		if (through.size() == 1 && !through[0].second) safety_.noteLitOrigins(through[0].first, stmt["value"], targetType);
 		else if (through.empty()) safety_.noteLitOrigins(p->key, stmt["value"], targetType);
 		else if (safety_.mayHoldBorrow(targetType))
-			safety_.storeOrigins(targetAst, p->key, safety_.originsOf(stmt["value"], nullptr, true), targetPlace);
+			safety_.storeOrigins(targetAst, p->key, {safety_.originsOf(stmt["value"], nullptr, true), {}}, targetPlace);
 	}
 	// The caller's scope holds the temps and releases them.
 	if (litAddr) {
@@ -662,7 +685,7 @@ json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector
 	// What a returned borrow, or struct holding one, points into.
 	// A chain's call is given the temps released after this statement, as a
 	// temp expression holding it is.
-	json originOf = chained ? json{{"expr-type", "temp"}, {"value", saCall}} : saCall; // LCOV_EXCL_BR_LINE
+	json originOf = !ahead.empty() ? json{{"expr-type", "temp"}, {"value", saCall}} : saCall; // LCOV_EXCL_BR_LINE
 	auto noteResult = [&](const string& name, const json& type) {
 		if (safety_.mayHoldBorrow(type)) safety_.setOrigins(name, safety_.resultOrigins(originOf, isOwnedBlock(type)));
 	};
@@ -865,10 +888,16 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 	json value = transfer ? sa_move_source(stmt["value"], toType)
 	           : !analyzed.is_null() ? typedNull(move(analyzed), fieldType)
 	           : typedNull(sa_expression_for(literalConversion(stmt["value"], fieldType), fieldType), fieldType); // LCOV_EXCL_BR_LINE
-	if (!transfer && it->typeKind != "raw-ptr" && isCopiedByValue(fieldType))
+	if (!transfer && it->typeKind != "raw-ptr" && isCopiedByValue(fieldType)) {
+		json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
+		json valueAt = partPlace(stmt["value"], value);
+		safety_.noteOrigins(fieldAst, stmt["value"], &value, fieldType, targetPlace, placeOrNull(valueAt));
 		return json::array({makeCopyStmt(stmt, makeFieldAccess(chain, *it), value, CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
+	}
 	if (it->typeKind == "raw-ptr" && fieldType.contains("arr-size"))
 		checkArrBorrowBinding(stmt, stmt["value"], value, fieldType);
+	json count;
+	if (isSliceType(fieldType)) value = asSlice(move(value), stmt, count);
 	json valuePlace = partPlace(stmt["value"], value);
 	json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
 	if (transfer) safety_.noteTransferredValue(stmt, fieldAst, targetPlace, placeOrNull(valuePlace));
@@ -898,9 +927,33 @@ json PlnSemanticAnalyzer::makeFieldAssign(const FieldChain& chain, const FieldLa
 		? json{{"stmt-type","field-assign"},{"var",chain.varName}}
 		: json{{"stmt-type","field-assign"},{"ptr-expr",chain.ptrExpr}};
 	out["offset"] = off;
-	out["value-type"] = move(fieldType);
-	out["value"] = move(value);
+	out["value-type"] = fieldType;
 	if (field.bitWidth) out["bits"] = {{"shift", field.bitShift}, {"width", field.bitWidth}};
-	return out;
+	if (!isSliceType(fieldType)) {
+		out["value"] = move(value);
+		return out;
+	}
+	// The count follows where the part starts; both are read before either is
+	// written, after the temps the count reads are set.
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	json body = json::array();
+	if (chain.isPointerBased && hasCall(chain.ptrExpr)) out["ptr-expr"] = reachOnce(chain.ptrExpr, body);
+	if (value.value("expr-type", "") == "temp" && value["release"].empty()) {
+		for (auto& s : value["body"]) body.push_back(move(s));
+		value = json(value["value"]);
+	}
+	json count = wrapConvert(isNullPtrLit(value) ? lenLit(0) : sliceLen(value), u64);
+	if (constArrSize(count) < 0) {
+		string pinned = pinTemp(move(count), value, body);
+		count = {{"expr-type","id"},{"name",pinned},{"var-type",u64},{"value-type",u64}};
+	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+	json countAssign = out;
+	countAssign["offset"] = off + 8;
+	countAssign["value-type"] = u64;
+	countAssign["value"] = move(count);
+	out["value"] = move(value);
+	body.push_back(move(out));
+	body.push_back(move(countAssign));
+	return {{"stmt-type","block"},{"body",move(body)}};
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE

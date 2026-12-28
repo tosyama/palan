@@ -1,0 +1,43 @@
+cinclude <stdio.h>;
+import "lib_const.pa";
+import "lib_const.pa" as A;
+import "lib_const_b.pa" as B;
+import BAD, HIDDEN from "lib_const_c.pa";
+import "lib_const_c.pa" as C;
+
+const N = A.LEN + 1;
+type Buf { [A.MAX]uint8 bytes; };
+type Level enum { Low = A.MAX, High };
+
+func size(@[MAX]uint8 a, int64 more = A.LEN) -> int64 { return len(a) + more; }
+func name(int64 r) -> int64 {
+	if r == A.BAD { printf("bad\n"); }
+	else if r == INCOMPLETE { printf("incomplete\n"); }
+	return A.INCOMPLETE;
+}
+
+name(status(-3));
+name(A.status(0));
+[A.MAX]uint8 text;
+[MAX][A.LEN]int32 grid;
+Buf b;
+printf("%ld %ld %ld %ld\n", size(@text), len(@grid), len(@grid[0]), len(@b.bytes));
+printf("%d %d %d %d\n", N, B.FROM_A, FROM_B, Level.High as int32);
+printf("%.1f %s%s", A.RATE, A.GREETING, GREETING);
+printf("%d %d %d %d\n", HIDDEN, C.HIDDEN, C.MAX, C.BAD);
+uint8 small = A.MAX;
+int64 sum = 0;
+for i < A.LEN { sum + i * A.MAX -> sum; }
+printf("%d %ld\n", small, sum);
+{
+	import "lib_const_b.pa";
+	const TWICE = B_BASE * 2;
+	printf("%d %d\n", B_BASE, TWICE);
+}
+int32 B_BASE = 5;
+printf("%d\n", B_BASE);
+B.Opts opts;
+printf("%d %d %d %s", opts.depth, opts.base, B.scaled(4), B.greet());
+@[]uint8 kept = A.GREETING;
+[]uint8 copied = A.GREETING;
+printf("%s%s%ld\n", kept, copied, len(@copied));

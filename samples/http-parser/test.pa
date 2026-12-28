@@ -1,0 +1,238 @@
+cinclude <stdio.h>;
+cinclude <sys/mman.h>;
+import "http-request.pa";
+import parseHeader from "http-common.pa";
+import "scan.pa" as scan;
+import "simple.pa" as simple;
+
+global int32 checked = 0 for line!, header!, request!, arrives!, later!, sameScan!;
+global int32 failed = 0 for line!, header!, request!, arrives!, later!, sameScan!;
+
+line("GET /a HTTP/1.1\r\n", 17, "GET", "/a", 1);
+line("GET /a HTTP/1.0\n", 16, "GET", "/a", 0);
+line("POST /a?b=c&d=%20#e HTTP/1.1\r\nHost: x\r\n", 30, "POST", "/a?b=c&d=%20#e", 1);
+line("M-SEARCH * HTTP/1.1\r\n", 21, "M-SEARCH", "*", 1);
+line("GET /\xe3\x81\x82 HTTP/1.1\r\n", 19, "GET", "/\xe3\x81\x82", 1);
+line("GET   /a   HTTP/1.1\r\n", 21, "GET", "/a", 1);
+
+bad(" /a HTTP/1.1\r\n");
+bad("GET  HTTP/1.1\r\n");
+bad("G(T /a HTTP/1.1\r\n");
+bad("GET\t/a HTTP/1.1\r\n");
+bad("GET /a\x01b HTTP/1.1\r\n");
+bad("GET /a\x7f HTTP/1.1\r\n");
+bad("GET /a\r\n");
+bad("GET /a HTTP/2.0\r\n");
+bad("GET /a HTTP/1.x\r\n");
+bad("GET /a HTTP/1.1 \r\n");
+bad("GET /a HTTP/1.1\rx");
+
+header("Host: example.com\r\n", 19, "Host", "example.com");
+header("Host: example.com\nA: b\n", 18, "Host", "example.com");
+header("a:b\r\n", 5, "a", "b");
+header("a: \t b c\t \r\n", 12, "a", "b c");
+header("a:\r\n", 4, "a", "");
+header("a:  \r\n", 6, "a", "");
+header("a: b:c\td\r\n", 10, "a", "b:c\td");
+header("a: \xe3\x81\x82\r\n", 8, "a", "\xe3\x81\x82");
+header("x!#$%&'*+-.^_`|~: 1\r\n", 21, "x!#$%&'*+-.^_`|~", "1");
+
+badHeader(": b\r\n");
+badHeader("a : b\r\n");
+badHeader(" a: b\r\n");
+badHeader("a\r\n");
+badHeader("a(b: c\r\n");
+badHeader("\xe3: c\r\n");
+badHeader("a: b\x01c\r\n");
+badHeader("a: b\x7f\r\n");
+badHeader("a: b\rx");
+
+request("GET / HTTP/1.1\r\n\r\n", 18, "");
+request("GET / HTTP/1.1\r\nHost: a\r\nB:c\r\n\r\n", 32, "Host=a;B=c;");
+request("GET / HTTP/1.1\nHost: a\n\n", 24, "Host=a;");
+request("POST / HTTP/1.1\r\nA: 1\r\n\r\nbody: x\r\n\r\n", 25, "A=1;");
+request("\r\nGET / HTTP/1.1\r\nA: 1\r\n\r\n", 26, "A=1;");
+request("\nGET / HTTP/1.1\r\n\r\n", 19, "");
+request("GET / HTTP/1.1\r\nA: 1\r\nA: 2\r\nC:\r\n\r\n", 34, "A=1;A=2;C=;");
+request("GET / HTTP/1.1\r\na:1\r\nb:2\r\nc:3\r\nd:4\r\n\r\n", 38, "a=1;b=2;c=3;d=4;");
+
+request("GET / HTTP/1.1\r\na:1\r\nb:2\r\nc:3\r\nd:4\r\ne:5\r\n\r\n", BAD, "");
+request("GET / HTTP/1.1\r\nA: 1\r\n 2\r\n\r\n", BAD, "");
+request("GET / HTTP/1.1\r\n A: 1\r\n\r\n", BAD, "");
+request("GET / HTTP/1.1\r\nA: 1\r\n\rx", BAD, "");
+request("GET / HTTP/1.1\r\nA\r\n\r\n", BAD, "");
+request("\r\n\r\nGET / HTTP/1.1\r\n\r\n", BAD, "");
+request("\rGET / HTTP/1.1\r\n\r\n", BAD, "");
+
+// Cut anywhere, a line that is right so far is incomplete.
+[+]uint8 whole = "GET /a?b=c HTTP/1.1\r\n";
+for size < len(@whole) - 1 {
+	Request r;
+	checked++;
+	if parseRequestLine(@whole[0:size], 0, @!r) != INCOMPLETE {
+		failed++;
+		printf("failed: request line cut to %ld bytes\n", size);
+	}
+}
+"Host:  example.com \r\n" -> whole;
+for size < len(@whole) - 1 {
+	Header h;
+	checked++;
+	if parseHeader(@whole[0:size], 0, @!h) != INCOMPLETE {
+		failed++;
+		printf("failed: header cut to %ld bytes\n", size);
+	}
+}
+"\r\nGET /a HTTP/1.1\r\nHost: example.com\r\nB: c\r\n\r\n" -> whole;
+for size < len(@whole) - 1 {
+	Request r;
+	[4]$Header headers;
+	checked++;
+	if parseRequest(@whole[0:size], 0, @!r, @!headers) != INCOMPLETE {
+		failed++;
+		printf("failed: request cut to %ld bytes\n", size);
+	}
+}
+
+// Read in two parts, cut anywhere, and byte by byte.
+arrives("GET /a HTTP/1.1\r\nHost: a\r\n\r\n");
+arrives("GET /a HTTP/1.1\nHost: a\n\n");
+arrives("\r\nGET /a HTTP/1.1\r\n\r\n");
+arrives("\nGET /a HTTP/1.1\n\n");
+arrives("GET /a HTTP/1.1\r\nHost: a\n\r\n");
+
+// Bad at once, or when the empty line is there.
+later("GET /a HTTP/1.1\r\nA b", 0, BAD);
+later("GET /a HTTP/1.1\r\nA b", 5, INCOMPLETE);
+later("GET /a HTTP/1.1\r\nA b\r\n\r", 5, INCOMPLETE);
+later("GET /a HTTP/1.1\r\nA b\r\n\r\n", 5, BAD);
+later("GET /a HTTP/1.1\r\n\r\nbody", 18, 19);
+
+// The byte after the page's end cannot be read.
+const PAGE = 4096;
+@![PAGE]uint8 page = mmap(null, PAGE * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) as @![PAGE]uint8;
+@!uint8 bytesOfPage = page as @!uint8;
+mprotect(@!bytesOfPage[PAGE], PAGE, PROT_NONE);
+sameScan("token", page, scan.skipToken, simple.skipToken);
+sameScan("path", page, scan.skipPath, simple.skipPath);
+sameScan("value", page, scan.skipValue, simple.skipValue);
+
+printf("%d checked, %d failed\n", checked, failed);
+
+// The request line in text gives n, and when it is read, these.
+func line(@[]uint8 text, int64 n, @[]uint8 method, @[]uint8 path, int32 minor) {
+	Request r;
+	int64 got = parseRequestLine(bytes(text), 0, @!r);
+	checked++;
+	if got == n && (n < 0 || same(r.method, method) && same(r.path, path) && r.minor == minor) { return; }
+	failed++;
+	printf("failed: '%s' gave %ld, not %ld\n", text, got, n);
+}
+func bad(@[]uint8 text) { line(text, BAD, "", "", 0); }
+
+// As line, for a header.
+func header(@[]uint8 text, int64 n, @[]uint8 name, @[]uint8 value) {
+	Header h;
+	int64 got = parseHeader(bytes(text), 0, @!h);
+	checked++;
+	if got == n && (n < 0 || same(h.name, name) && same(h.value, value)) { return; }
+	failed++;
+	printf("failed: '%s' gave %ld, not %ld\n", text, got, n);
+}
+func badHeader(@[]uint8 text) { header(text, BAD, "", ""); }
+
+// As line, for a request; its headers, written "name=value;", are given.
+func request(@[]uint8 text, int64 n, @[]uint8 given) {
+	Request r;
+	[4]$Header headers;
+	int64 got = parseRequest(bytes(text), 0, @!r, @!headers);
+	[+]uint8 read;
+	if got > 0 {
+		for i < r.count {
+			for copy c in headers[i].name { read.push(c); }
+			read.push('=');
+			for copy c in headers[i].value { read.push(c); }
+			read.push(';');
+		}
+	}
+	checked++;
+	if got == n && same(@read[0:], given) { return; }
+	failed++;
+	read.push(0);
+	printf("failed: '%s' gave %ld '%s', not %ld '%s'\n", text, got, read, n, given);
+}
+
+// Every way the request can come in two parts, then a byte at a time.
+func arrives(@[]uint8 text) {
+	@[:]uint8 buf = bytes(text);
+	for i < len(buf) { later(text, i, len(buf)); }
+	Request r;
+	[4]$Header headers;
+	int64 size = 0;
+	int64 got = INCOMPLETE;
+	while got == INCOMPLETE && size < len(buf) {
+		size++;
+		parseRequest(@buf[0:size], size - 1, @!r, @!headers) -> got;
+	}
+	checked++;
+	if got == len(buf) { return; }
+	failed++;
+	printf("failed: '%s' byte by byte gave %ld at %ld\n", text, got, size);
+}
+
+// The text, after its first lastLen bytes were INCOMPLETE, gives n.
+func later(@[]uint8 text, int64 lastLen, int64 n) {
+	Request r;
+	[4]$Header headers;
+	int64 got = parseRequest(bytes(text), lastLen, @!r, @!headers);
+	checked++;
+	if got == n { return; }
+	failed++;
+	printf("failed: '%s' after %ld bytes gave %ld, not %ld\n", text, lastLen, got, n);
+}
+
+// Both scans stop at the same place, for every byte value at every position, and
+// in texts mixed from bytes that belong and that do not.
+func sameScan(@[]uint8 name, @![PAGE]uint8 page, @func(@[:]uint8, int64) -> int64 fast, @func(@[:]uint8, int64) -> int64 plain) {
+	int32 wrong = 0;
+	for size < 40 {
+		int64 start = PAGE - size;
+		for at < size {
+			for i < size { 'a' -> page[start + i]; }
+			for v < 256 {
+				uint8(v) -> page[start + at];
+				if fast(@page[start:], 0) != plain(@page[start:], 0) { wrong++; }
+				if fast(@page[0:], start) != plain(@page[0:], start) { wrong++; }
+			}
+		}
+	}
+	[+]uint8 mix = "aZ09||~~!-.:\t \"\x7f\x80\xff\r\n";
+	uint32 seed = 1;
+	for round < 20000 {
+		int64 start = PAGE - round % 50;
+		// Fewer of the bytes that stop a scan, or it would never get far.
+		for i < PAGE - start {
+			seed * 1103515245u + 12345 -> seed;
+			int64 pick = int64(seed >>> 16) % 100;
+			if pick < 20 && (pick < 11 || round % 3 == 0) { mix[pick] -> page[start + i]; }
+			else { 'b' -> page[start + i]; }
+		}
+		if fast(@page[start:], 0) != plain(@page[start:], 0) { wrong++; }
+	}
+	checked++;
+	if wrong == 0 { return; }
+	failed++;
+	printf("failed: %s scans differ %d times\n", name, wrong);
+}
+
+// The text without the 0 at its end.
+func bytes(@[]uint8 text) -> @[:]uint8 {
+	int64 size = 0;
+	while text[size] != 0 { size++; }
+	return @text[0:size];
+}
+
+func same(@[:]uint8 a, @[]uint8 b) -> bool {
+	for copy c, i in a { if b[i] != c { return false; } }
+	return b[len(a)] == 0;
+}

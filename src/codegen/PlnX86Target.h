@@ -19,4 +19,6 @@ const std::string& x86RegName(PhysReg reg);
 vector<PhysReg> x86Clobbers(const VInstr& instr);
 vector<PhysReg> x86RetRegs(const vector<VRegType>& types, bool sysv);
 
+// For every x86-64, and for a level of --cpu (PlnCpu.h).
 extern const PlnTarget x86Target;
+const PlnTarget& x86TargetFor(const std::string& cpu);

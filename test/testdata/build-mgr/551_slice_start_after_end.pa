@@ -1,0 +1,4 @@
+cinclude <stdio.h>;
+func g(@[]uint8 p, int64 b, int64 e) -> int64 { return len(@p[b:e]); }
+[4]uint8 a = "abc";
+printf("%ld\n", g(@a, 3, 2));

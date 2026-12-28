@@ -22,6 +22,7 @@
 #include "PlnX86Target.h"
 #include "PlnCodegenMessage.h"
 #include "../common/PlnDefs.h"
+#include "../common/PlnCpu.h"
 
 using namespace std;
 namespace fs = std::filesystem;
@@ -73,6 +74,7 @@ int main(int argc, char* argv[])
 		{ "output",   required_argument, NULL, 'o' },
 		{ "entry",    required_argument, NULL, 'e' },
 		{ "target",   required_argument, NULL, 't' },
+		{ "cpu",      required_argument, NULL, 'c' },
 		{ "inline",   no_argument,       NULL, 'i' },
 		{ "inline-from", required_argument, NULL, 'f' },
 		{ "inline-out", required_argument, NULL, 'x' },
@@ -83,6 +85,7 @@ int main(int argc, char* argv[])
 	char *output_file = NULL;
 	vector<string> entry_symbols;
 	string entry_target = PALAN_TARGET;
+	string cpu = PALAN_CPU_BASE;
 	bool inline_calls = false;
 	map<string, string> inline_from;  // module -> its sa.json
 	char* inline_out = NULL;
@@ -104,6 +107,9 @@ int main(int argc, char* argv[])
 			case 't':
 				entry_target = optarg;
 				break;
+			case 'c':
+				cpu = optarg;
+				break;
 			case 'i':
 				inline_calls = true;
 				break;
@@ -123,6 +129,11 @@ int main(int argc, char* argv[])
 			default:
 				break;
 		}
+	}
+
+	if (!isCpuLevel(cpu)) {
+		cerr << PlnCodegenMessage::getMessage(E_UnsupportedCpu, cpu) << endl;
+		return 1;
 	}
 
 	if (!entry_symbols.empty()) {
@@ -217,14 +228,15 @@ int main(int argc, char* argv[])
 		}
 	}
 
+	const PlnTarget& target = x86TargetFor(cpu);
 	vector<RegAllocResult> allocs;
 	allocs.reserve(vprog.funcs.size());
 	for (auto& func : vprog.funcs) {
-		transformFunc(func, x86Target, inline_calls, vprog.floatData);
-		allocs.push_back(allocateRegisters(func, x86Target, inline_calls));
+		transformFunc(func, target, inline_calls, vprog.floatData);
+		allocs.push_back(allocateRegisters(func, target, inline_calls));
 	}
 
-	PlnX86CodeGen codegen(asmfile, inline_calls ? x86Target.cacheLine : 16, inline_calls);
+	PlnX86CodeGen codegen(asmfile, inline_calls ? target.cacheLine : 16, inline_calls, target.rangeSearch);
 	codegen.emit(vprog, allocs);
 
 	return 0;

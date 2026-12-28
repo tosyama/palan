@@ -1,5 +1,7 @@
 library std;
 
+cinclude <string.h>;
+
 // The length of the valid UTF-8 sequence at b[i], or minus the length of the invalid part there:
 // the longest start of a valid sequence, or one byte (the Unicode "maximal subpart").
 export func scan(@[]uint8 b, int64 i, int64 n) -> int64
@@ -22,7 +24,45 @@ export func scan(@[]uint8 b, int64 i, int64 n) -> int64
 		if i + k >= n || b[i + k] < lo || b[i + k] > hi { return -k; }
 		128 -> lo;
 		191 -> hi;
-		k + 1 -> k;
+		k++;
 	}
 	return k;
+}
+
+// Adds b[from] to b[to - 1], which are not buf's own.
+export func addBytes(@![+]uint8 buf, @[]uint8 b, int64 from, int64 to)
+{
+	int64 at = len(buf);
+	buf.resize(at + to - from);
+	memcpy(@!buf[at], @b[from], to - from);
+}
+
+// The first position from i on, below n, of a byte above 127; or n.
+export func skipAscii(@[]uint8 b, int64 i, int64 n) -> int64
+{
+	pack for copy s, k in @b[i:n] {
+		int64 at = findFirst(s >= 128);
+		if at < len(s) { return i + k + at; }
+	}
+	return n;
+}
+
+// The first position from i on, below n, of a byte a JSON string writes escaped, or above 127; or n.
+export func skipPlain(@[]uint8 b, int64 i, int64 n) -> int64
+{
+	pack for copy s, k in @b[i:n] {
+		int64 at = findFirst(s < ' ' || s >= 128 || s == '"' || s == '\\');
+		if at < len(s) { return i + k + at; }
+	}
+	return n;
+}
+
+// The first position from i on, below n, of the byte c; or n.
+export func findByte(@[]uint8 b, int64 i, int64 n, uint8 c) -> int64
+{
+	pack for copy s, k in @b[i:n] {
+		int64 at = findFirst(s == c);
+		if at < len(s) { return i + k + at; }
+	}
+	return n;
 }

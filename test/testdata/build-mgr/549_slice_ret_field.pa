@@ -1,0 +1,33 @@
+cinclude <stdio.h>;
+import "lib_slice.pa";
+
+func trim(@[:]uint8 s) -> @[:]uint8 r {
+	int64 b = 0;
+	int64 e = len(s);
+	while b < e && s[b] == ' ' { b + 1 -> b; }
+	while e > b && s[e - 1] == ' ' { e - 1 -> e; }
+	@s[b:e] -> r;
+}
+func pick(@!Field f) -> @!Field { printf("pick "); return f; }
+func sum(@[:]uint8 s) -> int64 {
+	int64 n = 0;
+	for copy c in s { n + c -> n; }
+	return n;
+}
+
+[+]uint8 line = "Host: example";
+[16]uint8 pad = "  ab c  ";
+@[:]uint8 t = trim(@pad[0:8]);
+printf("%ld %c %ld %ld\n", len(t), t[3], len(trim(@pad[0:8])), sum(rest(t)));
+for copy c in rest(rest(@line[0:len(@line) - 1])) { printf("%c", c); }
+printf("\n");
+
+Field f = fieldOf(@line, 4);
+printf("%ld %ld %c %d %ld\n", len(f.name), len(f.value), f.value[0], f.n, sizeof(Field));
+Field g = f;
+@line[6:9] -> f.value;
+printf("%ld %ld\n", len(f.value), len(g.value));
+@pad[2:4] -> pick(@!f).name;
+printf("%ld %c\n", len(f.name), f.name[1]);
+null -> f.name;
+printf("%ld %ld\n", len(f.name), len(pick(@!g).name));

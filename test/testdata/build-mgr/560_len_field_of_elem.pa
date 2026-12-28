@@ -1,0 +1,20 @@
+cinclude <stdio.h>;
+type Part { @[:]uint8 name; @[+]int32 v; @[3]int32 f; };
+type Holder { $Part p; };
+
+[+]uint8 text = "abc";
+[+]int32 v = [1, 2];
+[3]int32 f = 0;
+Part p = {name: @text[0:2], v: @v, f: @f};
+
+[2]$Part parts; p -> parts[1];
+printf("%ld %ld %ld\n", ofElem(@parts[1:]), ofPointer(@p), ofBorrow(@p));
+printf("%ld %ld %ld\n", len(parts[1].name), len(parts[1].v), len(parts[1].f));
+[2][2]$Part grid; p -> grid[1][0];
+[+]$Part list; list.push(p);
+[2]$Holder holders; p -> holders[1].p;
+printf("%ld %ld %ld\n", len(grid[1][0].name), len(list[0].name), len(holders[1].p.name));
+
+func ofElem(@[:]$Part parts) -> int64 { return len(parts[0].name); }
+func ofPointer(@Part p) -> int64 { return len(p[0].name); }
+func ofBorrow(@Part p) -> int64 { return len(p.name); }

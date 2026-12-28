@@ -44,6 +44,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	string            symbolScope_;
 	int               blockSymbolSeq_ = 0;       // blocks with functions seen in this function
 	int               loopDepth_     = 0;        // nesting depth of while loops
+	string            packVar_;                 // the variable of the 'pack for' being analyzed, or ""
 	size_t            funcBodyScopeIdx_ = 0;     // 0 = top-level (no function)
 
 	vector<map<string, json>> varScopes;
@@ -83,8 +84,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 		bool              storage = false;  // see bindStatic
 	};
 	map<string, GlobalVar> globals_;
-	// Set once an alias import brings a global, so `M.count` may appear.
-	bool qualifiedGlobals_ = false;
+	// Set once an import or cinclude has an alias, so `M.count` may appear.
+	bool qualifiedNames_ = false;
 	// The C globals a `global` statement has named, with the functions it permits.
 	map<string, map<string, bool>> cGlobalPermits_;
 	// This module's top-level Palan functions: written name -> their symbols.
@@ -207,7 +208,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// A declaration a module publishes: its own, or one an `export import`
 	// passes on, with the module that declares it.
 	struct ModuleExport {
-		enum Kind { Type, Func, Global };
+		enum Kind { TypeOrConst, Func, Global };
 		Kind                 kind;
 		PlnSemanticAnalyzer* module;
 		const json*          decl;
@@ -237,7 +238,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json                    moduleAst_;  // an imported module's AST, which topDecls_ point into
 	const json*             moduleAstRoot_ = nullptr;  // this module's AST, wherever it is held
 	// Registered const declarations (name -> {"value": <SA'd literal expr>, "value-type": <type>})
+	// An imported one is under the name written, `X` or `V.X`.
 	map<string, json>      constDecls_;
+	map<string, const json*> importedConsts_;  // the declaration each imported name stands for
 	// Library names collected from cinclude `link` clauses. A set: the same
 	// library named by two cinclude statements is emitted once, and the
 	// ordering makes the sa.json "libs" section deterministic.
@@ -368,6 +371,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void  emitFieldInitFuncs();
 	void  validateVariadicSig(const json& funcDef);
 	void  validateCExportSig(const json& funcDef);
+	const json* findConst(const json& expr) const;
 	const json* firstNonConstName(const json& expr) const;
 	void nonConstNames(const json& expr, vector<const json*>& ids) const;
 	optional<SaDiag> elemShapeMismatch(const json& saValue, const json& dstType);
@@ -397,9 +401,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 
 	// PlnSaStmt.cpp: statements, blocks, functions, returns
 	bool isRetParam(const string& name) const override;
-	// `M.count` of an imported global, written as a field access, becomes its
+	// `M.count` of an imported global or const, written as a field access, becomes its
 	// id, so later passes meet one shape whatever reads the statement raw.
-	json        resolveQualifiedGlobals(const json& node) const;
+	json        resolveQualifiedNames(const json& node) const;
 	json sa_statements(const json& stmts);
 	json returnIntoSlot(const json& stmt, json& ret, const string& returned);
 	void sa_functions(const json& funcs);
@@ -426,6 +430,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_for_stmt(const json& stmt);
 	json sa_for_count(const json& stmt);
 	json sa_for_array(const json& stmt, json range);
+	json sa_pack_for(const json& stmt);
+	json sa_pack_decl(const json& head);
 	void  holdCallTemps(json& node);
 	json sa_for_struct(const json& stmt, const json& rangeVT, json* rangeSa);
 	json forIndexHead(const json& stmt, const string& idx, const json* arrType);
@@ -471,7 +477,9 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_tapple_assign(const json& stmt);
 
 	// PlnSaStore.cpp: stores with '->'
-	json sa_store_scope(const json& stmt);  // returns json::array()
+	json sa_store_scope(const json& stmt);
+	json sa_step_stmt(const json& stmt);
+	json inTempScope(const function<void(json&)>& emit);  // returns json::array()
 	// Returns json::array(); `targetPlace`: set to the target's place, as storeInto sets it.
 	json sa_store_stmt(const json& stmt, json* litAddr = nullptr, json* targetPlace = nullptr);
 	json storeInto(const json& stmt, const json& target, json* litAddr, json* targetPlace);
@@ -480,6 +488,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json storeTargetType(const json& stmt);
 	json pinLocation(json loc, json& body);
 	string pinTemp(json saValue, const json& locNode, json& body);
+	json reachOnce(const json& ptr, json& body);
+	string declareTemp(json saValue, json& body);
 	json pinValue(json saValue, const json& astValue, json& body);
 	bool valueFirst(json& s, json& pre, json& post, set<string>& roots);
 	json snapshotCopy(const json& saSrc, const json& locNode, json& pre, json& post);
@@ -496,6 +506,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// PlnSaExpr.cpp: expressions
 	void   rejectArrowOperand(const json& expr, const string& op) const;
 	json        storageBorrowType(const string& name, const json& varType, bool isMutable) const;
+	optional<json> joinedStrLit(const json& add);
 	FoldedExpr foldConstExpr(const json& expr) override;
 	optional<ConstVal> evalConst(const json& expr) override;
 	const json* lenOperand(const json& expr);
@@ -511,6 +522,15 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_expr_shift(const json& expr, const PlnType* expectedType);
 	json sa_expr_rotate(const json& call, const PlnType* expectedType);
 	static bool isRotateCall(const json& expr);
+	json packCall(const json& expr) const;
+	bool isPackVar(const json& expr) const;
+	bool givesMask(const json& expr) const;
+	json sa_mask(const json& expr, PlnSaMessageCode code, const string& arg);
+	json sa_pack_cmp(const json& expr);
+	json sa_mask_logic(const json& expr);
+	json sa_mask_var_decl(const json& stmt);
+	json packCount(const json& locNode);
+	json sa_expr_pack_call(const json& call);
 	json sa_expr_cmp(const json& expr);
 	void readHexLit(json& lit);
 	void checkIntLiteralRange(const json& lit);
@@ -600,6 +620,14 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	// the type is fully representable.
 	void requireSupportedCGlobal(const json& entry, const string& globalName, const json& locNode);
 	json sa_expr_addr_of(const json& expr);
+	json sa_expr_slice(const json& expr);
+	json sliceLen(const json& saSlice);
+	json asSlice(json sa, const json& locNode, json& len);
+	json sliceViewType(const json& vt);
+	static constexpr const char* SliceRet = "__rsl";
+	json sliceReturn(const json& stmt, const json& valueAst, const json& retType, json& valuePlace);
+	json sliceRetAssigns(json& ret);
+	json sliceCallTemp(json call);
 
 	// PlnSaCall.cpp: calls
 	void        checkBuiltinElems(const string& name, const json& args, const json& locNode,
@@ -738,6 +766,7 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	void requireNotPalanType(const string& name, const json& locNode) const;
 	bool namesPalanType(const json& binding) const;  // a binding in typeAliases_
 	// Binds a type an import makes writable; exits if the name is bound to another type.
+	void adoptConst(const json& locNode, const json& decl, PlnSemanticAnalyzer& sub, const string& written);
 	void bindImportedTypeName(const json& locNode, const string& name, const json& type);
 	// Exits if `written` names a Palan type this scope cannot write.
 	void requireWritableTypeName(const json& locNode, const string& written) const;

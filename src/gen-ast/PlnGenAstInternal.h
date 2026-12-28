@@ -126,6 +126,32 @@ inline bool isImplementedTypeExpr(const json& t)
 	return !t.contains("base-type") || isImplementedTypeExpr(t["base-type"]);
 }
 
+// `[:]T`, written only after `@` or `@!`: a part of an array is only borrowed.
+// `$T` lays the elements out in place, as in `[]$T`.
+inline json sliceTypeExpr(json base)
+{
+	// LCOV_EXCL_BR_START
+	json t = {{"type-kind","arr"},{"specifier","slice"},{"size-expr",nullptr}};
+	if (base.value("type-kind","") == "embed") {
+		t["embedded"] = true;
+		t["base-type"] = std::move(base["base-type"]);
+	} else {
+		t["base-type"] = std::move(base);
+	}
+	return t;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// `@a[s:e]`: a bound left out is not emitted.
+// A part `@a[s:e]` borrows the location `a[s:e]`, as `@a[i]` borrows `a[i]`.
+inline json arrRangeExpr(json array, json start, json end)
+{
+	json e = {{"expr-type","arr-range"},{"array",std::move(array)}}; // LCOV_EXCL_BR_LINE
+	if (!start.is_null()) e["start"] = std::move(start);
+	if (!end.is_null()) e["end"] = std::move(end);
+	return e;
+} // LCOV_EXCL_BR_LINE
+
 // `[+]$T` keeps its elements in place, marked like `[n]$T`.
 inline json varrTypeExpr(json sizeExpr, json base)
 {

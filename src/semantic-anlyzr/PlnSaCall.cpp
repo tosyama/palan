@@ -116,9 +116,12 @@ vector<Callee> PlnSemanticAnalyzer::findCalleesByAlias(const string& alias, cons
 } // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 
 // The functions a call by `name` can mean: C functions, Palan functions,
-// unqualified imports and `[+]T` built-ins alike, each once.
+// unqualified imports and `[+]T` built-ins alike, each once. `M.f` is the name
+// resolveQualifiedNames gives a function under an alias.
 vector<Callee> PlnSemanticAnalyzer::findCallees(const string& name) const
 {
+	size_t dot = name.find('.');
+	if (dot != string::npos) return findCalleesByAlias(name.substr(0, dot), name.substr(dot + 1)); // LCOV_EXCL_BR_LINE
 	vector<Callee> cands;
 	map<string, size_t> seen;
 	// A C-named function takes the place of its C declaration, keeping its own types.
@@ -236,7 +239,9 @@ ArgFit PlnSemanticAnalyzer::argFit(const CallArg& arg, const json& param, size_t
 	auto fitOf = [&](const json& ast, const json& sa0) {
 		json sa = takesVarrData(sa0["value-type"], &paramVT, isCFunc) ? varrData(sa0) : sa0;
 		if (callArgMismatch(ast, isCFunc ? sa : typedNull(sa, paramVT), param, argIdx, isCFunc, funcName)) return ArgFit::None;
-		return typeFit(sa["value-type"], paramVT);
+		// An array whose length is known is the part `@a[:]` would be.
+		json view = !isCFunc && isSliceType(paramVT) ? sliceViewType(sa["value-type"]) : json();
+		return typeFit(view.is_null() ? sa["value-type"] : view, paramVT);
 	};
 	if (!arg.pending) return fitOf(arg.ast, arg.sa);
 	if (isAggregateLitArg(arg.ast)) {
@@ -842,6 +847,7 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 		sa_expr["func-type"] = "c";
 		sa_expr["name"] = cLinkName(def);
 		if (isCVariadicSig(def["parameters"])) sa_expr["variadic"] = true;
+		if (def.value("noreturn", false)) sa_expr["_noreturn"] = true;
 		if (def.contains("ret-type") && def["ret-type"].value("type-name", "") != "void")
 			sa_expr["value-type"] = def["ret-type"];
 	} else {
@@ -878,8 +884,30 @@ json PlnSemanticAnalyzer::makeCallNode(const json& expr, const Callee& callee, c
 	// A builtin's generated function also takes the lengths the element's type gives.
 	if (def.contains("len-args"))
 		for (auto& len : def["len-args"]) sa_expr["args"].push_back(len);
+	if (sa_expr.contains("value-type") && isSliceType(sa_expr["value-type"])) return sliceCallTemp(move(sa_expr));
 	return sa_expr;
 } // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+
+// A call returning a part returns it as two values, received into a variable
+// keeping its count as any part's: `__rs_<n>` and `____rs_<n>_d0`.
+json PlnSemanticAnalyzer::sliceCallTemp(json call)
+{
+	// LCOV_EXCL_BR_START
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	const json vt = call["value-type"];
+	string name = "__rs_" + to_string(tempVarCounter_++);
+	string count = "__" + name + "_d0";
+	declareVar(name, vt);
+	declareVar(count, u64);
+	call.erase("category");
+	call["value-types"] = json::array({vt, u64});
+	json recv = {{"stmt-type","tapple-decl"},
+	             {"vars",json::array({{{"var-name",name},{"var-type",vt}}, {{"var-name",count},{"var-type",u64}}})},
+	             {"value",move(call)}};
+	json id = {{"expr-type","id"},{"name",name},{"var-type",vt},{"value-type",vt}};
+	return makeTempExpr(json::array({move(recv)}), move(id), json::array());
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
 
 // What a builtin adds to an array is given as its element: the value 'push'
 // adds is checked as a store is, and 'resize' makes new elements without a
@@ -1363,6 +1391,14 @@ optional<SaDiag> PlnSemanticAnalyzer::callArgMismatch(const json& argAst, const 
 		const json& param, size_t argIdx, bool isCFunc, const string& funcName)
 {
 	const json& paramVT = param["var-type"];
+	if (!isCFunc && isSliceType(paramVT) && !isSliceType(saArg["value-type"])) {
+		if (auto d = bareArrToSlice(saArg)) return d;
+		json view = sliceViewType(saArg["value-type"]);
+		if (view.is_null()) return SaDiag{E_SliceNeedsLength, typeDisplayName(saArg["value-type"])}; // LCOV_EXCL_BR_LINE
+		json given = saArg;
+		given["value-type"] = move(view);
+		return callArgMismatch(argAst, given, param, argIdx, isCFunc, funcName);
+	}
 	// What an owned parameter takes is copied into it.
 	if (!isCFunc && isOwnedBlock(paramVT)) {
 		if (givenIn(argAst) && isArrLevel(paramVT)) {
@@ -1452,7 +1488,7 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		bool constBase = vt["base-type"].value("const", false)
 		              || (paramVT && (*paramVT).value("base-type", json::object()).value("const", false)); // LCOV_EXCL_BR_LINE
 		bool writable = borrow ? vt.value("mutable", false) && !constBase : !constBase;
-		bool elements = vt.contains("arr-size") || vt.contains("unsized");
+		bool elements = vt.contains("arr-size") || vt.contains("unsized") || vt.contains("run-size");
 		vector<string> paths = safety_.pointedPaths(argAst, storages, place);
 		argOrigins.pointing.push_back({move(storages), vt["base-type"], elements, writable, argAst, vt, argOrigins.byArg.size() - 1,
 		                               move(paths)});
@@ -1477,6 +1513,8 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 	json saArgs = json::array();
 	vector<json> argAsts;
 	json spreadCount;
+	// By argument: the count following a part given to a `@[:]T`.
+	vector<json> sliceCounts;
 	for (size_t argIdx = 0; argIdx < args.size(); argIdx++) {
 		CallArg& ca = args[argIdx];
 		if (ca.spread) {
@@ -1529,6 +1567,9 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		json argPlace = partPlace(argAst, saArg);
 		argOrigins.places.push_back(argPlace);
 		safety_.checkGuaranteedGiven(writtenParam(argIdx), arg, locNode, placeOrNull(argPlace));
+		sliceCounts.resize(saArgs.size() + 1);
+		if (paramVT && isSliceType(*paramVT))
+			saArg = asSlice(move(saArg), locNode, sliceCounts.back());
 		if (takesVarrData(saArg["value-type"], paramVT, isCFunc))
 			saArg = varrData(move(saArg));
 		if (paramVT) {
@@ -1578,6 +1619,16 @@ json PlnSemanticAnalyzer::bindCallArgs(const json& locNode, vector<CallArg>& arg
 		saArgs.push_back(variadicArrayArg(locNode, elemParam["var-type"], move(elems)));
 		saArgs.push_back({{"expr-type","lit-int"},{"value",to_string(count)}, // LCOV_EXCL_BR_LINE
 		                  {"value-type",{{"type-kind","prim"},{"type-name","uint64"}}}}); // LCOV_EXCL_BR_LINE
+	}
+	if (any_of(sliceCounts.begin(), sliceCounts.end(), [](const json& c) { return !c.is_null(); })) {
+		const json u64 = {{"type-kind","prim"},{"type-name","uint64"}}; // LCOV_EXCL_BR_LINE
+		json withCounts = json::array();
+		for (size_t i = 0; i < saArgs.size(); i++) {
+			withCounts.push_back(move(saArgs[i]));
+			if (i < sliceCounts.size() && !sliceCounts[i].is_null())
+				withCounts.push_back(wrapConvert(sliceCounts[i], u64));
+		}
+		saArgs = move(withCounts);
 	}
 	return saArgs;
 } // LCOV_EXCL_BR_LINE

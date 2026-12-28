@@ -1,0 +1,2 @@
+[+]uint8 v = "abc";
+for copy c in @v[0:2] { 1 -> v.push(); }

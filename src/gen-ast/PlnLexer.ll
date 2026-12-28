@@ -72,6 +72,8 @@ enum {
 	OPE_SHL =	PlnParser::token::OPE_SHL,
 	OPE_SHR =	PlnParser::token::OPE_SHR,
 	OPE_APPEND =	PlnParser::token::OPE_APPEND,
+	OPE_INC =	PlnParser::token::OPE_INC,
+	OPE_DEC =	PlnParser::token::OPE_DEC,
 	ARROW =	PlnParser::token::ARROW,
 	DBL_ARROW =	PlnParser::token::DBL_ARROW,
 	OPE_TAKE =	PlnParser::token::OPE_TAKE,
@@ -238,6 +240,8 @@ COMMENT1	\/\/[^\n]*\n
 <*>"<<<"	{ return OPE_SHL; }
 <*>">>>"	{ return OPE_SHR; }
 <*>"<<"	{ return OPE_APPEND; }
+<*>"++"	{ return OPE_INC; }
+<*>"--"	{ return OPE_DEC; }
 <*>"->"	{ return ARROW; }
 <*>"->>"	{ return DBL_ARROW; }
 <*>"<<="	{ return OPE_TAKE; }

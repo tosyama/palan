@@ -1,0 +1,6 @@
+func f(int64 n) -> int64 {
+	while true {
+		if n > 3 { break; }
+		n++;
+	}
+}

@@ -132,9 +132,19 @@ TEST(inline_, size_after_transforms) {
 TEST(inline_, large_callee_kept) {
     VProg p;
     p.funcs.push_back(adder("g", 0, true, InlineMaxSize));
+    p.funcs.push_back(caller("f", {"g", "g"}));
+    inlineCalls(p);
+    EXPECT_EQ(count<CallPln>(*find(p, "f")), 2);
+}
+
+// Another module may call it too, so it stays beside its copy.
+TEST(inline_, exported_called_once) {
+    VProg p;
+    p.funcs.push_back(adder("g", 0, true, InlineMaxSize));
     p.funcs.push_back(caller("f", {"g"}));
     inlineCalls(p);
-    EXPECT_EQ(count<CallPln>(*find(p, "f")), 1);
+    EXPECT_NE(find(p, "g"), nullptr);
+    EXPECT_EQ(count<CallPln>(*find(p, "f")), 0);
 }
 
 // A function no other module or pointer reaches, called once, is expanded
@@ -155,7 +165,7 @@ TEST(inline_, address_taken_emitted) {
     p.funcs[1].blocks[0].instrs.insert(p.funcs[1].blocks[0].instrs.begin(), LeaLabel{120, VRegType::Ptr64, "g"});
     inlineCalls(p);
     EXPECT_NE(find(p, "g"), nullptr);
-    EXPECT_EQ(count<CallPln>(*find(p, "f")), 1);
+    EXPECT_EQ(count<CallPln>(*find(p, "f")), 0);
 }
 
 TEST(inline_, recursion_kept) {
@@ -172,13 +182,13 @@ TEST(inline_, recursion_kept) {
 // What a callee calls is expanded into it first, and the callee is measured after.
 TEST(inline_, bottom_up) {
     VProg p;
-    p.funcs.push_back(caller("f", {"g"}));
+    p.funcs.push_back(caller("f", {"g", "g"}));
     VFunc g = caller("g", {"h"});
     p.funcs.push_back(g);
     p.funcs.push_back(adder("h", 0, true, InlineMaxSize - 3));
     inlineCalls(p);
     EXPECT_EQ(count<CallPln>(*find(p, "g")), 0);
-    EXPECT_EQ(count<CallPln>(*find(p, "f")), 1);
+    EXPECT_EQ(count<CallPln>(*find(p, "f")), 2);
 }
 
 TEST(inline_, top_level_keeps_small_calls) {

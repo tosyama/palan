@@ -159,6 +159,55 @@ printf("%d\n", next());
 	EXPECT_EQ(execTestCommand("bin/palan out/app/main.pa"), "inner\n12\n13\n");
 }
 
+// Only the main's exported consts are published; what their values use of
+// other files is written as the main's own, and another library's by its import.
+TEST(build_mgr, library_export_const) {
+	cleanTestEnv();
+	writeFile("out/src/limits.pa", R"(library kit;
+export const MAX = 8, UNUSED = 5;
+export const HALF = MAX / 2;
+)");
+	writeFile("out/src/m.pa", R"(library kit;
+import "limits.pa" as L;
+import HALF from "limits.pa";
+[]int32 table = [4, 5, 6];
+[L.MAX]int32 other;
+const PRIVATE = 3, DROPPED = 99;
+export const SIZE = L.MAX * PRIVATE, LEN = len(@table) + HALF, NAME = "kit";
+export const OTHER = len(@other);
+export func fill(@![L.MAX]uint8 a) -> int64 { 1 -> a[0]; return len(a); }
+)");
+	writeFile("out/src/n.pa", R"(library top;
+libpath "../libs";
+export import SIZE from <kit/m>;
+import <kit/m> as K;
+import LEN from <kit/m>;
+export const DEEP = K.SIZE + LEN;
+[LEN]int32 xs;
+export const XS = len(@xs);
+)");
+	ASSERT_EQ(execTestCommand("bin/palan --lib -o out/libs out/src/m.pa"), "");
+	ASSERT_EQ(execTestCommand("bin/palan --lib -o out/libs out/src/n.pa"), "");
+	string pai = fileText("out/libs/kit/m.pai");
+	EXPECT_NE(pai.find("\nconst PRIVATE = 3;\nexport const SIZE = MAX * PRIVATE;\nexport const LEN = len(@table) + HALF;\n"), string::npos) << pai;
+	EXPECT_NE(pai.find("\nconst MAX = 8;\n"), string::npos) << pai;
+	EXPECT_EQ(pai.find("UNUSED"), string::npos) << pai;
+	EXPECT_EQ(pai.find("DROPPED"), string::npos) << pai;
+	fs::remove_all("out/src");
+	writeFile("out/app/main.pa", R"(libpath "../libs";
+import <kit/m>;
+import <top/n> as N;
+cinclude <stdio.h>;
+[8]uint8 a;
+printf("%d %d %s %d %ld\n", SIZE, LEN, NAME, OTHER, fill(@!a));
+printf("%d %d %d\n", N.SIZE, N.DEEP, N.XS);
+)");
+	EXPECT_EQ(execTestCommand("bin/palan out/app/main.pa"), "24 7 kit 8 8\n24 31 7\n");
+	writeFile("out/app/main.pa", "libpath \"../libs\";\nimport <kit/m>;\nint32 a = MAX;\n");
+	string out = execTestCommand("bin/palan out/app/main.pa");
+	EXPECT_NE(out.find("main.pa:3:11: error: Undefined variable 'MAX'."), string::npos) << out;
+}
+
 // Only the main's exported globals are published; the program uses them
 // from the interface and the archive alone.
 TEST(build_mgr, library_export_global) {
@@ -692,7 +741,7 @@ printf("%d %d\n", f(1), f(2));
 )");
 	ASSERT_EQ(execTestCommand("bin/palan -o out/app/main out/app/main.pa"), "");
 	EXPECT_EQ(execTestCommand("out/app/main"), "3 5\n");
-	ifstream f(targetWorkDir() + fs::weakly_canonical("out/app/main.pa").string() + ".release.s");
+	ifstream f(targetWorkDir() + fs::weakly_canonical("out/app/main.pa").string() + "." + objTag("release") + ".s");
 	string asm_text((istreambuf_iterator<char>(f)), istreambuf_iterator<char>());
 	EXPECT_EQ(asm_text.find("call calc.arith..twice"), string::npos);
 

@@ -123,7 +123,7 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 			} else {
 				int sz = elemSizeBytes(tname);
 				if (sz < 0) {
-					cerr << errPrefix << PlnSaMessage::getMessage(E_UnknownType, tname) << endl;
+					cerr << errPrefix << PlnSaMessage::getMessage(unknownTypeCode(tname), tname) << endl;
 					exit(1);
 				}
 				int at = place(sz, sz);
@@ -192,7 +192,9 @@ StructDef PlnSemanticAnalyzer::buildStructDef(const string& name, const json& fi
 			                      .typeName=structName,
 			                      .offset=at, .size=sub.totalSize});
 		} else if (tk == "pntr") {
-			FieldLayout fl{.name=fieldName, .typeKind="raw-ptr", .offset=place(8, 8), .size=8}; // LCOV_EXCL_BR_LINE
+			// A part is where it starts and its count, as C's `struct { T *p; size_t n; }`.
+			int size = isSliceAstType(vtype) ? 16 : 8;
+			FieldLayout fl{.name=fieldName, .typeKind="raw-ptr", .offset=place(size, 8), .size=size}; // LCOV_EXCL_BR_LINE
 			fl.unsupported = f.value("unsupported", unsupportedPointee(pointeeLeaf(vtype)));
 			if (fl.unsupported.empty()) fl.type = ptrFieldType(locNode, vtype);
 			def.fields.push_back(move(fl));
@@ -353,6 +355,7 @@ json PlnSemanticAnalyzer::discardedValueStmt(const json& stmt, json body)
 		return {{"stmt-type","block"},{"body",move(stmts)}};
 		// LCOV_EXCL_BR_STOP
 	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+	if (body.value("_noreturn", false)) safety_.noteReturned();
 	// A discarded struct is written into the frame and only what it owns released.
 	if (isStructRetCall(body)) {
 		// LCOV_EXCL_BR_START
@@ -410,6 +413,20 @@ json PlnSemanticAnalyzer::numberLitType(const json& items, const json& stmt, con
 	return common ? registry_.toJson(common) : json();
 }
 
+json PlnSemanticAnalyzer::sa_mask_var_decl(const json& stmt)
+{
+	const json& var = stmt["vars"][0];
+	const string& name = var["name"].get_ref<const string&>();
+	if (!var.contains("init")) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_MaskVarNoInit, name) << endl;
+		exit(1);
+	}
+	json init = sa_mask(var["init"], E_MaskVarNotMask, name);
+	declareVar(name, maskType(), &stmt);
+	return json::array({{{"stmt-type","var-decl"}, // LCOV_EXCL_BR_LINE
+		{"vars",json::array({{{"name",name},{"var-type",maskType()},{"init",move(init)}}})}}}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
 // Gives a variable declared without a type the type of its initializer
 // (SpecAndDesign 3.4). A literal is typed here, as its analysis depends on the
 // type; any other initializer is analyzed now, once, and kept for the
@@ -425,6 +442,10 @@ void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
 	if (findVar(name)) fail(E_UntypedVarRedeclared);
 	if (!var.contains("init")) fail(E_UntypedVarNoInit);
 	const json& init = var["init"];
+	if (givesMask(init)) {
+		var["var-type"] = {{"type-kind","prim"},{"type-name","simd_mask8"}}; // LCOV_EXCL_BR_LINE
+		return;
+	}
 	const json folded = foldConstExpr(init).copy();
 	string et = folded.value("expr-type", "");
 	json type;
@@ -477,7 +498,9 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	bool untyped = any_of(declVars.begin(), declVars.end(), [](const json& v) { return !v.contains("var-type"); });
 	// A variable without a type is declared once those before it are, since its
 	// initializer, analyzed to type it, may read them.
-	if (untyped && declVars.size() > 1) {
+	bool masks = any_of(declVars.begin(), declVars.end(),
+		[](const json& v) { return v.contains("var-type") && writesMaskType(v["var-type"]); });
+	if ((untyped || masks) && declVars.size() > 1) {
 		json result = json::array();
 		for (auto& v : declVars) {
 			json one = stmt;
@@ -488,6 +511,7 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	}
 	json stmt2 = stmt;
 	if (untyped) inferVarType(stmt2, stmt2["vars"][0]);
+	if (writesMaskType(stmt2["vars"][0]["var-type"]) && !packVar_.empty()) return sa_mask_var_decl(stmt2);
 	vector<VarStorage> storage;
 	bool takes = false;
 	for (auto& var : stmt2["vars"]) {
@@ -713,7 +737,8 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 		sa_var.erase("_sa-init");
 		json varType = deepNormalizePrimToStruct(stmt2, reshaped ? borrowType : var["var-type"]);
 		sa_var["var-type"] = varType;
-		set<Origin> origins;
+		PlnSaSafety::HeldOrigins origins;
+		json sliceCount = lenLit(0);
 		if (var.contains("init")) {
 			// Evaluate init before declaring the variable so that the variable
 			// itself is not in scope during its own initializer (e.g. `int32 z = z+1`
@@ -721,6 +746,7 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			const PlnType* toType = registry_.fromJson(varType);
 			json init = var.contains("_sa-init") ? var["_sa-init"]
 				: typedNull(sa_expression_for(literalConversion(var["init"], varType), varType), varType);
+			if (isSliceType(varType)) init = asSlice(move(init), stmt2, sliceCount);
 			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], init)), stmt2);
 			if (isArrBorrow)
 				checkArrBorrowBinding(stmt2, var["init"], init, varType);
@@ -729,12 +755,17 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			checkBorrowSource(stmt2, init, varType);
 			checkPtrPermission(stmt2, init["value-type"], varType);
 			checkRangeBorrowBinding(stmt2, var["init"], varType);
-			if (safety_.mayHoldBorrow(varType)) origins = safety_.originsOf(var["init"], &init, isOwnedBlock(varType));
+			if (safety_.mayHoldBorrow(varType)) origins = safety_.heldBy(var["init"], &init, isOwnedBlock(varType));
 			sa_var["init"] = init;
 		}
 		declareVar(name, varType, &stmt2);
-		safety_.setOrigins(name, move(origins));
+		safety_.setHeld(name, origins);
 		sa_stmt["vars"].push_back(sa_var);
+		if (isSliceType(varType)) {
+			const json u64 = {{"type-kind","prim"},{"type-name","uint64"}}; // LCOV_EXCL_BR_LINE
+			declareVar("__" + name + "_d0", u64);
+			sa_stmt["vars"].push_back({{"name","__" + name + "_d0"},{"var-type",u64},{"init",wrapConvert(sliceCount, u64)}}); // LCOV_EXCL_BR_LINE
+		} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
 	}
 	return json::array({sa_stmt}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
@@ -1487,6 +1518,8 @@ json PlnSemanticAnalyzer::sa_field_lit_value(const string& structName, const Fie
 	safety_.noteLitItem(v, place);
 	if (fieldType.contains("arr-size"))
 		checkArrBorrowBinding(v, v, value, fieldType);
+	json count;
+	if (isSliceType(fieldType)) value = asSlice(move(value), v, count);
 	value = convertForBinding(v, value, toType, fieldType);
 	if (f.typeKind == "raw-ptr") {
 		checkElemShape(v, value, fieldType);
@@ -1548,7 +1581,7 @@ void PlnSemanticAnalyzer::enterBlockDecls(const json& stmts)
 		if (!isTypeDecl(t) && t != "const-decl") continue;
 		string name = stmt["name"].get<string>();
 		bool varTaken = t == "const-decl" && (findVar(name) || vars.count(name));
-		if (varTaken || isDeclNameTaken(name) || find(names.begin(), names.end(), name) != names.end()) {
+		if (varTaken || isSimdTypeName(name) || isDeclNameTaken(name) || find(names.begin(), names.end(), name) != names.end()) {
 			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(
 				t == "const-decl" ? E_DuplicateConstDecl : E_DuplicateTypeName, name) << endl;
 			exit(1);
@@ -1584,7 +1617,11 @@ void PlnSemanticAnalyzer::leaveBlockDecls()
 	}
 	blockDeclNames_.pop_back();
 	// An imported type stays registered: a type the block used may depend on it.
-	for (auto& written : blockImportedTypes_.back()) typeAliases_.erase(written);
+	for (auto& written : blockImportedTypes_.back()) {
+		typeAliases_.erase(written);
+		constDecls_.erase(written);
+		importedConsts_.erase(written);
+	}
 	blockImportedTypes_.pop_back();
 }
 
@@ -2166,10 +2203,26 @@ void PlnSemanticAnalyzer::bindImportedTypeName(const json& locNode, const string
 {
 	bool cType = (structDefs_.count(name) || enumDefs_.count(name)) && namesPalanType(type);
 	auto [it, isNew] = typeAliases_.emplace(name, type);
-	if (cType || (!isNew && it->second != type)) {
+	if (cType || constDecls_.count(name) || (!isNew && it->second != type)) {
 		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_DuplicateTypeName, name) << endl;
 		exit(1);
 	}
+}
+
+// The same const may come in through two imports.
+void PlnSemanticAnalyzer::adoptConst(const json& locNode, const json& decl, PlnSemanticAnalyzer& sub, const string& written)
+{
+	if (&sub == this) return;
+	auto known = importedConsts_.find(written);
+	if (known != importedConsts_.end() && known->second == &decl) return;
+	bool cType = structDefs_.count(written) || enumDefs_.count(written);
+	if (cType || constDecls_.count(written) || typeAliases_.count(written) || findVar(written)) {
+		cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_DuplicateConstDecl, written) << endl;
+		exit(1);
+	}
+	constDecls_[written] = sub.constDecls_.at(decl["name"]);
+	importedConsts_[written] = &decl;
+	if (locNode.contains("alias")) qualifiedNames_ = true;
 }
 
 void PlnSemanticAnalyzer::setTypeNameable(const string& name, bool nameable, const string& alias)
@@ -2191,11 +2244,11 @@ void PlnSemanticAnalyzer::adoptExportedTypes(const json& stmt, PlnSemanticAnalyz
 
 	string alias = stmt.value("alias", "");
 	for (auto& e : sub.exports()) {
-		if (e.kind != ModuleExport::Type) continue;
+		if (e.kind != ModuleExport::TypeOrConst) continue;
 		string name = e.name();
 		if (selective && !targets.count(name)) continue;
 		string written = alias.empty() ? name : alias + "." + name;
-		bool wasWritable = typeAliases_.count(written);
+		bool wasWritable = typeAliases_.count(written) || constDecls_.count(written);
 		adoptExportedType(stmt, *e.decl, *e.module);
 		if (!blockImportedTypes_.empty() && !wasWritable) blockImportedTypes_.back().push_back(written);
 	}
@@ -2208,7 +2261,9 @@ void PlnSemanticAnalyzer::adoptExportedType(const json& stmt, const json& decl, 
 	string name = decl["name"].get<string>();
 	sub.ensureTypeName(name, false);
 	string kind = decl["stmt-type"].get<string>();
-	if (declaresStructType(kind)) {
+	if (kind == "const-decl") {
+		adoptConst(stmt, decl, sub, alias.empty() ? name : alias + "." + name);
+	} else if (declaresStructType(kind)) {
 		string id = sub.topTypeIdentity(name);
 		adoptStruct(sub, id, name, alias, stmt);
 		if (!alias.empty())
@@ -2396,14 +2451,14 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 		json copySrc;        // stays null unless `var` is initialized by copying another struct
 		json returned;       // stays null unless a call returns `var`'s value into it
 		json takenOver;      // stays null unless `var` takes over a block given by `<<=`
-		set<Origin> origins;
+		PlnSaSafety::HeldOrigins origins;
 		if (var.contains("init")) {
 			// Evaluate before declareVar: the initializer must not see the
 			// variable it is initializing (same rule as sa_var_decl).
 			json userInit = var.contains("_sa-init") ? var["_sa-init"]
 				: sa_expression_for(literalConversion(var["init"], pntr_type), pntr_type);
 			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], userInit)), stmt);
-			if (safety_.mayHoldBorrow(pntr_type)) origins = safety_.originsOf(var["init"], &userInit, true);
+			if (safety_.mayHoldBorrow(pntr_type)) origins = safety_.heldBy(var["init"], &userInit, true);
 			bool sameStruct = userInit.contains("value-type")
 				&& userInit["value-type"].value("base-type", json()) == pntr_type["base-type"];
 			if (isStructRetCall(userInit) && sameStruct) {
@@ -2421,7 +2476,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 			}
 		}
 		declareVar(name, pntr_type, &stmt);
-		safety_.setOrigins(name, move(origins));
+		safety_.setHeld(name, origins);
 		if (!var.contains("init") && !var.contains("_sa-lit")) noteStartsNull({name}, def, nullptr);
 		json var_id = {{"expr-type","id"},{"name",name},{"var-type",pntr_type},{"value-type",pntr_type}};
 
@@ -2456,6 +2511,10 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 const json* PlnSemanticAnalyzer::lookupVar(const string& name, const json& locNode, bool use)
 {
 	if (const json* vt = findVar(name)) {
+		if (isPackType(*vt)) {
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_PackUse, name) << endl;
+			exit(1);
+		}
 		if (use) safety_.checkNotGiven(name, locNode);
 		return vt;
 	}

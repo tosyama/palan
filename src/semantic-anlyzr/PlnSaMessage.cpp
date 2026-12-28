@@ -493,7 +493,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "'$' cannot be what '@' or '@!' points to.";
 
 		case E_ArrBorrowNeedsAddrOf:
-			return "an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as '@name' or '@!name' "
+			return "an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as '@name' or '@!name' "
 			       "('@[..]' or '@![..]' for a literal).";
 
 		case E_ArrBorrowShapeMismatch:
@@ -506,7 +506,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			       "('@f()' or '@!f()' for a call returning it, '@{..}', '@!{..}', '@[..]' or '@![..]' for a literal).";
 
 		case E_VarrBorrowNeedsAddrOf:
-			return "a variable-length array given to '@[+]T'/'@![+]T' must be written as '@name' or '@!name'.";
+			return "a variable-length array given to '@[+]T'/'@![+]T' or a part ('@[:]T') must be written as '@name' or '@!name'.";
 
 		case E_VarrBorrowSized:
 			return "a borrowed variable-length array type is written '@[+]T' or '@![+]T', without a size.";
@@ -565,6 +565,17 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "the initializer of global '" + arg2 + "' cannot use top-level variable '" + arg1
 			       + "': globals are initialized before the top level runs.";
+
+		case E_StepNotNumber:
+			BOOST_ASSERT(arg1 != "\x01");
+			BOOST_ASSERT(arg2 != "\x01");
+			return "'" + arg1 + "' takes a number, not '" + arg2 + "'.";
+
+		case E_ExportedConstNotKnown:
+			BOOST_ASSERT(arg1 != "\x01");
+			BOOST_ASSERT(arg2 != "\x01");
+			return "exported const '" + arg1 + "' uses '" + arg2
+				+ "', which is not a top-level array declared with its type before the const: an importer cannot know its value.";
 
 		case E_ExportedGlobalSizeNotConst:
 			BOOST_ASSERT(arg1 != "\x01");
@@ -1261,6 +1272,10 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'-> " + arg1 + "': a variadic parameter cannot be returned itself.";
 
+		case E_MissingReturn:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' can reach its end without returning a value.";
+
 		case E_RetParamBareReturn:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "a function declared '-> " + arg1 + "' returns '" + arg1 + "'; write 'return;'.";
@@ -1360,6 +1375,53 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_UnionLitOneVariant:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "a '{..}' literal of union '" + arg1 + "' names one variant.";
+		case E_SliceOfUnsized:
+			return "a part of an array whose length is not known ('@[]T') needs its end: write 'a[s:e]'.";
+		case E_SliceNotOuter:
+			return "a part of an array ('@[:]T') cannot be an element of another type in this version.";
+		case E_SliceNeedsLength:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' has no length to give a part of an array ('@[:]T'): give a part of it, as in '@a[0:n]'.";
+
+		case E_PackForNeedsCopy:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'pack for' copies the elements into '" + arg1 + "': write 'pack for copy " + arg1 + "'.";
+		case E_PackForRange:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'pack for' goes over an array of 'uint8' in this version, not '" + arg1 + "'.";
+		case E_PackForNested:
+			return "a 'pack for' inside another is not supported in this version.";
+		case E_PackUse:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' is a pack ('simd_uint8'), which is only compared with a value and given to 'len' and "
+			       "to built-in functions such as 'findInRanges' in this version.";
+		case E_MaskUse:
+			return "a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only "
+			       "combined with '&&', '||' and '!', held in a variable and given to 'findFirst'.";
+		case E_MaskWithOther:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' combines a mask ('simd_mask8') only with another mask.";
+		case E_MaskVarNoInit:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' needs a mask to start from, as in 'simd_mask8 " + arg1 + " = s == 0;'.";
+		case E_MaskVarNotMask:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' holds a mask ('simd_mask8'), which a comparison of a pack gives.";
+		case E_SimdTypePlace:
+			BOOST_ASSERT(arg1 != "\x01");
+			return arg1 == "simd_mask8"
+				? "'simd_mask8' is only the type of a variable declared in the body of a 'pack for' in this version."
+				: "'" + arg1 + "' is the type of the variable of a 'pack for', and is not written in this version.";
+		case E_PackRangesNotConst:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "the ranges of '" + arg1 + "' must be a constant string.";
+		case E_PackRangesCount:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the ranges of '" + arg1 + "' are 1 to 8 pairs of a lowest and a highest byte, but this constant has "
+			       + arg2 + " bytes.";
+		case E_PackRangeOrder:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01" && arg3 != "\x01");
+			return "range " + arg2 + " of '" + arg1 + "' has its lowest byte above its highest: " + arg3 + ".";
 
 		case W_MaybeNotC:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");

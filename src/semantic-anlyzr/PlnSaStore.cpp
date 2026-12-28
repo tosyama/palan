@@ -54,19 +54,52 @@ json PlnSemanticAnalyzer::sa_store_scope(const json& stmt)
 	string t = stmt["stmt-type"];
 	if (isStoreStmt(stmt) && !storePins(stmt))
 		return sa_store_stmt(stmt);
+	return inTempScope([&](json& body) {
+		if (t == "expr") {
+			json s = stmt;
+			hoistStores(s["body"], body);
+			body.push_back(sa_expression_stmt(s));
+		} else if (t == "tapple-assign") {
+			json s = stmt;
+			hoistStores(s["value"], body);
+			body.push_back(sa_tapple_assign(s));
+		} else {
+			sa_store_steps(stmt, body, false);
+		}
+	});
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::sa_step_stmt(const json& stmt)
+{
+	return inTempScope([&](json& body) {
+		const json target = pinLocation(stmt["target"], body);
+		string et = target["expr-type"];
+		// LCOV_EXCL_BR_START
+		json store = et == "id" ? json{{"stmt-type", "assign"}, {"name", target["name"]}}
+		           : et == "arr-index" ? json{{"stmt-type", "arr-assign"}, {"target", target}}
+		           : json{{"stmt-type", "field-assign"}, {"object", target["object"]}, {"field", target["field"]}};
+		store["loc"] = stmt["loc"];
+		store["value"] = {{"expr-type", stmt["op"]}, {"left", target}, {"loc", stmt["loc"]},
+		                  {"right", {{"expr-type", "lit-int"}, {"value", "1"}, {"loc", stmt["loc"]}}}};
+		// LCOV_EXCL_BR_STOP
+		const json* var = et == "id" ? lookupVar(target["name"], target) : nullptr;
+		if (et == "id" && !var) undefinedNameError(target, target, E_UndefinedVariable);
+		json type = var ? *var : storeTargetType(store);
+		if (type.value("type-kind", "") != "prim" || type.contains("enum") || type["type-name"] == "bool") { // LCOV_EXCL_BR_LINE
+			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_StepNotNumber, stmt["op"] == "add" ? "++" : "--",
+				typeDisplayName(type)) << endl;
+			exit(1);
+		}
+		for (auto& s : sa_store_stmt(store)) body.push_back(move(s));
+	}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+// What emit adds to its list, in a block when it declares a temp or leaves one to release.
+json PlnSemanticAnalyzer::inTempScope(const function<void(json&)>& emit)
+{
 	enterScope();
 	json body = json::array();
-	if (t == "expr") {
-		json s = stmt;
-		hoistStores(s["body"], body);
-		body.push_back(sa_expression_stmt(s));
-	} else if (t == "tapple-assign") {
-		json s = stmt;
-		hoistStores(s["value"], body);
-		body.push_back(sa_tapple_assign(s));
-	} else {
-		sa_store_steps(stmt, body, false);
-	}
+	emit(body);
 	size_t idx = arrayScopeVars_.size() - 1;
 	json frees = collectFreeStmts(idx, idx + 1);
 	leaveScope();
@@ -428,10 +461,30 @@ string PlnSemanticAnalyzer::pinTemp(json saValue, const json& locNode, json& bod
 	// the rest of the statement uses it.
 	safety_.checkTempNotKept(saValue, locNode);
 	// LCOV_EXCL_BR_START
+	const json& type = saValue["value-type"];
+	optional<set<Origin>> origins;
+	if (safety_.mayHoldBorrow(type)) origins = safety_.originsOf(locNode, &saValue, isOwnedBlock(type));
+	string name = declareTemp(move(saValue), body);
+	if (origins) safety_.setOrigins(name, *origins);
+	return name;
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// The pointer an access reads twice, evaluated once. No expression of the
+// source stands for the temp, so what it points into is not recorded.
+json PlnSemanticAnalyzer::reachOnce(const json& ptr, json& body)
+{
+	safety_.checkTempNotKept(ptr, ptr);
+	const json& type = ptr["value-type"];
+	return {{"expr-type","id"},{"name",declareTemp(ptr, body)},{"var-type",type},{"value-type",type}}; // LCOV_EXCL_BR_LINE
+}
+
+string PlnSemanticAnalyzer::declareTemp(json saValue, json& body)
+{
+	// LCOV_EXCL_BR_START
 	string name = "__pin_" + to_string(tempVarCounter_++);
 	const json type = saValue["value-type"];
 	declareVar(name, type);
-	if (safety_.mayHoldBorrow(type)) safety_.setOrigins(name, safety_.originsOf(locNode, &saValue, isOwnedBlock(type)));
 	// The pinned struct is a heap block like any other returned one.
 	if (isStructRetCall(saValue)) {
 		for (auto& s : declareStructRet(name, type, move(saValue), VarStorage::Heap)) body.push_back(move(s));
@@ -468,8 +521,8 @@ json PlnSemanticAnalyzer::pinValue(json saValue, const json& astValue, json& bod
 } // LCOV_EXCL_BR_LINE
 
 // `x -> d[k]` adds k if it is not there, which may move the values, so x is
-// evaluated first (`len(@d) -> d["n"]` counts without "n") and stored at the
-// address the adding returns.
+// evaluated first (`len(@d) -> d["n"]` counts without "n", `d[k] -> d[k]` finds
+// no k) and stored at the address the adding returns.
 json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json* litAddr, json* targetPlace,
                                              json* valuePlace)
 {
@@ -490,13 +543,25 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 	}
 	// LCOV_EXCL_BR_START
 	const json& target = stmt["target"];
-	json body = json::array();
+	json body = json::array(), post = json::array();
 	json store = stmt;
 	json valueAt;
-	if (hasCall(value)) {
-		json saValue = stmt.value("ownership-transfer", false) ? sa_move_source(value) : sa_expression(value);
+	bool transfer = stmt.value("ownership-transfer", false);
+	// Values kept in the dictionary itself move as it grows.
+	bool embedded = saDict["value-type"]["base-type"].value("embedded", false);
+	json saValue = transfer ? sa_move_source(value) : embedded ? sa_expression(value)
+	             : sa_expression_for(literalConversion(value, elem), elem);
+	// Reading a dictionary is a call only once analyzed; so is a literal's
+	// conversion, which alone reads none.
+	bool first = hasCall(value) || (hasCall(saValue) && (!isAggregateLit(value) || hasIndex(value)));
+	if (first) {
 		valueAt = partPlace(value, saValue);
-		store["value"] = pinValue(move(saValue), value, body);
+		if (transfer && !isExpiringOwned(saValue) && !(hasCall(value) && !isLocationExpr(value)))
+			takeValueFirst(store, elem, false, body, post);
+		else if (embedded && !isExpiringOwned(saValue))
+			store["value"] = snapshotCopy(saValue, value, body, post);
+		else
+			store["value"] = pinValue(move(saValue), value, body);
 	}
 	json dictPlace = saDict["_place"];
 	extendPlace(dictPlace, target, json());
@@ -504,9 +569,10 @@ json PlnSemanticAnalyzer::sa_dict_store_stmt(const json& stmt, json saDict, json
 	store["target"] = {{"expr-type","arr-index"},{"array",pinValue(move(addr), target, body)},
 	                   {"index",{{"expr-type","lit-int"},{"value","0"}}},{"loc",target.value("loc", json::array())}};
 	json storedAt;
-	for (auto& s : sa_arr_assign_stmt(store, nullptr, &storedAt, hasCall(value) ? nullptr : &valueAt)) body.push_back(move(s));
+	for (auto& s : sa_arr_assign_stmt(store, nullptr, &storedAt, first ? nullptr : &valueAt)) body.push_back(move(s));
+	for (auto& p : post) body.push_back(move(p));
 	// The store above writes through the address, which names no key.
-	if (!stmt.value("ownership-transfer", false))
+	if (!transfer)
 		safety_.noteBorrowRebound(target, value, stmt, &dictPlace, placeOrNull(valueAt));
 	safety_.noteOrigins(target, value, nullptr, elem, &dictPlace, placeOrNull(valueAt));
 	if (valuePlace) *valuePlace = valueAt;
@@ -566,10 +632,12 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 		json lit = sa_aggregate_lit_assign(litStmt, stmt["target"], sa_target["value-type"], litAddr, &place);
 		return litAddr ? lit : json::array({move(lit)}); // LCOV_EXCL_BR_LINE
 	}
-	if (!transfer && isCopiedByValue(sa_target["value-type"]))
-		return json::array({makeCopyStmt(stmt, sa_target, // LCOV_EXCL_BR_LINE
-			analyzed.is_null() ? sa_expression(literalConversion(stmt["value"], sa_target["value-type"])) : move(analyzed), // LCOV_EXCL_BR_LINE
-			CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
+	if (!transfer && isCopiedByValue(sa_target["value-type"])) {
+		json value = analyzed.is_null() ? sa_expression(literalConversion(stmt["value"], sa_target["value-type"])) : move(analyzed); // LCOV_EXCL_BR_LINE
+		json valueAt = partPlace(stmt["value"], value);
+		safety_.noteOrigins(stmt["target"], stmt["value"], &value, sa_target["value-type"], &place, placeOrNull(valueAt));
+		return json::array({makeCopyStmt(stmt, sa_target, move(value), CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
+	}
 	if (sa_target.value("addr-only", false)) {
 		// The element itself is an address computation (e.g. a struct array
 		// element), not a storage slot to overwrite -- assign to its fields instead.

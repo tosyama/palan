@@ -1,0 +1,7 @@
+type F { int32 n; @[:]uint8 s; };
+func rest(@[:]uint8 s) -> @[:]uint8 { return @s[1:]; }
+func named(@[:]uint8 s) -> @[:]uint8 r { s -> r; }
+[8]uint8 buf;
+F f;
+@buf[2:5] -> f.s;
+int64 n = len(rest(f.s));

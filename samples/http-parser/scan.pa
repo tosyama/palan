@@ -1,0 +1,38 @@
+// The scans most of the time is spent in, several bytes at a time. Each returns
+// the first position from pos on whose byte does not belong, or len(buf).
+
+// The characters a method or a header's name is made of: letters, digits and
+// !#$%&'*+-.^_`|~
+export func skipToken(@[:]uint8 buf, int64 pos) -> int64 {
+	while true {
+		findNotToken(buf, pos) -> pos;
+		if pos == len(buf) || buf[pos] != '|' && buf[pos] != '~' { return pos; }
+		pos++;
+	}
+}
+
+// Stops at | and ~ too: without them the ranges are two more than there can be.
+func findNotToken(@[:]uint8 buf, int64 pos) -> int64 {
+	pack for copy s, i in @buf[pos:] {
+		int64 n = findInRanges(s, "\x00 \"\"(),,//:@[]{\xff");
+		if n < len(s) { return pos + i + n; }
+	}
+	return len(buf);
+}
+
+// Bytes above 127 are let through, as servers find them in paths and values.
+export func skipPath(@[:]uint8 buf, int64 pos) -> int64 {
+	pack for copy s, i in @buf[pos:] {
+		int64 n = findFirst(s <= ' ' || s == 127);
+		if n < len(s) { return pos + i + n; }
+	}
+	return len(buf);
+}
+
+export func skipValue(@[:]uint8 buf, int64 pos) -> int64 {
+	pack for copy s, i in @buf[pos:] {
+		int64 n = findFirst(s < ' ' && s != '\t' || s == 127);
+		if n < len(s) { return pos + i + n; }
+	}
+	return len(buf);
+}

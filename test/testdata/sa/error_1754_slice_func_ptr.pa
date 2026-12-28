@@ -1,0 +1,2 @@
+func f(@[:]uint8 s) { }
+@func(@[]uint8) g = f;

@@ -190,6 +190,22 @@ void PlnSaSafety::noteCallOnGlobals(const json& locNode)
 	}
 } // LCOV_EXCL_BR_LINE
 
+// `s:e` of a range of elements as written, each bound as an index is shown.
+string PlnSaSafety::rangeShown(const json& range)
+{
+	string text;
+	auto bound = [&](const char* key) {
+		if (!range.contains(key)) return;
+		string shown;
+		givenIndexStep(range[key], shown);
+		text += shown;
+	};
+	bound("start");
+	text += ":";
+	bound("end");
+	return text;
+} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+
 // An index as a step of a path: a constant, a computation of local variables
 // and constants (the same element while none of them is written), or "[]".
 string PlnSaSafety::givenIndexStep(const json& index, string& shown)
@@ -684,7 +700,14 @@ void PlnSaSafety::noteContinue()
 void PlnSaSafety::enterRangeLoop(const string& held, const json& rangeLoc, vector<string> steps, const string& forIndex,
                                  const json& locNode, const json* place)
 {
-	setOrigins(held, isLocationExpr(rangeLoc) ? originsBelow(containerOrigins(rangeLoc, place), ValuesStep) : set<Origin>{});
+	set<Origin> origins;
+	if (rangeLoc.value("expr-type", "") == "arr-range") {
+		json at = arrayPlace(rangeLoc, place);
+		if (isLocationExpr(rangeLoc["array"])) origins = originsBelow(containerOrigins(rangeLoc["array"], placeOrNull(at)), ValuesStep);
+	} else if (isLocationExpr(rangeLoc)) {
+		origins = originsBelow(containerOrigins(rangeLoc, place), ValuesStep);
+	}
+	setOrigins(held, move(origins));
 	enterLoop(move(steps), forIndex);
 	optional<GivenPath> shownRange = isLocationExpr(rangeLoc) ? givenPath(rangeLoc, true, place) : nullopt;
 	given_.loops.back().exposedBorrow.emplace(held, GivenLoop::BorrowUse{{locNode, allowedWarnings()},
@@ -724,7 +747,7 @@ void PlnSaSafety::enterLoop(vector<string> steps, string forIndex)
 
 // The loop's head is reached from before it and from the end of each
 // iteration (or a 'continue'); it is left from its head or by a 'break'.
-void PlnSaSafety::leaveLoop()
+void PlnSaSafety::leaveLoop(bool endless)
 {
 	GivenLoop loop = move(given_.loops.back());
 	given_.loops.pop_back();
@@ -778,6 +801,10 @@ void PlnSaSafety::leaveLoop()
 		origins.insert(b.fromIteration.begin(), b.fromIteration.end());
 		judgeFreed(origins, b.shown, b.use.loc, b.use.allowed, b.range);
 	}
+	if (endless) {
+		given_.flow = move(loop.exit);
+		return;
+	}
 	given_.flow = move(loop.entry_flow);
 	mergeGivenFlow(given_.flow, loop.back);
 	mergeGivenFlow(given_.flow, loop.exit);
@@ -800,13 +827,16 @@ static json withoutLoc(const json& e)
 }
 
 // The steps of a location path from its variable: "v:name", ".field",
-// "[index]"; empty for anything but a path.
+// "[index]"; empty for anything but a path. A range of elements reaches what
+// its array does.
 static vector<string> pathKeys(const json& e)
 {
 	string et = e.value("expr-type", "");
 	vector<string> keys;
 	if (et == "id") {
 		keys.push_back("v:" + e["name"].get<string>());
+	} else if (et == "arr-range") {
+		return pathKeys(e["array"]);
 	} else if (et == "field-access" || et == "arr-index") {
 		bool field = et == "field-access";
 		keys = pathKeys(e[field ? "object" : "array"]);

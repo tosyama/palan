@@ -1,0 +1,1 @@
+func f(@[]uint8 p) { @[:]uint8 s = @p[1:]; }

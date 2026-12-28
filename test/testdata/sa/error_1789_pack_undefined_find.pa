@@ -1,0 +1,2 @@
+[4]uint8 a = 0;
+findInRanges(@a, "az");

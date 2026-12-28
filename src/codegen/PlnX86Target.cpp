@@ -4,6 +4,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #include "PlnX86Target.h"
+#include "../common/PlnCpu.h"
 #include <boost/assert.hpp>
 
 using namespace std;
@@ -87,7 +88,26 @@ const PlnTarget x86Target = {
     floatArgs,
     true,
     true,
+    false,
     16,
     256,  // as gcc -O1 does
     64,
 };
+
+// pcmpestri takes the lengths in %rax and %rdx and gives the index in %rcx.
+static vector<PhysReg> x86V2Clobbers(const VInstr& instr)
+{
+    if (holds_alternative<FindInRanges>(instr)) return { RAX, RCX, RDX };
+    return x86Clobbers(instr);
+}
+
+const PlnTarget& x86TargetFor(const string& cpu)
+{
+    static const PlnTarget v2 = [] {
+        PlnTarget t = x86Target;
+        t.clobbers = x86V2Clobbers;
+        t.rangeSearch = true;
+        return t;
+    }(); // LCOV_EXCL_BR_LINE
+    return cpu == PALAN_CPU_V2 ? v2 : x86Target;
+}

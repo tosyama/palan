@@ -375,6 +375,8 @@ int64 n = e[0];       // error: 'e' points into 'v', which has changed since
 - A temporary ends with its statement.
 - An array or dictionary literal's borrows are followed together: each element may point into
   any of the storages they point into. A struct literal's fields are followed each on its own.
+- A copied struct holds the borrows it was copied with, wherever it is copied to; after `q -> e[0]`,
+  `p -> e[0].name` replaces only the copy's.
 - Giving storage away does not move it: after `v ->> w`, a borrow into `v` points into `w`. After
   `T b <<= p as T`, `p` points into `b`.
 - A borrow read or stored through a borrow of what holds it is followed into the holder: after

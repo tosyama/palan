@@ -1,0 +1,28 @@
+cinclude <stdio.h>;
+cinclude <stdlib.h>;
+
+// Small functions whose end is after their last return.
+func sign(int64 n) -> int64 {
+	if n < 0 { return -1; } else { return 1; }
+}
+func multiple(int64 n) -> int64 {
+	while true {
+		if n % 7 == 0 { return n; }
+		n++;
+	}
+}
+func checked(int64 n) -> int64 {
+	if n < 100 { return n; }
+	exit(1);
+}
+func half(int64 n) -> flo64 {
+	if n > 0 { return flo64(n) / 2.0; } else { return 0.0; }
+}
+
+int64 sum = 0;
+flo64 halves = 0.0;
+for i < 10 {
+	sum + sign(i - 5) + multiple(i) * 100 + checked(i) * 100000 -> sum;
+	halves + half(i) -> halves;
+}
+printf("%ld %.1f\n", sum, halves);

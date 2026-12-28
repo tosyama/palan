@@ -31,28 +31,28 @@ int inlineSize(const VFunc& func)
     return n;
 }
 
-// Renames every VReg an instruction names, and every label it jumps to.
-static void rename(VInstr& instr, const function<VReg(VReg)>& reg, const function<string(const string&)>& label)
+void renameInstr(VInstr& instr, const function<VReg(VReg)>& reg, const function<string(const string&)>& label)
 {
     visit([&](auto& i) {
         using T = decay_t<decltype(i)>;
-        // Register allocation's moves and home slots come after inlining, and a
-        // return is replaced before an instruction is renamed.
-        if constexpr (is_same_v<T, ParamIn> || is_same_v<T, SaveHome> || is_same_v<T, LoadHome>
-                      || is_same_v<T, RetPln>) {
+        // Register allocation's moves and home slots come after the transforms.
+        if constexpr (is_same_v<T, ParamIn> || is_same_v<T, SaveHome> || is_same_v<T, LoadHome>) {
             assert(false); return; // LCOV_EXCL_LINE
         }
-        if constexpr (is_same_v<T, Jmp> || is_same_v<T, CondJmp> || is_same_v<T, CmpJmp>) i.label = label(i.label);
+        if constexpr (is_same_v<T, Jmp> || is_same_v<T, CondJmp> || is_same_v<T, CmpJmp>
+                      || is_same_v<T, MaskJmp>) i.label = label(i.label);
         if constexpr (requires { i.dst = 0; }) i.dst = reg(i.dst);
         if constexpr (requires { i.src = 0; }) i.src = reg(i.src);
         if constexpr (requires { i.lhs; i.rhs; }) { i.lhs = reg(i.lhs); i.rhs = reg(i.rhs); }
         if constexpr (requires { i.lo; i.hi; }) { i.lo = reg(i.lo); i.hi = reg(i.hi); }
+        if constexpr (requires { i.len; }) i.len = reg(i.len);
         if constexpr (requires { i.base; }) i.base = reg(i.base);
         if constexpr (requires { i.idx; }) i.idx = reg(i.idx);
         if constexpr (requires { i.ptr; }) i.ptr = reg(i.ptr);
         if constexpr (requires { i.local; }) i.local = reg(i.local);
         if constexpr (requires { i.cond; }) i.cond = reg(i.cond);
         if constexpr (requires { i.args; }) for (VReg& a : i.args) a = reg(a);
+        if constexpr (requires { i.rets; }) for (VReg& v : i.rets) v = reg(v);
         if constexpr (requires { i.dsts; }) for (VReg& d : i.dsts) d = reg(d);
         if constexpr (requires { i.expiredVars; }) for (VReg& v : i.expiredVars) v = reg(v);
         if constexpr (requires { i.callee; }) { if (i.callee) i.callee = reg(*i.callee); }
@@ -147,7 +147,7 @@ public:
                     continue;
                 }
                 VInstr copy = instr;
-                rename(copy, reg, label);
+                renameInstr(copy, reg, label);
                 if (auto* fa = get_if<FrameAddr>(&copy)) fa->block += frameBase;
                 if (literal) {
                     if (auto* l = get_if<LeaLabel>(&copy)) l->label = literal(l->label);
@@ -392,7 +392,9 @@ void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
                     int j = byName[c->name];
                     if (graph.recursive[j]) continue;
                     bool absorb = onlyCallSite(j);
-                    if (!absorb && (sizeOf(j) > maxSize || !expandsSmall(b))) continue;
+                    // One call here makes the code grow by at most the function,
+                    // and by nothing where the linker then drops it.
+                    if (!absorb && ((sites[j] > 1 && sizeOf(j) > maxSize) || !expandsSmall(b))) continue;
                     tie(b, k) = inliner.expand(f, b, k, prog.funcs[j]);
                     k--;
                     changed = stale = true;

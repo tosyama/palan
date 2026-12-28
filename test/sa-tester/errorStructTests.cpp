@@ -1126,6 +1126,40 @@ TEST(sa, aliased_arg_warning)
 	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }
 
+// A struct copied into an element or a field, or received among several
+// values, holds the borrows it was copied with until they are replaced.
+TEST(sa_error, copied_struct_borrow)
+{
+	auto kept = [](const string& at, const string& shown) {
+		return at + ": error: '" + shown + "' still points into the storage of 't' when the function returns; it ends with the function.";
+	};
+	const string own = ": error: a borrow of the storage of 't' cannot be returned; it ends with the function.";
+	auto maybe = [](const string& at, const string& shown) {
+		return at + ": warning: '" + shown + "' may point into 't', freed at the end of its scope. [maybe_freed]";
+	};
+	const pair<string, string> cases[] = {
+		{"error_1815_copied_to_elem.pa", kept(":2:1", "e[0].name")},
+		{"error_1816_copied_to_field.pa", ":9:2" + own},
+		{"error_1817_copied_elem_freed.pa", ":5:9: error: 'e[0].name' points into 't', freed at the end of its scope."},
+		{"error_1818_copied_field_below.pa", ":8:2" + own},
+		{"error_1819_copied_any_elem.pa", maybe(":7:2", "q")},
+		{"error_1820_copied_to_any_elem.pa", maybe(":8:2", "e")},
+		{"error_1821_tapple_struct_var.pa", maybe(":8:2", "q")},
+		{"error_1822_tapple_struct_elem.pa", maybe(":3:1", "e[0]")},
+		{"error_1824_chain_tapple_temp.pa", ":9:9: warning: 'q.name' may point into a temporary freed at the end of its statement. [maybe_freed]"},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1823_copied_borrow_replaced.pa -o out/test.ast.json"), "");
+	EXPECT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+}
+
 TEST(sa_error, use_after_freed)
 {
 	auto freed = [](const string& at, const string& borrow, const string& var) {

@@ -1,0 +1,5 @@
+cinclude <stdio.h>;
+[+]uint8 a = "abc";
+pack for copy s, i in a {
+	m = s == 1 && true;
+}

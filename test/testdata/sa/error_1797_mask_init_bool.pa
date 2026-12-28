@@ -1,0 +1,5 @@
+cinclude <stdio.h>;
+[+]uint8 a = "abc";
+pack for copy s, i in a {
+	simd_mask8 m = i == 1;
+}

@@ -25,6 +25,7 @@ enum PlnSaMessageCode {
 	E_NamedRetBareReturn,
 	E_SingleRetOneExpr,
 	E_VoidBareReturn,
+	E_MissingReturn,	// arg1: function name
 	E_VoidCallUsedAsValue,
 	E_TupleUndefinedFunction,	// arg1: function name
 	E_TupleNeedsMultiRet,		// arg1: function name
@@ -202,6 +203,8 @@ enum PlnSaMessageCode {
 	E_GlobalPermitDuplicate,	// arg1: variable name, arg2: function name
 	E_GlobalInitUsesTopVar,	// arg1: variable name, arg2: global name
 	E_ExportedGlobalSizeNotConst,	// arg1: variable name
+	E_StepNotNumber,	// arg1: operator, arg2: type name
+	E_ExportedConstNotKnown,	// arg1: const name, arg2: the name its value waits for
 	E_InterfaceAsProgram,	// arg1: file path
 	E_OperatorFuncArity,	// arg1: operator, arg2: parameter counts it takes
 	E_OperatorFuncNoStruct,	// arg1: operator
@@ -307,6 +310,21 @@ enum PlnSaMessageCode {
 	E_CFreesPalanStorage,	// arg1: C function name, arg2: the argument, quoted or described, arg3: the variable, or "" for a temporary
 	W_MaybeNotC,	// arg1: C function name, arg2: the argument, quoted or described
 	E_UnionLitOneVariant,	// arg1: union name
+	E_SliceOfUnsized,	// the part's end left out of a '@[]T', which has no length
+	E_SliceNeedsLength,	// arg1: the argument's type display name
+	E_SliceNotOuter,
+	E_PackForNeedsCopy,	// arg1: loop variable name
+	E_PackForRange,	// arg1: the range's type display name
+	E_PackForNested,
+	E_PackUse,	// arg1: the pack's name
+	E_MaskUse,
+	E_MaskWithOther,	// arg1: '&&', '||' or '!'
+	E_MaskVarNoInit,	// arg1: variable name
+	E_MaskVarNotMask,	// arg1: variable name
+	E_SimdTypePlace,	// arg1: type name
+	E_PackRangesNotConst,	// arg1: built-in function name
+	E_PackRangesCount,	// arg1: built-in function name, arg2: the constant's bytes
+	E_PackRangeOrder,	// arg1: built-in function name, arg2: the pair, from 1, arg3: its two bytes
 };
 
 class PlnSaMessage

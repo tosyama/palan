@@ -1,0 +1,71 @@
+cinclude <stdio.h>;
+
+// The first byte of s in one of the n / 2 ranges, each its lowest and highest byte; len(s) if none is.
+func find(@[:]uint8 s, @[]uint8 ranges, int64 n) -> int64 {
+	for copy c, i in s {
+		int64 k = 0;
+		while k < n {
+			if ranges[k] <= c && c <= ranges[k + 1] { return i; }
+			k + 2 -> k;
+		}
+	}
+	return len(s);
+}
+func findTab(@[:]uint8 s, @[256]uint8 stops) -> int64 {
+	for copy c, i in s { if stops[c] != 0 { return i; } }
+	return len(s);
+}
+
+func endsPath(uint8 c) -> bool { return c <= ' ' || c == 127; }
+func isAlnum(uint8 c) -> bool {
+	return ('0' <= c && c <= '9') || ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z');
+}
+func isToken(uint8 c) -> bool {
+	return isAlnum(c) || c == '!' || ('#' <= c && c <= 39) || c == '*' || c == '+' || c == '-' || c == '.'
+	    || ('^' <= c && c <= '`') || c == '|' || c == '~';
+}
+// Eight ranges hold every byte a name ends at, with '|' and '~', which a name may have.
+func endsName(uint8 c) -> bool { return !isToken(c) || c == '|' || c == '~'; }
+func endsValue(uint8 c) -> bool { return (c < ' ' && c != 9) || c == 127; }
+func endsLine(uint8 c) -> bool { return c == 13 || c == 10; }
+
+// Every byte value, then each place of a stop in parts of 0 to 33 bytes. What
+// is past the part is a stop too.
+func check(@[]uint8 name, @[]uint8 ranges, int64 n, @func(uint8) -> bool ends, uint8 stop) {
+	[256]uint8 stops = 0;
+	[40]uint8 buf;
+	int64 wrong = 0;
+	int64 inside = 0;
+	for i < 256 {
+		uint8(i) -> buf[0];
+		int64 want = 1;
+		if ends(uint8(i)) { 0 -> want; 1 -> stops[i]; inside + 1 -> inside; }
+		if find(@buf[0:1], ranges, n) != want { wrong + 1 -> wrong; }
+		if findTab(@buf[0:1], @stops) != want { wrong + 1 -> wrong; }
+	}
+	int64 checked = 0;
+	for size < 34 {
+		for at < size + 1 {
+			for i < 40 { 'a' -> buf[i]; }
+			stop -> buf[at];
+			stop -> buf[size];
+			if find(@buf[0:size], ranges, n) != at { wrong + 1 -> wrong; }
+			if findTab(@buf[0:size], @stops) != at { wrong + 1 -> wrong; }
+			checked + 1 -> checked;
+		}
+	}
+	printf("%s: %ld stops, %ld places, %ld wrong\n", name, inside, checked, wrong);
+}
+check("path", "\x00 \x7f\x7f", 4, endsPath, ' ');
+check("name", "\x00 \"\"(),,//:@[]{\xff", 16, endsName, ':');
+check("value", "\x00\x08\x0a\x1f\x7f\x7f", 6, endsValue, 13);
+check("line", "\x0a\x0a\x0d\x0d", 4, endsLine, 10);
+
+[+]uint8 req = "GET /index.html?q=1 HTTP/1.1\r\nHost: example.com\r\n\r\n";
+@[:]uint8 path = @req[4:];
+@path[:find(path, "\x00 \x7f\x7f", 4)] -> path;
+@[:]uint8 line = @req[30:];
+@[:]uint8 key = @line[:find(line, "\x00 \"\"(),,//:@[]{\xff", 16)];
+@[:]uint8 value = @line[len(key) + 2:];
+@value[:find(value, "\x00\x08\x0a\x1f\x7f\x7f", 6)] -> value;
+printf("[%.*s] [%.*s] [%.*s]\n", int32(len(path)), path, int32(len(key)), key, int32(len(value)), value);

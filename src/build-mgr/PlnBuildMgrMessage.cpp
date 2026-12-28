@@ -7,6 +7,7 @@
 
 #include "PlnBuildMgrMessage.h"
 #include "../common/PlnDefs.h"
+#include "../common/PlnCpu.h"
 #include <boost/assert.hpp>
 
 string PlnBuildMgrMessage::getMessage(PlnBuildMgrMessageCode msg_code, string arg1, string arg2, string arg3)
@@ -24,6 +25,9 @@ string PlnBuildMgrMessage::getMessage(PlnBuildMgrMessageCode msg_code, string ar
 				" --debug               Keep the run-time checks (the default without -o).\n"
 				" --release             Leave the run-time checks out (the default with -o).\n"
 				" --target=<name>       Specify the target. Only " PALAN_TARGET " is supported.\n"
+				" --cpu=<level>         Use the instructions of <level>: x86-64 (run by\n"
+				"                       every such processor), x86-64-v2 (up to SSE4.2) or\n"
+				"                       native, the newer this machine runs (the default).\n"
 				" -c, --clean           Remove all cached work files.\n"
 				" -v, --version         Display version.\n"
 				" -h, --help            Display help.\n";
@@ -52,6 +56,10 @@ string PlnBuildMgrMessage::getMessage(PlnBuildMgrMessageCode msg_code, string ar
 		case E_UnsupportedTarget:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "palan: unsupported target '" + arg1 + "'";
+
+		case E_UnsupportedCpu:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "palan: unsupported cpu '" + arg1 + "' (native, " PALAN_CPU_BASE " or " PALAN_CPU_V2 ")";
 
 		case E_DuplicateModuleId:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01" && arg3 != "\x01");

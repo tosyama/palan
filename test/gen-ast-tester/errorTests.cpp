@@ -103,7 +103,7 @@ TEST(gen_ast_error, unplanned_forms) {
 		{"type T { int32 x; func A.f() { } };\n", "m.pa:1:19: error: syntax error"},
 		{"construct T(int32 x) { }\n", "m.pa:1:12: error: syntax error"},
 		{"f = func (int32 x) { };\n", "m.pa:1:5: error: syntax error"},
-		{"x++;\n", "m.pa:1:3: error: syntax error"},
+		{"x += 1;\n", "m.pa:1:4: error: syntax error"},
 		{"type X;\n", "m.pa:1:7: error: syntax error"},
 		{"int32 >>b;\n", "m.pa:1:9: error: syntax error"},
 		{"func f(int32 >>b) { }\n", "m.pa:1:14: error: syntax error"},
@@ -224,6 +224,39 @@ TEST(gen_ast_error, cinclude_export_not_top_level) {
 		{"{\n\tcinclude <stdio.h> export FILE;\n}\n", "m.pa:2:2: "},
 		{"func f() {\n\tcinclude <stdio.h> export FILE;\n}\n", "m.pa:2:2: "},
 		{"if 1 < 2 {\n\tcinclude <stdio.h> export FILE;\n}\n", "m.pa:2:2: "},
+	};
+	for (auto& c : cases) {
+		cleanTestEnv();
+		ofstream("out/m.pa") << c.source;
+		string out = execTestCommand("palan-gen-ast out/m.pa");
+		ASSERT_NE(out.find(c.location + message), string::npos) << c.source << out;
+	}
+}
+
+TEST(gen_ast_error, step_misuse) {
+	struct { string source, expected; } cases[] = {
+		{"b = a++;\n", "m.pa:1:6: error: syntax error, unexpected ++"},
+		{"++a;\n", "m.pa:1:1: error: syntax error, unexpected ++"},
+		{"f(a[i--]);\n", "m.pa:1:6: error: syntax error, unexpected --"},
+		{"x = 5 --a;\n", "m.pa:1:7: error: syntax error, unexpected --"},
+		{"a++\nb--;\n", "m.pa:1:4: error: missing ';'."},
+		{"(a + 1)++;\n", "m.pa:1:1: error: '++' takes a variable, an element or a field."},
+		{"f()--;\n", "m.pa:1:1: error: '--' takes a variable, an element or a field."},
+		{"2 -> a++;\n", "m.pa:1:1: error: '++' takes a variable, an element or a field."},
+	};
+	for (auto& c : cases) {
+		cleanTestEnv();
+		ofstream("out/m.pa") << c.source;
+		string out = execTestCommand("palan-gen-ast out/m.pa");
+		EXPECT_NE(out.find(c.expected), string::npos) << c.source << out;
+	}
+}
+
+TEST(gen_ast_error, export_const_not_top_level) {
+	const string message = "error: 'export const' is accepted only at the top level.";
+	struct { string source, location; } cases[] = {
+		{"{\n\texport const A = 1;\n}\n", "m.pa:2:2: "},
+		{"func f() {\n\texport const A = 1, B = 2;\n}\n", "m.pa:2:2: "},
 	};
 	for (auto& c : cases) {
 		cleanTestEnv();
@@ -543,6 +576,7 @@ TEST(gen_ast_error, for_count) {
 		{"error_060_for_count_no_compare.pa", ":1:9: error: Expected a comparison '<', '<=', '>' or '>=' after 'for i = start', as in 'for i = 1 <= n'."},
 		{"error_061_for_count_no_bound.pa", ":1:9: error: Expected a comparison '<', '<=', '>' or '>=' after 'for i = start'"},
 		{"error_062_for_count_down_no_start_ge.pa", ":1:1: error: A loop counting down needs its start: 'for i = start >= bound'."},
+		{"error_064_pack_keyword.pa", ":1:1: error: Expected 'pack' or nothing before 'for', but found 'pakc'."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -610,6 +644,14 @@ TEST(gen_ast_error, union_syntax) {
 		string out = execTestCommand("palan-gen-ast out/m.pa");
 		EXPECT_NE(out.find("m.pa" + expected), string::npos) << src << out;
 	}
+}
+
+// A part of an array is only borrowed, so `[:]T` is written only after '@' or '@!'.
+TEST(gen_ast_error, slice_not_borrowed) {
+	cleanTestEnv();
+	string out = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/error_063_slice_not_borrowed.pa");
+	EXPECT_EQ(out.rfind("return1::", 0), 0u) << out;
+	EXPECT_NE(out.find(":1:2: error: syntax error, unexpected ':'"), string::npos) << out;
 }
 
 TEST(gen_ast_error, missing_semicolon) {

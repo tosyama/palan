@@ -1,0 +1,95 @@
+// What requests and responses of HTTP/1.x have in common.
+import "scan.pa";
+
+// What a function here returns in place of a position in the input.
+export const BAD = -1;         // it is not HTTP
+export const INCOMPLETE = -2;  // it is, so far, but ends too early
+
+export type Header {
+	@[:]uint8 name;
+	@[:]uint8 value;  // without the spaces around it
+};
+
+// Reads headers up to the empty line and past it, to where a body starts. Returns
+// the position there, or BAD, also for more headers than there is room for, or
+// INCOMPLETE.
+export func parseHeaders(@[:]uint8 buf, int64 pos, @![:]$Header headers, @!int64 count) -> int64 {
+	int64 n = 0;
+	while pos < len(buf) && !isLineEnd(buf[pos]) {
+		if n == len(headers) { return BAD; }
+		parseHeader(buf, pos, @!headers[n]) -> pos;
+		if pos < 0 { return pos; }
+		n++;
+	}
+	n -> count[0];
+	return skipLineEnd(buf, pos);
+}
+
+// Reads "Name: value" and its end of line from pos, returning as parseHeaders.
+export func parseHeader(@[:]uint8 buf, int64 pos, @!Header h) -> int64 {
+	int64 start = pos;
+	skipToken(buf, pos) -> pos;
+	@buf[start:pos] -> h.name;
+	if pos == len(buf) { return INCOMPLETE; }
+	if pos == start || buf[pos] != ':' { return BAD; }
+
+	pos++;
+	while pos < len(buf) && isBlank(buf[pos]) { pos++; }
+	pos -> start;
+	skipValue(buf, pos) -> pos;
+	int64 end = pos;
+	while end > start && isBlank(buf[end - 1]) { end--; }
+	@buf[start:end] -> h.value;
+	return skipLineEnd(buf, pos);
+}
+
+// Whether an empty line follows another line, ending at lastLen or later.
+export func hasEmptyLine(@[:]uint8 buf, int64 lastLen) -> bool {
+	int64 pos = lastLen - 2;
+	if pos < 0 { 0 -> pos; }
+	while pos + 1 < len(buf) {
+		if buf[pos] == '\n' {
+			if buf[pos + 1] == '\n' { return true; }
+			if buf[pos + 1] == '\r' && pos + 2 < len(buf) && buf[pos + 2] == '\n' { return true; }
+		}
+		pos++;
+	}
+	return false;
+}
+
+// The position after the spaces at pos, of which there is at least one.
+export func skipSpaces(@[:]uint8 buf, int64 pos) -> int64 {
+	if pos == len(buf) { return INCOMPLETE; }
+	if buf[pos] != ' ' { return BAD; }
+	while pos < len(buf) && buf[pos] == ' ' { pos++; }
+	return pos;
+}
+
+// "HTTP/1." and a digit.
+export func parseVersion(@[:]uint8 buf, int64 pos, @!int32 minor) -> int64 {
+	$[7]uint8 name = ['H', 'T', 'T', 'P', '/', '1', '.'];
+	for copy c, i in name {
+		if pos + i == len(buf) { return INCOMPLETE; }
+		if buf[pos + i] != c { return BAD; }
+	}
+	pos + 7 -> pos;
+	if pos == len(buf) { return INCOMPLETE; }
+	if buf[pos] < '0' || buf[pos] > '9' { return BAD; }
+	int32(buf[pos] - '0') -> minor[0];
+	return pos + 1;
+}
+
+export func isLineEnd(uint8 c) -> bool { return c == '\r' || c == '\n'; }
+
+// The position after the end of line at pos, "\r\n" or "\n" alone.
+export func skipLineEnd(@[:]uint8 buf, int64 pos) -> int64 {
+	if pos < len(buf) && buf[pos] == '\r' {
+		pos++;
+		if pos < len(buf) && buf[pos] != '\n' { return BAD; }
+	}
+	if pos == len(buf) { return INCOMPLETE; }
+	if buf[pos] != '\n' { return BAD; }
+	return pos + 1;
+}
+
+func isBlank(uint8 c) -> bool { return c == ' ' || c == '\t'; }

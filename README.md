@@ -87,7 +87,7 @@ for copy c in s { printf("U+%04X ", c) }
 if s -> startsWith("h\u{E9}", "H\u{E9}") { printf("\n%s\n", s -> cstr()) }
 ```
 See the [Palan Language Reference](doc/reference/README.md) for the whole language, and its
-[Standard Library](doc/reference/15-standard-library.md) chapter for `std` (`std/utf8`, `std/json`).
+[Standard Library](doc/reference/16-standard-library.md) chapter for `std` (`std/utf8`, `std/json`).
 
 ## Quick Start
 
@@ -129,6 +129,13 @@ In a tree built from the sources, `build/bin/palan` runs the toolchain the same 
 
   ```bash
   cd samples/raytracer && ../../build/bin/palan raytracer.pa
+  ```
+
+- [samples/http-parser/](samples/http-parser/) — a parser of HTTP/1.x requests that copies nothing
+  and searches 16 bytes at a time with `pack for`. Its test needs no library:
+
+  ```bash
+  build/bin/palan samples/http-parser/test.pa
   ```
 
 ## Building

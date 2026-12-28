@@ -60,6 +60,9 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 		case E_NestedImportExport:
 			return "'export import' is accepted only at the top level.";
 
+		case E_NestedConstExport:
+			return "'export const' is accepted only at the top level.";
+
 		case E_ExportImportAlias:
 			return "'export import' cannot take an alias: the alias is a name of this file only.";
 
@@ -126,6 +129,10 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 			BOOST_ASSERT(arg1 != "\x01");
 			return "Expected 'copy', '@' or '@!' before the loop variable, but found '" + arg1 + "'.";
 
+		case E_ExpectedPackKeyword:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "Expected 'pack' or nothing before 'for', but found '" + arg1 + "'.";
+
 		case E_ForCountNoStart:
 			BOOST_ASSERT(arg2 != "\x01");
 			return "A loop counting down needs its start: 'for " + arg1 + " = start " + arg2 + " bound'.";
@@ -154,6 +161,10 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 
 		case E_ReceiveFromNonCall:
 			return "several values are received only from a call.";
+
+		case E_StepTarget:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' takes a variable, an element or a field.";
 
 		case E_ReceiveTarget:
 			return "a received value is stored only into a variable, an element or a field.";

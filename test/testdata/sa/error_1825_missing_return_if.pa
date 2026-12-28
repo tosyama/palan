@@ -1,0 +1,4 @@
+func sign(int64 n) -> int64 {
+	if n < 0 { return -1; }
+	if n > 0 { return 1; }
+}

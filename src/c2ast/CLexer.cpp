@@ -67,6 +67,7 @@ CLexer::CLexer(CFileInfo &infile) : infile(move(infile)), no(-1)
 		// A keyword, as in GCC, so the "#define __attribute__(xyz)" that
 		// sys/cdefs.h issues for non-GNU compilers never expands.
 		keywords[TK_ATTRIBUTE] = "__attribute__";
+		keywords[TK_NORETURN] = "_Noreturn";
 	}
 }
 

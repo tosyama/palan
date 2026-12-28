@@ -1,0 +1,10 @@
+type S { int64 x; };
+type H { @int64 name; int64 k; };
+func make() -> S s { 3 -> s.x; }
+func hold(@S s, int64 z) -> H r, int64 n { @s.x -> r.name; z -> n; }
+func f() -> int64 {
+	int64 n;
+	H q;
+	make()->hold(1) -> (q, n);
+	return q.name[0];
+}

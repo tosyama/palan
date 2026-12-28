@@ -1,0 +1,2 @@
+export import BAD, MAX from "lib_const.pa";
+export const HIDDEN = 7;

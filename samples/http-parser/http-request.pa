@@ -1,0 +1,50 @@
+// A parser of HTTP/1.x requests, for a server. It copies nothing: what it finds are
+// parts of the input.
+import "http-common.pa";
+import "scan.pa";
+export import BAD, INCOMPLETE, Header from "http-common.pa";
+
+export type Request {
+	@[:]uint8 method;
+	@[:]uint8 path;
+	int32 minor;  // 1 for HTTP/1.1
+	int64 count;  // of the headers read
+};
+
+// Reads a request up to the empty line its headers end with. Returns the position
+// after it, where a body starts, or BAD, also for more headers than there is
+// room for, or INCOMPLETE. After INCOMPLETE, give the same input with more added
+// to it, and as lastLen the length it had: nothing is parsed, so nothing found
+// BAD, before the empty line is there. lastLen is 0 the first time.
+export func parseRequest(@[:]uint8 buf, int64 lastLen, @!Request r, @![:]$Header headers) -> int64 {
+	if lastLen > 0 && !hasEmptyLine(buf, lastLen) { return INCOMPLETE; }
+	int64 pos = 0;
+	// Some clients send an empty line after the body before.
+	if len(buf) > 0 && isLineEnd(buf[0]) { skipLineEnd(buf, 0) -> pos; }
+	if pos < 0 { return pos; }
+	parseRequestLine(buf, pos, r) -> pos;
+	if pos < 0 { return pos; }
+	return parseHeaders(buf, pos, headers, @!r.count);
+}
+
+// Reads "GET /path HTTP/1.1" and its end of line from pos. Returns the position
+// after it, or BAD or INCOMPLETE.
+export func parseRequestLine(@[:]uint8 buf, int64 pos, @!Request r) -> int64 {
+	int64 start = pos;
+	skipToken(buf, pos) -> pos;
+	@buf[start:pos] -> r.method;
+	if pos == start && pos < len(buf) { return BAD; }
+	skipSpaces(buf, pos) -> pos;
+	if pos < 0 { return pos; }
+
+	pos -> start;
+	skipPath(buf, pos) -> pos;
+	@buf[start:pos] -> r.path;
+	if pos == start && pos < len(buf) { return BAD; }
+	skipSpaces(buf, pos) -> pos;
+	if pos < 0 { return pos; }
+
+	parseVersion(buf, pos, @!r.minor) -> pos;
+	if pos < 0 { return pos; }
+	return skipLineEnd(buf, pos);
+}

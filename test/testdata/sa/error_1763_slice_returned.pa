@@ -1,0 +1,5 @@
+func tl(@[:]uint8 s) -> @[:]uint8 { return @s[1:]; }
+[+]uint8 v = "abc";
+@[:]uint8 t = tl(tl(@v));
+1 -> v.push();
+uint8 c = t[0];

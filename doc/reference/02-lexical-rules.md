@@ -80,6 +80,16 @@ as C sizes it:
 
 A call argument is not converted: a `@[]uint8` parameter borrows the literal's bytes as they are.
 
+String literals and string constants joined with `+` are one string literal, so a long one can be
+written over several lines (see [Constant Declarations](04-variables.md#constant-declarations)):
+
+```palan
+const Crlf = "\r\n";
+const Request = "GET / HTTP/1.1" + Crlf
+              + "Host: example.com" + Crlf
+              + Crlf;
+```
+
 **Comments:** `// line comment`
 
 ---

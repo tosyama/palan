@@ -61,6 +61,7 @@ class PlnVCodeGen {
     VReg lowerU64FloatConvert(VReg src, VRegType from, VRegType to, VFunc& func);
     VReg widenIndex(VReg idx, VRegType type, VFunc& func);
     VReg shiftImm(VReg src, int count, ShiftOp op, VRegType type, VFunc& func);
+    VReg lowerPackCmpExpr(const PackCmpExpr& e, VFunc& func);
     VReg lowerArrIndexExpr(const ArrIndexExpr& expr, VFunc& func);
     void lowerArrAssignStmt(const ArrAssignStmt& stmt, VFunc& func);
     VReg convertWidth(VReg src, VRegType from, VRegType to, VFunc& func);

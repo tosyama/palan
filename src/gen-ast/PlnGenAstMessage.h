@@ -24,6 +24,7 @@ enum PlnMessageCode {
 	E_SyscallNamedReturn,
 	E_ForElemNoMode,		// loop variable name
 	E_ExpectedCopyKeyword,	// identifier
+	E_ExpectedPackKeyword,	// identifier
 	E_ForCountNoStart,		// loop variable name, comparison
 	E_ForCountNoCompare,	// loop variable name
 	E_InterfaceOnly,		// what was written
@@ -33,6 +34,7 @@ enum PlnMessageCode {
 	E_InterfaceNoTarget,
 	E_NestedCIncludeExport,
 	E_NestedImportExport,
+	E_NestedConstExport,
 	E_ExportImportAlias,
 	E_UnexpectedString,		// the identifier before it
 	E_MissingSemicolon,
@@ -45,6 +47,7 @@ enum PlnMessageCode {
 	E_VariadicNotLast,
 	E_UnknownFieldMarker,	// the word before the field's type
 	E_ReceiveFromNonCall,
+	E_StepTarget,	// the operator
 	E_ReceiveTarget,
 	E_ChainAfterReceive,
 	E_ConversionAsStoreLoc,	// the type name

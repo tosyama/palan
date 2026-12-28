@@ -51,7 +51,7 @@ func looser(utf8mode a, utf8mode b) -> utf8mode
 func pushBytes(@!utf8 s, @[]uint8 b, int64 i, int64 k)
 {
 	int64 j = 0;
-	while j < k { s.bytes.push(b[i + j]); j + 1 -> j; }
+	while j < k { s.bytes.push(b[i + j]); j++; }
 }
 
 // Adds b[from] to b[end - 1] by the rules of s's mode.
@@ -70,6 +70,12 @@ func takeIn(@!utf8 s, @[]uint8 b, int64 from, int64 end)
 	s.bytes.pop();
 	int64 i = from;
 	while i < end {
+		if b[i] < 128 {
+			int64 to = skipAscii(b, i, end);
+			addBytes(@!s.bytes, b, i, to);
+			to -> i;
+			continue;
+		}
 		int64 k = scan(b, i, end);
 		if k > 0 {
 			pushBytes(s, b, i, k);
@@ -104,9 +110,28 @@ func bytePos(@utf8 s, int64 cp) -> int64
 	int64 k = 0;
 	while k < cp && pos < byteLen(s) {
 		step(s, pos) -> pos;
-		k + 1 -> k;
+		k++;
 	}
 	return pos;
+}
+
+// The byte position of the first x at or after the byte position from; -1 if none.
+func findAt(@utf8 s, @utf8 x, int64 from) -> int64
+{
+	int64 last = byteLen(s) - byteLen(x);
+	int64 pos = from;
+	if byteLen(x) == 0 && pos <= last { return pos; }
+	uint8 c = x.bytes[0];
+	while pos <= last {
+		// A byte that continues no sequence always starts a character.
+		if s.bytes[pos] != c && (c < 128 || c > 191) {
+			findByte(cstr(s), pos, last + 1, c) -> pos;
+			if pos > last { return -1; }
+		}
+		if at(s, pos, x) { return pos; }
+		step(s, pos) -> pos;
+	}
+	return -1;
 }
 
 // Whether x's bytes are at byte position i of s.
@@ -172,18 +197,27 @@ func nextChar(@utf8 s, @!int64 pos) -> int32
 	int64 j = 1;
 	while j < k {
 		c * 64 + (s.bytes[i + j] & 63) -> c;
-		j + 1 -> j;
+		j++;
 	}
 	return c;
 }
 
 // The number of code points; an invalid part counts as one.
-export func charCount(@utf8 s) -> int64 n
+export func charCount(@utf8 s) -> int64 { return charsIn(s, 0, byteLen(s)); }
+
+// The number of characters from the byte position from up to end, both where a character starts.
+func charsIn(@utf8 s, int64 from, int64 end) -> int64 n
 {
-	int64 pos = 0;
-	while pos < byteLen(s) {
+	int64 pos = from;
+	while pos < end {
+		if s.bytes[pos] < 128 {
+			int64 to = skipAscii(cstr(s), pos, end);
+			n + to - pos -> n;
+			to -> pos;
+			continue;
+		}
 		step(s, pos) -> pos;
-		n + 1 -> n;
+		n++;
 	}
 }
 
@@ -240,7 +274,7 @@ func graphemeEnd(@utf8 s, int64 i) -> int64
 		(pict && g == gcbProp.ZWJ) -> pictZwj;
 		(ext || (pict && g == gcbProp.EXTEND)) -> pict;
 		(k == incbProp.LINKER || (linker && k == incbProp.EXTEND)) -> linker;
-		if g == gcbProp.REGIONAL_INDICATOR { flags + 1 -> flags; } else { 0 -> flags; }
+		if g == gcbProp.REGIONAL_INDICATOR { flags++; } else { 0 -> flags; }
 		g -> prev;
 		pos -> end;
 		if pos >= byteLen(s) { return end; }
@@ -277,7 +311,7 @@ export func graphemeCount(@utf8 s) -> int64 n
 	int64 pos = 0;
 	while pos < byteLen(s) {
 		graphemeEnd(s, pos) -> pos;
-		n + 1 -> n;
+		n++;
 	}
 }
 
@@ -407,15 +441,12 @@ export func find(@utf8 s, @utf8 x, int64 from = 0) -> int64
 	int64 k = 0;
 	while k < from && pos < byteLen(s) {
 		step(s, pos) -> pos;
-		k + 1 -> k;
+		k++;
 	}
 	if k < from { return -1; }
-	while pos + byteLen(x) <= byteLen(s) {
-		if at(s, pos, x) { return k; }
-		step(s, pos) -> pos;
-		k + 1 -> k;
-	}
-	return -1;
+	int64 to = findAt(s, x, pos);
+	if to < 0 { return -1; }
+	return k + charsIn(s, pos, to);
 }
 
 export func contains(@utf8 s, [...]@utf8 xs) -> bool
@@ -434,17 +465,13 @@ export func replace(@!utf8 s, @utf8 from, @utf8 to) -> @!utf8
 	utf8 r;
 	s.mode -> r.mode;
 	int64 start = 0;
-	int64 pos = 0;
-	while pos < byteLen(s) {
-		if at(s, pos, from) {
-			takeIn(@!r, cstr(s), start, pos);
-			takeIn(@!r, cstr(to), 0, byteLen(to));
-			if to.hadInvalid { true -> r.hadInvalid; }
-			pos + fn -> pos;
-			pos -> start;
-			continue;
-		}
-		step(s, pos) -> pos;
+	while true {
+		int64 pos = findAt(s, from, start);
+		if pos < 0 { break; }
+		takeIn(@!r, cstr(s), start, pos);
+		takeIn(@!r, cstr(to), 0, byteLen(to));
+		if to.hadInvalid { true -> r.hadInvalid; }
+		pos + fn -> start;
 	}
 	takeIn(@!r, cstr(s), start, byteLen(s));
 	if s.hadInvalid { true -> r.hadInvalid; }
@@ -527,14 +554,11 @@ export func split(@utf8 s, @utf8 sep) -> [+]utf8 parts
 		}
 		return;
 	}
-	while pos < byteLen(s) {
-		if at(s, pos, sep) {
-			parts.push(part(s, start, pos));
-			pos + sn -> pos;
-			pos -> start;
-			continue;
-		}
-		step(s, pos) -> pos;
+	while true {
+		findAt(s, sep, start) -> pos;
+		if pos < 0 { break; }
+		parts.push(part(s, start, pos));
+		pos + sn -> start;
 	}
 	parts.push(part(s, start, byteLen(s)));
 }
@@ -576,7 +600,7 @@ func appendMapped(@!utf8 r, int32 c, int32 kind)
 		int32 m = 0;
 		if kind == 0 { upperFullAt(i, k) -> m; } else if kind == 1 { lowerFullAt(i, k) -> m; } else { foldFullAt(i, k) -> m; }
 		appendChar(r, m);
-		k + 1 -> k;
+		k++;
 	}
 }
 
@@ -676,7 +700,7 @@ func decompose(@![+]int32 buf, int32 c, bool compat)
 			int64 k = 0;
 			while k < compatDecompLen(i) {
 				buf.push(compatDecompAt(i, k));
-				k + 1 -> k;
+				k++;
 			}
 			return;
 		}
@@ -689,7 +713,7 @@ func decompose(@![+]int32 buf, int32 c, bool compat)
 	int64 k = 0;
 	while k < canonDecompLen(i) {
 		buf.push(canonDecompAt(i, k));
-		k + 1 -> k;
+		k++;
 	}
 }
 
@@ -703,10 +727,10 @@ func reorder(@![+]int32 buf)
 		int64 j = i;
 		while k != 0 && j > 0 && cccOf(buf[j - 1]) > k {
 			buf[j - 1] -> buf[j];
-			j - 1 -> j;
+			j--;
 		}
 		c -> buf[j];
-		i + 1 -> i;
+		i++;
 	}
 }
 
@@ -730,7 +754,7 @@ func compose(@![+]int32 buf)
 	while i < len(buf) {
 		int32 c = buf[i];
 		int32 k = cccOf(c);
-		i + 1 -> i;
+		i++;
 		if starter >= 0 && (last == 0 || last < k) {
 			int32 m = composePair(buf[starter], c);
 			if m >= 0 {
@@ -741,7 +765,7 @@ func compose(@![+]int32 buf)
 		if k == 0 { w -> starter; }
 		k -> last;
 		c -> buf[w];
-		w + 1 -> w;
+		w++;
 	}
 	buf.resize(w);
 }
@@ -770,7 +794,7 @@ export func normalize(@!utf8 s, normForm f = normForm.NFC) -> @!utf8
 		int64 k = 0;
 		while k < len(@buf) {
 			appendChar(@!r, buf[k]);
-			k + 1 -> k;
+			k++;
 		}
 		buf.resize(0);
 		if i >= byteLen(s) { break; }
@@ -830,7 +854,7 @@ func testRead()
 	int64 n = 0;
 	for copy c, i in s {
 		if c != expected[i] { fail("for"); }
-		n + 1 -> n;
+		n++;
 	}
 	if n != 6 || s -> charCount() != 6 { fail("charCount"); }
 	utf8 flag = "\u{1F1EF}\u{1F1F5}";
@@ -1043,7 +1067,7 @@ func expectGraphemes(@utf8 s, @[]uint8 what, [...]@utf8 expected)
 			printf("%ld: [%s]\n", i, g -> cstr());
 			fail(what);
 		}
-		n + 1 -> n;
+		n++;
 	}
 	if n != len(@expected) || graphemeCount(s) != n { fail(what); }
 }
@@ -1067,7 +1091,7 @@ func testGraphemes()
 	for copy g, i in k -> graphemes() {
 		if g.mode != utf8mode.KEEP_INVALID { fail("grapheme mode"); }
 		if i == 1 && g != "\xE2\x82" || i == 2 && g != "\u{301}" || i == 3 && g != "\xFF" { fail("invalid graphemes"); }
-		n + 1 -> n;
+		n++;
 	}
 	if n != 5 || k -> graphemeCount() != 5 { fail("invalid grapheme count"); }
 
@@ -1141,8 +1165,46 @@ func testNext()
 	if !gok || g != "e\u{301}" { fail("next grapheme"); }
 }
 
+// A character other than ASCII, an invalid byte and what is searched for at every place of texts
+// up to three packs long.
+func testPacks()
+{
+	for n < 48 {
+		for at < n + 1 {
+			[+]uint8 b = [];
+			for i < n {
+				if i == at { b.push(0xC3); b.push(0xA9); }
+				b.push('a');
+			}
+			if at == n { b.push(0xC3); b.push(0xA9); }
+			b.push(0);
+			utf8 s = utf8(@b);
+			expectText(@s, @b, false, "pack");
+			if s -> charCount() != n + 1 { fail("pack charCount"); }
+			if s -> find("\u{E9}") != at || s -> find("b") != -1 || s -> find("\u{EA}") != -1 { fail("pack find"); }
+			if s -> find("a", at) != at + 1 && at < n { fail("pack find from"); }
+			[+]utf8 parts = split(@s, "\u{E9}");
+			if len(@parts) != 2 || byteLen(@parts[0]) != at || byteLen(@parts[1]) != n - at { fail("pack split"); }
+			s.replace("\u{E9}", "bc");
+			if byteLen(@s) != n + 2 || s -> find("bc") != at { fail("pack replace"); }
+
+			0xFF -> b[at];
+			0xFF -> b[at + 1];
+			utf8 bad = utf8(@b, utf8mode.DELETE_INVALID);
+			if byteLen(@bad) != n || !bad.hadInvalid || bad -> charCount() != n { fail("pack invalid"); }
+		}
+	}
+	// A byte that continues a sequence starts no character of a valid text.
+	utf8 tail = utf8("\xA9", utf8mode.KEEP_INVALID);
+	utf8 s = "\u{E9}";
+	if find(@s, @tail) != -1 { fail("find continuation"); }
+	utf8 k = utf8("a\xA9\xA9", utf8mode.KEEP_INVALID);
+	if find(@k, @tail) != 1 || find(@k, @tail, 2) != 2 { fail("find invalid"); }
+}
+
 testMake();
 testRead();
+testPacks();
 testCopy();
 testAppend();
 testOperators();

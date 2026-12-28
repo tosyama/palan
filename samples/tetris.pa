@@ -88,20 +88,20 @@ while true {
 
 			if fits(@field, @tmp_mino, mx, my) { tmp_mino -> mino }
 		} else if ch == KEY_LEFT {
-			if fits(@field, @mino, mx - 1, my) { mx - 1 -> mx }
+			if fits(@field, @mino, mx - 1, my) { mx-- }
 		} else if ch == KEY_RIGHT {
-			if fits(@field, @mino, mx + 1, my) { mx + 1 -> mx }
+			if fits(@field, @mino, mx + 1, my) { mx++ }
 		} else if ch == KEY_DOWN {
 			51 -> boost_tick
 		} else if ch == KEY_UP {
-			while fits(@field, @mino, mx, my + 1) { my + 1 -> my }
+			while fits(@field, @mino, mx, my + 1) { my++ }
 			51 -> tick
 		}
 
-		if boost_tick > 0 { boost_tick - 1 -> boost_tick }
+		if boost_tick > 0 { boost_tick-- }
 
 		if tick > 50 {
-			if fits(@field, @mino, mx, my + 1) { my + 1 -> my }
+			if fits(@field, @mino, mx, my + 1) { my++ }
 			else {
 				int32 deleted_num = 0;
 				field.placeMino(@mino, mx, my, mino_no + 1);
@@ -144,7 +144,7 @@ while true {
 		usleep(speed);
 	}
 
-	tick + 1 -> tick;
+	tick++;
 }
 
 if gameover {
@@ -267,7 +267,7 @@ func clearLines(@!Field field)
 
 		if full {
 			y -> lowest_del_y;
-			deleted_num + 1 -> deleted_num;
+			deleted_num++;
 			for @!c in row { 0 -> c }
 		}
 	}
@@ -285,7 +285,7 @@ func pressDown(@!Field field, int32 dst_y)
 				if c != 0 { false -> empty; break; }
 			}
 			if !empty { break }
-			src_y - 1 -> src_y;
+			src_y--;
 		}
 
 		if src_y < 0 {
@@ -293,7 +293,7 @@ func pressDown(@!Field field, int32 dst_y)
 			if last_src_y < 0 { return }
 			while dst_y >= last_src_y {
 				for @!c in field[dst_y] { 0 -> c }
-				dst_y - 1 -> dst_y;
+				dst_y--;
 			}
 			return;
 		} else {
@@ -301,9 +301,9 @@ func pressDown(@!Field field, int32 dst_y)
 			field[src_y] -> field[dst_y];
 		}
 
-		dst_y - 1 -> dst_y;
+		dst_y--;
 		src_y -> last_src_y;
-		src_y - 1 -> src_y;
+		src_y--;
 	}
 }
 

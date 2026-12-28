@@ -369,7 +369,8 @@ bool signed_int(const vector<CToken*> &tokens, int &index)
 // unsupported attribute is the one reported.
 static void mergeAttributes(json &into, const json &from)
 {
-	if (from.contains("packed")) into["packed"] = true;
+	for (const char *key : {"packed", "noreturn"})
+		if (from.contains(key)) into[key] = true;
 	if (from.contains("aligned"))
 		into["aligned"] = max(into.value("aligned", 0LL), from["aligned"].get<long long>());
 	if (from.contains("unsupported") && !into.contains("unsupported"))
@@ -1065,6 +1066,8 @@ void CParser::emitDeclarator(json &ast, json &decl,
 	string tk = vt.value("type-kind", "");
 	json attrs = move(decl["attributes"]);
 	decl.erase("attributes");
+	// Of a typedef it says nothing Palan keeps, and changes nothing else.
+	bool noreturn = attrs.erase("noreturn") > 0;
 	if (!attrs.empty()) {
 		// A typedef can't carry its own type change or alignment into Palan, so
 		// the name stays unknown; elsewhere only a type change matters.
@@ -1082,6 +1085,7 @@ void CParser::emitDeclarator(json &ast, json &decl,
 			{"ret-type", move(vt["ret-type"])},
 			{"parameters", move(vt["parameters"])}
 		});
+		if (noreturn) ast["ast"]["functions"].back()["noreturn"] = true;
 		// LCOV_EXCL_BR_STOP
 	} else if (is_typedef) {
 		if (tk == "prim" || tk == "pntr" || tk == "func") {
@@ -1389,13 +1393,18 @@ static json foldBitNot(const json &node)
 	return makeTypedLitInt(~litIntBits(node), intPrimType(width, is_signed));
 } // LCOV_EXCL_BR_LINE
 
-// GCC's __attribute__((...)) lists. Only what changes a layout ("packed",
-// "aligned") or a type itself ("vector_size", "mode") is recorded into
-// `attrs`; the rest (noreturn, format, nonnull, ...) is skipped.
+// GCC's __attribute__((...)) lists, and `_Noreturn`. Only what changes a layout
+// ("packed", "aligned") or a type itself ("vector_size", "mode"), and
+// "noreturn", is recorded into `attrs`; the rest (format, nonnull, ...) is skipped.
 bool CParser::attribute_specifiers(json &attrs, const vector<CToken*> &tokens, int &result_index)
 {
 	int index = result_index;
-	while (CONSUME_KW(TK_ATTRIBUTE)) {
+	for (;;) {
+		if (CONSUME_KW(TK_NORETURN)) {
+			attrs["noreturn"] = true;
+			continue;
+		}
+		if (!CONSUME_KW(TK_ATTRIBUTE)) break;
 		EXPECT_PUNC('(');
 		EXPECT_PUNC('(');
 		while (!CONSUME_PUNC(')')) {
@@ -1413,7 +1422,7 @@ bool CParser::attribute_specifiers(json &attrs, const vector<CToken*> &tokens, i
 			auto unsupported = [&]() {
 				found["unsupported"] = {{"name", name}, {"lexer", at->lexer_no}, {"token0", at->token0_no}}; // LCOV_EXCL_BR_LINE
 			}; // LCOV_EXCL_BR_LINE
-			if (name == "packed") found["packed"] = true;
+			if (name == "packed" || name == "noreturn") found[name] = true;
 			else if (name == "vector_size" || name == "mode") unsupported();
 			if (CONSUME_PUNC('(')) {
 				int args = index, close_index;

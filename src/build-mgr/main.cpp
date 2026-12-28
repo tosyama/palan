@@ -22,6 +22,7 @@
 #include <nlohmann/json.hpp>
 #include "PlnBuildMgrMessage.h"
 #include "../common/PlnDefs.h"
+#include "../common/PlnCpu.h"
 #include "../common/PlnInterface.h"
 #include "../common/PlnProcess.h"
 #include "PlnAllocatorGen.h"
@@ -138,15 +139,17 @@ static int analyzeModule(const string& source, const string& mode, const string&
 	return runToolTo(sa_argv, sa_file); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE -- closing brace of a function with local strings/paths; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals
 
+// cpu: the level (PlnCpu.h) its instructions are of, which its files are named by after the mode.
 // inline_from: <module>=<sa.json> of each module whose functions a release build may expand here,
 // a library's being the part its build wrote for that.
-static int generateModule(const string& source, const string& mode, const string& exec_path, fs::file_time_type tools_time,
-                          const vector<string>& inline_from)
+static int generateModule(const string& source, const string& mode, const string& cpu, const string& exec_path,
+                          fs::file_time_type tools_time, const vector<string>& inline_from)
 {
-	string base = source + "." + mode;
+	string sa_file = source + "." + mode + ".sa.json";
+	string base = source + "." + mode + "." + cpu;
 	string asm_file = base + ".s";
 	string obj_file = base + ".o";
-	vector<string> deps{base + ".sa.json"};
+	vector<string> deps{sa_file};
 	vector<string> inline_args;
 	if (mode == "release")
 		for (auto& f : inline_from) {
@@ -155,7 +158,7 @@ static int generateModule(const string& source, const string& mode, const string
 		}
 	if (isUpToDate(obj_file, tools_time, deps))
 		return 0;
-	vector<string> codegen_argv{exec_path + "/palan-codegen", base + ".sa.json"}; // LCOV_EXCL_BR_LINE
+	vector<string> codegen_argv{exec_path + "/palan-codegen", sa_file, "--cpu", cpu}; // LCOV_EXCL_BR_LINE
 	if (mode == "release") {
 		codegen_argv.insert(codegen_argv.end(), {"--inline", "--inline-out", base + ".inline.json"});
 		codegen_argv.insert(codegen_argv.end(), inline_args.begin(), inline_args.end());
@@ -191,8 +194,8 @@ static bool claimModuleId(map<string, string>& module_ids, const string& id, con
 // `library`: the identity of the module they belong to, or empty for a program's.
 // With no `link` clause, their sa.json has nothing to add to the program's libraries.
 static int buildAllocators(const PlnAllocShapes& shapes, const string& dir, const string& library,
-                           const string& mode, const string& exec_path, const string& target, fs::file_time_type tools_time,
-                           map<string, string>& module_ids, string& obj_file)
+                           const string& mode, const string& cpu, const string& exec_path, const string& target,
+                           fs::file_time_type tools_time, map<string, string>& module_ids, string& obj_file)
 {
 	fs::create_directories(dir);
 	string alloc_pa = dir + "/" PALAN_ALLOCATORS_MODULE ".pa";
@@ -215,9 +218,9 @@ static int buildAllocators(const PlnAllocShapes& shapes, const string& dir, cons
 		return ret; // LCOV_EXCL_LINE
 	if (int ret = analyzeModule(alloc_pa, mode, exec_path, tools_time, {alloc_ast})) // LCOV_EXCL_BR_LINE
 		return ret; // LCOV_EXCL_LINE
-	if (int ret = generateModule(alloc_pa, mode, exec_path, tools_time, {})) // LCOV_EXCL_BR_LINE
+	if (int ret = generateModule(alloc_pa, mode, cpu, exec_path, tools_time, {})) // LCOV_EXCL_BR_LINE
 		return ret; // LCOV_EXCL_LINE
-	obj_file = alloc_pa + "." + mode + ".o";
+	obj_file = alloc_pa + "." + mode + "." + cpu + ".o";
 	return 0;
 } // LCOV_EXCL_BR_LINE -- closing brace of a function with local strings/paths/json; the branch coverpoints here are compiler-generated destructor dispatch, not source-level conditionals
 
@@ -373,6 +376,7 @@ int main(int argc, char* argv[])
 		{ "clean",   no_argument,       NULL, 'c' },
 		{ "output",  required_argument, NULL, 'o' },
 		{ "target",  required_argument, NULL, 't' },
+		{ "cpu",     required_argument, NULL, 'p' },
 		{ "lib",     no_argument,       NULL, 'l' },
 		{ "debug",   no_argument,       NULL, 'd' },
 		{ "release", no_argument,       NULL, 'r' },
@@ -385,6 +389,7 @@ int main(int argc, char* argv[])
 	string binary_name;
 	bool output_specified = false;
 	string target = PALAN_TARGET;
+	string cpu = "native";
 	optional<bool> release;
 
 	while (0 < (opt = getopt_long(argc, argv, "+hvco:", long_options, NULL))) {
@@ -405,6 +410,9 @@ int main(int argc, char* argv[])
 			case 't':
 				target = optarg;
 				break;
+			case 'p':
+				cpu = optarg;
+				break;
 			case 'l':
 				do_lib = true;
 				break;
@@ -421,6 +429,12 @@ int main(int argc, char* argv[])
 
 	if (!isSupportedTarget(target)) {
 		cerr << PlnBuildMgrMessage::getMessage(E_UnsupportedTarget, target) << endl;
+		return 1;
+	}
+
+	if (cpu == "native") cpu = nativeCpuLevel();
+	if (!isCpuLevel(cpu)) {
+		cerr << PlnBuildMgrMessage::getMessage(E_UnsupportedCpu, cpu) << endl;
 		return 1;
 	}
 
@@ -590,9 +604,9 @@ int main(int argc, char* argv[])
 	}
 	for (int i=0; i<ast_files.size(); i++) {
 		string base = ast_files[i].substr(0, ast_files[i].size() - 9);
-		if (int ret = generateModule(base, mode, exec_path, tools_time, inline_from[i]))
+		if (int ret = generateModule(base, mode, cpu, exec_path, tools_time, inline_from[i]))
 			return ret;
-		obj_files.push_back(base + "." + mode + ".o");
+		obj_files.push_back(base + "." + mode + "." + cpu + ".o");
 	}
 
 	// Whole-program information, and the allocators: a library module's come from
@@ -618,7 +632,7 @@ int main(int argc, char* argv[])
 		if (shapes.empty()) continue;
 		string alloc_o;
 		if (int ret = buildAllocators(shapes, palan_work_path + target_files[i] + "." + mode + ".alloc", id, // LCOV_EXCL_BR_LINE
-				mode, exec_path, target, tools_time, module_ids, alloc_o))
+				mode, cpu, exec_path, target, tools_time, module_ids, alloc_o))
 			return ret;
 		obj_files.push_back(alloc_o);
 		lib_members.push_back({allocatorsModuleOf(id), alloc_o});
@@ -647,7 +661,7 @@ int main(int argc, char* argv[])
 
 	if (!program_shapes.empty()) {
 		string alloc_o;
-		if (int ret = buildAllocators(program_shapes, entry_dir, "", mode, exec_path, target, tools_time, module_ids, alloc_o))
+		if (int ret = buildAllocators(program_shapes, entry_dir, "", mode, cpu, exec_path, target, tools_time, module_ids, alloc_o))
 			return ret;
 		obj_files.push_back(alloc_o);
 	}

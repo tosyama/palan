@@ -329,7 +329,18 @@ struct BodyList {
 		return j;
 	} // LCOV_EXCL_BR_LINE
 
-	// Only a top-level cinclude or import is part of what a module publishes.
+	static json stepStmt(const string& file, const json& target, const char* op, const palan::PlnParser::location_type& loc)
+	{
+		string et = target.value("expr-type", "");
+		if (et != "id" && et != "arr-index" && et != "field-access")
+			throw runtime_error(PlnGenAstMessage::locatedError(file, loc.begin.line, loc.begin.column,
+				PlnGenAstMessage::getMessage(E_StepTarget, op == string("add") ? "++" : "--")));
+		json j = {{"stmt-type", "step"}, {"target", target}, {"op", op}}; // LCOV_EXCL_BR_LINE
+		LOC(j, loc); // LCOV_EXCL_BR_LINE
+		return j;
+	} // LCOV_EXCL_BR_LINE
+
+	// Only a top-level cinclude, import or const is part of what a module publishes.
 	static void rejectNestedExport(const json& node, const string& file)
 	{
 		if (node.is_object() && node.value("stmt-type", "") == "cinclude") {
@@ -344,6 +355,9 @@ struct BodyList {
 					PlnGenAstMessage::getMessage(E_NestedImportExport)));
 			return;
 		}
+		if (node.is_object() && node.value("stmt-type", "") == "const-decl" && node.value("export", false))
+			throw runtime_error(PlnGenAstMessage::locatedError(file, node["loc"][0], node["loc"][1],
+				PlnGenAstMessage::getMessage(E_NestedConstExport)));
 		if (node.is_structured())
 			for (auto& child : node) rejectNestedExport(child, file);
 	}
@@ -618,6 +632,8 @@ struct BodyList {
 %token OPE_SHL	"<<<"
 %token OPE_SHR	">>>"
 %token OPE_APPEND	"<<"
+%token OPE_INC	"++"
+%token OPE_DEC	"--"
 %token ARROW	"->"
 %token DBL_ARROW	"->>"
 %token OPE_TAKE	"<<="
@@ -641,7 +657,7 @@ struct BodyList {
 %type <string>	count_cmp field_name import_as func_name op_func_name library_decl library_name
 %type <JVal>	expression value term callee_term store_loc argument
 %type <PList<JVal>>	arguments
-%type <JVal>	array_desc array_row dict_desc empty_braces
+%type <JVal>	array_desc array_row dict_desc empty_braces slice_bound
 %type <PList<JVal>>	array_rows array_items dict_items
 %type <JVal>	type_expr fptr_ret
 %type <PList<JVal>>	fptr_params fptr_param_list
@@ -699,7 +715,7 @@ module: strict_mark library_decl statements
 		ast["ast"]["statements"] = LazyNode::toJsonArray($3);
 		for (auto& stmt : ast["ast"]["statements"]) {
 			string kind = stmt.value("stmt-type", "");
-			if (kind != "cinclude" && kind != "import") rejectNestedExport(stmt, lexer.inputFile);
+			if (kind != "cinclude" && kind != "import" && kind != "const-decl") rejectNestedExport(stmt, lexer.inputFile);
 		}
 		rejectNestedExport(ast["ast"]["functions"], lexer.inputFile);
 		if (isInterfaceFile(lexer.inputFile) && !ast.contains("built"))
@@ -743,6 +759,16 @@ block_stmt: standalone_block
 	{ $$ = $1; }
 	| for_loop
 	{ $$ = $1; }
+	| ID for_loop
+	{
+		if ($1 != "pack")
+			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, @1.begin.line, @1.begin.column,
+				PlnGenAstMessage::getMessage(E_ExpectedPackKeyword, $1)));
+		LazyNode f = *$2;
+		f.self["pack"] = true;
+		LOC(f.self, @$); // LCOV_EXCL_BR_LINE
+		$$ = std::make_shared<const LazyNode>(move(f)); // LCOV_EXCL_BR_LINE
+	}
 	| for_count
 	{ $$ = $1; }
 	| while_loop
@@ -877,6 +903,14 @@ expr_stmt: check_mark expr_stmt
 	| ID STRING
 	{ $$ = interfaceStmt(ast, $1, $2, lexer.inputFile, buildTarget, @$); }
 	| const_decl
+	| KW_EXPORT const_decl
+	{
+		vector<json> decls = $2->is_array() ? $2->get<vector<json>>() : vector<json>(1, *$2);
+		for (auto& d : decls) d["export"] = true;
+		decls[0]["loc"][0] = @1.begin.line;
+		decls[0]["loc"][1] = @1.begin.column;
+		$$ = decls.size() == 1 ? move(decls[0]) : json(move(decls)); // LCOV_EXCL_BR_LINE
+	}
 	| type_decl
 	{
 		if ($1->contains("alias-of")) {
@@ -908,6 +942,10 @@ expr_stmt: check_mark expr_stmt
 			LOC($$, @$); // LCOV_EXCL_BR_LINE
 		}
 	}
+	| expression OPE_INC
+	{ $$ = stepStmt(lexer.inputFile, $1, "add", @$); }
+	| expression OPE_DEC
+	{ $$ = stepStmt(lexer.inputFile, $1, "sub", @$); }
 	| return
 	{
 		$$ = {{"stmt-type", "return"}}; // LCOV_EXCL_BR_LINE
@@ -1386,6 +1424,18 @@ expression: term
 	{ $$ = {{"expr-type", "addr-of"}, {"object", storeLocToExpr($2)}, {"mutable", false}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| AT_EXCL store_loc %prec UNARY_MINUS
 	{ $$ = {{"expr-type", "addr-of"}, {"object", storeLocToExpr($2)}, {"mutable", true}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
+	| '@' store_loc '[' slice_bound ':' slice_bound ']' %prec UNARY_MINUS
+	{
+		json range = arrRangeExpr(storeLocToExpr($2), move($4), move($6));
+		LOC_BE(range, @2, @7); // LCOV_EXCL_BR_LINE
+		$$ = {{"expr-type", "addr-of"}, {"object", move(range)}, {"mutable", false}}; LOC($$, @$); // LCOV_EXCL_BR_LINE
+	}
+	| AT_EXCL store_loc '[' slice_bound ':' slice_bound ']' %prec UNARY_MINUS
+	{
+		json range = arrRangeExpr(storeLocToExpr($2), move($4), move($6));
+		LOC_BE(range, @2, @7); // LCOV_EXCL_BR_LINE
+		$$ = {{"expr-type", "addr-of"}, {"object", move(range)}, {"mutable", true}}; LOC($$, @$); // LCOV_EXCL_BR_LINE
+	}
 	| '@' array_desc %prec UNARY_MINUS
 	{ $$ = {{"expr-type", "addr-of"}, {"object", move($2)}, {"mutable", false}}; LOC($$, @$); } // LCOV_EXCL_BR_LINE
 	| AT_EXCL array_desc %prec UNARY_MINUS
@@ -1625,6 +1675,12 @@ dict_items: field_name ':' value
 	{
 		$$ = $1.push(strKeyItem($3, @3, $5, @3, @5));
 	}
+	;
+
+slice_bound: /* empty */
+	{ $$ = JVal(); }
+	| expression
+	{ $$ = move($1); }
 	;
 
 store_loc
@@ -1963,6 +2019,10 @@ type_expr: ID
 	{ $$ = borrowTypeExpr(move($2), false); }
 	| AT_EXCL type_expr
 	{ $$ = borrowTypeExpr(move($2), true); }
+	| '@' '[' ':' ']' type_expr
+	{ $$ = borrowTypeExpr(sliceTypeExpr(move($5)), false); }
+	| AT_EXCL '[' ':' ']' type_expr
+	{ $$ = borrowTypeExpr(sliceTypeExpr(move($5)), true); }
 	| '@' KW_VOID
 	{ $$ = pntrTypeExpr(voidTypeExpr(), false); }
 	| AT_EXCL KW_VOID

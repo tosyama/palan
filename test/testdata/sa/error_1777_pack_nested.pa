@@ -1,0 +1,4 @@
+[4]uint8 a = 0;
+pack for copy s in a {
+	if len(s) > 1 { pack for copy t in a { } }
+}

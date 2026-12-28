@@ -270,6 +270,55 @@ func fill(@![H][W]int32 g, int32 x) {
   printf("[%s]\n", t -> cstr());     // []
   ```
 
+## Parts of Arrays (`@[:]T`)
+
+`@a[s:e]` borrows the elements of `a` from index `s` up to `e`, `e` not included; `@!a[s:e]`
+borrows them writable. Either bound may be left out: `@a[:e]` starts at 0, and `@a[s:]` ends at
+the end of `a`, which needs `a`'s length (an unsized `@[]T` has none, so it needs `e`). The type of
+a part is `@[:]T` (or `@![:]T`), which keeps the count of its elements: `len`, `for` and indexes
+work on it as on an array, the indexes counting from the part's first element. Nothing is copied.
+
+```palan
+func count(@[:]uint8 s, uint8 c) -> int64 {
+    int64 n = 0;
+    for copy x in s { if x == c { n + 1 -> n; } }
+    return n;
+}
+
+[+]uint8 text = "banana";
+@[:]uint8 tail = @text[2:];               // "nana" and the NUL
+printf("%ld %ld\n", count(@text, 'a'), count(tail, 'n'));   // 3 2
+printf("%ld %d\n", len(tail), tail[0]);   // 5 110
+```
+
+- A part can be taken of an array, a `[+]T`, a borrowed array, a `@[]T` (with `e`) and another
+  part, whose own part then counts from its first element too (`@tail[1:]`). The array is named as
+  it is for `@a`: a variable, a field or an element of another array.
+- An array whose length is known (`[n]T`, `[+]T`, `@[n]T`, a part) is given to a `@[:]T` as the
+  part of all its elements (`count(@text, 'a')`), written with `@`/`@!` as for any borrow. A
+  `@[]T` has no length to give, so it is given as a part of it (`@p[0:n]`).
+- A part is given to a `@[]T` parameter and a C function as where its elements start
+  (`strlen(tail)`).
+- A part is bound, passed on and rebound by name, as a borrowed array is (`@[:]uint8 t = tail;`,
+  `@text[1:3] -> tail`).
+- A function may return a part, and a struct field may hold one (see
+  [Array Fields](09-structs.md#array-fields)). The call is itself a part, used as any other
+  (`len(rest(s))`, `rest(s)[0]`, `for copy c in rest(s)`).
+
+  ```palan
+  type Header { @[:]uint8 name; @[:]uint8 value; };
+  func rest(@[:]uint8 s) -> @[:]uint8 { return @s[1:]; }
+
+  [+]uint8 line = "Host: a";
+  Header h = {name: @line[0:4], value: @line[6:7]};
+  printf("%ld %ld %c\n", len(h.name), len(rest(h.name)), h.value[0]);   // 4 3 a
+  ```
+- The bounds are integers, each evaluated once. A debug build checks `0 <= s <= e <= len(a)`
+  where the part is taken (`runtime error: a part outside its array`); without `a`'s length
+  (`@[]T`), only `0 <= s <= e`. An index into a part is not checked, as an array's is not.
+- A part points into `a` as a borrow of an element `@a[i]` does, and ends when that would (see
+  [Borrow Lifetimes](11-ownership.md#borrow-lifetimes)); a part of a part points into `a` too.
+
 ## Array of Pointer Slots (`[n]@![]T`)
 
 `[n]@![]T` declares an array of `n` writable pointer slots, each capable of holding a `[]T`
@@ -825,6 +874,7 @@ Array **variables** (this section) allow non-constant `n`, except a stack array 
 - Boundary checking is not performed.
 - `[n]$T` is not supported when `T` owns fields.
 - A `[][+]T` parameter is not supported; borrow the array as `@[n][+]T` or `@[+][+]T` instead.
+- A part (`@[:]T`) cannot be an element of another type (`[n]@[:]T`) yet.
 
 ---
 

@@ -29,6 +29,7 @@ static const string* jumpTarget(const VInstr& instr)
     if (auto* j = std::get_if<Jmp>(&instr))     return &j->label;
     if (auto* j = std::get_if<CondJmp>(&instr)) return &j->label;
     if (auto* j = std::get_if<CmpJmp>(&instr))  return &j->label;
+    if (auto* j = std::get_if<MaskJmp>(&instr)) return &j->label;
     return nullptr;
 }
 
@@ -129,8 +130,14 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<Shift>    (&instr)) emitInstrShift(*i, rm);
                 else if (auto* i  = std::get_if<ShiftImm> (&instr)) emitInstrShiftImm(*i, rm);
                 else if (auto* i  = std::get_if<PackF32x2>(&instr)) emitInstrPackF32x2(*i, rm);
+                else if (auto* i  = std::get_if<PackLoad> (&instr)) emitInstrPackLoad(*i, rm);
                 else if (auto* i  = std::get_if<Abs>      (&instr)) emitInstrAbs(*i, rm);
                 else if (auto* i  = std::get_if<Sqrt>     (&instr)) emitInstrSqrt(*i, rm);
+                else if (auto* i  = std::get_if<Splat>    (&instr)) emitInstrSplat(*i, rm);
+                else if (auto* i  = std::get_if<PackCmp>  (&instr)) emitPackCmp(i->dst, i->lhs, packReg(i->rhs, "%xmm9", rm), i->op, rm);
+                else if (auto* i  = std::get_if<PackCmpImm>(&instr)) emitPackCmp(i->dst, i->src, byteSplat(i->imm), i->op, rm);
+                else if (auto* i  = std::get_if<FindFirst>(&instr)) emitFirstSet(packReg(i->src, "%xmm8", rm), i->dst, i->len, rm);
+                else if (auto* i  = std::get_if<FindInRanges>(&instr)) emitInstrFindInRanges(*i, rm);
                 else if (auto* i  = std::get_if<Cmp>      (&instr)) emitInstrCmp(*i, rm);
                 else if (auto* i  = std::get_if<Convert>  (&instr)) emitInstrConvert(*i, rm);
                 else if (auto* i  = std::get_if<CallC>    (&instr)) emitInstrCallC(*i, rm);
@@ -140,6 +147,8 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* j  = std::get_if<Jmp>      (&instr)) out << "\tjmp " << j->label << "\n";
                 else if (auto* i  = std::get_if<CondJmp>  (&instr)) emitInstrCondJmp(*i, rm);
                 else if (auto* i  = std::get_if<CmpJmp>   (&instr)) emitInstrCmpJmp(*i, rm);
+                else if (auto* i  = std::get_if<MaskJmp>  (&instr))
+                    out << "\tpmovmskb " << packReg(i->src, "%xmm8", rm) << ", %eax\n\ttestl %eax, %eax\n\tje " << i->label << "\n";
                 else if (auto* i  = std::get_if<CMov>     (&instr)) emitInstrCMov(*i, rm);
                 else if (auto* i  = std::get_if<Mov>      (&instr)) emitInstrMov(*i, rm);
                 else if (auto* i  = std::get_if<Copy>     (&instr)) emitInstrMov(Mov{i->dst, i->src, i->type}, rm);
@@ -162,6 +171,18 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         cold.str("");
     }
 
+    // The SSE2 instructions read a 16-byte aligned operand.
+    for (int b : byteSplats) {
+        string label = ".LCbytes" + std::to_string(b);
+        emitSectionOf(".rodata", label);
+        out << "\t.p2align 4\n" << label << ":\n\t.fill 16, 1, " << b << "\n";
+    }
+    for (auto& [ranges, label] : rangeLabels) {
+        emitSectionOf(".rodata", label);
+        out << "\t.p2align 4\n" << label << ":\n";
+        for (auto [lo, hi] : ranges) out << "\t.byte " << lo << ", " << hi << "\n";
+        out << "\t.fill " << 16 - 2 * ranges.size() << ", 1, 0\n";
+    }
     // andps/andpd read a 16-byte aligned operand.
     if (absMask[0]) {
         emitSectionOf(".rodata", ".LCabs32");

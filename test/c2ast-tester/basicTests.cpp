@@ -558,8 +558,11 @@ TEST(c2ast, attributes) {
     expect_const("AL_P", "1");
     ASSERT_EQ(find("constants", "SZ_TA"), nullptr);
 
-    for (const char* name : {"die", "pure_f", "cleanup_f"})
+    for (const char* name : {"die", "pure_f", "cleanup_f", "die2", "die3"}) {
         ASSERT_NE(find("functions", name), nullptr) << name;
+        ASSERT_EQ(find("functions", name)->value("noreturn", false), string(name).starts_with("die")) << name;
+    }
+    ASSERT_NE(find("typedefs", "handler_t"), nullptr);
     ASSERT_EQ((*find("functions", "pure_f"))["parameters"][0].contains("attributes"), false);
     ASSERT_NE(find("globals", "aligned_var"), nullptr);
 }

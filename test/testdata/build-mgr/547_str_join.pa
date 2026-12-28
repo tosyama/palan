@@ -1,0 +1,18 @@
+cinclude <stdio.h>;
+cinclude <string.h>;
+const Crlf = "\r\n";
+const Req = "GET / HTTP/1.1" + Crlf
+          + "Host: example.com" + Crlf
+          + Crlf;
+func show(@[]uint8 s, @[]uint8 tail = "<" + ">") {
+	printf("%s%s|", s, tail);
+}
+printf("%ld %d\n", strlen(Req), Req[strlen(Req) - 1]);
+[32]uint8 a = "ab" + "cd";
+printf("%s\n", a);
+"x" + "y" + "z" -> a;
+printf("%s\n", a);
+show("p" + "q");
+show("r", "[" + "]");
+b = "u" + "v";
+printf("%s\n", b);

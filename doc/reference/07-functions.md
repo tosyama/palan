@@ -26,6 +26,19 @@ func add(int32 a, int32 b) -> int32 {
 printf("%d\n", add(3, 4));
 ```
 
+Every way through the function must end in a `return`; one that can reach the end is an error:
+
+```palan
+func sign(int64 n) -> int64 {    // error: 'sign' can reach its end without returning a value.
+    if n < 0 { return -1; }
+    if n > 0 { return 1; }
+}
+```
+
+The end is not reached after an `if` and an `else` that both return, a `while true` without a `break`,
+or a call of a C function declared never to return, such as `exit` and `abort`. A Palan function that
+always calls `exit` is not known to, so a `return` follows its call.
+
 ## Single Named Return Value
 
 Named return variables are pre-declared and can be assigned via `->`. An implicit `return` at the end of the function is valid.
@@ -290,7 +303,7 @@ printf("%d\n", o.op(4));           // 8
   allowed. The last parameter can be [variadic](#variadic-arguments) (`[...]T`).
 - A function becomes a function pointer by writing its name where a value is expected. This works
   for a Palan function returning nothing or one value (a single named return counts as one), an
-  imported function, and a C function that is not variadic. A function with several return
+  imported function (`M.f` under an alias), and a C function that is not variadic. A function with several return
   values, a variadic C function, a C function taking or returning a struct by value, and a
   `syscall` cannot be used this way. A variable of the same
   name is used in preference to the function.

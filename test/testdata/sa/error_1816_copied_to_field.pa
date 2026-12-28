@@ -1,0 +1,10 @@
+type H { @int64 name; int64 k; };
+type P { H h; [2]H a; };
+func f() -> P {
+	int64 t = 1;
+	P p;
+	H q;
+	@t -> q.name;
+	q -> p.h;
+	return p;
+}

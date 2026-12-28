@@ -1101,6 +1101,124 @@ TEST(sa, for_count)
 	ASSERT_FALSE(then[1].contains("range"));
 }
 
+// Strings joined with '+' are one literal, of the bytes joined.
+TEST(sa, str_join)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1742_str_join.pa");
+	ASSERT_TRUE(jout.is_object());
+	map<string, string> labels;
+	for (auto& s : jout["str-literals"]) labels[s["label"]] = s["value"];
+	const auto& st = jout["statements"];
+	ASSERT_EQ(labels[st[0]["body"]["args"][0]["label"]], "Host: a\\r\\n\\r\\n");
+	ASSERT_EQ(labels[st[1]["body"]["args"][0]["label"]], "\u20ac");
+	ASSERT_EQ(labels[st[2]["body"]["args"][1]["label"]], "abc");
+}
+
+// A part is where it starts, typed as an array sized at run time, and its count
+// in a variable or an argument of its own.
+TEST(sa, slice)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1744_slice.pa");
+	ASSERT_TRUE(jout.is_object());
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	const json part = json::parse(R"({"type-kind": "pntr", "run-size": true, "mutable": false,
+		"base-type": {"type-kind": "prim", "type-name": "uint8"}})");
+	const auto& f = jout["functions"][0];
+	ASSERT_EQ(f["name"], "_1744_slice..count.LRuint8");
+	ASSERT_EQ(f["parameters"], json::parse(R"([{"name": "s", "var-type": {"type-kind": "pntr", "run-size": true,
+		"mutable": false, "base-type": {"type-kind": "prim", "type-name": "uint8"}}},
+		{"name": "__s_d0", "var-type": {"type-kind": "prim", "type-name": "uint64"}}])"));
+	const auto& st = jout["statements"];
+	const auto& a = st[6]["vars"];
+	ASSERT_EQ(a[0]["init"]["expr-type"], "arr-index");
+	ASSERT_EQ(a[0]["init"]["addr-only"], true);
+	ASSERT_EQ(a[0]["init"]["index"]["value"], "2");
+	ASSERT_EQ(a[0]["init"]["value-type"], part);
+	ASSERT_EQ(a[1]["name"], "__a_d0");
+	ASSERT_EQ(a[1]["init"]["src"]["value"], "3");
+	const auto& b = st[7]["vars"];
+	ASSERT_EQ(b[0]["init"]["offset"], 16);  // a [+]T's data
+	ASSERT_EQ(b[1]["init"]["src"]["offset"], 0);
+	// `@buf[at():] -> a`: at() once, checked against buf's length, then the
+	// count, before a is rebound.
+	ASSERT_EQ(st[8]["vars"][0]["init"]["expr-type"], "call");
+	ASSERT_EQ(st[9]["stmt-type"], "if");
+	ASSERT_EQ(st[9]["cond"]["op"], ">");
+	ASSERT_EQ(st[9]["cond"]["left"]["src"]["name"], st[8]["vars"][0]["name"]);
+	ASSERT_EQ(st[9]["cond"]["right"]["src"]["value"], "8");
+	ASSERT_EQ(st[9]["then"]["body"][0]["body"]["name"], "__pln_bad_part");
+	ASSERT_EQ(st[10]["vars"][0]["init"]["right"]["src"]["name"], st[8]["vars"][0]["name"]);
+	ASSERT_EQ(st[11]["name"], "a");
+	ASSERT_EQ(st[11]["value"]["index"]["name"], st[8]["vars"][0]["name"]);
+	ASSERT_EQ(st[12]["name"], "__a_d0");
+	ASSERT_EQ(st[12]["value"]["name"], st[10]["vars"][0]["name"]);
+	// `@buf[1:a[0]]`: 1 <= a[0] and a[0] <= 8.
+	const auto& args = st[13]["body"]["args"];
+	ASSERT_EQ(args.size(), 2);
+	ASSERT_EQ(args[0]["expr-type"], "temp");
+	ASSERT_EQ(args[0]["body"].size(), 2);
+	ASSERT_EQ(args[0]["body"][0]["cond"]["left"]["src"]["value"], "1");
+	ASSERT_EQ(args[0]["body"][1]["cond"]["right"]["src"]["value"], "8");
+	ASSERT_EQ(args[1]["expr-type"], "sub");
+	ASSERT_EQ(args[1]["value-type"], u64);
+	ASSERT_EQ(st[14]["body"]["args"][0]["value-type"], part);
+	ASSERT_EQ(st[14]["body"]["args"][1]["src"]["offset"], 0);
+	// A constant part within its array is not checked.
+	ASSERT_EQ(a[0]["init"]["expr-type"], "arr-index");
+}
+
+// A release build leaves out the checks of a part's bounds.
+TEST(sa, slice_unchecked_in_release)
+{
+	cleanTestEnv();
+	string pa = "../test/testdata/sa/1744_slice.pa";
+	genModuleAst(pa);
+	ASSERT_EQ(execTestCommand("palan-sa --release " + moduleAstPath(pa) + " -o out/test.sa.json"), "");
+	json jout = json::parse(ifstream("out/test.sa.json"));
+	const auto& st = jout["statements"];
+	ASSERT_EQ(st[9]["vars"][0]["init"]["expr-type"], "sub");
+	ASSERT_EQ(st[12]["body"]["args"][0]["expr-type"], "arr-index");
+}
+
+// A returned part is two return values; a part field is 16 bytes, the count after where it starts.
+TEST(sa, slice_ret_field)
+{
+	cleanTestEnv();
+	json jout = run_sa("../test/testdata/sa/1757_slice_ret_field.pa");
+	ASSERT_TRUE(jout.is_object());
+	const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+	const auto& rest = jout["functions"][0];
+	ASSERT_FALSE(rest.contains("ret-type"));
+	ASSERT_EQ(rest["rets"][0]["name"], "__rsl");
+	ASSERT_EQ(rest["rets"][0]["var-type"]["run-size"], true);
+	ASSERT_EQ(rest["rets"][1], json({{"name","____rsl_d0"},{"var-type",u64}}));
+	const auto& body = rest["body"];
+	ASSERT_EQ(body[0]["stmt-type"], "if");  // 1 <= s's count
+	ASSERT_EQ(body[2]["name"], "__rsl");
+	ASSERT_EQ(body[3]["name"], "____rsl_d0");
+	ASSERT_EQ(body[3]["value"]["name"], body[1]["vars"][0]["name"]);
+	ASSERT_EQ(body[4], json({{"stmt-type","return"}}));
+	const auto& named = jout["functions"][1];
+	ASSERT_EQ(named["rets"][0]["name"], "r");
+	ASSERT_EQ(named["rets"][1], json({{"name","__r_d0"},{"var-type",u64}}));
+
+	const auto& st = jout["statements"];
+	ASSERT_EQ(st[1]["vars"][0]["init"]["args"][0]["value"], "24");
+	const auto& store = st[2]["body"];
+	ASSERT_EQ(store[0]["offset"], 8);
+	ASSERT_EQ(store[1]["offset"], 16);
+	ASSERT_EQ(store[1]["value-type"], u64);
+	const auto& temp = st[3]["vars"][0]["init"];
+	ASSERT_EQ(temp["expr-type"], "temp");
+	const auto& recv = temp["body"][0];
+	ASSERT_EQ(recv["stmt-type"], "tapple-decl");
+	ASSERT_EQ(recv["value"]["args"][1]["offset"], 16);
+	ASSERT_EQ(recv["value"]["value-types"][1], u64);
+	ASSERT_EQ(temp["value"]["src"]["name"], recv["vars"][1]["var-name"]);
+}
+
 // A rotation is typed as a shift: x's type, the count converted to it, and a
 // literal x taking the context's type.
 TEST(sa, rotate)

@@ -34,6 +34,14 @@ TEST(codegen_error, sa_target) {
 	ASSERT_NE(out.find("palan-codegen: unsupported target ''"), string::npos);
 }
 
+// The machine's level is palan's to find, so 'native' is none here.
+TEST(codegen_error, cpu) {
+	cleanTestEnv();
+	string sa = " ../test/testdata/codegen/104_pack_mask.sa.json -o out/x.s";
+	ASSERT_EQ(execTestCommand("palan-codegen --cpu x86-64-v2" + sa), "");
+	ASSERT_NE(execTestCommand("palan-codegen --cpu native" + sa).find("palan-codegen: unsupported cpu 'native'"), string::npos);
+}
+
 TEST(codegen_error, entry_target) {
 	cleanTestEnv();
 	ASSERT_EQ(execTestCommand("palan-codegen --entry m..main -o out/e.s --target x86_64-linux-gnu"), "");

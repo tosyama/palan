@@ -1,7 +1,7 @@
 Palan Abstract Syntax Tree Json Specification
 ============================================
 
-ver. 0.3.8
+ver. 0.3.9
 
 \* - Required
 
@@ -33,8 +33,8 @@ Export declaration list
 -------------------------
 Each entry is a Function definition model (see below) for an `export func` or `export syscall`
 declaration, with the `block` field omitted (signature only; a `syscall` declaration has none).
-An exported type is not listed here: its `struct-def`/`type-alias`/`enum-def` statement carries
-`export` instead, since an importer needs the module's other declarations to resolve it.
+An exported type or const is not listed here: its `struct-def`/`type-alias`/`enum-def`/`const-decl`
+statement carries `export` instead, since an importer needs the module's other declarations to resolve it.
 
 - name\* - Function name string
 - func-type\* - Function type string: "palan" "syscall"
@@ -81,6 +81,8 @@ Function definition model
      - symbol - Symbol the function links to (omitted when it is `name`). A header macro that
        names another declared function (`#define sscanf __isoc99_sscanf`) makes `name` a
        declaration with that function's type and symbol, replacing any older one of `name`
+     - noreturn - Boolean, true if declared `__attribute__((noreturn))` or `_Noreturn` (omitted when
+       false)
 
   3. **syscall** - Raw syscall declaration (a prototype with no block)
      - export - Boolean, true if declared with `export` keyword (omitted when false)
@@ -347,6 +349,8 @@ Variable type
     - specifier\* - Array kind string:
       - "raw"      — `[expr]type` or `[]type`    raw heap array (C-array equivalent, no count stored)
       - "variable" — `[+expr]type` or `[+]type`  variable-size array (size-expr = initial capacity)
+      - "slice"    — `[:]type`   a part of an array, only under a `pntr` (`@[:]T`, `@![:]T`); size-expr
+        is always null
       - "variadic" — `[...]type`  a variadic parameter, only as the outermost type of the last
         parameter of a function or a function pointer type (size-expr is always null); gen-ast
         rejects one followed by another parameter
@@ -466,7 +470,7 @@ Used in `func-def` bodies and standalone block statements.
 
 Statement model
 ---------------
-- stmt-type\* - Statement type: "import" "cinclude" "expr" "var-decl" "assign" "arr-assign" "struct-def" "type-alias" "const-decl" "field-assign" "return" "tapple-decl" "tapple-assign" "block" "if" "while" "for" "for-count" "break" "continue" "not-impl" "enum-def" "global-permit" "opaque-def" "union-def" "if-is"
+- stmt-type\* - Statement type: "import" "cinclude" "expr" "var-decl" "assign" "arr-assign" "struct-def" "type-alias" "const-decl" "field-assign" "return" "tapple-decl" "tapple-assign" "block" "if" "while" "for" "for-count" "break" "continue" "not-impl" "enum-def" "global-permit" "opaque-def" "union-def" "if-is" "step"
 - loc\* - Location Array
 - allow - Warning kind string list from `#allow(<kind>, ...)` written before the statement
   (omitted when none); palan-sa checks the kinds and does not emit it. A `#allow` before a
@@ -547,6 +551,7 @@ Statement model
      `const A = 1, B = 2;` is one const-decl per name, the first located from `const`, each other from its name
     - name\* - Constant name string
     - value\* - Literal expression model (lit-int, lit-uint, lit-flo, or lit-str; see Expression model)
+    - export - true for `export const` (top level only; omitted otherwise)
   10. field-assign - struct field assignment (`value -> obj.field` or `value ->> obj.field`)
     - object\* - Base object expression model: `id` for a plain variable, `arr-index` or
       `field-access` for a nested chain (e.g. `s.f[0].sub`, `pts[0].x`), or any other expression
@@ -595,6 +600,7 @@ Statement model
     - index-type - Type model of the index written before its name (`for @a, int32 i in arr`);
       omitted when not written, and the index is then `int64`
     - range\* - The expression model of the array or struct iterated over
+    - pack - true for `pack for copy s, i in arr`, the elements a pack at a time (omitted when not)
     - body\* - Statement model list (raw array, no block wrapper)
   18. break - exit the innermost while, for or for-count loop (no additional fields)
   19. continue - skip to next iteration of innermost while, for or for-count loop (no additional fields)
@@ -649,10 +655,13 @@ Statement model
     - op\* - "<" or "<=" (counting up), ">" or ">=" (counting down)
     - bound\* - Bound expression model
     - body\* - Statement model list (raw array, no block wrapper)
+  27. step - `target++;` or `target--;` (lowered by SA to a store; not emitted to sa.json)
+    - target\* - Expression model of what is stepped: `id`, `arr-index` or `field-access`
+    - op\* - "add" or "sub"
 
 Expression model
 ----------------
-- expr-type\* - Expression type string: "lit-str" "lit-int" "lit-uint" "lit-flo" "id" "add" "sub" "mul" "div" "mod" "neg" "cmp" "call" "cast" "arr-index" "field-access" "member-call" "logical-and" "logical-or" "logical-not" "addr-of" "not-impl" "bitand" "bitor" "bitxor" "shl" "shr" "append" "bitnot" "arr-lit" "dict-lit" "sizeof" "chain-call" "transfer" "call-ptr" "spread" "is"
+- expr-type\* - Expression type string: "lit-str" "lit-int" "lit-uint" "lit-flo" "id" "add" "sub" "mul" "div" "mod" "neg" "cmp" "call" "cast" "arr-index" "field-access" "member-call" "logical-and" "logical-or" "logical-not" "addr-of" "not-impl" "bitand" "bitor" "bitxor" "shl" "shr" "append" "bitnot" "arr-lit" "dict-lit" "sizeof" "chain-call" "transfer" "call-ptr" "spread" "is" "arr-range"
 - loc\* - Location Array
   1. lit-str - String literal
     - value\* - The bytes as escaped text: printable ASCII and valid UTF-8 characters as they
@@ -762,6 +771,7 @@ Expression model
       call `x.f(...)` (`@v.f()`, `@M.f()`, `@f().g()`), the inner expression for a parenthesized
       one (`@(x)`). gen-ast rejects a type-name cast there (`@int32(x)`, `x -> int32()`). A call or
       a parenthesized expression may also be the base of the chain (`@f().x`, `@(p as @!P).x`).
+      A part of an array `@a[s:e]` borrows an `arr-range` (38).
     - mutable\* - `true` for `@!`, `false` for `@`
   22. not-impl - An expression the grammar parses but the compiler does not implement (e.g. a
       type-name cast with several arguments `int32(a, b)`, `sizeof` of a `[+]` type, a value
@@ -834,6 +844,11 @@ Expression model
     - bind - The variable bound, in the form of a `for` statement's `elem`: `name` (the variant's,
       or the other name given), `borrow`, `mutable` (only when `borrow`) and `loc`; omitted when
       nothing is bound
+  38. arr-range - The elements of an array from `s` up to `e`, `e` not included, as the object of
+      the `addr-of` of a part `@a[s:e]` (`@!` mutable); nowhere else. The array is a `store_loc`.
+    - array\* - The array expression, as `addr-of`'s object
+    - start - The first index; omitted for `@a[:e]` (from 0)
+    - end - The index the part ends before; omitted for `@a[s:]` (to the array's end)
 
 Note: Unary minus on a `lit-int` without `value-type` is folded into a single `lit-int` with a negative
 `value` (`-42` → `"value":"-42"`), so SA range-checks it as one value. Any other operand (including a

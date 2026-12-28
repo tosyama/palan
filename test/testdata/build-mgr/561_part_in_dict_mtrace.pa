@@ -1,0 +1,41 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+type Part { @[:]uint8 name; int32 n = 0; };
+type Holder { $Part p; };
+type Owner { @[:]uint8 name; [+]int32 v; };
+
+mtrace();
+parts();
+owners();
+
+// Its key is looked up once, though a part is two words.
+func parts() {
+	[+]uint8 text = "abcdef";
+	Part p = {name: @text[0:2]};
+	[""]$Part d;
+	p -> d["k"];
+	@[:]uint8 name = d["k"].name;
+	printf("%ld %ld %c", len(name), len(d["k"].name), d["k"].name[1]);
+	@text[2:5] -> d[key("k")].name;
+	for copy c in d[key("k")].name { printf(" %c", c); }
+	d["k"].name -> p.name;
+	printf(" %ld\n", len(p.name));
+
+	[""]$Holder h;
+	Holder one = {p: {name: @text[1:]}};
+	one -> h["a"];
+	@text[1:4] -> h["a"].p.name;
+	printf("%ld %c\n", len(h["a"].p.name), h["a"].p.name[0]);
+}
+
+func owners() {
+	[+]uint8 text = "xyz";
+	[""]Owner d;
+	Owner o = {name: @text[1:3], v: [1, 2]};
+	o ->> d["k"];
+	printf("%ld %c", len(d["k"].name), d["k"].name[0]);
+	@text[0:1] -> d["k"].name;
+	printf(" %ld %c\n", len(d["k"].name), d["k"].name[0]);
+}
+
+func key(@[]uint8 k) -> @[]uint8 { printf(" key"); return k; }

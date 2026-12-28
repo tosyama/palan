@@ -23,6 +23,9 @@ extern void die(const char *fmt, ...) __attribute__((__noreturn__)) __attribute_
 __attribute__((const)) int pure_f(int x __attribute__((unused)));
 extern int aligned_var __attribute__((aligned(16)));
 void cleanup_f(void) __attribute__(());
+_Noreturn void die2(void);
+extern _Noreturn void die3(int);
+typedef void (*handler_t)(int) __attribute__((noreturn));
 
 #define SZ_P sizeof(struct P)
 #define SZ_A sizeof(struct A)

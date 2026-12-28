@@ -8,22 +8,19 @@ language are the Reference's.
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-20)
-version: 0.3.8 — the open issues resolved
+### 2.1 Iteration Goal (2026-12-24)
+version: 0.3.9 — a fast HTTP parser, and SIMD the programmer writes
 
-- The five items doc/Issues.md had are resolved:
-  - A borrow of a sized array (`@[n]T`) can be an array's or a dictionary's element and what a
-    pointer points to, as `@[]T` can.
-  - A borrow a C function may keep in a handle it is given is followed even when the header or the
-    interface does not show the handle's contents. One kept where no argument shows it is not
-    checked, as a C declaration gives nothing to check by (3.13).
-  - In palan-codegen, the loop's test is copied into the branches of an if/else ending a loop, and
-    a value stored in one iteration of a loop and loaded in the next is kept in a register.
-  - A computation repeated in a later basic block is left as it is: counted, there was little to gain
-    (Optimization.md 7.2).
-- A release build starts functions and loops at cache-line boundaries, so a program's time does
-  not depend on where its functions land.
-- The optimizations are described in a document of their own (Optimization.md).
+- A sample parses HTTP requests without copying: the method, the path and each
+  header's name and value are borrows of parts of the input. Input that ends early is reported as
+  incomplete, to be given again with more. It is compared with picohttpparser.
+- A borrow of a part of an array (`@buf[pos:n]`, of type `@[:]T`) holds where the part starts and
+  its length.
+- `pack for copy s, i in a` runs its body once for each pack of `a`'s elements: `s` is a
+  `simd_uint8`, the last one shorter, and built-in functions on it, such as `findInRanges`, are
+  SIMD instructions. Which instructions may be used is a compile option, by default those of the
+  machine compiling.
+- String constants joined with `+` are one string literal.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
@@ -85,6 +82,9 @@ Generates ast.json from Palan source with a Flex/Bison parser, running palan-c2a
   binds looser than arithmetic, so `n - 1 >= 0` splits as written); anything else after `=` is a
   syntax error. It is the statement `for-count`, apart from `for … in`, with which it shares only
   the keyword: GLR tells `for T i <` from `for copy a in` by reading on.
+- **`x++`, `x--`.** A statement only, postfix only, so no order of evaluation inside an expression
+  comes with them. `++` and `--` are tokens, so `5 --a` and `--a`, which negated before, are syntax
+  errors (`5 - -a` is not). Emitted as a statement `step` naming its target once.
 - A `.pai` is read as an interface (3.7). `--interface` writes a module's own declarations in that
   form. `libpath` is recorded as an absolute path.
 - **`missing ';'`.** On a syntax error the file is parsed again with a `;` before the first token of
@@ -166,6 +166,11 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   operand's type, so `x + 1` counts; an all-constant expression folds to a literal and does not.
   Before: only a binding that also changed signedness was an error; the rest wrapped silently. Not
   taken: integer promotion, and a warning instead of an error.
+- **Joined strings.** A `+` of string literals and string constants folds to one `lit-str` in
+  `foldConstExpr`, so every place that takes a string literal through it takes them too. The bytes
+  are joined, not the JSON text: a code point split over two literals joins to the text one literal
+  of it has. Not taken: C's joining of adjacent literals, a second form that cannot join a named
+  constant.
 - A float constant expression is folded in flo80 before its context types it, and a flo32 or flo64
   context rounds again, as a C compiler evaluating in x87 does.
 - **Counting loop.** `for-count` is lowered as `for … in` is, so sa.json gains no statement: a block
@@ -181,6 +186,8 @@ Reads ast.json, checks types and scopes, and writes sa.json, carrying over the t
   literals rather than variables, which codegen does not fold and which would take a register through
   the loop (rle: 0.43 s to 0.45 s). Not taken: stepping after the body (C's `for`), which
   overflows at a type's end and needs the step before each `continue`.
+- **`step`.** `x++` is lowered to the store `x + 1 -> x`, once the calls in its target are evaluated
+  into temps, so each runs once. Only a number steps: an operator function `+` is not called.
 - **Rotation.** A call of the built-in `__rotl(x, n)` or `__rotr(x, n)` becomes a `rotl`/`rotr`
   node typed as a shift is (the result is `x`'s type, `n` is converted to it, a literal `x` takes the
   context's type), the count taken modulo the width. A function, not an operator: no language writes
@@ -306,6 +313,12 @@ messages show the written name. A C type keeps its C name.
 generates the `.pai`'s AST and passes it with `--library`. A package found under two `libpath`s is an
 error. palan-gen-ast makes an `import "..."` absolute with links resolved, so one file reached two ways
 is one module.
+
+**Exported consts.** An importer takes a const as it takes a type: resolved in its own module when
+first named, so its value may use what that module keeps private, and entered under the name the
+importer writes (`X` or `V.X`). `V.X` stays one name, as a type's does, since only palan-sa knows `V`
+is an alias. Its value must be known from declarations alone, as an importer runs nothing. Before:
+a const could not be exported, so a module's users repeated its values.
 
 **Interface (`.pai`).** Palan source a person reads and palan-gen-ast reads like any source, so
 palan-sa has one kind of input.
@@ -489,12 +502,19 @@ comparison would then have to ignore.
 variables, fields and elements. In a statement, what it gives takes effect before what it stores, and
 that before what a call lent `@!X` may fill.
 
+**Reaching the end.** The same flow tells whether a function returning an unnamed value can reach its
+end without a return, an error in every mode. A `while` on a true literal is left only by a `break`,
+and nothing follows a call of a C function declared `noreturn`. A Palan function is not known to never
+return: a caller sees only its declaration, which has no way to say it.
+
 **Origins.** A borrow, and a struct holding one, carries the set of storages it may point into,
 recorded by its holder's path in the flow that follows gives, so branches and loops join them as they
 join gives and a loop is analyzed once. A store at an index known only at run time, or by a call, adds
 to what is below rather than replacing it. What a borrow points into has a path apart from the
 borrow's. Not taken: lifetimes written in the program, or Rust's ban on changes while a borrow lives.
 
+- A struct copied from a location takes the records of its fields one by one, so replacing a borrow in
+  the copy ends what that field held.
 - An ended origin is kept as ended, so a later variable of the same name is not taken for it.
 - A copy into storage that can move ends what is below it; giving storage away does not move it.
 
@@ -540,6 +560,84 @@ function, as code it does not see may change it.
   `&` emptied inside and not filled outside is an error outside. Not taken: trusting what `#unsafe`
   code leaves, which would hide errors far from it.
 
+### 3.14 Parts of Arrays
+
+The Language Reference's Arrays states the rules; this section keeps the design.
+
+- **What a part is.** `@buf[pos:n]` borrows `buf`'s elements from `pos` up to `n`, as `@!v[0]`
+  borrows one: the safety checks follow it into `buf`'s elements, so `push` or the end of `buf`'s
+  scope ends it. The AST writes it as `@` of the location `buf[pos:n]` (`arr-range`), an element
+  at an index not known, so whatever handles `@` of a location handles it. Not taken: a borrow of
+  the array itself, which would outlive a `push` that moves the elements; a node of its own, which
+  each use of `@` would have to be taught.
+- **Two values.** A part's value is where it starts and its length, two 64-bit values. palan-sa
+  keeps the length as an array sized at run time keeps its own, in a variable `__<name>_d0`, and
+  gives it to a function as an argument of its own, as a variadic parameter's count: palan-codegen
+  sees two variables, two VRegs, and two registers as C passes `struct { const T *p; size_t n; }`
+  (but split when only one argument register is left). A function returns it as two return values,
+  in `rax` and `rcx` as any two are, and a field holds it in 16 bytes, the count 8 bytes after
+  where it starts. Not taken: a two-word value in palan-codegen, a second representation of an
+  array whose length is kept at run time; an internal struct in sa.json, kept in memory and read
+  at each use.
+- An array whose length is known (`[n]T`, `[+]T`, `@[n]T`, a part) is given to a `@[:]T` with its
+  length; a part is given to a `@[]T` (a C function's pointer too) as where it starts.
+- **Checks.** A debug build checks `0 <= pos <= n <= length` (`0 <= pos <= n` from a `@[]T`, whose
+  length is not known) where the part is made, as the other checks of the writer's errors: palan-sa
+  compares, and a function of rt reports and aborts. A release build checks nothing, as an index is
+  not checked.
+
+### 3.15 Packs
+
+- **The loop.** `pack for copy s, i in a` is SIMD the programmer writes: the compiler does not turn a
+  `for` into it, nor say when it cannot. How many elements a pack has is the target's, so a program
+  reads it as `len(s)` and `i` is the index of its first. `pack` is a word only before `for`, as
+  `copy` is only in one.
+- **What a pack is.** `s`'s type, `simd_uint8`, is for comparisons, built-in functions and `len`
+  alone in this version: it has no layout, so it is not stored, passed, returned or declared. A
+  built-in function is chosen by an argument of this type, so its name needs no `__` and hides no
+  function of the program's.
+- **Two values.** As a part of an array, a pack is two variables: its elements, and their count in
+  `__<name>_d0`. The loop is an ordinary `while` stepping by the pack's size, with one copy of the
+  body in sa.json. palan-codegen makes a second one in a release build, for the whole packs, where
+  the count is a constant (Optimization.md 4). Not taken: two bodies from palan-sa, which cannot
+  choose by the size of the machine code, and which every later stage would read twice.
+- **The last pack** has the elements left. Nothing outside the array is read: two loads that may
+  overlap, of 8, 4 or 2 bytes, are shifted into place in integer registers, which make the pack.
+  Not taken: copying the elements to 16 bytes of the frame and loading those, which takes 3 times as
+  long, as the load has to wait for the smaller stores; reading past the end where the page allows
+  it, which memory checkers report; loading the array's last 16 bytes, which an array shorter than
+  that does not have.
+- **`findInRanges(s, ranges)`** is the index in `s` of its first element in one of the ranges, or
+  `len(s)`: no test and no `-1` to turn into a length. The ranges are a constant, up to 8 pairs of a
+  lowest and a highest byte, as one `pcmpestri` takes. It stands for that instruction: a target
+  without one compares each range instead, but none chooses by the number of ranges. A search that
+  is faster as comparisons is written as them.
+- **Comparisons and masks.** `s == '\r'` compares every element with the value, a `uint8`, and gives
+  a mask, of type `simd_mask8`: a yes or no for each element, as the comparison of one element gives
+  a `bool`. `==`, `!=`, `<`, `<=`, `>` and `>=` take a pack and a value in either order, and `&&`,
+  `||` and `!` take masks, element by element. So that a condition on an element is one on a pack,
+  they are the operators and the precedence of `bool`; unlike there, the right side is always
+  computed, as no one element decides it. A mask is not a `bool`: an `if` on one is an error, as it
+  could mean any element or all.
+- **`findFirst(m)`** is the index of the first yes in a mask, or `len(s)`, as `findInRanges` gives.
+- **Holding a mask.** A variable may be declared of a mask, `simd_mask8 m = s == '\r';` or `m = ...`,
+  in the body of a `pack for`, whose pack's count is also the mask's. It is not passed, returned,
+  stored in a field or an element, or declared outside the loop in this version.
+- **To the target whole.** Loading a pack, a search and a comparison are each one expression of
+  sa.json and one VProg instruction, and become machine instructions only in the x86-64 emitter. The short load
+  stands after the function's code and takes no registers from it. With SSE2 each range is compared
+  with the 16 bytes at once and the results are joined in a bit mask, where the bit at `len(s)` is
+  set before the lowest is looked for: that gives `len(s)` when none is found, and what lies past a
+  short pack is never seen. With SSE4.2 the search is `pcmpestri`, given `len(s)` as the length; it
+  gives 16 when none is found, which a conditional move on its carry flag makes `len(s)`. Its three
+  fixed registers are clobbers of the target description for that level.
+- **Which instructions** may be used is `palan --cpu`: a level of x86-64 processors, `x86-64` (SSE2)
+  or `x86-64-v2` (up to SSE4.2), named as gcc's `-march` names them. Not taken: an option for each
+  instruction set, whose combinations would each need work files. The default, `native`, is the
+  newer one of the machine compiling. Only `palan` looks at the machine: palan-codegen is given a
+  level, `x86-64` if none, so its output does not depend on where it runs. Up to palan-sa nothing
+  depends on the level. An executable does not check the processor it runs on.
+
 ## 4. Expression Value Categories
 
 palan-sa marks an expression whose value has, or needs, an owner with a `category` (SASpec.md).
@@ -562,14 +660,16 @@ The work directory is `<work>/<target>/`, `<work>` being `$PALAN_WORK` or `~/.pa
 ```
 ~/.palan/work/<target>/
   home/user/proj/util.pa.ast.json                            a module's AST, for both modes
-  home/user/proj/util.pa.<mode>.{sa.json,s,o,inline.json}    a module's, reused by every entry
+  home/user/proj/util.pa.<mode>.sa.json                      a module's, reused by every entry
+  home/user/proj/util.pa.<mode>.<cpu>.{s,o,inline.json}      a module's, reused by every entry
   home/user/proj/main.pa.<mode>.d/{__allocators.*,entry.*,out}  an entry's own
   home/user/proj/utf8.pa.<mode>.alloc/__allocators.*         a library module's allocators (3.6)
   home/user/proj/utf8.pa.<mode>.lib/{utf8.pai*,*.o}          what `--lib` builds from a main source
   home/user/libs/foo/bar.pai.ast.json                        the AST of a library's interface
 ```
 
-`<mode>` is `debug` or `release`. The AST, the slowest step with `cinclude`s, is shared by both.
+`<mode>` is `debug` or `release`, and `<cpu>` the level of `--cpu` (3.15). The AST, the slowest step
+with `cinclude`s, is shared by both modes.
 
 A module's files mirror its source's absolute path and do not depend on the entry, so `palan util.pa`
 (its tests) and `palan main.pa` share them. As with `make`, a step is skipped if its result is newer
@@ -629,7 +729,8 @@ declarations and the ABI information in them depend on it.
   version changes; testers are in `build/bin/`. CMake builds the tools, then `std` with them (all
   public mains in one `--lib` step, rerun when a tool or any `src/std/` source changes, as `--lib`
   does not detect a stale shared module), then the testers. Its work files go in the build tree through
-  `PALAN_WORK`.
+  `PALAN_WORK`. `std` is built with `--cpu=x86-64`, as a package runs on other machines than it is
+  built on; its functions a release build expands are compiled for the program's level.
 - Installation: `cmake --install`, every destination relative to the prefix; `uninstall`, the
   documents and the vim files are separate components a package can leave out.
 - Uninstallation: `lib/palan/<version>/uninstall` removes the version and repoints or removes

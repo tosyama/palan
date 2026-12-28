@@ -1,0 +1,5 @@
+cinclude <stdio.h>;
+[+]uint8 a = "abc";
+pack for copy s, i in a {
+	printf("%d", s == 1);
+}

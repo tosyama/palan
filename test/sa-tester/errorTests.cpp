@@ -155,6 +155,27 @@ TEST(sa_error, c_export) {
 	}
 }
 
+TEST(sa_error, missing_return) {
+	const pair<string, string> cases[] = {
+		{"error_1825_missing_return_if.pa", ":1:1: error: 'sign' can reach its end without returning a value."},
+		{"error_1826_missing_return_while.pa", ":1:1: error: 'f' can reach its end without returning a value."},
+		{"error_1827_missing_return_break.pa", ":1:1: error: 'f' can reach its end without returning a value."},
+		{"error_1828_missing_return_empty.pa", ":1:1: error: 'f' can reach its end without returning a value."},
+		{"error_1829_missing_return_palan_exit.pa", ":2:1: error: 'f' can reach its end without returning a value."},
+		{"error_1831_missing_return_while_zero.pa", ":1:1: error: 'f' can reach its end without returning a value."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1830_returns_on_every_path.pa -o out/test.ast.json"), "");
+	ASSERT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+	EXPECT_EQ(execTestCommand("grep -c noreturn out/test.sa.json"), "return1:0\n");
+}
+
 TEST(sa_error, multi_ret_bare_return) {
 	cleanTestEnv();
 	string ast_out = "out/test.ast.json";
@@ -1163,7 +1184,7 @@ TEST(sa_error, lit_arg)
 {
 	const pair<string, string> cases[] = {
 		{"error_495_lit_arg_needs_at.pa", ":3:1: error: a struct given to a '@T'/'@!T' pointer must be written as '@name' or '@!name' ('@f()' or '@!f()' for a call returning it, '@{..}', '@!{..}', '@[..]' or '@![..]' for a literal)."},
-		{"error_496_arr_lit_arg_needs_at.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as '@name' or '@!name' ('@[..]' or '@![..]' for a literal)."},
+		{"error_496_arr_lit_arg_needs_at.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as '@name' or '@!name' ('@[..]' or '@![..]' for a literal)."},
 		{"error_497_lit_arg_count.pa", ":2:5: error: array 'a' has size 3 but its array literal has 2 elements."},
 		{"error_498_lit_arg_field_count.pa", ":3:5: error: struct 'P' has 2 fields but its literal has 1 values."},
 		{"error_499_dict_lit_arr_arg.pa", ":2:5: error: parameter 'a' of type '@[3]int32' cannot take a '{name: value}' literal: only a struct or dictionary parameter can."},
@@ -1280,6 +1301,8 @@ TEST(sa_error, const_expr)
 		{"error_695_const_expr_lit_overflow.pa", ":1:11: " + overflow},
 		{"error_689_const_expr_uint_mod_zero.pa", ":1:11: " + divZero},
 		{"error_690_const_expr_str_operand.pa", ":2:11: error: Arithmetic operator operand must be a numeric type."},
+		// Only strings all known at compile time are joined.
+		{"error_1743_str_join_runtime.pa", ":2:13: error: Arithmetic operator operand must be a numeric type."},
 		{"error_691_shift_flo_count.pa", ":2:11: error: Bitwise operator operand must be an integer type."},
 		// A shift computes in int32 for a bool target, which then rejects the narrowing.
 		{"error_692_shift_bool_target.pa", ":2:1: error: Implicit conversion from 'int32' to 'bool' is not allowed"},

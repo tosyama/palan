@@ -1,0 +1,5 @@
+export func twice(int64 a) -> int64 { return a * 2; }
+export func neg(int64 a) -> int64 { return 0 - a; }
+export func neg(flo64 a) -> flo64 { return 0.0 - a; }
+export type Op { @func(int64) -> int64 f; };
+export func two(int64 a) -> int64 x, int64 y { a -> x; a -> y; }

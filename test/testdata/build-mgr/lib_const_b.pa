@@ -1,0 +1,6 @@
+import "lib_const.pa" as A;
+export const B_BASE = 100;
+export const FROM_A = A.MAX + 1;
+export type Opts { int32 depth = A.MAX; int32 base = B_BASE; };
+export func scaled(int32 n, int32 by = A.LEN) -> int32 { return n * by; }
+export func greet(@[]uint8 s = A.GREETING) -> @[]uint8 { return s; }

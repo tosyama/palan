@@ -816,6 +816,90 @@ TEST(build_mgr, nonneg_index) {
 	ASSERT_EQ(execTestCommand("out/544_nonneg_index"), expected);
 }
 
+// Joined strings are one literal in a const, an argument, its default and an array's bytes.
+TEST(build_mgr, str_join) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/547_str_join.pa"),
+		"37 10\nabcd\nxyz\npq<>|r[]|uv\n");
+}
+
+TEST(build_mgr, slice) {
+	cleanTestEnv();
+	string expected = "at 294 700 532 209\nazzdefg z 6 7 244\nat 5 e o\n70 60\n5 2 2\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/548_slice.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/548_slice ../test/testdata/build-mgr/548_slice.pa"), "");
+	ASSERT_EQ(execTestCommand("out/548_slice"), expected);
+}
+
+// The array a part is of is reached once, a part comes with variadic
+// arguments, and int8 and uint8 parts are given as each other.
+TEST(build_mgr, slice_args) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/552_slice_args.pa"),
+		"pick pick 4 b 4\n300 303 411\n3 y\n4 7\n");
+}
+
+// A borrow in a struct laid out in an array is given by name, as any other is.
+TEST(build_mgr, len_field_of_elem) {
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/560_len_field_of_elem.pa"),
+		"2 2 2\n2 2 3\n2 2 2\n");
+}
+
+// The first byte in a set of ranges, for the parts of an HTTP head: every byte
+// value, and every place in parts of 0 to 33 bytes.
+TEST(build_mgr, find_in_ranges) {
+	cleanTestEnv();
+	string expected = "path: 34 stops, 595 places, 0 wrong\nname: 181 stops, 595 places, 0 wrong\n"
+		"value: 32 stops, 595 places, 0 wrong\nline: 2 stops, 595 places, 0 wrong\n"
+		"[/index.html?q=1] [Host] [example.com]\n";
+	ASSERT_EQ(execTestCommand("bin/palan --debug ../test/testdata/build-mgr/553_find_in_ranges.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release ../test/testdata/build-mgr/553_find_in_ranges.pa"), expected);
+}
+
+// 'pack for' finds what a loop over the elements does, reads nothing past the
+// array, and keeps the pack over calls.
+TEST(build_mgr, pack_for) {
+	cleanTestEnv();
+	string expected = "0\npath: 595 places, 0 wrong\nname: 595 places, 0 wrong\n"
+		"value: 595 places, 0 wrong\nline: 595 places, 0 wrong\n"
+		"[0: 16 3] 8 0\n[16: 16 3] 1 0\n[32: 16 2] 2 0\n[48: 4 4] 2 0\n12.0 42\n0 0\n32 0\n124\n1922\n6\n619\n";
+	// The level this machine has may be the older one too.
+	for (string cpu : {"x86-64", "native"})
+		for (string mode : {"--debug", "--release"})
+			ASSERT_EQ(execTestCommand("bin/palan --cpu=" + cpu + " " + mode + " ../test/testdata/build-mgr/554_pack_for.pa"), expected)
+				<< cpu << mode;
+}
+
+// Comparisons of a pack are those of its elements, for every byte value and in either order.
+TEST(build_mgr, pack_mask) {
+	cleanTestEnv();
+	string expected = "0 0\n[0: 16 0 3 3 16 0]\n0 0\n[16: 3 5 0 3 16 0]\n5 0\n[32: 2 0 6 2 7 0]\n7 2\n42\n707\n";
+	ASSERT_EQ(execTestCommand("bin/palan --debug ../test/testdata/build-mgr/555_pack_mask.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan --release ../test/testdata/build-mgr/555_pack_mask.pa"), expected);
+}
+
+TEST(build_mgr, pack_for_flow) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/562_pack_for_flow.pa"), "0\n") << mode;
+}
+
+TEST(build_mgr, inline_end) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/563_inline_end.pa"), "4507700 22.5\n") << mode;
+}
+
+// A part a function returns or a field holds keeps its count, also through a module's interface.
+TEST(build_mgr, slice_ret_field) {
+	cleanTestEnv();
+	string expected = "4 c 4 229\nst: example\n4 8 e 1 40\n3 8\npick 2 b\npick 0 4\n";
+	ASSERT_EQ(execTestCommand("bin/palan ../test/testdata/build-mgr/549_slice_ret_field.pa"), expected);
+	ASSERT_EQ(execTestCommand("bin/palan -o out/549_slice_ret_field ../test/testdata/build-mgr/549_slice_ret_field.pa"), "");
+	ASSERT_EQ(execTestCommand("out/549_slice_ret_field"), expected);
+}
+
 TEST(build_mgr, unsigned_div) {
 	cleanTestEnv();
 	string expected = "87 2927 -140 171\n";

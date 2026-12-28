@@ -1,7 +1,7 @@
 Palan Semantic Analyzer JSON Specification
 ==========================================
 
-ver. 0.3.8
+ver. 0.3.9
 
 Output of palan-sa. Extends the AST JSON format (see ASTSpec.md) with resolved
 type information and pre-collected literal tables.
@@ -806,9 +806,10 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   `arr-size`, as in the owned `[n]@T`; the borrow's `mutable` stops at the slots. The element
   is any pointer type (`@!@T`, `@func(...)`), each level keeping its own `mutable`; a name
   other than a primitive's under it is `struct(T)`, its layout not needed. A `pntr` with
-  `mutable` and none of `arr-size`, `embedded` and `unsized` is a `@T`/`@!T` pointer, never an
-  array level. A borrowed level without `arr-size` has `"unsized": true` beside its `mutable`, so
-  that it stays an array level: `@name` of an array whose size is known only at run time.
+  `mutable` and none of `arr-size`, `run-size`, `embedded` and `unsized` is a `@T`/`@!T` pointer,
+  never an array level. `@name` of an array whose size is known only at run time keeps
+  `run-size` beside its `mutable`, which makes it a part (see Parts of arrays); another borrowed
+  level without `arr-size` has `"unsized": true` instead, so that it stays an array level.
   Without the outer size, `@[]T` / `@![]T` becomes the element type of a `[n]@[]T` / `[n]@![]T`
   slot, `pntr(T, mutable)`, so it is the same type as `@T` / `@!T`. Every other size must be constant
   (`E_ArrBorrowSizeNotConst`) and `T` primitive, struct or a pointer to one, with neither a
@@ -894,6 +895,13 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   those of a hidden `__for_vals_N`, the values' data pointer (offset 64), indexed as above. A
   type on `k` is E_ForDictKeyTyped. A store `x -> d[k]` into the range is E_ChangeForRange too,
   as it may add a key; one into a value's field is not.
+
+  With `pack` (`pack for copy s, i in arr`), the step is `index + 16`, and in place of the element
+  the body starts with `__s_d0`, an `int64` count of the elements left (`__for_len_N - index`), an
+  `if` setting it to 16 when greater, and `s`, whose var-type is `{"type-kind":"simd",
+  "type-name":"simd_uint8"}`, from a `pack-load`. The elements must be `uint8` (E_PackForRange),
+  the variable `copy` (E_PackForNeedsCopy), and the loop in no other `pack for` (E_PackForNested).
+  `s` is read only by comparisons and the calls below; any other use of it is E_PackUse.
 
   Over a struct `s` (`for copy c, i in s`), SA lowers it to a `block` holding, in order:
   - the iterator `__pin_N` that the call `iter(@s)` (or `iter(@!s)`) returns. When `s` is a value
@@ -1243,6 +1251,24 @@ Same structure as AST expressions (see ASTSpec.md) with the following additions:
 
 SA-only expression kinds (not present in AST JSON):
 
+- pack-load - The pack of a `pack for`'s iteration
+  - array\* - Expression model of the pointer to the array's first element
+  - index\* - Expression model of the pack's first element's index (`int64`)
+  - count\* - Expression model of its elements' count, 1 to 16; nothing past them is read, and
+    what the rest of the pack holds is not specified
+  - value-type\* - `simd_uint8`
+- find-in-ranges - The index in a pack of its first element in one of the ranges, or its count
+  - pack\*, count\* - Expression models of the pack and its elements' count
+  - ranges\* - List of `[lowest, highest]` byte pairs, 1 to 8, both ends included
+  - value-type\* - `int64`
+- pack-cmp - A comparison of each element of a pack with a value
+  - op\* - `==`, `!=`, `<`, `<=`, `>` or `>=`, with the pack on its left (turned if written on the right)
+  - pack\*, value\* - Expression models of the pack and the value (`uint8`)
+  - value-type\* - `simd_mask8`: every bit of an element's byte is set where the comparison holds;
+    what it holds past the pack's elements is not specified
+- find-first - The index of a mask's first yes, or the count
+  - mask\*, count\* - Expression models of the mask and its pack's elements' count
+  - value-type\* - `int64`
 - convert - Type conversion inserted by SA. Wraps an expression whose value-type
   differs from the required type. Used for both implicit widening and explicit casts
   (narrowing, signed↔unsigned, and the pointer casts below). The `cast` AST node is consumed by SA and replaced
@@ -1502,6 +1528,21 @@ modulo the width. It takes two arguments (`E_ArgCountMismatch`), both integers
 (`E_RotateNotInteger`), is not a constant expression, and has no method form
 (`E_MethodNeedsMutableFirstParam`).
 
+A call of `len` or `findInRanges` whose first argument is a pack, `f(s, ...)` or `s -> f(...)`, is
+the built-in one, whatever functions of the name the program has. `len(s)` is the `id` `__s_d0`.
+`findInRanges(s, ranges)` is a `find-in-ranges` node; `ranges` must fold to a string literal
+(E_PackRangesNotConst) of 1 to 8 pairs of bytes (E_PackRangesCount), each in order
+(E_PackRangeOrder). Neither is a constant expression.
+
+A `cmp` with a pack operand is a `pack-cmp`, its other operand converted to `uint8` as an
+initializer is. `&&`, `||` and `!` with such a mask are `bitand`, `bitor` and `bitnot` of type
+`simd_mask8`, both sides computed; every operand must be a mask (E_MaskWithOther). `findFirst(m)`
+or `m -> findFirst()` given a mask is a `find-first`. A mask is otherwise only the initializer or
+the assigned value of a variable of type `{"type-kind":"simd","type-name":"simd_mask8"}`
+(E_MaskVarNotMask, E_MaskVarNoInit), declared in the body of a `pack for`; any other use is
+E_MaskUse. `simd_mask8` anywhere else, and `simd_uint8`, written as a type is E_SimdTypePlace, and
+neither names a type of the program's.
+
 A pointer or struct operand (non-Prim) has no common type: `usualArithConv` returns none, and
 an arithmetic operator diagnoses E_ArithOpNotNumeric. A comparison of pointers instead leaves both
 operands unconverted (`p == NULL`); the comparison's own result type is always `bool` regardless.
@@ -1666,6 +1707,49 @@ it, the registry's function type compares it (so a C callback type never matches
   (`____va_<n>_d0` holding a length known at run time). The `temp` frees only the block (and a
   `[+]T`'s header) after the call, since the callee releases the elements; the count is the
   source's length, or the copy's own.
+
+### Parts of arrays
+
+An AST `@[:]T` (`specifier: "slice"`) is normalized as `@[]T` is, with `"run-size": true` beside
+its `mutable`: `{"type-kind":"pntr","run-size":true,"mutable":<bool>,"base-type":E}` (`embedded`
+and `stride` for `$T`). The same type is `@name` of an array sized at run time. The registry keeps
+it as a type of its own, not a pointer, so a function type or an overload tells it from `@[]T`; it
+converts to a pointer to E where one is taken (a `@[]T`, a C function), is shown as `@[:]T`, and a
+symbol encodes it as `L` before the permission. An element of another type (`[n]@[:]T`) is
+E_SliceNotOuter in this version. A `null` part has the count 0.
+
+- A variable `s` of it is two: `s` and `__s_d0` (`uint64`), the count, declared in the same
+  `var-decl` (0 without an initializer). An `assign` to `s` is followed by one to `__s_d0`; a count
+  that is not a constant is first evaluated into `__pin_<n>`, so both are read before either is
+  rebound. In `functions` a parameter is two the same way, and a call gives the count as the
+  argument after the part's.
+- The `addr-of` of an `arr-range` (AST) is the `arr-index` of its start (0 when left out) with
+  `"addr-only": true`, typed as above with the array's permission (`@!` through a read-only one is
+  E_WriteThroughReadOnlyPtr), and `"lens"`: the count `end - start` (a `lit-int` when both are
+  constant). A left-out end is the array's length, which a `@[]T` does not have
+  (E_SliceOfUnsized). A call in the array or a bound is evaluated once, into `__pin_<n>` in the
+  `body` of a `temp` keeping the same `lens`.
+- Without `--release`, that `body` also checks the bounds, with `if`s that call
+  `__pln_bad_part()` (std/rt): `uint64(start) > uint64(end)`, and `uint64(end) > uint64(length)`
+  when the end is given and the length known, or `int64(end) < 0` when it is not known. A check
+  constants decide to pass is left out.
+- The safety analysis takes the part as `@a[i]` at an index not known: what invalidates a borrow
+  of an element invalidates it, a part of a part points where the first does, and a call's
+  returned part may point where its arguments do.
+- An array whose length is known is given where a part is taken (a variable, an `assign`, a
+  parameter) as the part of all its elements: the same value retyped, its count its `arr-size` or
+  its kept length, or for a `[+]T` its data (as `varrData`), its count the header's (the header
+  pinned when it has a call). An array without `@` is E_ArrBorrowNeedsAddrOf or
+  E_VarrBorrowNeedsAddrOf, one without a length E_SliceNeedsLength. Among overloads such an array
+  fits a `@[:]T` exactly, as it fits a `@[]T`.
+- A function returning a part has two `rets` in `functions`: the named return `r` and `__r_d0`, or
+  for an unnamed one `__rsl` and `____rsl_d0`, and no `ret-type`. `return v` sets them (`assign`,
+  the count pinned as for a variable) and returns bare. A call is received by a `tapple-decl` into
+  `__rs_<n>` and `____rs_<n>_d0`, in the `body` of a `temp` whose value is `__rs_<n>`.
+- A field of it is a `raw-ptr` field of 16 bytes: where the part starts at its offset, the count
+  (`uint64`) 8 bytes on. A `field-access` of it keeps the count's `field-access` as `"lens"`; a
+  store to it is a `block` of two `field-assign`s, the count pinned first. A call along the
+  struct's pointer is evaluated once, into `__pin_<n>` (a `temp` for a read).
 
 ### String literal conversion
 

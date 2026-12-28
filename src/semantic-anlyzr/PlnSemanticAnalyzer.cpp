@@ -387,6 +387,10 @@ void PlnSemanticAnalyzer::requireKnownTypeNames(const json& locNode, const json&
 	bool isPointee = false;
 	while (t->value("type-kind","") == "arr" || t->value("type-kind","") == "pntr" || isDictAstType(*t)) {
 		isPointee = t->value("type-kind","") == "pntr";
+		if (t != &type && isSliceAstType(*t)) {
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_SliceNotOuter) << endl;
+			exit(1);
+		}
 		if (isFuncPtr(*t) && t->value("mutable", false)) {
 			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_FuncPtrMutable) << endl;
 			exit(1);
@@ -418,7 +422,7 @@ void PlnSemanticAnalyzer::requireKnownTypeNames(const json& locNode, const json&
 	string tname = t->value("type-name","");
 	if (awaitsLayout(tname)) return;
 	if (isPointee ? isKnownPointeeTypeName(tname) : isKnownTypeName(tname)) return;
-	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_UnknownType, tname) << endl;
+	cerr << locPrefix(locNode) << PlnSaMessage::getMessage(unknownTypeCode(tname), tname) << endl;
 	exit(1);
 }
 
@@ -1049,6 +1053,14 @@ void PlnSemanticAnalyzer::preregisterFunc(const json& f, const string& scope)
 	registerPlnFunc(funcEntry["name"], funcEntry, f);
 }
 
+// The value of the const a name (`X` or `V.X`) stands for, or null.
+const json* PlnSemanticAnalyzer::findConst(const json& expr) const
+{
+	string et = expr.value("expr-type", "");
+	auto c = constDecls_.find(et == "id" ? expr["name"].get<string>() : et == "field-access" ? typeNameWritten(expr) : "");
+	return c == constDecls_.end() ? nullptr : &c->second;
+}
+
 const json* PlnSemanticAnalyzer::firstNonConstName(const json& expr) const
 {
 	vector<const json*> ids;
@@ -1059,7 +1071,8 @@ const json* PlnSemanticAnalyzer::firstNonConstName(const json& expr) const
 void PlnSemanticAnalyzer::nonConstNames(const json& expr, vector<const json*>& ids) const
 {
 	if (expr.is_object()) {
-		if (expr.value("expr-type","") == "id" && !constDecls_.count(expr.value("name",""))) {
+		if (findConst(expr)) return;
+		if (expr.value("expr-type","") == "id") {
 			ids.push_back(&expr);
 			return;
 		}
@@ -1167,7 +1180,7 @@ void PlnSemanticAnalyzer::indexTopDecls(const json& stmts)
 			if (stmt.contains("targets"))
 				for (auto& tg : stmt["targets"]) targets.insert(tg.get<string>());
 			for (auto& e : mod.exports()) {
-				if (e.kind != ModuleExport::Type) continue;
+				if (e.kind != ModuleExport::TypeOrConst) continue;
 				string name = e.name();
 				if (stmt.contains("targets") && !targets.count(name)) continue;
 				importedTypes_.emplace(alias.empty() ? name : alias + "." + name, ImportedType{&stmt, e.module, e.decl});
@@ -1183,7 +1196,7 @@ void PlnSemanticAnalyzer::indexTopDecls(const json& stmts)
 		string t = stmt.value("stmt-type", "");
 		if (!isTypeDecl(t) && t != "const-decl") continue;
 		string name = stmt["name"].get<string>();
-		bool clash = topDecls_.at(name).stmt != &stmt || isWrittenNameTaken(name);
+		bool clash = isSimdTypeName(name) || topDecls_.at(name).stmt != &stmt || isWrittenNameTaken(name);
 		if (t == "const-decl") clash = clash || vars.count(name) || findVar(name);
 		if (clash) {
 			cerr << locPrefix(stmt) << PlnSaMessage::getMessage(
@@ -1342,6 +1355,10 @@ bool PlnSemanticAnalyzer::resolveTopConst(TopDecl& d)
 			auto c = topDecls_.find(name);
 			bool waits = c != topDecls_.end() && !c->second.deferredBy.empty();
 			d.deferredBy = waits ? c->second.deferredBy : name;
+			if (stmt.value("export", false)) {
+				cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ExportedConstNotKnown, stmt["name"], d.deferredBy) << endl;
+				exit(1);
+			}
 			return false;
 		}
 		vars[name] = *vt;
@@ -1544,11 +1561,12 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	// A library's interface leaves the contents out, so it tells this instead.
 	for (auto& written : opaquesHoldingBorrow_) sa["opaque-holds-borrow"].push_back(written);
 	leaveScope();
-	// What a call keeps for the analysis (keepResultOrigins), and the places of
+	// What a call keeps for the analysis (keepResultOrigins, makeCallNode), and the places of
 	// locations and of what '@' borrows, are not for codegen.
 	function<void(json&)> strip = [&](json& j) {
 		if (j.is_object()) {
 			j.erase("_origins");
+			j.erase("_noreturn");
 			j.erase("_place");
 			j.erase("_object-place");
 		}
@@ -1711,6 +1729,7 @@ void PlnSemanticAnalyzer::sa_cinclude(const json &stmt)
 	if (stmt.contains("functions")) {
 		if (stmt.contains("alias")) {
 			const string& alias = stmt["alias"].get<string>();
+			qualifiedNames_ = true;
 			auto& currentScope = importScopes.back();
 			for (auto& f : stmt["functions"]) {
 				string fname = f["name"].get<string>();
@@ -1809,7 +1828,7 @@ void PlnSemanticAnalyzer::collectExports(vector<ModuleExport>& out, set<const js
 	const json& stmts = root["ast"].contains("statements") ? root["ast"]["statements"] : none; // LCOV_EXCL_BR_LINE
 	for (auto& d : stmts) {
 		if (!d.value("export", false)) continue;
-		if (isTypeDecl(d["stmt-type"])) add({ModuleExport::Type, this, &d});
+		if (isTypeDecl(d["stmt-type"]) || d["stmt-type"] == "const-decl") add({ModuleExport::TypeOrConst, this, &d});
 		else if (d.value("global", false)) add({ModuleExport::Global, this, &d});
 	}
 	for (auto& f : root.contains("export") ? root["export"] : none)
@@ -1877,7 +1896,7 @@ PlnSemanticAnalyzer& PlnSemanticAnalyzer::importModule(const json& stmt, PlnSema
 	importGlobals(stmt, sub);
 
 	string alias = stmt.value("alias", "");
-	bool hasAlias = !alias.empty();
+	if (!alias.empty()) qualifiedNames_ = true;
 
 	set<string> targets;
 	bool selective = stmt.contains("targets");
@@ -1960,10 +1979,7 @@ void PlnSemanticAnalyzer::importGlobals(const json& stmt, PlnSemanticAnalyzer& s
 			swap(staticBindings_, initBindings_);
 			registerGlobal(written, label, type, writtenType, &d);
 		}
-		if (!alias.empty()) {
-			importScopes.back()[alias];
-			qualifiedGlobals_ = true;
-		}
+		if (!alias.empty()) importScopes.back()[alias];
 	}
 	// LCOV_EXCL_BR_STOP
 }

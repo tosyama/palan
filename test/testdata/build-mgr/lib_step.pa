@@ -1,0 +1,1 @@
+export global int32 count = 8;

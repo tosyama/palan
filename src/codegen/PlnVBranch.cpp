@@ -60,12 +60,78 @@ void fuseCmpJmps(VFunc& func)
     }
 }
 
+// Where a path leads through the start of a block, up to the conditional jump
+// that ends it, with the variables it updates on the way.
+struct ThreadedPath {
+    bool taken;  // the jump, or what follows it
+    vector<VInstr> updates;
+};
+
+// Follows the block by what is known at its start. None unless all of it is
+// known and nothing it computes is read elsewhere.
+static optional<ThreadedPath> threadThrough(const VBlock& block, map<VReg, unsigned long long> known,
+                                            const map<VReg, int>& defs, const map<VReg, int>& reads,
+                                            const set<VReg>& taken)
+{
+    ThreadedPath path;
+    map<VReg, VReg> copyOf;
+    set<VReg> unread;  // computed here, to be read here
+    auto read = [&](VReg v) -> optional<unsigned long long> {
+        unread.erase(v);
+        auto it = known.find(v);
+        if (it == known.end()) return nullopt;
+        return it->second;
+    };
+    auto compute = [&](VReg v, optional<unsigned long long> value) {
+        auto once = [&](const map<VReg, int>& counts) { auto it = counts.find(v); return it != counts.end() && it->second == 1; };
+        if (!value || !once(defs) || !once(reads)) return false;
+        known[v] = *value;
+        unread.insert(v);
+        return true;
+    };
+    for (auto& instr : block.instrs) {
+        if (auto* c = get_if<Copy>(&instr)) {
+            if (!isIntType(c->type) || !compute(c->dst, read(c->src))) return nullopt;
+            auto from = copyOf.find(c->src);
+            copyOf[c->dst] = from == copyOf.end() ? c->src : from->second;
+        } else if (auto* i = get_if<MovImm>(&instr)) {
+            if (!isIntType(i->type) || !compute(i->dst, i->value)) return nullopt;
+            copyOf[i->dst] = -1;
+        } else if (auto* m = get_if<Mov>(&instr)) {
+            auto value = read(m->src);
+            if (!value || !isIntType(m->type) || taken.count(m->dst)) return nullopt;
+            Mov update = *m;
+            if (auto from = copyOf.find(m->src); from != copyOf.end()) update.src = from->second;
+            auto changed = [&](const VInstr& u) { return get<Mov>(u).dst == update.src && update.src != m->src; };
+            if (update.src < 0 || any_of(path.updates.begin(), path.updates.end(), changed)) return nullopt;
+            known[m->dst] = *value;
+            path.updates.push_back(update);
+        } else if (auto* c = get_if<Cmp>(&instr)) {
+            auto a = read(c->lhs), b = read(c->rhs);
+            if (!a || !b || !isIntType(c->type)) return nullopt;
+            if (!compute(c->dst, compared(c->op, wrapTo(*a, c->type), wrapTo(*b, c->type), isSignedInt(c->type)))) return nullopt;
+        } else if (auto* j = get_if<CondJmp>(&instr)) {
+            auto cond = read(j->cond);
+            if (!cond || !unread.empty()) return nullopt;
+            path.taken = (*cond == 0) == j->jumpIfZero;
+            return path;
+        } else if (!holds_alternative<BlockEnter>(instr) && !holds_alternative<BlockLeave>(instr)) {
+            return nullopt;
+        }
+    }
+    return nullopt;
+}
+
 void threadJumps(VFunc& func)
 {
     set<VReg> taken = addrTakenLocals(func);
+    map<VReg, int> defs = defCounts(func), reads;
     map<string, size_t> at;
-    for (size_t b = 0; b < func.blocks.size(); b++)
+    for (size_t b = 0; b < func.blocks.size(); b++) {
         if (!func.blocks[b].label.empty()) at[func.blocks[b].label] = b;
+        for (auto& instr : func.blocks[b].instrs)
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+    }
 
     // The integers known at the end of each block: set in it, or in the
     // blocks before it that it is reached only by falling from.
@@ -79,36 +145,45 @@ void threadJumps(VFunc& func)
         if (!fallsIn) known.clear();
         for (auto& instr : blk.instrs) {
             optional<pair<VReg, unsigned long long>> value;
-            auto mask = [](unsigned long long v, VRegType t) {
-                int w = intWidth(t);
-                return w >= 8 ? v : v & ((1ULL << (8 * w)) - 1);
-            };
-            if (auto* i = get_if<InitVar>(&instr); i && isIntType(i->type)) value = {{i->dst, mask(i->imm, i->type)}};
-            else if (auto* m = get_if<MovImm>(&instr); m && isIntType(m->type)) value = {{m->dst, mask(m->value, m->type)}};
+            if (auto* i = get_if<InitVar>(&instr); i && isIntType(i->type)) value = {{i->dst, wrapTo(i->imm, i->type)}};
+            else if (auto* m = get_if<MovImm>(&instr); m && isIntType(m->type)) value = {{m->dst, wrapTo(m->value, m->type)}};
             else if (auto* c = get_if<Copy>(&instr); c && known.count(c->src)) value = {{c->dst, known[c->src]}};
             else if (auto* m = get_if<Mov>(&instr); m && known.count(m->src)) value = {{m->dst, known[m->src]}};
             for (auto& [v, t] : operandsOf(instr).writes) known.erase(v);
             if (value && !taken.count(value->first)) known.insert(*value);
         }
 
-        auto* j = blk.instrs.empty() ? nullptr : get_if<Jmp>(&blk.instrs.back());
-        if (!j) continue;
-        size_t t = at.at(j->label);
-        auto* cj = func.blocks[t].instrs.empty() ? nullptr : get_if<CondJmp>(&func.blocks[t].instrs.front());
-        if (!cj || !known.count(cj->cond)) continue;
-        if ((known[cj->cond] == 0) == cj->jumpIfZero) {
-            j->label = cj->label;
+        // A block ends going one way, or with a jump and the block after it.
+        VInstr* last = blk.instrs.empty() ? nullptr : &blk.instrs.back();
+        auto* jmp = last ? get_if<Jmp>(last) : nullptr;
+        auto* cond = last ? get_if<CondJmp>(last) : nullptr;
+        if (last && !jmp && !cond && endsBlock(*last)) continue;
+        if (!jmp && !cond && b + 1 >= func.blocks.size()) continue;
+        size_t t = jmp ? at.at(jmp->label) : cond ? at.at(cond->label) : b + 1;
+        auto path = threadThrough(func.blocks[t], known, defs, reads, taken);
+        // What only the jump's way updates has no place before the jump.
+        if (!path || (cond && !path->updates.empty())) continue;
+        string to;
+        if (path->taken) {
+            to = get<CondJmp>(func.blocks[t].instrs.back()).label;
+        } else {
+            if (t + 1 >= func.blocks.size()) continue;
+            string& next = func.blocks[t + 1].label;
+            if (next.empty()) {
+                next = ".Lthr." + func.name + "." + to_string(added++);
+                at[next] = t + 1;
+            }
+            to = next;
+        }
+        if (cond) {
+            cond->label = to;
             continue;
         }
-        if (t + 1 >= func.blocks.size()) continue;
-        string& next = func.blocks[t + 1].label;
-        if (next.empty()) {
-            next = ".Lthr." + func.name + "." + to_string(added++);
-            at[next] = t + 1;
-        }
-        j->label = next;
+        if (jmp) blk.instrs.pop_back();
+        blk.instrs.insert(blk.instrs.end(), path->updates.begin(), path->updates.end());
+        blk.instrs.push_back(Jmp{to});
     }
-    func.linkBlocks();
+    dropUnreachableBlocks(func);
 }
 
 void straightenJumps(VFunc& func)

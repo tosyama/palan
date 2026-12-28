@@ -17,6 +17,7 @@ enum PlnBuildMgrMessageCode {
 	E_NoWorkDir,
 	E_FailedToExecute,		// arg1: program name, arg2: strerror text
 	E_UnsupportedTarget,	// arg1: target name
+	E_UnsupportedCpu,		// arg1: what --cpu was given
 	E_DuplicateModuleId,	// arg1: source file, arg2: identity, arg3: other source file
 	E_LibNeedsOutput,
 	E_LibModuleNotDeclared,	// arg1: source file

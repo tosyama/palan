@@ -242,17 +242,17 @@ TEST(sa_error, arr_borrow)
 		{"error_231_arr_borrow_write_ro.pa", ":1:26: error: cannot write through read-only pointer"},
 		{"error_232_arr_borrow_write_ro_embed.pa", ":1:27: error: cannot write through read-only pointer"},
 		{"error_233_arr_borrow_ro_to_mut.pa", ":2:1: error: cannot bind a read-only pointer"},
-		{"error_234_arr_borrow_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_234_arr_borrow_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_235_arr_borrow_size_mismatch.pa", "array shape '[3][4]int32' does not match the borrowed array type '@[3][5]int32'."},
 		{"error_236_arr_borrow_runtime_size.pa", "array shape '[?]int32' does not match the borrowed array type '@[2]int32'."},
 		{"error_237_arr_borrow_embed_mismatch.pa", "array shape '[2]$[3]int32' does not match the borrowed array type '@[2][3]int32'."},
 		{"error_238_arr_borrow_size_not_const.pa", ":2:1: error: every size in a borrowed array type"},
 		{"error_239_addr_of_struct_arr.pa", "array shape '[2]P' does not match the borrowed array type '@[2]int32'."},
 		{"error_241_arr_borrow_mut_of_ro.pa", "cannot bind a read-only pointer"},
-		{"error_242_arr_borrow_local_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_242_arr_borrow_local_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_243_arr_borrow_assign_mismatch.pa", ":4:1: error: array shape '[3]int32' does not match"},
 		{"error_858_ro_unsized_borrow_write.pa", ":1:22: error: cannot write through read-only pointer '@T'"},
-		{"error_859_unsized_borrow_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_859_unsized_borrow_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_860_unsized_borrow_ro_to_mut.pa", ":2:1: error: cannot bind a read-only pointer"},
 		{"error_1536_arr_lit_borrow_read_only.pa", ":3:18: error: cannot bind a read-only pointer"},
 		{"error_246_arr_borrow_embed_prim.pa", ":1:1: error: '$' applies only to a struct element or a '$[m]' row, not 'int32'."},
@@ -270,12 +270,12 @@ TEST(sa_error, arr_borrow)
 		{"error_303_arr_borrow_addr_of_param.pa", ":1:25: error: 'g' is already a borrow"},
 		{"error_304_arr_borrow_addr_of_local.pa", ":3:16: error: 'g' is already a borrow"},
 		{"error_305_arr_borrow_row_by_name.pa", ":3:1: error: an array given to a borrowed array"},
-		{"error_819_arr_to_ptr_param_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_820_arr_to_ptr_slot_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_821_arr_to_ptr_var_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_822_row_to_ptr_slot_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_823_runtime_arr_to_ptr_no_addr_of.pa", ":4:2: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
-		{"error_824_arr_field_to_ptr_no_addr_of.pa", ":4:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_819_arr_to_ptr_param_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_820_arr_to_ptr_slot_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_821_arr_to_ptr_var_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_822_row_to_ptr_slot_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_823_runtime_arr_to_ptr_no_addr_of.pa", ":4:2: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_824_arr_field_to_ptr_no_addr_of.pa", ":4:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -453,7 +453,7 @@ TEST(sa_error, varr)
 		{"error_732_varr_push_readonly.pa", ":2:1: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_733_varr_len_method.pa", ":2:11: error: 'len' cannot be called as a method: its first parameter must be a writable borrow ('@!')."},
 		{"error_734_varr_push_no_match.pa", ":4:1: error: No function 'push' takes (@![+]int32, int64); there are push(@![+]flo64, flo64), push(@![+]int32, int32)."},
-		{"error_735_varr_borrow_needs_addr.pa", ":2:11: error: a variable-length array given to '@[+]T'/'@![+]T' must be written as '@name' or '@!name'."},
+		{"error_735_varr_borrow_needs_addr.pa", ":2:11: error: a variable-length array given to '@[+]T'/'@![+]T' or a part ('@[:]T') must be written as '@name' or '@!name'."},
 		{"error_736_arr_len_needs_addr.pa", ":2:11: error: an array given to 'len' must be written as '@name'."},
 		{"error_1084_len_not_array.pa", ":2:15: error: 'len' takes an array or a dictionary; this value is 'int32'."},
 		{"error_1085_len_not_array_chain.pa", ":2:11: error: 'len' takes an array or a dictionary; this value is 'flo64'."},
@@ -465,7 +465,7 @@ TEST(sa_error, varr)
 		{"error_739_varr_len_const.pa", ":2:1: error: const 'N' must be initialized with a compile-time constant."},
 		{"error_740_varr_borrow_push_readonly.pa", ":1:23: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_741_varr_borrow_write_readonly.pa", ":1:23: error: cannot write through read-only pointer '@T'; use '@!T' for mutable."},
-		{"error_742_varr_local_borrow_needs_addr.pa", ":2:1: error: a variable-length array given to '@[+]T'/'@![+]T' must be written as '@name' or '@!name'."},
+		{"error_742_varr_local_borrow_needs_addr.pa", ":2:1: error: a variable-length array given to '@[+]T'/'@![+]T' or a part ('@[:]T') must be written as '@name' or '@!name'."},
 		{"error_743_varr_borrow_elem_mismatch.pa", ":3:1: error: cannot convert '@[+]int32' to '@[+]int64'."},
 		{"error_744_varr_to_sized_borrow.pa", ":3:1: error: array shape '[+]int32' does not match the borrowed array type '@[3]int32'."},
 		{"error_745_varr_readonly_to_unsized.pa", ":2:23: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
@@ -473,7 +473,7 @@ TEST(sa_error, varr)
 		{"error_747_varr_builtin_redefined_after.pa", ":2:1: error: Function 'push' is already defined."},
 		{"error_748_arr_len_redefined.pa", ":1:1: error: Function 'len' is already defined."},
 		{"error_826_varr_ptr_push_struct_no_addr.pa", ":4:1: error: a struct given to a '@T'/'@!T' pointer must be written as"},
-		{"error_827_varr_ptr_push_arr_no_addr.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_827_varr_ptr_push_arr_no_addr.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_828_varr_ptr_push_upgrade.pa", ":4:1: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
 		{"error_829_varr_ptr_borrow_slot_write_ro.pa", ":2:28: error: cannot write through read-only pointer '@T'"},
 		{"error_830_varr_ptr_write_through_ro.pa", ":2:25: error: cannot write through read-only pointer array element"},
@@ -547,7 +547,7 @@ TEST(sa_error, owned_rows_c_ptrptr)
 	const pair<string, string> cases[] = {
 		{"error_594_owned_rows_c_ptrptr.pa", ":3:1: error: array shape '@![1][4]uint8' " + mismatch},
 		{"error_595_owned_unsized_rows_c_ptrptr.pa", ":4:1: error: array shape '@![1][?]uint8' " + mismatch},
-		{"error_596_owned_rows_runtime_outer_c_ptrptr.pa", ":4:1: error: array shape '@![?][4]uint8' " + mismatch},
+		{"error_596_owned_rows_runtime_outer_c_ptrptr.pa", ":4:1: error: array shape '@![:][4]uint8' " + mismatch},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();
@@ -1323,7 +1323,7 @@ TEST(sa_error, arr_borrow_elem)
 		{"error_1720_arr_borrow_elem_write_ro.pa", ":3:1: error: cannot write through read-only pointer '@T'"},
 		{"error_1721_arr_borrow_row_copy_ro.pa", ":1:38: error: cannot write through read-only pointer '@T'"},
 		{"error_1722_arr_borrow_elem_outlives.pa", ":7:16: error: 'r[0]' points into 't', freed at the end of its scope."},
-		{"error_1723_arr_borrow_elem_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T') or a '@T'/'@!T' pointer must be written as"},
+		{"error_1723_arr_borrow_elem_no_addr_of.pa", ":3:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or a '@T'/'@!T' pointer must be written as"},
 		{"error_1724_arr_borrow_elem_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
 		{"error_1725_arr_borrow_dict_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
 		{"error_1726_arr_borrow_push_size.pa", ":3:1: error: array shape '[3]int32' does not match the borrowed array type '@[4]int32'."},
@@ -1345,4 +1345,110 @@ TEST(sa_error, arr_borrow_elem)
 		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
 		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
 	}
+}
+
+TEST(sa_error, slice)
+{
+	const string noLength = "error: '@uint8' has no length to give a part of an array ('@[:]T'): give a part of it, as in '@a[0:n]'.";
+	const pair<string, string> cases[] = {
+		{"error_1745_slice_of_unsized.pa", ":1:36: error: a part of an array whose length is not known ('@[]T') needs its end: write 'a[s:e]'."},
+		{"error_1746_slice_needs_length.pa", ":1:22: " + noLength},
+		{"error_1747_slice_arg_needs_length.pa", ":2:22: " + noLength},
+		{"error_1748_slice_mut_of_read_only.pa", ":1:38: error: cannot write through read-only pointer '@T'"},
+		{"error_1749_slice_no_addr_of.pa", ":2:1: error: an array given to a borrowed array ('@[n]T'/'@![n]T'), a part ('@[:]T') or"},
+		{"error_1750_slice_varr_no_addr_of.pa", ":3:1: error: a variable-length array given to '@[+]T'/'@![+]T' or a part ('@[:]T') must"},
+		{"error_1753_slice_elem.pa", ":1:1: error: a part of an array ('@[:]T') cannot be an element of another type in this version."},
+		// A part is passed with its count, so a function taking one is not a `@[]T`'s.
+		{"error_1754_slice_func_ptr.pa", ":2:1: error: cannot convert '@func(@[:]uint8)' to '@func(@uint8)'."},
+		{"error_1755_slice_overload_tie.pa", ":4:1: error: Ambiguous function call 'f': it can mean f(@[:]uint8), f(@[]uint8)."},
+		{"error_1756_slice_bound_float.pa", ":2:15: error: Array index expression must be an integer type."},
+		// A part points where its first element is, as `@a[s]` does.
+		{"error_1758_slice_after_push.pa", ":4:11: error: 's' points into 'v', which has changed since, moving or freeing what it held."},
+		{"error_1759_slice_scope_end.pa", ":3:11: error: 's' points into 'a', freed at the end of its scope."},
+		{"error_1760_slice_return_local.pa", ":1:37: error: a borrow of the storage of 'a' cannot be returned; it ends with the function."},
+		{"error_1761_slice_of_slice.pa", ":5:11: error: 't' points into 'v', which has changed since, moving or freeing what it held."},
+		{"error_1762_slice_field.pa", ":6:11: error: 'h.e' points into 'v', which has changed since, moving or freeing what it held."},
+		{"error_1763_slice_returned.pa", ":5:11: warning: 't' may point into 'v', which may have changed since"},
+		{"error_1764_slice_aliased_arg.pa", ":3:1: warning: the call is given '@!v' and '@v[0:1]', which points inside it"},
+		{"error_1765_slice_for_range.pa", ":2:30: error: cannot change what a 'for' loop iterates over"},
+		{"error_1766_slice_overload_no_addr_of.pa", ":4:1: error: No function 'f' takes ([3]uint8); there are f(@[:]uint8), f(int32)."},
+		{"error_1767_slice_other_elem.pa", ":2:1: error: cannot convert '@[:]int32' to '@[:]uint8'."},
+		{"error_1768_slice_to_prim.pa", ":3:1: error: cannot convert '@[:]int32' to 'int32'."},
+		// A part reaches what its array does.
+		{"error_1769_slice_given_changed.pa", ":6:13: error: 'v[..]' is given away with '>>' and set to null just before the call, but this later argument"},
+		{"error_1770_slice_weakens_guarantee.pa", ":7:4: warning: 'w[0:2]' was lent as '@!' without its elements' '&', so they may be null here. [maybe_empty]"},
+		{"error_1771_slice_for_elem_field.pa", ":4:27: error: cannot change what a 'for' loop iterates over ('d[0].b')."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+TEST(sa_error, pack)
+{
+	const pair<string, string> cases[] = {
+		{"error_1773_pack_borrow.pa", ":2:10: error: 'pack for' copies the elements into 's': write 'pack for copy s'."},
+		{"error_1774_pack_elem.pa", ":2:20: error: 'pack for' goes over an array of 'uint8' in this version, not '[4]int32'."},
+		{"error_1775_pack_not_array.pa", ":2:20: error: 'pack for' goes over an array of 'uint8' in this version, not 'int32'."},
+		{"error_1776_pack_keys.pa", ":2:21: error: 'pack for' goes over an array of 'uint8' in this version, not '[\"\"]uint8'."},
+		{"error_1777_pack_nested.pa", ":3:18: error: a 'pack for' inside another is not supported in this version."},
+		{"error_1778_pack_init.pa", ":2:28: error: 's' is a pack ('simd_uint8'), which is only compared with a value and given to 'len' and to built-in functions such as 'findInRanges' in this version."},
+		{"error_1779_pack_assign.pa", ":2:24: error: 's' is a pack"},
+		{"error_1780_pack_index.pa", ": error: 's' is a pack"},
+		{"error_1781_pack_arg.pa", ":4:26: error: 's' is a pack"},
+		{"error_1782_pack_borrowed.pa", ": error: 's' is a pack"},
+		{"error_1783_pack_ranges_var.pa", ":3:40: error: the ranges of 'findInRanges' must be a constant string."},
+		{"error_1784_pack_ranges_odd.pa", ":2:40: error: the ranges of 'findInRanges' are 1 to 8 pairs of a lowest and a highest byte, but this constant has 3 bytes."},
+		{"error_1785_pack_ranges_many.pa", "but this constant has 18 bytes."},
+		{"error_1786_pack_ranges_order.pa", ":2:40: error: range 2 of 'findInRanges' has its lowest byte above its highest: 0xff, 0x7a."},
+		{"error_1787_pack_arg_count.pa", ":2:24: error: "},
+		{"error_1788_pack_change_range.pa", ": error: cannot change what a 'for' loop iterates over"},
+		{"error_1789_pack_undefined_find.pa", ":2:1: error: "},
+		{"error_1790_mask_as_value.pa", ":4:15: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'findFirst'."},
+		{"error_1791_mask_if.pa", ":4:5: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'findFirst'."},
+		{"error_1792_mask_while.pa", ":4:8: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'findFirst'."},
+		{"error_1793_mask_with_bool.pa", ":4:16: error: '&&' combines a mask ('simd_mask8') only with another mask."},
+		{"error_1794_mask_or_bool_left.pa", ":4:6: error: '||' combines a mask"},
+		{"error_1795_mask_not_bool.pa", ":4:18: error: '||' combines a mask"},
+		{"error_1796_mask_no_init.pa", ":4:2: error: 'm' needs a mask to start from, as in 'simd_mask8 m = s == 0;'."},
+		{"error_1797_mask_init_bool.pa", ":4:17: error: 'm' holds a mask ('simd_mask8'), which a comparison of a pack gives."},
+		{"error_1798_mask_assign_int.pa", ":4:14: error: 'm' holds a mask"},
+		{"error_1799_mask_value_range.pa", ":4:11: error: Integer literal '300' is out of range for type 'uint8'."},
+		{"error_1800_mask_value_wide.pa", ":4:11: error: Implicit conversion from 'int64' to 'uint8' is not allowed"},
+		{"error_1801_mask_int_var.pa", ":4:12: error: a mask ('simd_mask8') is a yes "},
+		{"error_1802_mask_find_args.pa", ":4:6: error: function 'findFirst' takes 1 argument(s), but 2 given."},
+		{"error_1803_mask_compare_packs.pa", ":4:11: error: 's' is a pack"},
+		{"error_1804_mask_equal.pa", ":4:18: error: a mask ('simd_mask8') is a yes "},
+		{"error_1805_mask_array.pa", ":4:2: error: 'simd_mask8' is only the type of a variable declared in the body of a 'pack for' in this version."},
+		{"error_1806_mask_arrow.pa", ":4:11: error: '->' binds tighter than '=='"},
+		{"error_1807_mask_outside.pa", ":1:1: error: 'simd_mask8' is only the type of a variable declared in the body of a 'pack for' in this version."},
+		{"error_1808_mask_param.pa", ":1:1: error: 'simd_mask8' is only the type of a variable declared in the body of a 'pack for' in this version."},
+		{"error_1809_mask_return.pa", ":1:1: error: 'simd_mask8' is only the type of a variable declared in the body of a 'pack for' in this version."},
+		{"error_1810_mask_field.pa", ":1:1: error: 'simd_mask8' is only the type of a variable declared in the body of a 'pack for' in this version."},
+		{"error_1811_pack_type_written.pa", ":1:1: error: 'simd_uint8' is the type of the variable of a 'pack for', and is not written in this version."},
+		{"error_1812_mask_type_name.pa", ":1:1: error: type 'simd_mask8' is already defined."},
+		{"error_1813_mask_type_name_block.pa", ":2:2: error: type 'simd_uint8' is already defined."},
+		{"error_1814_find_first_int.pa", ":2:1: error: Undefined function 'findFirst'."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		string ast_out = "out/test.ast.json";
+		ASSERT_EQ(execTestCommand(
+			"palan-gen-ast ../test/testdata/sa/" + file + " -o " + ast_out), "");
+		string sa = execTestCommand("palan-sa " + ast_out + " -o out/test.sa.json");
+		ASSERT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+}
+
+// Over a part, a loop holds what one over its whole array does and no more.
+TEST(sa, slice_for_body)
+{
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1772_slice_for_body.pa -o out/test.ast.json"), "");
+	ASSERT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
 }

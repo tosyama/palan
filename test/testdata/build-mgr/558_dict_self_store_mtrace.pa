@@ -1,0 +1,54 @@
+cinclude <stdio.h>;
+cinclude <mcheck.h>;
+type S { int32 a = 0; int64 b = 0; };
+type O { [+]int32 v; };
+
+func pick(@[""]$S d) -> @S { return @d["x"]; }
+
+func scalars() {
+	[""]int32 d = {"x": 1};
+	d["x"] + 1 -> d["x"];
+	d["x"]++;
+	d["x"] * 2 -> d["x"] -> d["y"];
+	printf("%d %d\n", d["x"], d["y"]);
+}
+
+// The values are in the dictionary, which moves them as it grows.
+func embedded() {
+	S s; 1 -> s.a; 2 -> s.b;
+	[""]$S d;
+	[""]$[3]int32 rows;
+	s -> d["x"];
+	[1, 2, 3] -> rows["x"];
+	for i < 40 {
+		[8]uint8 k;
+		sprintf(@!k, "k%ld", i);
+		if i % 2 == 0 { pick(@d) -> d[k]; } else { d["x"] -> d[k]; }
+		rows["x"] -> rows[k];
+	}
+	d["x"] -> d["x"];
+	printf("%d %ld %d %ld %d\n", d["k38"].a, d["k39"].b, d["x"].a, len(@d), rows["k39"][2]);
+}
+
+func owned() {
+	O o; o.v.push(5);
+	[""]O d;
+	o -> d["x"];
+	d["x"] -> d["x"];
+	d["x"] -> d["copy"];
+	d["x"].v.push(6);
+	d["x"] ->> d["moved"];
+	d["moved"] ->> d["moved"];
+	printf("%ld %ld %d\n", len(@d["moved"].v), len(@d["copy"].v), d["moved"].v[1]);
+	[""][+]int32 vs;
+	[7, 8] -> vs["x"];
+	vs["x"] -> vs["x"];
+	vs["x"] -> vs["y"];
+	vs["x"] ->> vs["z"];
+	printf("%d %d\n", vs["y"][1], vs["z"][0]);
+}
+
+mtrace();
+scalars();
+embedded();
+owned();

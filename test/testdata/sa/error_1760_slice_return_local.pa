@@ -1,0 +1,1 @@
+func f() -> @[:]uint8 { [4]uint8 a; return @a[1:]; }

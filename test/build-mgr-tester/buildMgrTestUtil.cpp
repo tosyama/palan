@@ -7,12 +7,18 @@
 #include "../test-base/testBase.h"
 #include "buildMgrTestUtil.h"
 #include "../../src/common/PlnDefs.h"
+#include "../../src/common/PlnCpu.h"
 
 using namespace std;
 
 string targetWorkDir()
 {
 	return string(getenv("HOME")) + "/.palan/work/" PALAN_TARGET;
+}
+
+string objTag(const string& mode)
+{
+	return mode + "." + nativeCpuLevel();
 }
 
 pair<int,int> parseMtraceLog(const string& traceFile) {

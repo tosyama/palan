@@ -1,0 +1,5 @@
+[+]uint8 v = "abc";
+@[:]uint8 s = @v[0:2];
+@[:]uint8 t = @s[1:];
+1 -> v.push();
+uint8 c = t[0];

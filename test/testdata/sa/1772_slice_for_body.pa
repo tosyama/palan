@@ -1,0 +1,15 @@
+type P { int32 x; };
+func g(@![:]uint8 s) { }
+func pick(@[+]uint8 v) -> @[+]uint8 { return v; }
+[3]P ps;
+for @p in @ps[0:2] { P q; q ->> ps[0]; }
+[3][+]uint8 rows;
+for @r in @rows[0:2] { 1 -> rows[0].push(); }
+[+]uint8 v = "abc";
+for copy c in @v { g(@!v[0:2]); }
+[4]uint8 a;
+@[:]uint8 s = @a;
+for copy c in @s[0:2] { @a[1:] -> s; }
+for copy c in @pick(@v)[0:2] { }
+func pickMut(@![+]uint8 v) -> @![+]uint8 { return v; }
+for copy c in @a { g(@!pickMut(@!v)[0:2]); }
