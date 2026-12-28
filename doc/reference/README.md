@@ -51,4 +51,5 @@ printf("%ld %ld\n", ab, bc);   // 3 5
 12. [Modules and Program Structure](12-modules.md)
 13. [C Library Integration](13-c-libraries.md)
 14. [Raw Syscalls](14-syscalls.md)
-15. [Standard Library](15-standard-library.md)
+15. [SIMD](15-simd.md)
+16. [Standard Library](16-standard-library.md)

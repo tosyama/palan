@@ -243,4 +243,4 @@ writing depends on the C locale.
 
 ---
 
-[← Raw Syscalls](14-syscalls.md) · [Contents](README.md)
+[← SIMD](15-simd.md) · [Contents](README.md)

@@ -347,7 +347,7 @@ Vec a = vec(3.0, 4.0);
   to them, lets a release build expand its small functions.
 - A `libpath` may be written in any file and adds a place to look for the whole program.
 - `std` is found with the compiler, and a `libpath` cannot replace it. Its modules are described
-  in [Standard Library](15-standard-library.md).
+  in [Standard Library](16-standard-library.md).
 - A package found under two `libpath`s is an error, as is a library built by another version of
   Palan or for another target.
 - A library that imports another needs that one found too, through the program's `libpath`s.

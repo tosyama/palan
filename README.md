@@ -87,7 +87,7 @@ for copy c in s { printf("U+%04X ", c) }
 if s -> startsWith("h\u{E9}", "H\u{E9}") { printf("\n%s\n", s -> cstr()) }
 ```
 See the [Palan Language Reference](doc/reference/README.md) for the whole language, and its
-[Standard Library](doc/reference/15-standard-library.md) chapter for `std` (`std/utf8`, `std/json`).
+[Standard Library](doc/reference/16-standard-library.md) chapter for `std` (`std/utf8`, `std/json`).
 
 ## Quick Start
 

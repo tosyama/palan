@@ -14,7 +14,7 @@ if expr { ... }            // conditional
 if expr { ... } else { ... }  // conditional with else
 while expr { ... }         // loop
 for copy a, i in arr { ... }  // loop over an array's elements, or a struct's
-pack for copy s, i in arr { ... }  // over a uint8 array, several elements at a time
+pack for copy s, i in arr { ... }  // several elements at a time (see SIMD)
 ```
 
 ## Increment and Decrement
@@ -221,74 +221,17 @@ printf("\n");
 
 ## Pack Loops
 
-`pack for copy s, i in arr { body }` goes over a `uint8` array several elements at a time: `s` is a
-*pack* of elements next to each other, which built-in functions take as a whole with the
-processor's SIMD instructions. `i` is the index in `arr` of the pack's first element.
+`pack for copy s, i in arr { body }` goes over a `uint8` array a pack of elements at a time, with the
+processor's SIMD instructions:
 
 ```palan
-cinclude <stdio.h>;
-
-// The index of the first space or control character, or len(line).
-func findBreak(@[:]uint8 line) -> int64 {
-    pack for copy s, i in line {
-        int64 n = findInRanges(s, "\x00 \x7f\x7f");
-        if n < len(s) { return i + n; }
-    }
-    return len(line);
+pack for copy s, i in text {
+    int64 n = findFirst(s == '\n');        // the place in the pack, or len(s)
+    if n < len(s) { return i + n; }
 }
-[+]uint8 text = "GET-the-first-word-of-this and the rest";
-printf("%ld\n", findBreak(@text));   // 26
 ```
 
-- `len(s)` is the number of elements in the pack. It depends on the processor (16 in this version),
-  and is less for the last pack when the length does not divide evenly, so write `len(s)` rather
-  than a number. No element past the end of the array is read, and an empty array runs no iteration.
-- `findInRanges(s, ranges)` is the index in `s` of the first element in one of `ranges`, or `len(s)`
-  when none is; both are `int64`. `ranges` is a constant string of 1 to 8 pairs, each the lowest and
-  the highest byte of a range: `"09af"` is `0` to `9` and `a` to `f`, and `"::"` is `:` alone.
-  `s -> findInRanges(ranges)` is the same call.
-- `s == '\r'` compares every element with a value and gives a *mask*, described below.
-- A pack is only compared and given to these built-in functions in this version: assigning, passing,
-  returning or indexing `s` is a compile error. A function of your own named `findInRanges` or
-  `findFirst` is still called with any other argument.
-- The array is what `for` goes over (see [For Loops](#for-loops)), with the same rules on changing
-  it in the body and on writing a type before `i`. Its elements must be `uint8`, and the variable
-  `copy`. A `pack for` inside another is not supported in this version.
-- `pack` is an ordinary name everywhere but before `for`.
-
-A comparison of a pack gives a mask, of type `simd_mask8`: a yes or no for each element, where
-comparing one element gives a `bool`.
-
-```palan
-cinclude <stdio.h>;
-
-// The index of the end of the line, or len(text).
-func findLineEnd(@[:]uint8 text) -> int64 {
-    pack for copy s, i in text {
-        simd_mask8 end = s == '\r' || s == '\n';
-        int64 n = findFirst(end);
-        if n < len(s) { return i + n; }
-    }
-    return len(text);
-}
-[+]uint8 reply = "HTTP/1.1 200 OK\r\nServer: palan\r\n";
-printf("%ld\n", findLineEnd(@reply));   // 15
-```
-
-- `==`, `!=`, `<`, `<=`, `>` and `>=` take a pack and a `uint8` value, a constant or not, in either
-  order.
-- `&&`, `||` and `!` combine masks element by element, with the precedence they have on `bool`. Both
-  sides are always computed. A mask and a `bool` cannot be combined.
-- `findFirst(m)` is the index of the first element that is a yes, or `len(s)` when none is.
-  `m -> findFirst()` is the same call.
-- A variable holds a mask, as `simd_mask8 end = ...` or `end = ...`, and can be assigned another. It
-  is declared in the body of a `pack for`, with its first value. In this version a mask is not
-  passed, returned or stored elsewhere, and is not a condition: `if s == ' '` is a compile error, as
-  it could mean any element or all; write `if findFirst(s == ' ') < len(s)`.
-- The 8 in `simd_mask8` is the width in bits of the elements compared, not their number.
-- For processors with SSE4.2 ([`--cpu`](01-command-line.md)) `findInRanges` is one instruction,
-  `pcmpestri`, which takes the same time for 1 range as for 8. A search for up to 3 bytes or ranges
-  is faster as comparisons, and one for more ranges as `findInRanges`.
+The chapter [SIMD](15-simd.md) describes it, with examples.
 
 ## break / continue
 

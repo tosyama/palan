@@ -1,0 +1,258 @@
+# SIMD
+
+A processor's SIMD instructions work on several elements of an array at once. `pack for` is a loop
+whose body does so: the program says what to do with a *pack* of elements next to each other, and
+does not say how many there are in one, nor which instructions to use.
+
+In this version a pack is searched: a loop finds the first element that fits a condition, over a
+`uint8` array.
+
+## From One Element to a Pack
+
+This function looks at one byte at a time:
+
+```palan
+func findByte(@[:]uint8 b, uint8 c) -> int64 {
+    for copy x, i in b {
+        if x == c { return i; }
+    }
+    return len(b);
+}
+```
+
+This one does the same, 16 bytes at a time:
+
+```palan
+cinclude <stdio.h>;
+
+// The index of the first c in b, or len(b).
+func findByte(@[:]uint8 b, uint8 c) -> int64 {
+    pack for copy s, i in b {
+        int64 n = findFirst(s == c);
+        if n < len(s) { return i + n; }
+    }
+    return len(b);
+}
+[+]uint8 text = "a pack for goes over several elements at a time";
+printf("%ld\n", findByte(@text, 'v'));      // 17
+printf("%ld\n", findByte(@text[:5], 'v'));  // 5
+```
+
+| `for` | `pack for` |
+|---|---|
+| `x` is an element | `s` is a pack of elements |
+| `i` is its index | `i` is the index of the pack's first element |
+| one iteration for each element | one for each pack, of `len(s)` elements |
+| `x == c` is a `bool` | `s == c` is a *mask*, a yes or no for each element |
+| `if x == c` | `findFirst(s == c) < len(s)`: is any of them a yes? |
+| found at `i` | found at `i + n`, `n` being the place in the pack |
+
+The compiler does not turn a `for` into a `pack for`: where SIMD is used is what the program says.
+
+## Pack Loops
+
+`pack for copy s, i in arr { body }` runs `body` for each pack of `arr`'s elements in order. `i` may
+be left out.
+
+- `len(s)` is the number of elements in the pack. It depends on the processor (16 in this version),
+  and is less for the last pack when the length does not divide evenly, so write `len(s)` rather
+  than a number. No element past the end of the array is read, and an empty array runs no iteration.
+- The array is what `for` goes over (see [For Loops](06-statements.md#for-loops)), with the same
+  rules on changing it in the body and on writing a type before `i`. A
+  [part](08-arrays.md#parts-of-arrays) of an array starts anywhere: `@b[pos:]`.
+- `break`, `continue` and `return` work as in any loop.
+- `pack` is an ordinary name everywhere but before `for`.
+
+## Comparisons and Masks
+
+A comparison of a pack gives a mask, of type `simd_mask8`, where comparing one element gives a
+`bool`.
+
+- `==`, `!=`, `<`, `<=`, `>` and `>=` take a pack and a `uint8` value, a constant or not, in either
+  order.
+- `&&`, `||` and `!` combine masks element by element, with the precedence they have on `bool`. Both
+  sides are always computed. A mask and a `bool` cannot be combined.
+- A variable holds a mask, as `simd_mask8 end = ...` or `end = ...`, and can be assigned another. It
+  is declared in the body of a `pack for`, with its first value.
+- A mask is not a condition: `if s == ' '` is a compile error, as it could mean any element or all.
+
+| Asked of the pack | Written |
+|---|---|
+| Is any element a space? | `findFirst(s == ' ') < len(s)` |
+| Is none? | `findFirst(s == ' ') == len(s)` |
+| Are all? | `findFirst(s != ' ') == len(s)` |
+
+The 8 in `simd_mask8` is the width in bits of the elements compared, not their number.
+
+## Built-in Functions
+
+| Function | Result (`int64`) |
+|---|---|
+| `len(s)` | the number of elements in the pack |
+| `findFirst(m)` | the index in the pack of the first yes in the mask `m`, or `len(s)` when there is none |
+| `findInRanges(s, ranges)` | the index in the pack of the first element in one of `ranges`, or `len(s)` when there is none |
+
+- `ranges` is a constant string of 1 to 8 pairs, each the lowest and the highest byte of a range:
+  `"09af"` is `0` to `9` and `a` to `f`, and `"::"` is `:` alone.
+- Each can be written as a method too: `m -> findFirst()`, `s -> findInRanges(ranges)`.
+- They are chosen by their first argument, so a function of your own named `findInRanges` or
+  `findFirst` is still called with any other argument.
+
+**Which to use.** A search for up to 3 bytes or ranges is faster as comparisons and `findFirst`, and
+one for more ranges as `findInRanges`: with SSE4.2 it is one instruction, `pcmpestri`, which takes
+the same time for 1 range as for 8.
+
+## Examples
+
+### Where a run ends
+
+The condition says which element does *not* belong:
+
+```palan
+cinclude <stdio.h>;
+
+// The index of the first byte that is not a digit, or len(b).
+func digitsEnd(@[:]uint8 b) -> int64 {
+    pack for copy s, i in b {
+        int64 n = findFirst(s < '0' || s > '9');
+        if n < len(s) { return i + n; }
+    }
+    return len(b);
+}
+[+]uint8 text = "31415926535897932384626 is pi";
+printf("%ld\n", digitsEnd(@text));   // 23
+```
+
+### Whether all elements fit a condition
+
+```palan
+cinclude <stdio.h>;
+
+func isAscii(@[:]uint8 b) -> bool {
+    pack for copy s in b {
+        if findFirst(s >= 128) < len(s) { return false; }
+    }
+    return true;
+}
+[+]uint8 a = "plain text";
+[+]uint8 b = "caf\u{E9}";
+printf("%d %d\n", isAscii(@a), isAscii(@b));   // 1 0
+```
+
+### Splitting a line
+
+To go on after what was found, a search takes where to start, and goes over the part from there. What
+it returns is an index in the whole array, so `pos` is added too:
+
+```palan
+cinclude <stdio.h>;
+
+// The index of the first c from pos on, or len(b).
+func findFrom(@[:]uint8 b, int64 pos, uint8 c) -> int64 {
+    pack for copy s, i in @b[pos:] {
+        int64 n = findFirst(s == c);
+        if n < len(s) { return pos + i + n; }
+    }
+    return len(b);
+}
+
+func printFields(@[:]uint8 line) {
+    int64 pos = 0;
+    while pos <= len(line) {
+        int64 end = findFrom(line, pos, ',');
+        printf("[%.*s]", int32(end - pos), @line[pos:end]);
+        end + 1 -> pos;
+    }
+    printf("\n");
+}
+[+]uint8 csv = "id,name,,a longer field than one pack holds,end";
+printFields(@csv[:len(@csv) - 1]);   // without the NUL at the end
+// [id][name][][a longer field than one pack holds][end]
+```
+
+### Many kinds of characters
+
+A name is made of letters, digits and `_`. What ends one is five ranges, so this is a search for
+`findInRanges`; joining the pairs with `+` shows them one by one:
+
+```palan
+cinclude <stdio.h>;
+
+const NotName = "\x00/" + ":@" + "[^" + "``" + "{\xff";
+
+// The index of the first byte from pos on that is not of a name, or len(b).
+func nameEnd(@[:]uint8 b, int64 pos) -> int64 {
+    pack for copy s, i in @b[pos:] {
+        int64 n = findInRanges(s, NotName);
+        if n < len(s) { return pos + i + n; }
+    }
+    return len(b);
+}
+[+]uint8 src = "total_2 = a_rather_long_variable_name + 1";
+printf("%ld %ld\n", nameEnd(@src, 0), nameEnd(@src, 10));   // 7 37
+```
+
+### Two conditions on one pack
+
+A mask kept in a variable is computed once:
+
+```palan
+cinclude <stdio.h>;
+
+// The index of the end of the line or of the comment before it, or len(b).
+func codeEnd(@[:]uint8 b) -> int64 {
+    pack for copy s, i in b {
+        simd_mask8 lineEnd = s == '\r' || s == '\n';
+        int64 n = findFirst(lineEnd || s == '#');
+        if n == len(s) { continue; }
+        if findFirst(lineEnd) == n { printf("line end at "); } else { printf("comment at "); }
+        return i + n;
+    }
+    return len(b);
+}
+[+]uint8 a = "x = 1  # the first\n";
+[+]uint8 b = "a_longer_name = 2\n";
+printf("%ld\n", codeEnd(@a));   // comment at 7
+printf("%ld\n", codeEnd(@b));   // line end at 17
+```
+
+A larger program is `samples/http-parser` in Palan's source, a parser of HTTP requests whose scans are
+such loops. `std/utf8` and `std/json` use them too.
+
+## When It Is Faster
+
+What counts is how many elements a search passes before it stops. The two `findByte` above, in a
+release build on one machine (ns for a call):
+
+| Found at | `for` | `pack for` |
+|---|---|---|
+| 2 | 2.8 | 2.8 |
+| 16 | 18 | 3.3 |
+| 256 | 242 | 15 |
+| 4096 | 3709 | 229 |
+
+- It gains most where little is found in much: the end of a long text, a character to be escaped, a
+  byte that is not ASCII.
+- A search that mostly stops within a few elements gains little or nothing, as the end of a run of
+  equal bytes when runs are short.
+- Where each element's result needs the one before it, as in a hash, a pack does not fit.
+
+## Processors
+
+[`--cpu`](01-command-line.md) chooses the instructions, and the program stays the same. `x86-64` gives
+SSE2, and `x86-64-v2` SSE4.2, where `findInRanges` is one instruction. By default they are those of the
+machine compiling, so give `--cpu=x86-64` for a program others will run.
+
+## Not in This Version
+
+- Elements other than `uint8`.
+- Arithmetic on packs, and storing a pack or a mask in an array. A pack is only compared and given to
+  the built-in functions: assigning, passing, returning or indexing `s` is a compile error.
+- Passing or returning a mask, storing one in a field, and declaring one outside a `pack for`.
+- Borrowing the pack: the variable is written with `copy`.
+- A `pack for` inside another.
+- The second and later yes of a mask: after the first, search again from the element after it.
+
+---
+
+[← Raw Syscalls](14-syscalls.md) · [Contents](README.md) · [Standard Library →](16-standard-library.md)
