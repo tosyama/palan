@@ -11,7 +11,7 @@ language are the Reference's.
 ### 2.1 Iteration Goal (2026-12-24)
 version: 0.3.9 — a fast HTTP parser, and SIMD the programmer writes
 
-- A sample parses HTTP requests and responses without copying: the method, the path and each
+- A sample parses HTTP requests without copying: the method, the path and each
   header's name and value are borrows of parts of the input. Input that ends early is reported as
   incomplete, to be given again with more. It is compared with picohttpparser.
 - A borrow of a part of an array (`@buf[pos:n]`, of type `@[:]T`) holds where the part starts and

@@ -926,8 +926,6 @@ static const set<string> foldableOps = {
 	"add", "sub", "mul", "div", "mod", "bitand", "bitor", "bitxor", "shl", "shr", "neg", "bitnot", "sizeof"
 };
 
-// A folded result is untyped like a source literal, so the context types it
-// and checkIntLiteralRange rejects what does not fit there.
 // Strings joined with '+', as one string literal. The bytes are joined, not
 // the texts: a code point split over two literals has the text one literal of it has.
 optional<json> PlnSemanticAnalyzer::joinedStrLit(const json& add)
@@ -940,6 +938,8 @@ optional<json> PlnSemanticAnalyzer::joinedStrLit(const json& add)
 	return json{{"expr-type", "lit-str"}, {"value", strLitText(bytes)}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
+// A folded result is untyped like a source literal, so the context types it
+// and checkIntLiteralRange rejects what does not fit there.
 FoldedExpr PlnSemanticAnalyzer::foldConstExpr(const json& expr)
 {
 	string et = expr.value("expr-type", "");

@@ -162,6 +162,7 @@ TEST(sa_error, missing_return) {
 		{"error_1827_missing_return_break.pa", ":1:1: error: 'f' can reach its end without returning a value."},
 		{"error_1828_missing_return_empty.pa", ":1:1: error: 'f' can reach its end without returning a value."},
 		{"error_1829_missing_return_palan_exit.pa", ":2:1: error: 'f' can reach its end without returning a value."},
+		{"error_1831_missing_return_while_zero.pa", ":1:1: error: 'f' can reach its end without returning a value."},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

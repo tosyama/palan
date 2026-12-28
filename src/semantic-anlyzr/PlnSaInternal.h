@@ -795,10 +795,6 @@ inline string PlnSemanticAnalyzer::structDisplayName(const string& structName) c
 	return it != cStructDisplayNames_.end() ? it->second : structName;
 }
 
-// Renders an SA type as source-like text for diagnostics: a struct's own
-// storage as "T", a borrow as "@T"/"@!T", an array as "[20][10]int32" or
-// "[3]$[?]int32" (an unknown size shows as "?"), with a borrowed array's
-// "@"/"@!" in front.
 // The elements a 'pack for' reads at a time: the 16 bytes of a Vec128.
 constexpr int PackLen = 16;
 
@@ -812,6 +808,10 @@ inline PlnSaMessageCode unknownTypeCode(const string& name) { return isSimdTypeN
 // Whether a declaration writes the mask type, which the grammar takes as any type's name.
 inline bool writesMaskType(const json& t) { return t.value("type-kind", "") == "prim" && t.value("type-name", "") == "simd_mask8"; } // LCOV_EXCL_BR_LINE
 
+// Renders an SA type as source-like text for diagnostics: a struct's own
+// storage as "T", a borrow as "@T"/"@!T", an array as "[20][10]int32" or
+// "[3]$[?]int32" (an unknown size shows as "?"), with a borrowed array's
+// "@"/"@!" in front.
 inline string PlnSemanticAnalyzer::typeDisplayName(const json& t) const {
 	if (!t.is_object() || !t.contains("type-kind")) // LCOV_EXCL_BR_LINE -- no real producer emits this
 		return "malformed type"; // LCOV_EXCL_LINE

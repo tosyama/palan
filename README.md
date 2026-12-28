@@ -131,6 +131,13 @@ In a tree built from the sources, `build/bin/palan` runs the toolchain the same 
   cd samples/raytracer && ../../build/bin/palan raytracer.pa
   ```
 
+- [samples/http-parser/](samples/http-parser/) — a parser of HTTP/1.x requests that copies nothing
+  and searches 16 bytes at a time with `pack for`. Its test needs no library:
+
+  ```bash
+  build/bin/palan samples/http-parser/test.pa
+  ```
+
 ## Building
 
 **Dependencies:** g++ (C++20), CMake 3.16+, Flex, Bison 3.8+, libboost-dev, libfl-dev, libgtest-dev, nlohmann-json3-dev, lcov

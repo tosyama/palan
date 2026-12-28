@@ -332,7 +332,7 @@ json PlnSemanticAnalyzer::sa_while_stmt(const json& stmt)
 	if (binds) leaveScope();
 	pinnedRanges_.erase(pinnedRanges_.begin() + pins, pinnedRanges_.end());
 	const json& saCond = result["cond"];
-	safety_.leaveLoop(saCond["expr-type"] == "lit-int" && saCond["value"] != "0");
+	safety_.leaveLoop(saCond["expr-type"] == "lit-int" && saCond["value"].get_ref<const string&>().find_first_not_of('0') != string::npos);
 	if (stmt.contains("loc"))
 		result["loc"] = stmt["loc"];
 	if (binds) return closeIsScope(scope, outer, move(result));
