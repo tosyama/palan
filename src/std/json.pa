@@ -175,21 +175,17 @@ func parseString(@!parser p) -> utf8 s
 	while true {
 		int64 from = p.i;
 		while p.i < p.n {
-			uint8 c = p.b[p.i];
-			if c == '"' || c == '\\' || c < 32 { break; }
-			if c < 128 {
-				p.i++;
+			if p.b[p.i] < 128 {
+				int64 to = skipPlain(p.b, p.i, p.n);
+				if to == p.i { break; }
+				to -> p.i;
 				continue;
 			}
 			int64 k = scan(p.b, p.i, p.n);
 			if k < 0 { fail(p, "invalid UTF-8"); return; }
 			p.i + k -> p.i;
 		}
-		if p.i > from {
-			int64 len = len(@buf);
-			buf.resize(len + p.i - from);
-			memcpy(@!buf[len], @p.b[from], p.i - from);
-		}
+		if p.i > from { addBytes(@!buf, p.b, from, p.i); }
 		if p.i >= p.n { fail(p, "unterminated string"); return; }
 		uint8 c = p.b[p.i];
 		if c == '"' { p.i++; break; }
@@ -392,6 +388,14 @@ func emitString(@![+]uint8 buf, @[]uint8 b, int64 n)
 	int64 i = 0;
 	while i < n {
 		uint8 c = b[i];
+		if c < 128 {
+			int64 to = skipPlain(b, i, n);
+			if to > i {
+				addBytes(buf, b, i, to);
+				to -> i;
+				continue;
+			}
+		}
 		if c >= 128 {
 			int64 k = scan(b, i, n);
 			if k < 0 {
@@ -406,8 +410,6 @@ func emitString(@![+]uint8 buf, @[]uint8 b, int64 n)
 		}
 		if c == '"' || c == '\\' {
 			buf.push('\\');
-			buf.push(c);
-		} else if c >= 32 {
 			buf.push(c);
 		} else if c == 8 { pushText(buf, "\\b"); }
 		else if c == 12 { pushText(buf, "\\f"); }
@@ -738,6 +740,27 @@ func testStrings()
 	expectJson("\u{FEFF}[1]", "[1]");
 }
 
+// Each byte a string stops at, at every place of strings up to three packs long, read and written.
+func testPacks()
+{
+	[]uint8 stops = "\"\\\n\x01\x1F\xC3";
+	for n < 48 {
+		for at < n {
+			for e < 6 {
+				utf8 s;
+				for i < n {
+					if i != at { s << "a"; }
+					else if stops[e] == 0xC3 { s << "\u{E9}"; }
+					else { $[2]uint8 one = [stops[e], 0]; s << @one; }
+				}
+				json j = json(cstr(@s));
+				jsonresult back = parseJson(@toUtf8(@j));
+				if back is @v = value { if v != j { fail("pack"); } } else { fail("pack error"); }
+			}
+		}
+	}
+}
+
 func testErrors()
 {
 	expectError("", "unexpected end of text", 0, 1, 1);
@@ -972,6 +995,7 @@ func testSubscript()
 mtrace();
 testValues();
 testStrings();
+testPacks();
 testErrors();
 testDepth();
 testMake();
