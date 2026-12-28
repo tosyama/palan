@@ -29,6 +29,7 @@ holds, are built in the frame, not on the heap.
 | Inlining | gdb keeps every function, and a build reads no other module |
 | `hoistInvariants`, `carryStoredElements`, a loop's stack values in free registers (5.1) | in a large function the values kept across loops crowd the registers, and allocation is often done twice: longer builds |
 | `splitPackLoops`, `deferMaskSearch` | larger code |
+| `mergeCopies` | the copies come mostly from inlining |
 | `deferFrame` | gdb walks the frame pointers; a frame not built yet would hide the caller |
 | No frame pointer where the frame holds only saved registers (4.7) | the same |
 | Alignment to the cache line (16 bytes in a debug build) | larger code |
@@ -79,7 +80,8 @@ in the caller's basic block, where the stores of its result reach the loads.
 | With a frame block sized at run time | never |
 | In another module, naming what that module does not export | never |
 | At most 20 virtual instructions | at every call; from what runs once, only in a loop |
-| Neither exported nor address-taken, called once in its module | there, whatever its size, and not emitted: the code does not grow |
+| Called once in its module | there, whatever its size; from what runs once, only in a loop |
+| Neither exported nor address-taken, called once in its module | there in any case, and not emitted: the code does not grow |
 
 - The size is measured after expanding what the function calls (bottom-up in the call graph) and
   after the transforms that follow. Copies are not counted: a struct returned through a frame block
@@ -87,7 +89,13 @@ in the caller's basic block, where the stores of its result reach the loads.
 - What runs once is a module's top level, and a function only that calls, once. It holds the
   module's tests: expanding there everywhere grew std and the samples' code by a third, in loops
   only by 0.5% (raster: 1.72 s to 1.40 s).
+- Not taken: a limit of 40, which took an HTTP request of 37 bytes from 76 ns to 70, one of 587 bytes
+  nowhere, and made std 9% larger.
+- An exported function stays beside its one copy, as another module may call it; the linker drops it from a
+  program where none does.
 - A literal the callee names is copied with its body.
+- Every return of a function that returns a value has one, also the end of the function no path
+  reaches, so an expanded call's result is always set.
 
 ### Functions of other modules
 
@@ -128,9 +136,10 @@ earlier ones leave, so the order matters.
 | 18 | `straightenJumps` | removes jumps to jumps and to the next block | both | PlnVBranch |
 | 19 | `duplicateLoopTails` | copies a loop's test into the branch that jumped to it | both | PlnVBranch |
 | 20 | `deferMaskSearch` | takes the place in a mask only where one is found | release | PlnVPack |
-| 21 | `fuseMemUpdates` | load, change and store become one update in memory | both | PlnVTransform |
-| 22 | `rematFrameAddrs` | recomputes frame addresses instead of keeping them | both | PlnVTransform |
-| 23 | `deferFrame` | a quick return runs before the frame is built | release | PlnVTransform |
+| 21 | `mergeCopies` | variables copied to each other and never live together become one | release | PlnVCopy |
+| 22 | `fuseMemUpdates` | load, change and store become one update in memory | both | PlnVTransform |
+| 23 | `rematFrameAddrs` | recomputes frame addresses instead of keeping them | both | PlnVTransform |
+| 24 | `deferFrame` | a quick return runs before the frame is built | release | PlnVTransform |
 
 Assembly in the examples is what a release build gives, shortened.
 
@@ -272,6 +281,16 @@ constant or a computation that no path reads afterwards is dropped, a division a
 trap. A variable's initialization stays as its declaration, which places its home. A block no
 path reaches is dropped too: what follows a return, or a branch a constant decides.
 
+**Copies** (`mergeCopies`). Integer variables one of which is copied to the other become one, unless
+both are live somewhere holding different values. `f(buf, pos) -> pos`, expanded, else has a variable for
+the argument, for the parameter `f` changes, and for its result: more than there are registers,
+so a loop took `pos` through memory at each step. A constant is left alone, as an operand in place, and
+so is a parameter on the caller's stack, whose place the other would get. Two definitions are
+not joined, only a definition and updates, as a variable has.
+
+- HTTP requests of 587 bytes: inlining more gained nothing without it (334 ns to 342 ns), and 334 ns to
+  289 ns together with it and `threadJumps`.
+
 **Frame blocks** (`forwardFrameStores`, `rematFrameAddrs`). A frame block holds a struct or an array
 built in the frame.
 
@@ -315,8 +334,11 @@ if b > a { b -> m; }            cmpl  %edi, %esi
 
 **Jumps** (`threadJumps`, `straightenJumps`).
 
-- A jump to a conditional jump on a value known on the way goes on to where that one leads. The
-  value is known when set in the same basic block, or in those it is reached only by falling from.
+- A way to a conditional jump on values known on the way goes on to where that one leads: an
+  unconditional jump, a conditional one, or falling into it. The copies, integer comparisons and
+  updates of variables before the conditional jump are followed too. A value is known when set in the same basic
+  block, or in those it is reached only by falling from. An expanded `bool` function used as a
+  condition so branches itself, and a caller's `if pos < 0` is not run after `return BAD`.
 - A jump to a block that only jumps goes where that one does.
 - A conditional jump over such a block goes there itself, with its condition negated.
 - A jump to the next block is dropped.

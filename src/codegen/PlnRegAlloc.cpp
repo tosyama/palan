@@ -361,8 +361,8 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         if (i < 0) return NoReg;
         auto pick = [&](const vector<VReg>& dsts, const vector<PhysReg>& regs) {
             size_t k = find(dsts.begin(), dsts.end(), v) - dsts.begin();
-            assert(k < dsts.size());  // a call defines only its results
-            return regs[k];
+            // Else the call starts a block v is live into.
+            return k < dsts.size() ? regs[k] : NoReg;
         };
         if (auto* c = get_if<CallC>(code[i])) return pick(c->dsts, target.retRegs(c->retTypes, true));
         if (auto* c = get_if<CallPln>(code[i])) return pick(c->dsts, target.retRegs(c->retTypes, c->sysvRet));
@@ -639,7 +639,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     auto allocStack = [&](VReg vreg, VRegType type) {
         const VRegMeta& vm = meta[vreg];
         if (!vm.isVar && !vm.isRetValue && vm.call_uses.empty()) {
-            allocTempStackSlot(vreg, type, vm.def_idx);
+            allocTempStackSlot(vreg, type, vm.first_def);
         } else {
             allocStackSlot(vreg, type);
         }
@@ -869,7 +869,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         bool is_flt = inXmm(m.type) || isX87(m.type);
         if (m.isRetValue && numRetValues == 1 && !is_flt && m.call_uses.empty()) {
             PhysReg ret = target.retRegs({m.type}, false)[0];
-            if (!clobbered(ret, m.def_idx, m.live_end)) {
+            if (!clobbered(ret, m.first_def, m.live_end)) {
                 result[vreg] = PhysLoc{ret, m.type}; // LCOV_EXCL_BR_LINE
             } else {
                 allocIntRegOrStack(vreg, m.type);

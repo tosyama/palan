@@ -1287,15 +1287,16 @@ TEST(transform, jump_threaded_to_taken) {
     VFunc func = earlyReturn(0);
     threadJumps(func);
     EXPECT_EQ(std::get<Jmp>(func.blocks[1].instrs.back()).label, "skip");
-    EXPECT_EQ(func.blocks[1].succs, vector<int>{5});
+    ASSERT_EQ(func.blocks[1].succs.size(), 1u);
+    EXPECT_EQ(func.blocks[func.blocks[1].succs[0]].label, "skip");
 }
 
 TEST(transform, jump_threaded_to_fallthrough) {
     VFunc func = earlyReturn(256 + 1);  // the low byte only
     threadJumps(func);
-    string label = std::get<Jmp>(func.blocks[1].instrs.back()).label;
-    EXPECT_EQ(label, func.blocks[4].label);
-    EXPECT_FALSE(label.empty());
+    EXPECT_NE(std::get<Jmp>(func.blocks[1].instrs.back()).label, "skip");
+    // Both ways know the result, so the test of it goes.
+    for (auto& b : func.blocks) EXPECT_NE(b.label, "end");
 }
 
 TEST(transform, jump_kept_when_unknown) {
@@ -2016,5 +2017,146 @@ TEST(transform, comparisons_folded) {
         ASSERT_TRUE(holds_alternative<MovImm>(func.blocks[0].instrs[2])) << op;
         EXPECT_EQ(get<MovImm>(func.blocks[0].instrs[2]).value, small) << op;
         EXPECT_EQ(get<MovImm>(func.blocks[0].instrs[3]).value, equal) << op;
+    }
+}
+
+// pos (0) goes to an expanded call as its parameter (2), and the call's
+// result (3) comes back to it; 1 is a value read on.
+static VFunc expandedCall(bool posReadAfter)
+{
+    const VRegType i64 = VRegType::Int64;
+    VFunc func;
+    func.params = {{0, i64}, {1, i64}};
+    func.emit(DeclVar{3, i64});
+    func.emit(Copy{2, 0, i64});
+    func.emit(CmpJmp{"else", "<", 2, 1, i64, true});
+    func.emit(Add{4, 2, 1, i64});
+    func.emit(Mov{2, 4, i64});
+    func.emit(Mov{3, 2, i64});
+    func.emit(Jmp{"end"});
+    func.label("else");
+    func.emit(MovImm{5, i64, -1});
+    func.emit(Mov{3, 5, i64});
+    func.label("end");
+    if (posReadAfter) func.emit(Sub{6, 0, 3, i64});
+    func.emit(Mov{0, 3, i64});
+    func.emit(RetPln{{posReadAfter ? 6 : 0}, {i64}});
+    return func;
+}
+
+static int countMoves(const VFunc& func)
+{
+    int n = 0;
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs) n += holds_alternative<Copy>(i) || holds_alternative<Mov>(i) || holds_alternative<DeclVar>(i);
+    return n;
+}
+
+TEST(merge_copies, parameter_and_result_of_expanded_call) {
+    VFunc func = expandedCall(false);
+    mergeCopies(func, x86Target);
+    // The sum and the constant are moved to pos, nothing else.
+    EXPECT_EQ(countMoves(func), 2);
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs)
+            if (auto* m = get_if<Mov>(&i)) EXPECT_EQ(m->dst, 0);
+}
+
+// pos keeps its value over the call, so the parameter the callee changes is another variable.
+TEST(merge_copies, kept_apart_when_read_later) {
+    VFunc func = expandedCall(true);
+    mergeCopies(func, x86Target);
+    bool copied = false;
+    for (auto& i : func.blocks[0].instrs)
+        if (auto* c = get_if<Copy>(&i)) copied = c->src == 0 && c->dst != 0;
+    EXPECT_TRUE(copied);
+}
+
+// The seventh parameter is on the caller's stack; what is copied from it may take a register.
+TEST(merge_copies, stack_parameter_kept) {
+    const VRegType i64 = VRegType::Int64;
+    VFunc func;
+    for (VReg v = 0; v < 7; v++) func.params.push_back({v, i64});
+    func.emit(Copy{7, 6, i64});
+    func.emit(Copy{8, 5, i64});
+    func.emit(Add{9, 7, 8, i64});
+    func.emit(RetPln{{9}, {i64}});
+    mergeCopies(func, x86Target);
+    EXPECT_EQ(countMoves(func), 1);
+}
+
+// The end of an expanded call that returned a constant, tested by its caller.
+static VFunc testedResult(long long returned, VReg readLater)
+{
+    const VRegType i64 = VRegType::Int64;
+    VFunc func;
+    func.params = {{0, i64}, {1, i64}};
+    func.emit(CmpJmp{"other", "<", 0, 1, i64, true});
+    func.emit(MovImm{2, i64, returned});
+    func.emit(Mov{3, 2, i64});
+    func.emit(Jmp{"end"});
+    func.label("other");
+    func.emit(Mov{3, 1, i64});
+    func.label("end");
+    func.emit(Copy{4, 3, i64});
+    func.emit(Mov{0, 4, i64});
+    func.emit(MovImm{5, i64, 0});
+    func.emit(Cmp{6, "<", 0, 5, i64});
+    func.emit(CondJmp{"good", 6, true});
+    func.emit(RetPln{{1}, {i64}});
+    func.label("good");
+    func.emit(RetPln{{readLater}, {i64}});
+    return func;
+}
+
+// The way with the constant updates pos and goes where the test leads.
+TEST(thread_jumps, returned_constant_tested) {
+    for (long long returned : {-1, 5}) {
+        VFunc func = testedResult(returned, 0);
+        threadJumps(func);
+        auto& in = func.blocks[1].instrs;
+        ASSERT_TRUE(holds_alternative<Jmp>(in.back()));
+        string to = get<Jmp>(in.back()).label;
+        if (returned < 0) EXPECT_NE(to, "good");
+        else EXPECT_EQ(to, "good");
+        EXPECT_NE(to, "end");
+        ASSERT_TRUE(holds_alternative<Mov>(in[in.size() - 2]));
+        EXPECT_EQ(get<Mov>(in[in.size() - 2]).dst, 0);
+        EXPECT_EQ(get<Mov>(in[in.size() - 2]).src, 3);
+    }
+}
+
+// What the skipped block computes is read after it.
+TEST(thread_jumps, value_read_later_kept) {
+    VFunc func = testedResult(-1, 4);
+    threadJumps(func);
+    EXPECT_EQ(get<Jmp>(func.blocks[1].instrs.back()).label, "end");
+}
+
+// `if f(c)`, where f returns c == 13 || c == 10 through a variable.
+TEST(thread_jumps, bool_result_branches) {
+    const VRegType i64 = VRegType::Int64, u8 = VRegType::Uint8;
+    VFunc func;
+    func.params = {{0, i64}};
+    func.emit(InitVar{1, u8, 0});
+    func.emit(MovImm{2, i64, 13});
+    func.emit(Cmp{3, "==", 0, 2, i64});
+    func.emit(CondJmp{"yes", 3, false});
+    func.emit(MovImm{4, i64, 10});
+    func.emit(Cmp{5, "==", 0, 4, i64});
+    func.emit(CondJmp{"end", 5, true});
+    func.label("yes");
+    func.emit(MovImm{6, u8, 1});
+    func.emit(Mov{1, 6, u8});
+    func.label("end");
+    func.emit(Copy{7, 1, u8});
+    func.emit(CondJmp{"no", 7, true});
+    func.emit(RetPln{{2}, {i64}});
+    func.label("no");
+    func.emit(RetPln{{4}, {i64}});
+    threadJumps(func);
+    for (auto& b : func.blocks) {
+        EXPECT_NE(b.label, "end");
+        for (auto& i : b.instrs) EXPECT_FALSE(holds_alternative<Copy>(i));
     }
 }

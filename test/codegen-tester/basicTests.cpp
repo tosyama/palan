@@ -491,8 +491,8 @@ TEST(codegen, while_loop) {
     ASSERT_NE(asm_text.find(".Lwhile0_start:"),      string::npos);
     ASSERT_NE(asm_text.find(".Lwhile0_end:"),        string::npos);
     // rotated: the loop's test follows the body and jumps back to it when true; entered
-    // with a copy of the test, which jumps over the loop when false
-    ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n\tjmp .Lwhile0_end\n"), string::npos);
+    // without one, as 0 < 3 is known
+    ASSERT_NE(asm_text.find("\tmovq $0, %rsi\n\t.p2align 4\n.Lwhile0_body:\n"), string::npos);
     ASSERT_NE(asm_text.find("\tcmpq $3, %rsi\n\tjl .Lwhile0_body\n"), string::npos);
     ASSERT_NE(asm_text.find("call printf"),          string::npos);
     // The function and the loop head start at 16-byte boundaries; the test, reached forward, does not.
@@ -838,8 +838,8 @@ TEST(codegen, if_not) {
     ASSERT_NE(asm_text.find("jne .Lwhile1_start"), string::npos);
     ASSERT_EQ(asm_text.find("je .Lif0_end"),     string::npos);
 
-    // while (!x): back to the body while x is zero
-    ASSERT_NE(asm_text.find("je .Lwhile1_body"), string::npos);
+    // while (!x) { break; }: a zero x leads through the body out of the loop
+    ASSERT_NE(asm_text.find("je .Lwhile1_end"), string::npos);
     ASSERT_NE(asm_text.find(".Lwhile1_start:"),  string::npos);
 }
 
@@ -900,7 +900,8 @@ TEST(codegen, if_or_complex) {
 
     // if (!a || b): lowerBranchCondTrue(LogicalNot) → je to lor skip label
     ASSERT_NE(asm_text.find("je .Llor1_skip"),  string::npos);
-    ASSERT_NE(asm_text.find("je .Lif0_end"),    string::npos);
+    // when b is zero, a is known not to be, which decides the next if too
+    ASSERT_NE(asm_text.find("je .Llor3_skip"),  string::npos);
 
     // if ((a || b) || c): lowerBranchCondTrue(LogicalOr) → two jne to lor skip label
     ASSERT_NE(asm_text.find("jne .Llor3_skip"), string::npos);
@@ -1732,7 +1733,7 @@ TEST(codegen, loop_reload) {
     EXPECT_NE(asm_text.find(".Lwhile7_end:\n\tmovq %rdx, 8(%rsp)\n"), string::npos);
     EXPECT_NE(asm_text.find(".Lwhile9_end:\n.Lif8_end:\n"), string::npos);
     // A result only moved into a kept value is computed in its register.
-    EXPECT_NE(asm_text.find("\tmovq %r12, %r9\n\tandq %rcx, %r9\n"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovl %r14d, %r9d\n\tandq %r8, %r9\n"), string::npos);
 }
 
 TEST(codegen, instr_select) {

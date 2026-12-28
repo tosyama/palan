@@ -125,7 +125,7 @@ void splitPackLoops(VFunc& func)
         func.linkBlocks();
         at = loop->last + added;
     }
-}
+} // LCOV_EXCL_BR_LINE
 
 void deferMaskSearch(VFunc& func)
 {

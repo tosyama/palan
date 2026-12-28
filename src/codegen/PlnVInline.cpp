@@ -392,7 +392,9 @@ void inlineCalls(VProg& prog, const InlineSource& source, int maxSize)
                     int j = byName[c->name];
                     if (graph.recursive[j]) continue;
                     bool absorb = onlyCallSite(j);
-                    if (!absorb && (sizeOf(j) > maxSize || !expandsSmall(b))) continue;
+                    // One call here makes the code grow by at most the function,
+                    // and by nothing where the linker then drops it.
+                    if (!absorb && ((sites[j] > 1 && sizeOf(j) > maxSize) || !expandsSmall(b))) continue;
                     tie(b, k) = inliner.expand(f, b, k, prog.funcs[j]);
                     k--;
                     changed = stale = true;

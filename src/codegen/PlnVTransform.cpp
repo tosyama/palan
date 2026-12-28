@@ -42,7 +42,10 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vec
     selectMoves(func);
     straightenJumps(func);
     duplicateLoopTails(func);
-    if (release) deferMaskSearch(func);
+    if (release) {
+        deferMaskSearch(func);
+        mergeCopies(func, target);
+    }
     fuseMemUpdates(func);
     rematFrameAddrs(func);
     if (release) deferFrame(func);
@@ -266,7 +269,7 @@ static int sizeOf(VRegType t)
 }
 
 // v as an integer of type t holds it.
-static long long wrapTo(unsigned long long v, VRegType t)
+long long wrapTo(unsigned long long v, VRegType t)
 {
     int bits = intWidth(t) * 8;
     if (bits == 64) return (long long)v;
@@ -293,7 +296,7 @@ static optional<unsigned long long> shifted(ShiftOp op, unsigned long long v, in
     return nullopt; // LCOV_EXCL_LINE
 }
 
-static bool compared(const string& op, unsigned long long a, unsigned long long b, bool isSigned)
+bool compared(const string& op, unsigned long long a, unsigned long long b, bool isSigned)
 {
     bool less = isSigned ? (long long)a < (long long)b : a < b;
     if (op == "==") return a == b;

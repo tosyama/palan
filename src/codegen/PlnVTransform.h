@@ -21,6 +21,10 @@ void forwardFrameStores(VFunc& func);
 // A loop over packs of small body goes over the whole ones in a copy, where
 // their length is the constant 16; the loop as it was takes what is left.
 void splitPackLoops(VFunc& func);
+// Integer variables one is copied to the other of, never live together with
+// different values, become one: a parameter and a result of an expanded call,
+// and the variable of the caller they come from and go to.
+void mergeCopies(VFunc& func, const PlnTarget& target);
 // Where only the way on that found one reads the place a search of a whole
 // pack's mask gives, the mask is tested first and the place taken there.
 void deferMaskSearch(VFunc& func);
@@ -51,9 +55,10 @@ bool splitInvariantIndexes(VFunc& func, size_t first, size_t last, const std::se
                            std::map<VReg, int>& defCount, std::map<VReg, int>& reads, VReg& next);
 // The first VReg the function does not use.
 VReg nextVReg(const VFunc& func);
-// A jump to a block that starts with a conditional jump on a value known on
-// the way there (set in the block, or in those it is reached only by falling
-// from) goes straight to where that one leads.
+// A way to a block that decides a conditional jump by values known on the way
+// there (set in the block it comes from, or in those that one is reached only
+// by falling from) goes straight to where the jump leads, making the updates
+// of variables the block does first.
 void threadJumps(VFunc& func);
 // A copy, a packing of two floats, a setting to a constant or a computation
 // other than a division whose value nothing reads on any path after it is
