@@ -155,6 +155,26 @@ TEST(sa_error, c_export) {
 	}
 }
 
+TEST(sa_error, missing_return) {
+	const pair<string, string> cases[] = {
+		{"error_1825_missing_return_if.pa", ":1:1: error: 'sign' can reach its end without returning a value."},
+		{"error_1826_missing_return_while.pa", ":1:1: error: 'f' can reach its end without returning a value."},
+		{"error_1827_missing_return_break.pa", ":1:1: error: 'f' can reach its end without returning a value."},
+		{"error_1828_missing_return_empty.pa", ":1:1: error: 'f' can reach its end without returning a value."},
+		{"error_1829_missing_return_palan_exit.pa", ":2:1: error: 'f' can reach its end without returning a value."},
+	};
+	for (auto& [file, expected] : cases) {
+		cleanTestEnv();
+		ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/" + file + " -o out/test.ast.json"), "");
+		string sa = execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json");
+		EXPECT_NE(sa.find(expected), string::npos) << file << ": " << sa;
+	}
+	cleanTestEnv();
+	ASSERT_EQ(execTestCommand("palan-gen-ast ../test/testdata/sa/1830_returns_on_every_path.pa -o out/test.ast.json"), "");
+	ASSERT_EQ(execTestCommand("palan-sa out/test.ast.json -o out/test.sa.json"), "");
+	EXPECT_EQ(execTestCommand("grep -c noreturn out/test.sa.json"), "return1:0\n");
+}
+
 TEST(sa_error, multi_ret_bare_return) {
 	cleanTestEnv();
 	string ast_out = "out/test.ast.json";

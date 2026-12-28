@@ -71,6 +71,7 @@ typedef enum {
 	TK_VOLATILE,
 
 	TK_ATTRIBUTE,
+	TK_NORETURN,
 
 	TK_NOT_KEYWORD,
 } CTokenKeyword;

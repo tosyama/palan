@@ -331,7 +331,8 @@ json PlnSemanticAnalyzer::sa_while_stmt(const json& stmt)
 	result["body"] = sa_loop_body(body, json::array(), json::array());
 	if (binds) leaveScope();
 	pinnedRanges_.erase(pinnedRanges_.begin() + pins, pinnedRanges_.end());
-	safety_.leaveLoop();
+	const json& saCond = result["cond"];
+	safety_.leaveLoop(saCond["expr-type"] == "lit-int" && saCond["value"] != "0");
 	if (stmt.contains("loc"))
 		result["loc"] = stmt["loc"];
 	if (binds) return closeIsScope(scope, outer, move(result));

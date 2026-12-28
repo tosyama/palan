@@ -355,6 +355,7 @@ json PlnSemanticAnalyzer::discardedValueStmt(const json& stmt, json body)
 		return {{"stmt-type","block"},{"body",move(stmts)}};
 		// LCOV_EXCL_BR_STOP
 	} // LCOV_EXCL_LINE -- only exception cleanup is attributed here
+	if (body.value("_noreturn", false)) safety_.noteReturned();
 	// A discarded struct is written into the frame and only what it owns released.
 	if (isStructRetCall(body)) {
 		// LCOV_EXCL_BR_START

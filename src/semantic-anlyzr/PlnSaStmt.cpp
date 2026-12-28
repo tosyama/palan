@@ -465,6 +465,10 @@ void PlnSemanticAnalyzer::sa_function(const json& funcDef, bool topLevel)
 		withRet.push_back(move(ret));
 	}
 	for (auto& s : sa_statements(withRet.is_null() ? written : withRet)) body.push_back(move(s));
+	if (funcDef.contains("ret-type") && safety_.reachable()) {
+		cerr << locPrefix(funcDef) << PlnSaMessage::getMessage(E_MissingReturn, funcDef["name"]) << endl;
+		exit(1);
+	}
 	safety_.noteExit(funcDef, currentFunc_->value("rets", json::array()));
 
 	// Append free() for array vars in function body scope (reverse declaration order).

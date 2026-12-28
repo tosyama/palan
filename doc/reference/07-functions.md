@@ -26,6 +26,19 @@ func add(int32 a, int32 b) -> int32 {
 printf("%d\n", add(3, 4));
 ```
 
+Every way through the function must end in a `return`; one that can reach the end is an error:
+
+```palan
+func sign(int64 n) -> int64 {    // error: 'sign' can reach its end without returning a value.
+    if n < 0 { return -1; }
+    if n > 0 { return 1; }
+}
+```
+
+The end is not reached after an `if` and an `else` that both return, a `while true` without a `break`,
+or a call of a C function declared never to return, such as `exit` and `abort`. A Palan function that
+always calls `exit` is not known to, so a `return` follows its call.
+
 ## Single Named Return Value
 
 Named return variables are pre-declared and can be assigned via `->`. An implicit `return` at the end of the function is valid.

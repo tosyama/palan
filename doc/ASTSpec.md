@@ -81,6 +81,8 @@ Function definition model
      - symbol - Symbol the function links to (omitted when it is `name`). A header macro that
        names another declared function (`#define sscanf __isoc99_sscanf`) makes `name` a
        declaration with that function's type and symbol, replacing any older one of `name`
+     - noreturn - Boolean, true if declared `__attribute__((noreturn))` or `_Noreturn` (omitted when
+       false)
 
   3. **syscall** - Raw syscall declaration (a prototype with no block)
      - export - Boolean, true if declared with `export` keyword (omitted when false)

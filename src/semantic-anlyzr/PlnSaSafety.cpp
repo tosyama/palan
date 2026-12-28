@@ -747,7 +747,7 @@ void PlnSaSafety::enterLoop(vector<string> steps, string forIndex)
 
 // The loop's head is reached from before it and from the end of each
 // iteration (or a 'continue'); it is left from its head or by a 'break'.
-void PlnSaSafety::leaveLoop()
+void PlnSaSafety::leaveLoop(bool endless)
 {
 	GivenLoop loop = move(given_.loops.back());
 	given_.loops.pop_back();
@@ -800,6 +800,10 @@ void PlnSaSafety::leaveLoop()
 		set<Origin> origins = originsThrough(loop.back, path, b.through, b.whole);
 		origins.insert(b.fromIteration.begin(), b.fromIteration.end());
 		judgeFreed(origins, b.shown, b.use.loc, b.use.allowed, b.range);
+	}
+	if (endless) {
+		given_.flow = move(loop.exit);
+		return;
 	}
 	given_.flow = move(loop.entry_flow);
 	mergeGivenFlow(given_.flow, loop.back);

@@ -502,6 +502,11 @@ comparison would then have to ignore.
 variables, fields and elements. In a statement, what it gives takes effect before what it stores, and
 that before what a call lent `@!X` may fill.
 
+**Reaching the end.** The same flow tells whether a function returning an unnamed value can reach its
+end without a return, an error in every mode. A `while` on a true literal is left only by a `break`,
+and nothing follows a call of a C function declared `noreturn`. A Palan function is not known to never
+return: a caller sees only its declaration, which has no way to say it.
+
 **Origins.** A borrow, and a struct holding one, carries the set of storages it may point into,
 recorded by its holder's path in the flow that follows gives, so branches and loops join them as they
 join gives and a loop is analyzed once. A store at an index known only at run time, or by a call, adds

@@ -281,6 +281,7 @@ public:
 	// Where the flow joins another, as after a branch.
 	void        joinFlow(const GivenFlow& other) { mergeGivenFlow(given_.flow, other); }
 	static GivenFlow unreachableFlow() { return {{}, false}; }
+	// After a return, or a call that never returns.
 	void        noteReturned() { given_.flow.reachable = false; }
 	void        noteBreak();
 	void        noteContinue();
@@ -363,7 +364,8 @@ public:
 	void        applyPendingGiven();
 	static void mergeGivenFlow(GivenFlow& into, const GivenFlow& from);
 	void        enterLoop(vector<string> steps = {}, string forIndex = "");
-	void        leaveLoop();
+	// `endless`: it is left only by a 'break'.
+	void        leaveLoop(bool endless = false);
 	void        noteLitOrigins(const string& path, const json& lit, const json& vt);
 	// A literal's item as analyzed: its place, null where it reads no part. What the
 	// literal's borrows point into is found from it until the statement ends.

@@ -25,6 +25,7 @@ enum PlnSaMessageCode {
 	E_NamedRetBareReturn,
 	E_SingleRetOneExpr,
 	E_VoidBareReturn,
+	E_MissingReturn,	// arg1: function name
 	E_VoidCallUsedAsValue,
 	E_TupleUndefinedFunction,	// arg1: function name
 	E_TupleNeedsMultiRet,		// arg1: function name

@@ -1561,11 +1561,12 @@ void PlnSemanticAnalyzer::analysis(const json &ast, const string& astPath)
 	// A library's interface leaves the contents out, so it tells this instead.
 	for (auto& written : opaquesHoldingBorrow_) sa["opaque-holds-borrow"].push_back(written);
 	leaveScope();
-	// What a call keeps for the analysis (keepResultOrigins), and the places of
+	// What a call keeps for the analysis (keepResultOrigins, makeCallNode), and the places of
 	// locations and of what '@' borrows, are not for codegen.
 	function<void(json&)> strip = [&](json& j) {
 		if (j.is_object()) {
 			j.erase("_origins");
+			j.erase("_noreturn");
 			j.erase("_place");
 			j.erase("_object-place");
 		}

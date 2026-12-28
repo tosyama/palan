@@ -1,0 +1,2 @@
+func exit(int32 status) { }
+func f() -> int64 { exit(1); }

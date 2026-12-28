@@ -1272,6 +1272,10 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'-> " + arg1 + "': a variadic parameter cannot be returned itself.";
 
+		case E_MissingReturn:
+			BOOST_ASSERT(arg1 != "\x01");
+			return "'" + arg1 + "' can reach its end without returning a value.";
+
 		case E_RetParamBareReturn:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "a function declared '-> " + arg1 + "' returns '" + arg1 + "'; write 'return;'.";
