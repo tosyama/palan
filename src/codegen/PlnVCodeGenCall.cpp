@@ -289,6 +289,13 @@ void PlnVCodeGen::lowerBareReturn(VFunc& func)
     } else if (pf && pf->hasRetType && !pf->retVarName.empty()) {
         rets.push_back(findVar(pf->retVarName, func));
         types.push_back(pf->retType);
+    } else if (pf && pf->hasRetType) {
+        // The end of a function that returns values elsewhere, mostly reached by
+        // nothing. What it would return is unspecified, but every return has
+        // its value, as an expanded call's result is made of them.
+        rets.push_back(allocVReg());
+        types.push_back(pf->retType);
+        func.emit(DeclVar{rets[0], pf->retType});
     }
     func.emit(RetPln{rets, types}); // LCOV_EXCL_BR_LINE
 }

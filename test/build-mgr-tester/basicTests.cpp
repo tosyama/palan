@@ -885,6 +885,12 @@ TEST(build_mgr, pack_for_flow) {
 		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/562_pack_for_flow.pa"), "0\n") << mode;
 }
 
+TEST(build_mgr, inline_end) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/563_inline_end.pa"), "4507700 22.5\n") << mode;
+}
+
 // A part a function returns or a field holds keeps its count, also through a module's interface.
 TEST(build_mgr, slice_ret_field) {
 	cleanTestEnv();
