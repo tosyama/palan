@@ -456,9 +456,14 @@ void PlnX86CodeGen::emitInstrPackLoad(const PackLoad& p, const RegMap& rm)
     if (!rm.count(p.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
     const PhysLoc& dst = rm.at(p.dst);
     string d = dst.isStack() ? "%xmm8" : x86RegName(dst.reg);
+    string addr = indexedAddr(rm.at(p.base), rm.at(p.idx), 1, 0);
+    if (p.len < 0) {
+        out << "\tmovdqu " << addr << ", " << d << "\n";
+        if (dst.isStack()) out << "\tmovdqu %xmm8, " << srcOperand(dst) << "\n";
+        return;
+    }
     string len = srcOperand(rm.at(p.len));
     string label = ".Lpack" + std::to_string(coldLabels++);
-    string addr = indexedAddr(rm.at(p.base), rm.at(p.idx), 1, 0);
     out << "\tcmpq $16, " << len << "\n";
     out << "\tjl " << label << "\n";
     out << "\tmovdqu " << addr << ", " << d << "\n";
@@ -522,13 +527,13 @@ void PlnX86CodeGen::emitInstrFindInRanges(const FindInRanges& f, const RegMap& r
 void PlnX86CodeGen::emitPcmpestri(const FindInRanges& f, const RegMap& rm)
 {
     const PhysLoc& dst = rm.at(f.dst);
-    string count = srcOperand(rm.at(f.len));
+    string count = f.len < 0 ? "$16" : srcOperand(rm.at(f.len));
     auto label = rangeLabels.emplace(f.ranges, ".LCranges" + std::to_string(rangeLabels.size())).first;
     out << "\tmovdqa " << label->second << "(%rip), %xmm8\n";
     out << "\tmovl $" << 2 * f.ranges.size() << ", %eax\n";
     out << "\tmovq " << count << ", %rdx\n";
     out << "\tpcmpestri $4, " << srcOperand(rm.at(f.src)) << ", %xmm8\n";
-    out << "\tcmovncq " << count << ", %rcx\n";
+    if (f.len >= 0) out << "\tcmovncq " << count << ", %rcx\n";
     if (dst.isStack() || dst.reg != RCX) out << "\tmovq %rcx, " << srcOperand(dst) << "\n";
 }
 
@@ -538,8 +543,14 @@ void PlnX86CodeGen::emitFirstSet(const string& mask, VReg dstReg, VReg len, cons
 {
     if (!rm.count(dstReg)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
     const PhysLoc& dst = rm.at(dstReg);
-    string count = srcOperand(rm.at(len));
     out << "\tpmovmskb " << mask << ", %eax\n";
+    if (len < 0) {
+        out << "\tbtsl $16, %eax\n";
+        out << "\tbsfl %eax, " << (dst.isStack() ? "%eax" : sizedRegName(dst.reg, VRegType::Int32)) << "\n";
+        if (dst.isStack()) out << "\tmovq %rax, " << srcOperand(dst) << "\n";
+        return;
+    }
+    string count = srcOperand(rm.at(len));
     string at = rm.at(len).isStack() ? "%r11" : count;
     if (at != count) out << "\tmovq " << count << ", %r11\n";
     out << "\tbtsq " << at << ", %rax\n";

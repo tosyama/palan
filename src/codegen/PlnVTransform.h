@@ -18,6 +18,12 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vec
 // nothing loads from any more is not built at all.
 // Two floats packed and stored there are read back as the halves.
 void forwardFrameStores(VFunc& func);
+// A loop over packs of small body goes over the whole ones in a copy, where
+// their length is the constant 16; the loop as it was takes what is left.
+void splitPackLoops(VFunc& func);
+// Where only the way on that found one reads the place a search of a whole
+// pack's mask gives, the mask is tested first and the place taken there.
+void deferMaskSearch(VFunc& func);
 // An integer computed from constants alone is a constant, and a shift by a
 // constant count shifts by an immediate: an expanded call's arguments bind
 // its parameters to them. 0 - x is a negation, and a branch on a constant
@@ -63,9 +69,8 @@ void expandMathCalls(VFunc& func, const PlnTarget& target);
 // A call to C's memcpy of a constant size up to the target's limit becomes
 // loads and stores, the widest the target moves first.
 void expandCopies(VFunc& func, const PlnTarget& target);
-// A block no jump names that follows a jump or a return is never reached: what
-// is left after a return, which would keep the code around it from the shapes
-// later transforms look for.
+// A block no path reaches is dropped: what is left after a return, which would
+// keep the code around it from the shapes later transforms look for.
 void dropUnreachableBlocks(VFunc& func);
 // An integer widened only to be compared with a constant the narrow type holds
 // is compared narrow, without the extension.

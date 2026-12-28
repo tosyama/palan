@@ -29,6 +29,7 @@ static const string* jumpTarget(const VInstr& instr)
     if (auto* j = std::get_if<Jmp>(&instr))     return &j->label;
     if (auto* j = std::get_if<CondJmp>(&instr)) return &j->label;
     if (auto* j = std::get_if<CmpJmp>(&instr))  return &j->label;
+    if (auto* j = std::get_if<MaskJmp>(&instr)) return &j->label;
     return nullptr;
 }
 
@@ -146,6 +147,8 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* j  = std::get_if<Jmp>      (&instr)) out << "\tjmp " << j->label << "\n";
                 else if (auto* i  = std::get_if<CondJmp>  (&instr)) emitInstrCondJmp(*i, rm);
                 else if (auto* i  = std::get_if<CmpJmp>   (&instr)) emitInstrCmpJmp(*i, rm);
+                else if (auto* i  = std::get_if<MaskJmp>  (&instr))
+                    out << "\tpmovmskb " << packReg(i->src, "%xmm8", rm) << ", %eax\n\ttestl %eax, %eax\n\tje " << i->label << "\n";
                 else if (auto* i  = std::get_if<CMov>     (&instr)) emitInstrCMov(*i, rm);
                 else if (auto* i  = std::get_if<Mov>      (&instr)) emitInstrMov(*i, rm);
                 else if (auto* i  = std::get_if<Copy>     (&instr)) emitInstrMov(Mov{i->dst, i->src, i->type}, rm);

@@ -95,7 +95,8 @@ struct PackF32x2 { VReg dst; VReg lo; VReg hi; };                               
 struct Abs  { VReg dst; VReg src; VRegType type; };
 struct Sqrt { VReg dst; VReg src; VRegType type; string fallback; vector<PhysReg> saved = {}; };
 // The pack of the bytes from base + idx on: 16, or the first len when that is
-// less, with none past them read; the rest of dst is then unspecified.
+// less, with none past them read; the rest of dst is then unspecified. A len of
+// -1, here and in the searches of a pack, is 16.
 struct PackLoad { VReg dst; VReg base; VReg idx; VReg len; };
 // The index in the pack src, whose first len bytes are its elements, of the
 // first one in one of the ranges (both ends included), or len.
@@ -143,6 +144,8 @@ struct CondJmp    { string label; VReg cond; bool jumpIfZero; }; // testl+je/jne
 // Jumps to label when (lhs op rhs) is false with jumpIfFalse, else when it is true;
 // with test, op is == or != and compares lhs & rhs with 0.
 struct CmpJmp     { string label; string op; VReg lhs; VReg rhs; VRegType type; bool jumpIfFalse; bool test = false; };
+// Jumps to label when no byte is set in the mask src of a whole pack.
+struct MaskJmp    { string label; VReg src; };
 // A range a value lies in, both ends included.
 struct VRange { __int128 lo, hi; };
 // dst = src (variable update); range: what src is known to lie in.
@@ -174,7 +177,7 @@ using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, De
                              BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, FindInRanges, Splat, PackCmp, PackCmpImm, FindFirst, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
-                             Jmp, CondJmp, CmpJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
+                             Jmp, CondJmp, CmpJmp, MaskJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
                              DerefLoad, DerefStore, CalcAddr, LeaLocal, FrameAddr, DerefUpdate,
                              SaveHome, LoadHome, ParamIn>;
 
@@ -223,12 +226,14 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<PackF32x2>(&instr))   return bin(i->dst, i->lo, i->hi, VRegType::Float64);
     if (auto* i = std::get_if<Abs>(&instr))         return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<Sqrt>(&instr))        return un(i->dst, i->src, i->type);
-    if (auto* i = std::get_if<FindInRanges>(&instr)) return bin(i->dst, i->src, i->len, VRegType::Int64);
+    // A whole pack's len, -1, is no VReg.
+    auto packLen = [](O o, VReg len) { if (len >= 0) o.reads.push_back(len); return o; }; // LCOV_EXCL_BR_LINE
+    if (auto* i = std::get_if<FindInRanges>(&instr)) return packLen(un(i->dst, i->src, VRegType::Int64), i->len);
     if (auto* i = std::get_if<Splat>(&instr))       return un(i->dst, i->src, VRegType::Vec128);
     if (auto* i = std::get_if<PackCmp>(&instr))     return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
     if (auto* i = std::get_if<PackCmpImm>(&instr))  return un(i->dst, i->src, VRegType::Vec128);
-    if (auto* i = std::get_if<FindFirst>(&instr))   return bin(i->dst, i->src, i->len, VRegType::Int64);
-    if (auto* i = std::get_if<PackLoad>(&instr))    return O{{i->base, i->idx, i->len}, {{i->dst, VRegType::Vec128}}};
+    if (auto* i = std::get_if<FindFirst>(&instr))   return packLen(un(i->dst, i->src, VRegType::Int64), i->len);
+    if (auto* i = std::get_if<PackLoad>(&instr))    return packLen(bin(i->dst, i->base, i->idx, VRegType::Vec128), i->len);
     if (auto* i = std::get_if<Cmp>(&instr))         return bin(i->dst, i->lhs, i->rhs, VRegType::Uint8);
     if (auto* i = std::get_if<Convert>(&instr))     return un(i->dst, i->src, i->to);
     if (auto* i = std::get_if<CallC>(&instr))       return call(i->callee, i->args, i->dsts, i->retTypes);
@@ -237,6 +242,7 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<RetPln>(&instr))      return O{i->rets, {}};
     if (auto* i = std::get_if<CondJmp>(&instr))     return O{{i->cond}, {}};
     if (auto* i = std::get_if<CmpJmp>(&instr))      return O{{i->lhs, i->rhs}, {}};
+    if (auto* i = std::get_if<MaskJmp>(&instr))     return O{{i->src}, {}};
     if (auto* i = std::get_if<Mov>(&instr))         return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<CMov>(&instr))        return O{{i->src, i->lhs, i->rhs, i->dst}, {{i->dst, i->type}}};
     if (auto* i = std::get_if<Copy>(&instr))        return un(i->dst, i->src, i->type);
@@ -367,7 +373,7 @@ struct VBlock {
 inline bool endsBlock(const VInstr& i)
 {
     return std::holds_alternative<Jmp>(i) || std::holds_alternative<CondJmp>(i) || std::holds_alternative<CmpJmp>(i)
-        || std::holds_alternative<RetPln>(i);
+        || std::holds_alternative<MaskJmp>(i) || std::holds_alternative<RetPln>(i);
 }
 
 struct VFunc {
@@ -414,6 +420,7 @@ struct VFunc {
             if (last && std::holds_alternative<RetPln>(*last)) continue;
             if (auto* cj = last ? std::get_if<CondJmp>(last) : nullptr) blk.succs.push_back(at.at(cj->label));
             if (auto* cj = last ? std::get_if<CmpJmp>(last) : nullptr) blk.succs.push_back(at.at(cj->label));
+            if (auto* mj = last ? std::get_if<MaskJmp>(last) : nullptr) blk.succs.push_back(at.at(mj->label));
             if (b + 1 < (int)blocks.size()) blk.succs.push_back(b + 1);
         }
     }

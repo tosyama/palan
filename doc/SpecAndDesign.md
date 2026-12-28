@@ -591,8 +591,9 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   function of the program's.
 - **Two values.** As a part of an array, a pack is two variables: its elements, and their count in
   `__<name>_d0`. The loop is an ordinary `while` stepping by the pack's size, with one copy of the
-  body. Not taken: a second body for the last pack, which would let the others' count be a constant
-  but double the code.
+  body in sa.json. palan-codegen makes a second one in a release build, for the whole packs, where
+  the count is a constant (Optimization.md 4). Not taken: two bodies from palan-sa, which cannot
+  choose by the size of the machine code, and which every later stage would read twice.
 - **The last pack** has the elements left. Nothing outside the array is read: two loads that may
   overlap, of 8, 4 or 2 bytes, are shifted into place in integer registers, which make the pack.
   Not taken: copying the elements to 16 bytes of the frame and loading those, which takes 3 times as

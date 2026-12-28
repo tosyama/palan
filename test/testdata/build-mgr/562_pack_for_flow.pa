@@ -1,0 +1,100 @@
+cinclude <stdio.h>;
+
+// Loops over packs that leave, skip and are in another loop, for every length and place of a
+// '|', against the same found an element at a time.
+int64 wrong = 0;
+for length < 51 {
+	for at < length + 1 {
+		[50]uint8 text = 'a';
+		if at < length { '|' -> text[at]; }
+		if at + 20 < length { '|' -> text[at + 20]; }
+		@[:]uint8 part = @text[0:length];
+		if broken(part) != firstBar(part) { wrong + 1 -> wrong; }
+		if skipped(part) != length - bars(part) { wrong + 1 -> wrong; }
+		if counted(part) != length { wrong + 1 -> wrong; }
+		if repeated(part) != length * length { wrong + 1 -> wrong; }
+		if notFound(part) != packsWithout(part) { wrong + 1 -> wrong; }
+	}
+}
+printf("%ld\n", wrong);
+
+func broken(@[:]uint8 text) -> int64 {
+	int64 found = len(text);
+	pack for copy s, i in text {
+		n = findFirst(s == '|');
+		if n < len(s) {
+			i + n -> found;
+			break;
+		}
+	}
+	return found;
+}
+
+// The elements but the bars, those of packs without one taken together.
+func skipped(@[:]uint8 text) -> int64 {
+	int64 sum = 0;
+	pack for copy s, i in text {
+		if findInRanges(s, "||") == len(s) {
+			sum + len(s) -> sum;
+			continue;
+		}
+		for k < len(s) {
+			if text[i + k] != '|' { sum++; }
+		}
+	}
+	return sum;
+}
+
+func counted(@[:]uint8 text) -> int64 {
+	int64 sum = 0;
+	pack for copy s in text { sum + len(s) -> sum; }
+	return sum;
+}
+
+func repeated(@[:]uint8 text) -> int64 {
+	int64 sum = 0;
+	for k < len(text) {
+		pack for copy s in text { sum + len(s) -> sum; }
+	}
+	return sum;
+}
+
+// The place is read where none was found too.
+func notFound(@[:]uint8 text) -> int64 {
+	int64 sum = 0;
+	pack for copy s in text {
+		n = findFirst(s == '|');
+		if n < len(s) { sum + 1000 -> sum; }
+		sum + n -> sum;
+	}
+	return sum;
+}
+
+func packsWithout(@[:]uint8 text) -> int64 {
+	int64 sum = 0;
+	int64 i = 0;
+	while i < len(text) {
+		int64 end = i + 16;
+		if end > len(text) { len(text) -> end; }
+		n = firstBar(@text[i:end]);
+		if n < end - i { sum + 1000 -> sum; }
+		sum + n -> sum;
+		end -> i;
+	}
+	return sum;
+}
+
+func firstBar(@[:]uint8 text) -> int64 {
+	for copy c, i in text {
+		if c == '|' { return i; }
+	}
+	return len(text);
+}
+
+func bars(@[:]uint8 text) -> int64 {
+	int64 n = 0;
+	for copy c in text {
+		if c == '|' { n++; }
+	}
+	return n;
+}

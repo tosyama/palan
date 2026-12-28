@@ -1943,6 +1943,21 @@ TEST(codegen, pack_for) {
     EXPECT_NE(asm_text.find("\t.p2align 4\n.LCbytes25:\n\t.fill 16, 1, 25\n"), string::npos);
 }
 
+// A release build goes over the whole packs first, computing no count.
+TEST(codegen, pack_for_whole) {
+    cleanTestEnv();
+    for (string cpu : {"x86-64", "x86-64-v2"}) {
+        ASSERT_EQ(execTestCommand("palan-codegen --inline --cpu " + cpu + " ../test/testdata/codegen/103_pack_for.sa.json -o out/103_whole.s"), "");
+        string asm_text = readFile("out/103_whole.s");
+        size_t whole = asm_text.find("_body_whole:\n");
+        ASSERT_NE(whole, string::npos);
+        string loop = asm_text.substr(whole, asm_text.find("_start_whole:\n") - whole);
+        EXPECT_NE(loop.find("\tmovdqu ("), string::npos) << loop;
+        EXPECT_EQ(loop.find("\tcmov"), string::npos) << loop;
+        EXPECT_EQ(loop.find("\tjl .Lpack"), string::npos) << loop;
+    }
+}
+
 // With SSE4.2 one instruction takes the ranges as they are; it gives 16 for none, not the count.
 TEST(codegen, pack_for_sse42) {
     cleanTestEnv();
@@ -1957,7 +1972,8 @@ TEST(codegen, pack_for_sse42) {
 }
 
 // An order is asked for with the lower of two bytes, '< 32' as '<= 31'; a value
-// that is not a constant is repeated in a register, once and before the loop when inlining.
+// that is not a constant is repeated in a register, once and before the loop when inlining,
+// where the whole packs have a loop of their own.
 TEST(codegen, pack_mask) {
     cleanTestEnv();
     string sa = "../test/testdata/codegen/104_pack_mask.sa.json";
@@ -1968,8 +1984,9 @@ TEST(codegen, pack_mask) {
         "\tpor %xmm2, %xmm1\n\tpmovmskb %xmm1, %eax\n\tbtsq "), string::npos);
     ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/104_pack_mask.s"), "");
     asm_text = readFile("out/104_pack_mask.s");
-    size_t splat = asm_text.find("\tpshuflw $0, ");
-    ASSERT_NE(splat, string::npos);
-    EXPECT_LT(splat, asm_text.find("Lwhile3_body:\n"));
-    EXPECT_EQ(asm_text.find("\tpshuflw $0, ", splat + 1), string::npos);
+    size_t whole = asm_text.find("\tpshuflw $0, "), rest = asm_text.find("\tpshuflw $0, ", whole + 1);
+    ASSERT_NE(rest, string::npos);
+    EXPECT_LT(whole, asm_text.find("Lwhile3_body_whole:\n"));
+    EXPECT_LT(rest, asm_text.find("Lwhile3_body:\n"));
+    EXPECT_EQ(asm_text.find("\tpshuflw $0, ", rest + 1), string::npos);
 }

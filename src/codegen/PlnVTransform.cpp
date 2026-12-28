@@ -17,6 +17,7 @@ using namespace std;
 void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vector<VFloatLiteral>& floats)
 {
     dropUnreachableBlocks(func);
+    if (release) splitPackLoops(func);
     expandMathCalls(func, target);
     expandCopies(func, target);
     foldAddrOffsets(func);
@@ -41,6 +42,7 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vec
     selectMoves(func);
     straightenJumps(func);
     duplicateLoopTails(func);
+    if (release) deferMaskSearch(func);
     fuseMemUpdates(func);
     rematFrameAddrs(func);
     if (release) deferFrame(func);
@@ -48,13 +50,24 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vec
 
 void dropUnreachableBlocks(VFunc& func)
 {
-    for (size_t b = 1; b < func.blocks.size();) {
-        auto& prev = func.blocks[b - 1].instrs;
-        bool reached = !func.blocks[b].label.empty() || prev.empty()
-                    || !(holds_alternative<Jmp>(prev.back()) || holds_alternative<RetPln>(prev.back()));
-        if (reached) b++;
-        else func.blocks.erase(func.blocks.begin() + b);
+    if (func.blocks.empty()) return;
+    func.linkBlocks();
+    vector<char> reached(func.blocks.size(), 0);
+    vector<int> work = {0};
+    while (!work.empty()) {
+        int b = work.back();
+        work.pop_back();
+        if (reached[b]) continue;
+        reached[b] = 1;
+        for (int s : func.blocks[b].succs) work.push_back(s);
     }
+    size_t kept = 0;
+    for (size_t b = 0; b < func.blocks.size(); b++)
+        if (reached[b]) {
+            if (kept != b) func.blocks[kept] = move(func.blocks[b]);
+            kept++;
+        }
+    func.blocks.resize(kept);
     func.linkBlocks();
 }
 
@@ -280,6 +293,17 @@ static optional<unsigned long long> shifted(ShiftOp op, unsigned long long v, in
     return nullopt; // LCOV_EXCL_LINE
 }
 
+static bool compared(const string& op, unsigned long long a, unsigned long long b, bool isSigned)
+{
+    bool less = isSigned ? (long long)a < (long long)b : a < b;
+    if (op == "==") return a == b;
+    if (op == "!=") return a != b;
+    if (op == "<") return less;
+    if (op == "<=") return less || a == b;
+    if (op == ">") return !less && a != b;
+    return !less;
+}
+
 void foldConstants(VFunc& func)
 {
     map<VReg, int> defs = defCounts(func);
@@ -304,6 +328,13 @@ void foldConstants(VFunc& func)
                 }
                 else if constexpr (is_same_v<T, Convert>) {
                     if (isNum(i.from) && isNum(i.to)) { dst = {i.dst, i.to}; v = value(i.src); }
+                }
+                else if constexpr (is_same_v<T, Cmp>) {
+                    if (isNum(i.type)) {
+                        dst = {i.dst, VRegType::Uint8};
+                        auto a = value(i.lhs), c = value(i.rhs);
+                        if (a && c) v = compared(i.op, *a, *c, isSignedInt(i.type));
+                    }
                 }
                 else if constexpr (is_same_v<T, Neg> || is_same_v<T, BitNot>) {
                     if (isNum(i.type)) {
@@ -361,7 +392,7 @@ void foldConstants(VFunc& func)
         else b.instrs.pop_back();
         relink = true;
     }
-    if (relink) func.linkBlocks();
+    if (relink) dropUnreachableBlocks(func);
 }
 
 void addForDoubling(VFunc& func, const vector<VFloatLiteral>& floats)

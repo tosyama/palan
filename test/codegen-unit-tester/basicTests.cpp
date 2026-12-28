@@ -1883,3 +1883,138 @@ TEST(defer_frame, entry_branches_to_return) {
         EXPECT_EQ(get<RetPln>(func.blocks[1].instrs[0]).rets[0], 0);
     }
 }
+
+// for a pack of 0 up to 1: search its mask, count 4 and place 7; one found returns.
+static VFunc packLoop(int filler = 0)
+{
+    const VRegType i64 = VRegType::Int64;
+    VFunc func;
+    func.name = "f";
+    func.params = {{0, VRegType::Ptr64}, {1, i64}};
+    func.emit(InitVar{2, i64, 0});
+    func.emit(Jmp{"start"});
+    func.label("body");
+    func.emit(Sub{4, 1, 2, i64});
+    func.emit(MovImm{5, i64, 16});
+    func.emit(Cmp{6, ">", 4, 5, i64});
+    func.emit(CondJmp{"counted", 6, true});
+    func.emit(MovImm{12, i64, 16});
+    func.emit(Mov{4, 12, i64});
+    func.label("counted");
+    func.emit(PackLoad{8, 0, 2, 4});
+    func.emit(PackCmpImm{9, 8, 13, PackCmpOp::Eq});
+    func.emit(FindFirst{7, 9, 4});
+    for (int k = 0; k < filler; k++) func.emit(DerefStore{0, k, 2, i64});
+    func.emit(Cmp{10, "<", 7, 4, i64});
+    func.emit(CondJmp{"none", 10, true});
+    func.emit(RetPln{{7}, {i64}});
+    func.label("none");
+    func.emit(MovImm{11, i64, 16});
+    func.emit(Add{13, 2, 11, i64});
+    func.emit(Mov{2, 13, i64});
+    func.label("start");
+    func.emit(Cmp{3, "<", 2, 1, i64});
+    func.emit(CondJmp{"body", 3, false});
+    func.emit(RetPln{{1}, {i64}});
+    return func;
+}
+
+static vector<PackLoad> packLoads(const VFunc& func)
+{
+    vector<PackLoad> loads;
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs)
+            if (auto* p = get_if<PackLoad>(&i)) loads.push_back(*p);
+    return loads;
+}
+
+// The whole packs' copy comes first and has no count; the loop as it was follows.
+TEST(split_packs, whole_then_rest) {
+    VFunc func = packLoop();
+    splitPackLoops(func);
+    vector<PackLoad> loads = packLoads(func);
+    ASSERT_EQ(loads.size(), 2u);
+    EXPECT_EQ(loads[0].len, -1);
+    EXPECT_EQ(loads[1].len, 4);
+    // The index is the loops' own, handed on from one to the other.
+    EXPECT_EQ(loads[0].idx, loads[1].idx);
+    EXPECT_NE(loads[0].dst, loads[1].dst);
+
+    foldConstants(func);
+    int branches = 0;
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs) branches += holds_alternative<CondJmp>(i);
+    EXPECT_EQ(branches, 5);  // the copy lost the one that limits the count
+}
+
+TEST(split_packs, large_body_kept) {
+    VFunc func = packLoop(100);
+    splitPackLoops(func);
+    EXPECT_EQ(packLoads(func).size(), 1u);
+}
+
+// A loop of another shape is left as it is.
+TEST(split_packs, other_shapes_kept) {
+    VFunc entered = packLoop();
+    entered.blocks[0].instrs.pop_back();  // starts with the body, not the test
+    splitPackLoops(entered);
+    EXPECT_EQ(packLoads(entered).size(), 1u);
+
+    VFunc counted = packLoop();
+    get<RetPln>(counted.blocks.back().instrs.back()).rets = {4};  // the count is read after the loop
+    splitPackLoops(counted);
+    EXPECT_EQ(packLoads(counted).size(), 1u);
+
+    VFunc tested = packLoop();
+    auto& last = tested.blocks[tested.blocks.size() - 2].instrs;
+    get<Cmp>(last[0]).op = "!=";
+    splitPackLoops(tested);
+    EXPECT_EQ(packLoads(tested).size(), 1u);
+}
+
+// 9 is the mask of a whole pack; its search moves to where one was found.
+static VFunc maskSearch(VReg after)
+{
+    const VRegType i64 = VRegType::Int64;
+    VFunc func;
+    func.params = {{0, VRegType::Ptr64}, {1, i64}};
+    func.emit(PackLoad{8, 0, 1, -1});
+    func.emit(PackCmpImm{9, 8, 13, PackCmpOp::Eq});
+    func.emit(FindFirst{7, 9, -1});
+    func.emit(MovImm{2, i64, 16});
+    func.emit(CmpJmp{"none", "<", 7, 2, i64, true});
+    func.emit(RetPln{{7}, {i64}});
+    func.label("none");
+    func.emit(RetPln{{after}, {i64}});
+    return func;
+}
+
+TEST(defer_mask_search, only_where_found) {
+    VFunc func = maskSearch(1);
+    deferMaskSearch(func);
+    ASSERT_TRUE(holds_alternative<MaskJmp>(func.blocks[0].instrs.back()));
+    EXPECT_EQ(func.blocks[0].instrs.size(), 4u);
+    EXPECT_TRUE(holds_alternative<FindFirst>(func.blocks[1].instrs.front()));
+}
+
+TEST(defer_mask_search, kept_when_read_otherwise) {
+    VFunc func = maskSearch(7);
+    deferMaskSearch(func);
+    EXPECT_TRUE(holds_alternative<CmpJmp>(func.blocks[0].instrs.back()));
+}
+
+TEST(transform, comparisons_folded) {
+    for (auto [op, small, equal] : {tuple{"<", 1, 0}, tuple{"<=", 1, 1}, tuple{">", 0, 0},
+                                    tuple{">=", 0, 1}, tuple{"==", 0, 1}, tuple{"!=", 1, 0}}) {
+        VFunc func;
+        func.emit(MovImm{0, VRegType::Int64, -1});
+        func.emit(MovImm{1, VRegType::Int64, 16});
+        func.emit(Cmp{2, op, 0, 1, VRegType::Int64});
+        func.emit(Cmp{3, op, 1, 1, VRegType::Int64});
+        func.emit(RetPln{{2, 3}, {VRegType::Uint8, VRegType::Uint8}});
+        foldConstants(func);
+        ASSERT_TRUE(holds_alternative<MovImm>(func.blocks[0].instrs[2])) << op;
+        EXPECT_EQ(get<MovImm>(func.blocks[0].instrs[2]).value, small) << op;
+        EXPECT_EQ(get<MovImm>(func.blocks[0].instrs[3]).value, equal) << op;
+    }
+}
