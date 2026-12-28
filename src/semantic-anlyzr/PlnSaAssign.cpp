@@ -438,7 +438,7 @@ json PlnSemanticAnalyzer::sa_aggregate_lit_assign(const json& stmt, const json& 
 		if (through.size() == 1 && !through[0].second) safety_.noteLitOrigins(through[0].first, stmt["value"], targetType);
 		else if (through.empty()) safety_.noteLitOrigins(p->key, stmt["value"], targetType);
 		else if (safety_.mayHoldBorrow(targetType))
-			safety_.storeOrigins(targetAst, p->key, safety_.originsOf(stmt["value"], nullptr, true), targetPlace);
+			safety_.storeOrigins(targetAst, p->key, {safety_.originsOf(stmt["value"], nullptr, true), {}}, targetPlace);
 	}
 	// The caller's scope holds the temps and releases them.
 	if (litAddr) {
@@ -685,7 +685,7 @@ json PlnSemanticAnalyzer::sa_resolved_tapple_decl(const json& stmt, const vector
 	// What a returned borrow, or struct holding one, points into.
 	// A chain's call is given the temps released after this statement, as a
 	// temp expression holding it is.
-	json originOf = chained ? json{{"expr-type", "temp"}, {"value", saCall}} : saCall; // LCOV_EXCL_BR_LINE
+	json originOf = !ahead.empty() ? json{{"expr-type", "temp"}, {"value", saCall}} : saCall; // LCOV_EXCL_BR_LINE
 	auto noteResult = [&](const string& name, const json& type) {
 		if (safety_.mayHoldBorrow(type)) safety_.setOrigins(name, safety_.resultOrigins(originOf, isOwnedBlock(type)));
 	};
@@ -888,8 +888,12 @@ json PlnSemanticAnalyzer::sa_field_store(const json& stmt, const FieldChain& cha
 	json value = transfer ? sa_move_source(stmt["value"], toType)
 	           : !analyzed.is_null() ? typedNull(move(analyzed), fieldType)
 	           : typedNull(sa_expression_for(literalConversion(stmt["value"], fieldType), fieldType), fieldType); // LCOV_EXCL_BR_LINE
-	if (!transfer && it->typeKind != "raw-ptr" && isCopiedByValue(fieldType))
+	if (!transfer && it->typeKind != "raw-ptr" && isCopiedByValue(fieldType)) {
+		json fieldAst = {{"expr-type", "field-access"}, {"object", stmt["object"]}, {"field", fn}}; // LCOV_EXCL_BR_LINE
+		json valueAt = partPlace(stmt["value"], value);
+		safety_.noteOrigins(fieldAst, stmt["value"], &value, fieldType, targetPlace, placeOrNull(valueAt));
 		return json::array({makeCopyStmt(stmt, makeFieldAccess(chain, *it), value, CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
+	}
 	if (it->typeKind == "raw-ptr" && fieldType.contains("arr-size"))
 		checkArrBorrowBinding(stmt, stmt["value"], value, fieldType);
 	json count;

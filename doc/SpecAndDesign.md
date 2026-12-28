@@ -508,6 +508,8 @@ join gives and a loop is analyzed once. A store at an index known only at run ti
 to what is below rather than replacing it. What a borrow points into has a path apart from the
 borrow's. Not taken: lifetimes written in the program, or Rust's ban on changes while a borrow lives.
 
+- A struct copied from a location takes the records of its fields one by one, so replacing a borrow in
+  the copy ends what that field held.
 - An ended origin is kept as ended, so a later variable of the same name is not taken for it.
 - A copy into storage that can move ends what is below it; giving storage away does not move it.
 

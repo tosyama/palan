@@ -405,8 +405,9 @@ set<PlnSaSafety::Origin> PlnSaSafety::resultOrigins(const json& sa, bool copied)
 {
 	using K = Origin::Kind;
 	// A temp holding a call (a chained call's return values) may hold the temps it was given.
+	auto givesStruct = [&](const json& call) { return copied && call.contains("value-types"); };
 	if (sa.value("expr-type", "") == "temp" && sa["value"].value("expr-type", "") == "call" // LCOV_EXCL_BR_LINE
-	    && returnsBorrow(sa["value"])) { // LCOV_EXCL_BR_LINE
+	    && (returnsBorrow(sa["value"]) || givesStruct(sa["value"]))) { // LCOV_EXCL_BR_LINE
 		set<Origin> held = keptOrigins(sa["value"]);
 		held.insert({K::Temp, "", true});
 		return held;
@@ -417,6 +418,8 @@ set<PlnSaSafety::Origin> PlnSaSafety::resultOrigins(const json& sa, bool copied)
 		return resultOrigins(sa["body"].back()["value"], copied);
 	if (returnsBorrow(sa))
 		if (set<Origin> kept = keptOrigins(sa); !kept.empty()) return kept;
+	// One of several values, copied into storage of its own.
+	if (givesStruct(sa)) return keptOrigins(sa);
 	if (isExpiringOwned(sa)) return copied ? keptOrigins(sa) : set<Origin>{{K::Temp}}; // LCOV_EXCL_BR_LINE
 	string et = sa.value("expr-type", "");
 	if (et == "call" && sa.value("func-type", "") == "c") return {{K::C}};
@@ -664,12 +667,19 @@ set<PlnSaSafety::Origin> PlnSaSafety::valueOrigins(const json& location, bool co
 
 set<PlnSaSafety::Origin> PlnSaSafety::valueOrigins(const json& location, bool copied, const json& place)
 {
+	auto record = recordOf(location, copied, place);
+	if (auto* path = get_if<string>(&record)) return originsAt(*path);
+	return get<set<Origin>>(record);
+}
+
+variant<string, set<PlnSaSafety::Origin>> PlnSaSafety::recordOf(const json& location, bool copied, const json& place)
+{
 	using K = Origin::Kind;
 	if (location.value("expr-type", "") == "id") {
 		const string& name = location["name"].get_ref<const string&>();
 		const json* vt = q_.findVar(name);
-		if (!vt || q_.isGlobalName(name)) return {{K::Global}}; // LCOV_EXCL_BR_LINE
-		if (!copied && q_.isFrameVar(name) && isArrLevel(*vt)) return {{K::Own, name}}; // LCOV_EXCL_BR_LINE
+		if (!vt || q_.isGlobalName(name)) return set<Origin>{{K::Global}}; // LCOV_EXCL_BR_LINE
+		if (!copied && q_.isFrameVar(name) && isArrLevel(*vt)) return set<Origin>{{K::Own, name}}; // LCOV_EXCL_BR_LINE
 	}
 	const json* at = &location;
 	size_t depth = partDepth(location);
@@ -678,13 +688,13 @@ set<PlnSaSafety::Origin> PlnSaSafety::valueOrigins(const json& location, bool co
 		if (!isPartExpr(*at)) return originsOf(*at, nullptr);
 		at = &partOwner(*at);
 		if (at->value("expr-type", "") == "id" && (!q_.findVar((*at)["name"]) || q_.isGlobalName((*at)["name"]))) // LCOV_EXCL_BR_LINE
-			return {{K::Global}}; // LCOV_EXCL_BR_LINE
+			return set<Origin>{{K::Global}}; // LCOV_EXCL_BR_LINE
 		const json& vt = place[--level]["type"];
-		if (!isOwnedBlock(vt) || vt.contains("mutable")) return {{K::Unknown}}; // LCOV_EXCL_BR_LINE
+		if (!isOwnedBlock(vt) || vt.contains("mutable")) return set<Origin>{{K::Unknown}}; // LCOV_EXCL_BR_LINE
 	}
 	optional<GivenPath> p = place.size() == depth + 1 ? placePath(place, place.size()) : givenPath(location, true);
-	if (!p) return {{K::Unknown}}; // LCOV_EXCL_BR_LINE
-	return originsAt(p->key);
+	if (!p) return set<Origin>{{K::Unknown}}; // LCOV_EXCL_BR_LINE
+	return p->key;
 } // LCOV_EXCL_BR_LINE
 
 // What holds for the path: its record and those above and below it.
@@ -793,6 +803,45 @@ void PlnSaSafety::setOrigins(const string& path, set<Origin> origins)
 	else records[at] = move(origins);
 }
 
+set<PlnSaSafety::Origin> PlnSaSafety::HeldOrigins::all() const
+{
+	set<Origin> joined = whole;
+	for (auto& [path, origins] : below) joined.insert(origins.begin(), origins.end());
+	return joined;
+}
+
+PlnSaSafety::HeldOrigins PlnSaSafety::heldBy(const json& ast, const json* sa, bool copied, const json* place)
+{
+	HeldOrigins held{originsOf(ast, sa, copied, place), {}};
+	const json& from = ast.value("expr-type", "") == "pinned" ? ast["sa"] : ast; // LCOV_EXCL_BR_LINE
+	if (!copied || !isLocationExpr(from) || (sa && !resultOrigins(*sa, copied).empty())) return held;
+	if (!place && sa && sa->contains(placeKey(ast))) place = &(*sa)[placeKey(ast)];
+	if (isPartExpr(from) && !place) return held;
+	json at = place && isPartExpr(from) ? *place : json::array();
+	auto record = recordOf(from, copied, at);
+	const string* path = get_if<string>(&record);
+	if (!path) return held;
+	// What a borrow points to has no records of its own below the borrow.
+	const json& vt = isPartExpr(from) ? at.back()["type"] : *q_.findVar(from["name"]);
+	bool cut;
+	certainPrefix(*path, cut);
+	if (cut || !isOwnedBlock(vt) || vt.contains("mutable")) return held;
+	held.whole = originsIn(given_.flow, *path, false);
+	auto& records = given_.flow.origins;
+	for (auto r = records.upper_bound(*path); r != records.end() && r->first.compare(0, path->size(), *path) == 0; ++r)
+		if (isBelowPath(r->first, *path)) held.below[r->first.substr(path->size())] = r->second;
+	return held;
+}
+
+void PlnSaSafety::setHeld(const string& path, const HeldOrigins& held)
+{
+	bool cut;
+	certainPrefix(path, cut);
+	setOrigins(path, cut ? held.all() : held.whole);
+	if (cut) return;
+	for (auto& [steps, origins] : held.below) setOrigins(path + steps, origins);
+}
+
 // What a literal writes holds what its borrows point into: a struct's
 // fields each their own, an array's or a dictionary's elements all of theirs.
 void PlnSaSafety::noteLitOrigins(const string& path, const json& lit, const json& vt)
@@ -834,22 +883,22 @@ void PlnSaSafety::noteOrigins(const json& target, const json& valueAst, const js
 {
 	if (!mayHoldBorrow(dstType)) return;
 	if (optional<GivenPath> p = givenPath(target, true, targetPlace))
-		storeOrigins(target, p->key, originsOf(valueAst, saValue, isOwnedBlock(dstType), valuePlace), targetPlace);
+		storeOrigins(target, p->key, heldBy(valueAst, saValue, isOwnedBlock(dstType), valuePlace), targetPlace);
 }
 
 // A store through a borrow happens in the storage it points into, or may
 // happen in any of the candidates, beside what each held.
-void PlnSaSafety::storeOrigins(const json& target, const string& key, const set<Origin>& origins, const json* place)
+void PlnSaSafety::storeOrigins(const json& target, const string& key, const HeldOrigins& held, const json* place)
 {
 	vector<pair<string, bool>> through = storagePathsOf(target, key, place);
-	if (through.empty()) return setOrigins(key, origins);
+	if (through.empty()) return setHeld(key, held);
 	for (auto& [path, maybe] : through) {
 		if (!maybe) {
-			setOrigins(path, origins);
+			setHeld(path, held);
 			continue;
 		}
 		set<Origin> may;
-		for (Origin o : origins) {
+		for (Origin o : held.all()) {
 			o.maybe = true;
 			may.insert(o);
 		}

@@ -9,6 +9,7 @@
 #include <set>
 #include <vector>
 #include <optional>
+#include <variant>
 #include <functional>
 #include <nlohmann/json.hpp>
 #include "PlnSaMessage.h"
@@ -126,6 +127,12 @@ public:
 		enum class Kind { Own, Param, Global, Temp, Unknown, Freed, Changed, C } kind; string path; bool maybe = false;
 		bool within = false;
 		auto operator<=>(const Origin&) const = default;
+	};
+	// The origins of the borrows a value holds: `whole` for all of them, but for
+	// those `below` it, by the path from the value, which it holds instead.
+	struct HeldOrigins {
+		set<Origin> whole; map<string, set<Origin>> below;
+		set<Origin> all() const;
 	};
 	// What a call's arguments give: by argument, what the borrows it gives may
 	// point into; and each argument pointing into storage, with the type
@@ -333,7 +340,7 @@ public:
 	vector<string> pointedPaths(const json& argAst, const set<Origin>& storages, const json* place);
 	set<Origin> originsAt(const string& path) const;
 	vector<pair<string, bool>> storagePathsOf(const json& location, const string& key, const json* place = nullptr);
-	void        storeOrigins(const json& target, const string& key, const set<Origin>& origins, const json* place = nullptr);
+	void        storeOrigins(const json& target, const string& key, const HeldOrigins& held, const json* place = nullptr);
 	void        checkNotFreed(const json& location, const json& vt, bool whole, const json* place = nullptr);
 	void        endOrigins(const function<bool(const Origin&)>& ends);
 	void        endChangedByStore(const json& stmt, const json& target, const json* targetPlace = nullptr);
@@ -343,6 +350,9 @@ public:
 	void        noteOrigins(const json& target, const json& valueAst, const json* saValue, const json& dstType,
 	                        const json* targetPlace = nullptr, const json* valuePlace = nullptr);
 	void        setOrigins(const string& path, set<Origin> origins);
+	// As originsOf; a value copied from a location keeps its records below it.
+	HeldOrigins heldBy(const json& ast, const json* sa, bool copied, const json* place = nullptr);
+	void        setHeld(const string& path, const HeldOrigins& held);
 	// A value holding a borrow of a temporary is kept past the statement that ends it.
 	void        checkTempNotKept(const json& sa, const json& locNode);
 	void        checkGivenOwners(const json& locNode, const vector<json>& argAsts, const json& saArgs);
@@ -438,6 +448,8 @@ private:
 	// `place`: the place of the location, of its owner or of a location below it;
 	// only what is above the location is read.
 	set<Origin> valueOrigins(const json& location, bool copied, const json& place);
+	// Where what a location's value points into is recorded, or what it is known to be without a record.
+	variant<string, set<Origin>> recordOf(const json& location, bool copied, const json& place);
 	set<Origin> storageOrigins(const json& location, const json& place);
 	set<Origin> containerOrigins(const json& location, const json& vt, const json& place);
 	json        placeOf(const json& location);

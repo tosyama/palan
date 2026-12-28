@@ -736,7 +736,7 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 		sa_var.erase("_sa-init");
 		json varType = deepNormalizePrimToStruct(stmt2, reshaped ? borrowType : var["var-type"]);
 		sa_var["var-type"] = varType;
-		set<Origin> origins;
+		PlnSaSafety::HeldOrigins origins;
 		json sliceCount = lenLit(0);
 		if (var.contains("init")) {
 			// Evaluate init before declaring the variable so that the variable
@@ -754,11 +754,11 @@ json PlnSemanticAnalyzer::sa_var_decl_group(const json& stmt2, VarStorage storag
 			checkBorrowSource(stmt2, init, varType);
 			checkPtrPermission(stmt2, init["value-type"], varType);
 			checkRangeBorrowBinding(stmt2, var["init"], varType);
-			if (safety_.mayHoldBorrow(varType)) origins = safety_.originsOf(var["init"], &init, isOwnedBlock(varType));
+			if (safety_.mayHoldBorrow(varType)) origins = safety_.heldBy(var["init"], &init, isOwnedBlock(varType));
 			sa_var["init"] = init;
 		}
 		declareVar(name, varType, &stmt2);
-		safety_.setOrigins(name, move(origins));
+		safety_.setHeld(name, origins);
 		sa_stmt["vars"].push_back(sa_var);
 		if (isSliceType(varType)) {
 			const json u64 = {{"type-kind","prim"},{"type-name","uint64"}}; // LCOV_EXCL_BR_LINE
@@ -2450,14 +2450,14 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 		json copySrc;        // stays null unless `var` is initialized by copying another struct
 		json returned;       // stays null unless a call returns `var`'s value into it
 		json takenOver;      // stays null unless `var` takes over a block given by `<<=`
-		set<Origin> origins;
+		PlnSaSafety::HeldOrigins origins;
 		if (var.contains("init")) {
 			// Evaluate before declareVar: the initializer must not see the
 			// variable it is initializing (same rule as sa_var_decl).
 			json userInit = var.contains("_sa-init") ? var["_sa-init"]
 				: sa_expression_for(literalConversion(var["init"], pntr_type), pntr_type);
 			if (initReadsPlace(var)) noteVarInitChecks(var, placeOrNull(partPlace(var["init"], userInit)), stmt);
-			if (safety_.mayHoldBorrow(pntr_type)) origins = safety_.originsOf(var["init"], &userInit, true);
+			if (safety_.mayHoldBorrow(pntr_type)) origins = safety_.heldBy(var["init"], &userInit, true);
 			bool sameStruct = userInit.contains("value-type")
 				&& userInit["value-type"].value("base-type", json()) == pntr_type["base-type"];
 			if (isStructRetCall(userInit) && sameStruct) {
@@ -2475,7 +2475,7 @@ json PlnSemanticAnalyzer::sa_struct_var_decl(const json& stmt, VarStorage storag
 			}
 		}
 		declareVar(name, pntr_type, &stmt);
-		safety_.setOrigins(name, move(origins));
+		safety_.setHeld(name, origins);
 		if (!var.contains("init") && !var.contains("_sa-lit")) noteStartsNull({name}, def, nullptr);
 		json var_id = {{"expr-type","id"},{"name",name},{"var-type",pntr_type},{"value-type",pntr_type}};
 

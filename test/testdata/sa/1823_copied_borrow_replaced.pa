@@ -1,0 +1,57 @@
+type H { @int64 name; int64 k; };
+type P { H h; [2]H a; };
+func mk(@int64 p) -> H r, int64 n { p -> r.name; 1 -> n; }
+func elem(@![]H e, @int64 p) {
+	int64 t = 1;
+	H q;
+	@t -> q.name;
+	q -> e[0];
+	p -> e[0].name;
+}
+func whole(@![]H e, @H p) {
+	int64 t = 1;
+	@t -> e[0].name;
+	p -> e[0];
+}
+func variable(@int64 p) -> H {
+	int64 t = 1;
+	H q;
+	@t -> q.name;
+	H r = q;
+	p -> r.name;
+	return r;
+}
+func below(@int64 p) -> P {
+	int64 t = 1;
+	P q;
+	@t -> q.h.name;
+	p -> q.a[0].name;
+	P r;
+	q -> r;
+	p -> r.h.name;
+	return r;
+}
+func several(@![]H e, @int64 p) -> H {
+	int64 n;
+	H q;
+	mk(p) -> (q, n);
+	mk(p) -> (e[0], n);
+	return q;
+}
+func swap(@![]H e, int64 i, int64 j) {
+	H q = e[i];
+	e[j] -> e[i];
+	q -> e[j];
+}
+func pick(int64 z, @int64 p) -> @int64 r, int64 n { p -> r; z -> n; }
+func fill(int64 z, @int64 p) -> H r, int64 n { p -> r.name; z -> n; }
+func chained(@int64 p) -> H {
+	int64 z = 3;
+	int64 n;
+	@int64 b;
+	H q;
+	z->pick(p) -> (b, n);
+	z->fill(p) -> (q, n);
+	b -> q.name;
+	return q;
+}

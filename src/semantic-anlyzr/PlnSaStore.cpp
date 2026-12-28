@@ -632,10 +632,12 @@ json PlnSemanticAnalyzer::sa_arr_assign_stmt(const json& stmt, json* litAddr, js
 		json lit = sa_aggregate_lit_assign(litStmt, stmt["target"], sa_target["value-type"], litAddr, &place);
 		return litAddr ? lit : json::array({move(lit)}); // LCOV_EXCL_BR_LINE
 	}
-	if (!transfer && isCopiedByValue(sa_target["value-type"]))
-		return json::array({makeCopyStmt(stmt, sa_target, // LCOV_EXCL_BR_LINE
-			analyzed.is_null() ? sa_expression(literalConversion(stmt["value"], sa_target["value-type"])) : move(analyzed), // LCOV_EXCL_BR_LINE
-			CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
+	if (!transfer && isCopiedByValue(sa_target["value-type"])) {
+		json value = analyzed.is_null() ? sa_expression(literalConversion(stmt["value"], sa_target["value-type"])) : move(analyzed); // LCOV_EXCL_BR_LINE
+		json valueAt = partPlace(stmt["value"], value);
+		safety_.noteOrigins(stmt["target"], stmt["value"], &value, sa_target["value-type"], &place, placeOrNull(valueAt));
+		return json::array({makeCopyStmt(stmt, sa_target, move(value), CopyInto::Existing)}); // LCOV_EXCL_BR_LINE
+	}
 	if (sa_target.value("addr-only", false)) {
 		// The element itself is an address computation (e.g. a struct array
 		// element), not a storage slot to overwrite -- assign to its fields instead.
