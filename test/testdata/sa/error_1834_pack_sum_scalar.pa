@@ -1,0 +1,2 @@
+[4]int32 a = 0;
+pack for copy s in a { int32 x = s + 1; }

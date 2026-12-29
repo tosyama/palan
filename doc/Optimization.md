@@ -258,9 +258,10 @@ what follows the loop, as gcc's tail duplication does. The jump a loop is entere
 treated alike. A loop then has a back edge for each copy. collatz: 1.30 s to 0.96 s.
 
 **Whole packs** (`splitPackLoops`). Only the last pack of a `pack for` can be short, yet each iteration
-of the one loop computes its count and limits it to 16. A copy of the loop placed before it goes on while 16
-elements are left; there `len(s)` is the constant 16, which the later transforms and the emitter use,
-and the loop as it was takes what is left.
+of the one loop computes its count and limits it to that of a whole pack, 16 bytes'. A copy of the loop placed before it
+goes on while a whole pack is left; there `len(s)` is a constant, which the later transforms and the
+emitter use, and the loop as it was takes what is left. Keeping a variable's values for the elements a
+pack lacks (`PackKeep`) is a copy there, so a sum is one load and one addition.
 
 - For a body of at most 40 virtual instructions. With one search in it the loop takes 25% less time, with four 8%,
   and with eight (about 60) nothing is gained.

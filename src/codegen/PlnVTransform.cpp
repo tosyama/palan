@@ -264,14 +264,6 @@ void expandMathCalls(VFunc& func, const PlnTarget& target)
         }
 }
 
-static int sizeOf(VRegType t)
-{
-    if (t == VRegType::Float32) return 4;
-    if (t == VRegType::Float64) return 8;
-    if (t == VRegType::Float80 || t == VRegType::Vec128) return 16;
-    return intWidth(t);
-}
-
 // v as an integer of type t holds it.
 long long wrapTo(unsigned long long v, VRegType t)
 {
@@ -628,6 +620,7 @@ static bool isComputation(const VInstr& instr)
         || holds_alternative<BitOr>(instr) || holds_alternative<BitXor>(instr) || holds_alternative<Shift>(instr)
         || holds_alternative<ShiftImm>(instr) || holds_alternative<Neg>(instr) || holds_alternative<BitNot>(instr)
         || holds_alternative<Convert>(instr) || holds_alternative<CalcAddrIdx>(instr)
+        || holds_alternative<PackArith>(instr) || holds_alternative<PackKeep>(instr) || holds_alternative<PackSum>(instr)
         || holds_alternative<Splat>(instr) || holds_alternative<PackCmp>(instr) || holds_alternative<PackCmpImm>(instr);
 }
 
@@ -657,7 +650,16 @@ static optional<vector<long long>> exprKey(const VInstr& instr, const function<l
         else if constexpr (is_same_v<T, CalcAddrIdx>)
             return vector<long long>{kind, i.scale, i.offset, val(i.base), val(i.idx)};
         else if constexpr (is_same_v<T, Splat>)
-            return vector<long long>{kind, val(i.src)};
+            return vector<long long>{kind, ty(i.type), val(i.src)};
+        else if constexpr (is_same_v<T, PackSum>)
+            return vector<long long>{kind, ty(i.type), val(i.src)};
+        else if constexpr (is_same_v<T, PackArith>) {
+            long long a = val(i.lhs), b = val(i.rhs);
+            if (!i.sub && a > b) swap(a, b);
+            return vector<long long>{kind, ty(i.type), i.sub, a, b};
+        }
+        else if constexpr (is_same_v<T, PackKeep>)
+            return vector<long long>{kind, i.size, val(i.lhs), val(i.rhs), val(i.len)};
         else return nullopt;
     }, instr);
 }

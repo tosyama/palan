@@ -1,0 +1,497 @@
+cinclude <stdio.h>;
+
+// Sums over packs give what the same sums an element at a time do, in every
+// element type and for parts of 0 to 21 elements at every start in a pack.
+
+func check_i32() -> int64 {
+	[26]int32 a;
+	for i < 26 { int32((i * 1103515245 + 12345) % 2147483648) -> a[i]; }
+	int64 wrong = 0;
+	for from < 4 {
+		for n < 22 {
+			@[:]int32 p = @a[from:from + n];
+			if total_i32(p) != slow_i32(p) { wrong++; }
+			if less_i32(p, 3) != slowLess_i32(p, 3) { wrong++; }
+			if parts_i32(p) != slow_i32(p) { wrong++; }
+			if last_i32(p) != slowLast_i32(p) { wrong++; }
+			if two_i32(p) != 0 { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func total_i32(@[:]int32 a) -> int32 {
+	simd_int32 t = 0;
+	pack for copy s in a { t + s -> t; }
+	return sum(t);
+}
+
+func slow_i32(@[:]int32 a) -> int32 {
+	int32 t = 0;
+	for copy x in a { t + x -> t; }
+	return t;
+}
+
+// Neither adds nor subtracts for the elements a short pack lacks.
+func less_i32(@[:]int32 a, int32 by) -> int32 {
+	simd_int32 t = 0;
+	pack for copy s in a { t + s - 1 - by -> t; }
+	return sum(t);
+}
+
+func slowLess_i32(@[:]int32 a, int32 by) -> int32 {
+	int32 t = 0;
+	for copy x in a { t + x - 1 - by -> t; }
+	return t;
+}
+
+// The sum of each pack, which has len(s) elements.
+func parts_i32(@[:]int32 a) -> int32 {
+	int32 t = 0;
+	simd_int32 one = 1;
+	pack for copy s in a {
+		u = one + s;
+		t + sum(u - one) -> t;
+	}
+	return t;
+}
+
+// The last element there is at each place in a pack.
+func last_i32(@[:]int32 a) -> int32 {
+	simd_int32 t = 5;
+	pack for copy s in a { s -> t; }
+	return sum(t);
+}
+
+func slowLast_i32(@[:]int32 a) -> int32 {
+	[4]int32 t = 5;
+	for copy x, i in a { x -> t[i % 4]; }
+	return slow_i32(@t);
+}
+
+// Two sums at once, held over calls.
+func two_i32(@[:]int32 a) -> int32 {
+	simd_int32 up = 0, down = 0;
+	int64 seen = 0;
+	pack for copy s, i in a {
+		up + s -> up;
+		down - s -> down;
+		seen + len(s) -> seen;
+		if len(up) != 4 || i % 4 != 0 { printf("bad\n"); }
+		if seen > 1000 { printf("long\n"); }
+	}
+	if seen != len(a) { return 1; }
+	return sum(up) + sum(down);
+}
+
+func check_u32() -> int64 {
+	[26]uint32 a;
+	for i < 26 { uint32((i * 2654435761 + 7) % 4294967296) -> a[i]; }
+	int64 wrong = 0;
+	for from < 4 {
+		for n < 22 {
+			@[:]uint32 p = @a[from:from + n];
+			if total_u32(p) != slow_u32(p) { wrong++; }
+			if less_u32(p, 3) != slowLess_u32(p, 3) { wrong++; }
+			if parts_u32(p) != slow_u32(p) { wrong++; }
+			if last_u32(p) != slowLast_u32(p) { wrong++; }
+			if two_u32(p) != 0 { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func total_u32(@[:]uint32 a) -> uint32 {
+	simd_uint32 t = 0;
+	pack for copy s in a { t + s -> t; }
+	return sum(t);
+}
+
+func slow_u32(@[:]uint32 a) -> uint32 {
+	uint32 t = 0;
+	for copy x in a { t + x -> t; }
+	return t;
+}
+
+// Neither adds nor subtracts for the elements a short pack lacks.
+func less_u32(@[:]uint32 a, uint32 by) -> uint32 {
+	simd_uint32 t = 0;
+	pack for copy s in a { t + s - 1 - by -> t; }
+	return sum(t);
+}
+
+func slowLess_u32(@[:]uint32 a, uint32 by) -> uint32 {
+	uint32 t = 0;
+	for copy x in a { t + x - 1 - by -> t; }
+	return t;
+}
+
+// The sum of each pack, which has len(s) elements.
+func parts_u32(@[:]uint32 a) -> uint32 {
+	uint32 t = 0;
+	simd_uint32 one = 1;
+	pack for copy s in a {
+		u = one + s;
+		t + sum(u - one) -> t;
+	}
+	return t;
+}
+
+// The last element there is at each place in a pack.
+func last_u32(@[:]uint32 a) -> uint32 {
+	simd_uint32 t = 5;
+	pack for copy s in a { s -> t; }
+	return sum(t);
+}
+
+func slowLast_u32(@[:]uint32 a) -> uint32 {
+	[4]uint32 t = 5;
+	for copy x, i in a { x -> t[i % 4]; }
+	return slow_u32(@t);
+}
+
+// Two sums at once, held over calls.
+func two_u32(@[:]uint32 a) -> uint32 {
+	simd_uint32 up = 0, down = 0;
+	int64 seen = 0;
+	pack for copy s, i in a {
+		up + s -> up;
+		down - s -> down;
+		seen + len(s) -> seen;
+		if len(up) != 4 || i % 4 != 0 { printf("bad\n"); }
+		if seen > 1000 { printf("long\n"); }
+	}
+	if seen != len(a) { return 1; }
+	return sum(up) + sum(down);
+}
+
+func check_i64() -> int64 {
+	[26]int64 a;
+	for i < 26 { int64(i * 1234567890123 - 9000000000000) -> a[i]; }
+	int64 wrong = 0;
+	for from < 4 {
+		for n < 22 {
+			@[:]int64 p = @a[from:from + n];
+			if total_i64(p) != slow_i64(p) { wrong++; }
+			if less_i64(p, 3) != slowLess_i64(p, 3) { wrong++; }
+			if parts_i64(p) != slow_i64(p) { wrong++; }
+			if last_i64(p) != slowLast_i64(p) { wrong++; }
+			if two_i64(p) != 0 { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func total_i64(@[:]int64 a) -> int64 {
+	simd_int64 t = 0;
+	pack for copy s in a { t + s -> t; }
+	return sum(t);
+}
+
+func slow_i64(@[:]int64 a) -> int64 {
+	int64 t = 0;
+	for copy x in a { t + x -> t; }
+	return t;
+}
+
+// Neither adds nor subtracts for the elements a short pack lacks.
+func less_i64(@[:]int64 a, int64 by) -> int64 {
+	simd_int64 t = 0;
+	pack for copy s in a { t + s - 1 - by -> t; }
+	return sum(t);
+}
+
+func slowLess_i64(@[:]int64 a, int64 by) -> int64 {
+	int64 t = 0;
+	for copy x in a { t + x - 1 - by -> t; }
+	return t;
+}
+
+// The sum of each pack, which has len(s) elements.
+func parts_i64(@[:]int64 a) -> int64 {
+	int64 t = 0;
+	simd_int64 one = 1;
+	pack for copy s in a {
+		u = one + s;
+		t + sum(u - one) -> t;
+	}
+	return t;
+}
+
+// The last element there is at each place in a pack.
+func last_i64(@[:]int64 a) -> int64 {
+	simd_int64 t = 5;
+	pack for copy s in a { s -> t; }
+	return sum(t);
+}
+
+func slowLast_i64(@[:]int64 a) -> int64 {
+	[2]int64 t = 5;
+	for copy x, i in a { x -> t[i % 2]; }
+	return slow_i64(@t);
+}
+
+// Two sums at once, held over calls.
+func two_i64(@[:]int64 a) -> int64 {
+	simd_int64 up = 0, down = 0;
+	int64 seen = 0;
+	pack for copy s, i in a {
+		up + s -> up;
+		down - s -> down;
+		seen + len(s) -> seen;
+		if len(up) != 2 || i % 2 != 0 { printf("bad\n"); }
+		if seen > 1000 { printf("long\n"); }
+	}
+	if seen != len(a) { return 1; }
+	return sum(up) + sum(down);
+}
+
+func check_u64() -> int64 {
+	[26]uint64 a;
+	for i < 26 { uint64(i * 98765432109876 + 1) -> a[i]; }
+	int64 wrong = 0;
+	for from < 4 {
+		for n < 22 {
+			@[:]uint64 p = @a[from:from + n];
+			if total_u64(p) != slow_u64(p) { wrong++; }
+			if less_u64(p, 3) != slowLess_u64(p, 3) { wrong++; }
+			if parts_u64(p) != slow_u64(p) { wrong++; }
+			if last_u64(p) != slowLast_u64(p) { wrong++; }
+			if two_u64(p) != 0 { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func total_u64(@[:]uint64 a) -> uint64 {
+	simd_uint64 t = 0;
+	pack for copy s in a { t + s -> t; }
+	return sum(t);
+}
+
+func slow_u64(@[:]uint64 a) -> uint64 {
+	uint64 t = 0;
+	for copy x in a { t + x -> t; }
+	return t;
+}
+
+// Neither adds nor subtracts for the elements a short pack lacks.
+func less_u64(@[:]uint64 a, uint64 by) -> uint64 {
+	simd_uint64 t = 0;
+	pack for copy s in a { t + s - 1 - by -> t; }
+	return sum(t);
+}
+
+func slowLess_u64(@[:]uint64 a, uint64 by) -> uint64 {
+	uint64 t = 0;
+	for copy x in a { t + x - 1 - by -> t; }
+	return t;
+}
+
+// The sum of each pack, which has len(s) elements.
+func parts_u64(@[:]uint64 a) -> uint64 {
+	uint64 t = 0;
+	simd_uint64 one = 1;
+	pack for copy s in a {
+		u = one + s;
+		t + sum(u - one) -> t;
+	}
+	return t;
+}
+
+// The last element there is at each place in a pack.
+func last_u64(@[:]uint64 a) -> uint64 {
+	simd_uint64 t = 5;
+	pack for copy s in a { s -> t; }
+	return sum(t);
+}
+
+func slowLast_u64(@[:]uint64 a) -> uint64 {
+	[2]uint64 t = 5;
+	for copy x, i in a { x -> t[i % 2]; }
+	return slow_u64(@t);
+}
+
+// Two sums at once, held over calls.
+func two_u64(@[:]uint64 a) -> uint64 {
+	simd_uint64 up = 0, down = 0;
+	int64 seen = 0;
+	pack for copy s, i in a {
+		up + s -> up;
+		down - s -> down;
+		seen + len(s) -> seen;
+		if len(up) != 2 || i % 2 != 0 { printf("bad\n"); }
+		if seen > 1000 { printf("long\n"); }
+	}
+	if seen != len(a) { return 1; }
+	return sum(up) + sum(down);
+}
+
+func check_f32() -> int64 {
+	[26]flo32 a;
+	for i < 26 { flo32(i * 3 - 20) -> a[i]; }
+	int64 wrong = 0;
+	for from < 4 {
+		for n < 22 {
+			@[:]flo32 p = @a[from:from + n];
+			if total_f32(p) != slow_f32(p) { wrong++; }
+			if less_f32(p, 3) != slowLess_f32(p, 3) { wrong++; }
+			if parts_f32(p) != slow_f32(p) { wrong++; }
+			if last_f32(p) != slowLast_f32(p) { wrong++; }
+			if two_f32(p) != 0 { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func total_f32(@[:]flo32 a) -> flo32 {
+	simd_flo32 t = 0;
+	pack for copy s in a { t + s -> t; }
+	return sum(t);
+}
+
+func slow_f32(@[:]flo32 a) -> flo32 {
+	flo32 t = 0;
+	for copy x in a { t + x -> t; }
+	return t;
+}
+
+// Neither adds nor subtracts for the elements a short pack lacks.
+func less_f32(@[:]flo32 a, flo32 by) -> flo32 {
+	simd_flo32 t = 0;
+	pack for copy s in a { t + s - 1 - by -> t; }
+	return sum(t);
+}
+
+func slowLess_f32(@[:]flo32 a, flo32 by) -> flo32 {
+	flo32 t = 0;
+	for copy x in a { t + x - 1 - by -> t; }
+	return t;
+}
+
+// The sum of each pack, which has len(s) elements.
+func parts_f32(@[:]flo32 a) -> flo32 {
+	flo32 t = 0;
+	simd_flo32 one = 1;
+	pack for copy s in a {
+		u = one + s;
+		t + sum(u - one) -> t;
+	}
+	return t;
+}
+
+// The last element there is at each place in a pack.
+func last_f32(@[:]flo32 a) -> flo32 {
+	simd_flo32 t = 5;
+	pack for copy s in a { s -> t; }
+	return sum(t);
+}
+
+func slowLast_f32(@[:]flo32 a) -> flo32 {
+	[4]flo32 t = 5;
+	for copy x, i in a { x -> t[i % 4]; }
+	return slow_f32(@t);
+}
+
+// Two sums at once, held over calls.
+func two_f32(@[:]flo32 a) -> flo32 {
+	simd_flo32 up = 0, down = 0;
+	int64 seen = 0;
+	pack for copy s, i in a {
+		up + s -> up;
+		down - s -> down;
+		seen + len(s) -> seen;
+		if len(up) != 4 || i % 4 != 0 { printf("bad\n"); }
+		if seen > 1000 { printf("long\n"); }
+	}
+	if seen != len(a) { return 1; }
+	return sum(up) + sum(down);
+}
+
+func check_f64() -> int64 {
+	[26]flo64 a;
+	for i < 26 { flo64(i * 12345 - 70000) -> a[i]; }
+	int64 wrong = 0;
+	for from < 4 {
+		for n < 22 {
+			@[:]flo64 p = @a[from:from + n];
+			if total_f64(p) != slow_f64(p) { wrong++; }
+			if less_f64(p, 3) != slowLess_f64(p, 3) { wrong++; }
+			if parts_f64(p) != slow_f64(p) { wrong++; }
+			if last_f64(p) != slowLast_f64(p) { wrong++; }
+			if two_f64(p) != 0 { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func total_f64(@[:]flo64 a) -> flo64 {
+	simd_flo64 t = 0;
+	pack for copy s in a { t + s -> t; }
+	return sum(t);
+}
+
+func slow_f64(@[:]flo64 a) -> flo64 {
+	flo64 t = 0;
+	for copy x in a { t + x -> t; }
+	return t;
+}
+
+// Neither adds nor subtracts for the elements a short pack lacks.
+func less_f64(@[:]flo64 a, flo64 by) -> flo64 {
+	simd_flo64 t = 0;
+	pack for copy s in a { t + s - 1 - by -> t; }
+	return sum(t);
+}
+
+func slowLess_f64(@[:]flo64 a, flo64 by) -> flo64 {
+	flo64 t = 0;
+	for copy x in a { t + x - 1 - by -> t; }
+	return t;
+}
+
+// The sum of each pack, which has len(s) elements.
+func parts_f64(@[:]flo64 a) -> flo64 {
+	flo64 t = 0;
+	simd_flo64 one = 1;
+	pack for copy s in a {
+		u = one + s;
+		t + sum(u - one) -> t;
+	}
+	return t;
+}
+
+// The last element there is at each place in a pack.
+func last_f64(@[:]flo64 a) -> flo64 {
+	simd_flo64 t = 5;
+	pack for copy s in a { s -> t; }
+	return sum(t);
+}
+
+func slowLast_f64(@[:]flo64 a) -> flo64 {
+	[2]flo64 t = 5;
+	for copy x, i in a { x -> t[i % 2]; }
+	return slow_f64(@t);
+}
+
+// Two sums at once, held over calls.
+func two_f64(@[:]flo64 a) -> flo64 {
+	simd_flo64 up = 0, down = 0;
+	int64 seen = 0;
+	pack for copy s, i in a {
+		up + s -> up;
+		down - s -> down;
+		seen + len(s) -> seen;
+		if len(up) != 2 || i % 2 != 0 { printf("bad\n"); }
+		if seen > 1000 { printf("long\n"); }
+	}
+	if seen != len(a) { return 1; }
+	return sum(up) + sum(down);
+}
+
+printf("int32 %ld\n", check_i32());
+printf("uint32 %ld\n", check_u32());
+printf("int64 %ld\n", check_i64());
+printf("uint64 %ld\n", check_u64());
+printf("flo32 %ld\n", check_f32());
+printf("flo64 %ld\n", check_f64());

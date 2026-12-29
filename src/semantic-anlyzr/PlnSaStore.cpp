@@ -131,6 +131,8 @@ json PlnSemanticAnalyzer::sa_store_stmt(const json& stmt, json* litAddr, json* t
 json PlnSemanticAnalyzer::storeInto(const json& stmt, const json& target, json* litAddr, json* targetPlace)
 {
 	string t = stmt["stmt-type"];
+	if (const json* var = t == "assign" ? findVar(stmt["name"]) : nullptr; var && isPackType(*var) && !isBytePackType(*var))
+		return sa_pack_assign(stmt, *var);
 	// A whole union written from its own parts: the generated store releases
 	// another variant's contents before copying.
 	string root = astRoot(target);

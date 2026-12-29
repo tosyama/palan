@@ -421,12 +421,69 @@ void PlnX86CodeGen::emitInstrSplat(const Splat& s, const RegMap& rm)
     const PhysLoc& dst = rm.at(s.dst);
     const PhysLoc& src = rm.at(s.src);
     string d = dst.isStack() ? "%xmm8" : x86RegName(dst.reg); // LCOV_EXCL_BR_LINE
-    out << "\tmovzbl " << srcOperand(PhysLoc{src.reg, VRegType::Uint8, src.stackOffset}) << ", %eax\n"; // LCOV_EXCL_BR_LINE
-    out << "\tmovd %eax, " << d << "\n";
-    out << "\tpunpcklbw " << d << ", " << d << "\n";
-    out << "\tpshuflw $0, " << d << ", " << d << "\n";
-    out << "\tpunpcklqdq " << d << ", " << d << "\n";
+    if (sizeOf(s.type) > 1) {
+        bool wide = sizeOf(s.type) == 8;
+        string from = srcOperand(src);
+        if (from != d)
+            out << "\t" << (isFloat(s.type) ? movInstr(s.type, from, d) : wide ? "movq" : "movd") << " " << from << ", " << d << "\n";
+        out << (wide ? "\tpunpcklqdq " : "\tpshufd $0, ") << d << ", " << d << "\n";
+    } else {
+        out << "\tmovzbl " << srcOperand(PhysLoc{src.reg, VRegType::Uint8, src.stackOffset}) << ", %eax\n"; // LCOV_EXCL_BR_LINE
+        out << "\tmovd %eax, " << d << "\n";
+        out << "\tpunpcklbw " << d << ", " << d << "\n";
+        out << "\tpshuflw $0, " << d << ", " << d << "\n";
+        out << "\tpunpcklqdq " << d << ", " << d << "\n";
+    }
     if (dst.isStack()) out << "\tmovdqu %xmm8, " << srcOperand(dst) << "\n";
+}
+
+static const char* packArithInstr(VRegType type, bool sub)
+{
+    if (type == VRegType::Float32) return sub ? "subps" : "addps";
+    if (type == VRegType::Float64) return sub ? "subpd" : "addpd";
+    if (intWidth(type) == 8) return sub ? "psubq" : "paddq";
+    return sub ? "psubd" : "paddd";
+}
+
+void PlnX86CodeGen::emitInstrPackArith(const PackArith& a, const RegMap& rm)
+{
+    emitPackLogic(packArithInstr(a.type, a.sub), a.dst, a.lhs, a.rhs, rm);
+}
+
+// The mask of the first elements is read from the middle of 16 bytes set and 16
+// clear; rhs ^ ((lhs ^ rhs) & mask) takes lhs's bits where it is set.
+void PlnX86CodeGen::emitInstrPackKeep(const PackKeep& k, const RegMap& rm)
+{
+    if (!rm.count(k.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const PhysLoc& lhs = rm.at(k.lhs);
+    firstBytes = true;
+    out << "\t" << (lhs.isStack() ? "movdqu " : "movdqa ") << srcOperand(lhs) << ", %xmm8\n";
+    string rhs = packReg(k.rhs, "%xmm9", rm);
+    out << "\tpxor " << rhs << ", %xmm8\n";
+    out << "\tleaq 16+.LCfirst(%rip), %r10\n";
+    out << "\tmovq " << srcOperand(rm.at(k.len)) << ", %r11\n\tnegq %r11\n";
+    out << "\tmovdqu (%r10,%r11," << k.size << "), %xmm9\n";
+    out << "\tpand %xmm9, %xmm8\n";
+    rhs = packReg(k.rhs, "%xmm9", rm);
+    out << "\tpxor " << rhs << ", %xmm8\n";
+    const PhysLoc& dst = rm.at(k.dst);
+    out << "\t" << (dst.isStack() ? "movdqu" : "movdqa") << " %xmm8, " << srcOperand(dst) << "\n";
+}
+
+void PlnX86CodeGen::emitInstrPackSum(const PackSum& s, const RegMap& rm)
+{
+    if (!rm.count(s.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const char* add = packArithInstr(s.type, false);
+    string src = packReg(s.src, "%xmm9", rm);
+    out << "\tpshufd $0xee, " << src << ", %xmm8\n";
+    out << "\t" << add << " " << src << ", %xmm8\n";
+    if (sizeOf(s.type) == 4) {
+        out << "\tpshufd $0x55, %xmm8, %xmm9\n";
+        out << "\t" << add << " %xmm9, %xmm8\n";
+    }
+    string dst = srcOperand(rm.at(s.dst));
+    out << "\t" << (isFloat(s.type) ? movInstr(s.type, "%xmm8", dst) : intWidth(s.type) == 8 ? "movq" : "movd")
+        << " %xmm8, " << dst << "\n";
 }
 
 // x <= c is where the lower of the two is x, and x >= c where the higher is.
@@ -447,7 +504,7 @@ void PlnX86CodeGen::emitPackCmp(VReg dst, VReg src, const string& with, PackCmpO
     if (dstLoc.isStack()) out << "\tmovdqu %xmm8, " << srcOperand(dstLoc) << "\n";
 }
 
-// A short pack is made of two loads of 8, 4 or 2 bytes, the first from the start
+// A short pack is made of two loads of 8, 4 or 2 bytes, as its elements allow, the first from the start
 // and the second up to the end: the second, which overlaps the first for most
 // lengths, is shifted to its place. It does not go through memory, where a
 // 16-byte load has to wait for smaller stores.
@@ -456,7 +513,7 @@ void PlnX86CodeGen::emitInstrPackLoad(const PackLoad& p, const RegMap& rm)
     if (!rm.count(p.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
     const PhysLoc& dst = rm.at(p.dst);
     string d = dst.isStack() ? "%xmm8" : x86RegName(dst.reg);
-    string addr = indexedAddr(rm.at(p.base), rm.at(p.idx), 1, 0);
+    string addr = indexedAddr(rm.at(p.base), rm.at(p.idx), p.size, 0);
     if (p.len < 0) {
         out << "\tmovdqu " << addr << ", " << d << "\n";
         if (dst.isStack()) out << "\tmovdqu %xmm8, " << srcOperand(dst) << "\n";
@@ -464,7 +521,7 @@ void PlnX86CodeGen::emitInstrPackLoad(const PackLoad& p, const RegMap& rm)
     }
     string len = srcOperand(rm.at(p.len));
     string label = ".Lpack" + std::to_string(coldLabels++);
-    out << "\tcmpq $16, " << len << "\n";
+    out << "\tcmpq $" << 16 / p.size << ", " << len << "\n";
     out << "\tjl " << label << "\n";
     out << "\tmovdqu " << addr << ", " << d << "\n";
     out << label << "_back:\n";
@@ -475,12 +532,21 @@ void PlnX86CodeGen::emitInstrPackLoad(const PackLoad& p, const RegMap& rm)
     cold << "\tleaq " << addr << ", %r10\n";
     cold << "\tmovq %rcx, %r11\n";
     if (len != "%rcx") cold << "\tmovq " << len << ", %rcx\n";
+    if (p.size == 8) {
+        cold << "\tmovq (%r10), " << d << "\n" << done;
+        return;
+    }
+    if (p.size > 1) cold << "\tshll $2, %ecx\n";
     // The count of shrq is taken modulo 64, so -bits is 128 - bits; for 8
     // elements that is 0, and the high half repeats the low.
     cold << "\tcmpl $8, %ecx\n\tjl " << label << "_4\n";
     cold << "\tmovq (%r10), " << d << "\n\tmovq -8(%r10, %rcx), %rax\n";
     cold << "\tshll $3, %ecx\n\tnegl %ecx\n\tshrq %cl, %rax\n";
     cold << "\tmovq %rax, %xmm9\n\tpunpcklqdq %xmm9, " << d << "\n" << done;
+    if (p.size > 1) {
+        cold << label << "_4:\n\tmovd (%r10), " << d << "\n" << done;
+        return;
+    }
     for (int size : {4, 2}) {
         const char* mov = size == 4 ? "movl" : "movzwl";
         cold << label << "_" << size << ":\n";

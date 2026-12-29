@@ -40,6 +40,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     int coldLabels = 0;
     bool absMask[2] = {false, false};  // flo32's, flo64's
 
+    bool firstBytes = false;  // whether some instruction reads .LCfirst
     std::set<int> byteSplats;  // the bytes repeated 16 times some instruction reads
     std::map<vector<ByteRange>, string> rangeLabels;  // the constants pcmpestri reads
 
@@ -102,6 +103,9 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitPackLogic(const string& op, VReg dst, VReg lhs, VReg rhs, const RegMap& rm);
     string packReg(VReg v, const char* scratch, const RegMap& rm);
     void emitInstrSplat(const Splat& i, const RegMap& rm);
+    void emitInstrPackArith(const PackArith& i, const RegMap& rm);
+    void emitInstrPackKeep(const PackKeep& i, const RegMap& rm);
+    void emitInstrPackSum(const PackSum& i, const RegMap& rm);
     void emitPackCmp(VReg dst, VReg src, const string& with, PackCmpOp op, const RegMap& rm);
     void emitFirstSet(const string& mask, VReg dst, VReg len, const RegMap& rm);
     string byteSplat(int byte);

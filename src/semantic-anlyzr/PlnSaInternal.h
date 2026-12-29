@@ -795,18 +795,42 @@ inline string PlnSemanticAnalyzer::structDisplayName(const string& structName) c
 	return it != cStructDisplayNames_.end() ? it->second : structName;
 }
 
-// The elements a 'pack for' reads at a time: the 16 bytes of a Vec128.
-constexpr int PackLen = 16;
+// The bytes of a pack, those of a Vec128.
+constexpr int PackBytes = 16;
 
-inline json packType() { return {{"type-kind","simd"},{"type-name","simd_uint8"}}; } // LCOV_EXCL_BR_LINE
+// The element type of a pack type's name, "" for any other name, and its size.
+inline string packElemOf(const string& name) {
+	return name.starts_with("simd_") && name != "simd_mask8" ? name.substr(5) : "";
+}
+inline int packElemSize(const string& elem) {
+	static const map<string, int> sizes = {{"uint8", 1}, {"int32", 4}, {"uint32", 4}, {"int64", 8}, {"uint64", 8}, // LCOV_EXCL_BR_LINE
+	                                       {"flo32", 4}, {"flo64", 8}}; // LCOV_EXCL_BR_LINE
+	auto it = sizes.find(elem);
+	return it == sizes.end() ? 0 : it->second;
+}
+// A pack's type: with 'whole', it has all the elements a pack can have, else as
+// many as the pack of the 'pack for' around it.
+inline json packType(const string& elem, bool whole = false) {
+	json t = {{"type-kind","simd"},{"type-name","simd_" + elem}}; // LCOV_EXCL_BR_LINE
+	if (whole) t["whole"] = true;
+	return t;
+} // LCOV_EXCL_BR_LINE
 inline json maskType() { return {{"type-kind","simd"},{"type-name","simd_mask8"}}; } // LCOV_EXCL_BR_LINE
 inline bool isSimdType(const json& t) { return t.value("type-kind", "") == "simd"; }
-inline bool isPackType(const json& t) { return isSimdType(t) && t["type-name"] == "simd_uint8"; }
 inline bool isMaskType(const json& t) { return isSimdType(t) && t["type-name"] == "simd_mask8"; }
-inline bool isSimdTypeName(const string& name) { return name == "simd_uint8" || name == "simd_mask8"; }
+inline bool isPackType(const json& t) { return isSimdType(t) && !isMaskType(t); }
+inline bool isBytePackType(const json& t) { return isSimdType(t) && t["type-name"] == "simd_uint8"; }
+inline bool isWholePack(const json& t) { return t.value("whole", false); }
+inline bool isSimdTypeName(const string& name) { return name == "simd_mask8" || packElemSize(packElemOf(name)); }
 inline PlnSaMessageCode unknownTypeCode(const string& name) { return isSimdTypeName(name) ? E_SimdTypePlace : E_UnknownType; }
 // Whether a declaration writes the mask type, which the grammar takes as any type's name.
 inline bool writesMaskType(const json& t) { return t.value("type-kind", "") == "prim" && t.value("type-name", "") == "simd_mask8"; } // LCOV_EXCL_BR_LINE
+// The same for the type of a pack a program computes with.
+inline bool writesPackType(const json& t) {
+	if (t.value("type-kind", "") != "prim") return false;
+	const string name = t.value("type-name", "");
+	return name != "simd_uint8" && packElemSize(packElemOf(name));
+}
 
 // Renders an SA type as source-like text for diagnostics: a struct's own
 // storage as "T", a borrow as "@T"/"@!T", an array as "[20][10]int32" or

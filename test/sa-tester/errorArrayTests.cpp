@@ -1393,9 +1393,9 @@ TEST(sa_error, pack)
 {
 	const pair<string, string> cases[] = {
 		{"error_1773_pack_borrow.pa", ":2:10: error: 'pack for' copies the elements into 's': write 'pack for copy s'."},
-		{"error_1774_pack_elem.pa", ":2:20: error: 'pack for' goes over an array of 'uint8' in this version, not '[4]int32'."},
-		{"error_1775_pack_not_array.pa", ":2:20: error: 'pack for' goes over an array of 'uint8' in this version, not 'int32'."},
-		{"error_1776_pack_keys.pa", ":2:21: error: 'pack for' goes over an array of 'uint8' in this version, not '[\"\"]uint8'."},
+		{"error_1774_pack_elem.pa", ":2:20: error: 'pack for' goes over an array of 'uint8', 'int32', 'uint32', 'int64', 'uint64', 'flo32' or 'flo64' in this version, not '[4]int16'."},
+		{"error_1775_pack_not_array.pa", ":2:20: error: 'pack for' goes over an array of 'uint8', 'int32', 'uint32', 'int64', 'uint64', 'flo32' or 'flo64' in this version, not 'int32'."},
+		{"error_1776_pack_keys.pa", ":2:21: error: 'pack for' goes over an array of 'uint8', 'int32', 'uint32', 'int64', 'uint64', 'flo32' or 'flo64' in this version, not '[\"\"]uint8'."},
 		{"error_1777_pack_nested.pa", ":3:18: error: a 'pack for' inside another is not supported in this version."},
 		{"error_1778_pack_init.pa", ":2:28: error: 's' is a pack ('simd_uint8'), which is only compared with a value and given to 'len' and to built-in functions such as 'findInRanges' in this version."},
 		{"error_1779_pack_assign.pa", ":2:24: error: 's' is a pack"},
@@ -1434,6 +1434,23 @@ TEST(sa_error, pack)
 		{"error_1812_mask_type_name.pa", ":1:1: error: type 'simd_mask8' is already defined."},
 		{"error_1813_mask_type_name_block.pa", ":2:2: error: type 'simd_uint8' is already defined."},
 		{"error_1814_find_first_int.pa", ":2:1: error: Undefined function 'findFirst'."},
+		{"error_1832_pack_sum_compare.pa", ":2:38: error: 's' is a pack ('simd_int32'), which is only added"},
+		{"error_1833_pack_sum_mul.pa", ":2:28: error: 's' is a pack ('simd_int32'), which is only added, subtracted, held in a variable and given to 'sum' and 'len' in this version."},
+		{"error_1834_pack_sum_scalar.pa", ":2:34: error: this is a pack ('simd_int32'), not one value: in this version it is only added, subtracted, held in a variable and given to 'sum' and 'len'."},
+		{"error_1835_pack_sum_elem_op.pa", ":3:28: error: '+' takes a 'simd_int64' here, not a 'simd_int32': the elements of a pack are not converted."},
+		{"error_1836_pack_sum_elem_var.pa", ":2:40: error: 't' takes a 'simd_uint32' here, not a 'simd_int32'"},
+		{"error_1837_pack_var_no_init.pa", ":1:1: error: 't' needs a first value, as in 'simd_int32 t = 0;'."},
+		{"error_1838_pack_var_init_type.pa", ":1:16: error: Implicit conversion from 'flo64' to 'int32' is not allowed"},
+		{"error_1839_pack_var_array.pa", ":1:1: error: 'simd_int32' is only the type of a local variable in this version."},
+		{"error_1840_pack_var_param.pa", ":1:1: error: 'simd_flo32' is only the type of a local variable in this version."},
+		{"error_1841_pack_var_return.pa", ":1:46: error: 't' is a pack ('simd_int32'), which is only added, subtracted, held in a variable and given to 'sum' and 'len' in this version."},
+		{"error_1842_pack_var_step.pa", ": error: 't' is a pack ('simd_int32'), which is only added, subtracted, held in a variable and given to 'sum' and 'len' in this version."},
+		{"error_1843_pack_sum_arg_count.pa", ": error: function 'sum' takes 1 argument(s), but 2 given."},
+		{"error_1844_pack_sum_bytes.pa", ": error: Undefined function 'sum'."},
+		{"error_1845_pack_var_arrow.pa", ":1:23: error: an assignment cannot be used inside an expression"},
+		{"error_1846_pack_type_name.pa", ":1:1: error: type 'simd_int32' is already defined."},
+		{"error_1847_pack_type_global.pa", ":1:1: error: 'simd_int32' is only the type of a local variable in this version."},
+		{"error_1848_pack_sum_ranges.pa", ":2:41: error: 's' is a pack ('simd_int32'), which is only added"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

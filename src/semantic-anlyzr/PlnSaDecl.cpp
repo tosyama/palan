@@ -427,6 +427,22 @@ json PlnSemanticAnalyzer::sa_mask_var_decl(const json& stmt)
 		{"vars",json::array({{{"name",name},{"var-type",maskType()},{"init",move(init)}}})}}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
+json PlnSemanticAnalyzer::sa_pack_var_decl(const json& stmt)
+{
+	const json& var = stmt["vars"][0];
+	const string& name = var["name"].get_ref<const string&>();
+	const string& typeName = var["var-type"]["type-name"].get_ref<const string&>();
+	if (!var.contains("init")) {
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_PackVarNoInit, name, typeName) << endl;
+		exit(1);
+	}
+	json init = sa_pack(var["init"], typeName, name);
+	json type = init["value-type"];
+	declareVar(name, type, &stmt);
+	return json::array({{{"stmt-type","var-decl"}, // LCOV_EXCL_BR_LINE
+		{"vars",json::array({{{"name",name},{"var-type",move(type)},{"init",move(init)}}})}}}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
 // Gives a variable declared without a type the type of its initializer
 // (SpecAndDesign 3.4). A literal is typed here, as its analysis depends on the
 // type; any other initializer is analyzed now, once, and kept for the
@@ -444,6 +460,10 @@ void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
 	const json& init = var["init"];
 	if (givesMask(init)) {
 		var["var-type"] = {{"type-kind","prim"},{"type-name","simd_mask8"}}; // LCOV_EXCL_BR_LINE
+		return;
+	}
+	if (string pack = packTypeOf(init); !pack.empty()) {
+		var["var-type"] = {{"type-kind","prim"},{"type-name",pack}}; // LCOV_EXCL_BR_LINE
 		return;
 	}
 	const json folded = foldConstExpr(init).copy();
@@ -498,9 +518,9 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	bool untyped = any_of(declVars.begin(), declVars.end(), [](const json& v) { return !v.contains("var-type"); });
 	// A variable without a type is declared once those before it are, since its
 	// initializer, analyzed to type it, may read them.
-	bool masks = any_of(declVars.begin(), declVars.end(),
-		[](const json& v) { return v.contains("var-type") && writesMaskType(v["var-type"]); });
-	if ((untyped || masks) && declVars.size() > 1) {
+	bool simd = any_of(declVars.begin(), declVars.end(), [](const json& v) {
+		return v.contains("var-type") && (writesMaskType(v["var-type"]) || writesPackType(v["var-type"])); });
+	if ((untyped || simd) && declVars.size() > 1) {
 		json result = json::array();
 		for (auto& v : declVars) {
 			json one = stmt;
@@ -512,6 +532,7 @@ json PlnSemanticAnalyzer::sa_var_decl(const json& stmt)
 	json stmt2 = stmt;
 	if (untyped) inferVarType(stmt2, stmt2["vars"][0]);
 	if (writesMaskType(stmt2["vars"][0]["var-type"]) && !packVar_.empty()) return sa_mask_var_decl(stmt2);
+	if (writesPackType(stmt2["vars"][0]["var-type"])) return sa_pack_var_decl(stmt2);
 	vector<VarStorage> storage;
 	bool takes = false;
 	for (auto& var : stmt2["vars"]) {
@@ -2512,7 +2533,7 @@ const json* PlnSemanticAnalyzer::lookupVar(const string& name, const json& locNo
 {
 	if (const json* vt = findVar(name)) {
 		if (isPackType(*vt)) {
-			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_PackUse, name) << endl;
+			cerr << locPrefix(locNode) << PlnSaMessage::getMessage(E_PackUse, name, (*vt)["type-name"].get<string>()) << endl;
 			exit(1);
 		}
 		if (use) safety_.checkNotGiven(name, locNode);

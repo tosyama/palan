@@ -61,7 +61,6 @@ void splitPackLoops(VFunc& func)
 {
     // A larger body takes so long that the count saved does not show.
     const size_t maxBody = 40;
-    const long long packLen = 16;
     func.linkBlocks();
     for (size_t at = 0; at < func.blocks.size(); at++) {
         auto& in = func.blocks[at].instrs;
@@ -71,6 +70,7 @@ void splitPackLoops(VFunc& func)
         if (!loop) continue;
         auto& blocks = func.blocks;
         VReg count = loop->load.len;
+        const long long packLen = 16 / loop->load.size;
 
         size_t size = 0;
         bool plainCount = true;
@@ -109,6 +109,7 @@ void splitPackLoops(VFunc& func)
                 VOperands ops = operandsOf(instr);
                 if (any_of(ops.writes.begin(), ops.writes.end(), [&](auto& w) { return w.first == count; })) continue;
                 renameInstr(instr, reg, label);
+                if (auto* k = get_if<PackKeep>(&instr); k && k->len == whole) instr = Copy{k->dst, k->lhs, VRegType::Vec128};
                 visit([&](auto& i) { if constexpr (requires { i.len; }) if (i.len == whole) i.len = -1; }, instr);
                 blk.instrs.push_back(move(instr));
             }

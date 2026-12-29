@@ -247,7 +247,46 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
             VReg index = lowerExpr(*e.index, func);
             VReg count = lowerExpr(*e.count, func);
             VReg dst = allocVReg();
-            func.emit(PackLoad{dst, array, index, count});
+            func.emit(PackLoad{dst, array, index, count, sizeOf(e.elemType)});
+            return dst;
+        }
+        case ExprKind::PackFill: {
+            auto& e = static_cast<const PackFillExpr&>(expr);
+            VReg value = lowerExpr(*e.value, func);
+            VReg dst = allocVReg();
+            func.emit(Splat{dst, value, e.elemType});
+            return dst;
+        }
+        case ExprKind::PackArith: {
+            auto& e = static_cast<const PackArithExpr&>(expr);
+            VReg left = lowerExpr(*e.left, func);
+            VReg right = lowerExpr(*e.right, func);
+            VReg dst = allocVReg();
+            func.emit(PackArith{dst, left, right, e.sub, e.elemType});
+            return dst;
+        }
+        case ExprKind::PackKeep: {
+            auto& e = static_cast<const PackKeepExpr&>(expr);
+            VReg value = lowerExpr(*e.value, func);
+            VReg whole = lowerExpr(*e.whole, func);
+            VReg count = lowerExpr(*e.count, func);
+            VReg dst = allocVReg();
+            func.emit(PackKeep{dst, value, whole, count, sizeOf(e.elemType)});
+            return dst;
+        }
+        case ExprKind::PackSum: {
+            auto& e = static_cast<const PackSumExpr&>(expr);
+            VReg pack = lowerExpr(*e.pack, func);
+            if (e.count) {
+                VReg count = lowerExpr(*e.count, func);
+                VReg zero = allocVReg(), zeros = allocVReg(), kept = allocVReg();
+                func.emit(MovImm{zero, VRegType::Int32, 0});
+                func.emit(Splat{zeros, zero, VRegType::Int32});
+                func.emit(PackKeep{kept, pack, zeros, count, sizeOf(e.elemType)});
+                pack = kept;
+            }
+            VReg dst = allocVReg();
+            func.emit(PackSum{dst, pack, e.elemType});
             return dst;
         }
         case ExprKind::PackCmp:
@@ -320,7 +359,7 @@ VReg PlnVCodeGen::lowerPackCmpExpr(const PackCmpExpr& e, VFunc& func)
     } else {
         VReg value = lowerExpr(*e.value, func);
         VReg splat = allocVReg();
-        func.emit(Splat{splat, value});
+        func.emit(Splat{splat, value, VRegType::Uint8});
         func.emit(PackCmp{dst, pack, splat, op});
     }
     if (!opposite) return dst;

@@ -589,21 +589,49 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   `for` into it, nor say when it cannot. How many elements a pack has is the target's, so a program
   reads it as `len(s)` and `i` is the index of its first. `pack` is a word only before `for`, as
   `copy` is only in one.
-- **What a pack is.** `s`'s type, `simd_uint8`, is for comparisons, built-in functions and `len`
-  alone in this version: it has no layout, so it is not stored, passed, returned or declared. A
-  built-in function is chosen by an argument of this type, so its name needs no `__` and hides no
+- **What a pack is.** Its type is `simd_` and the element's type: `uint8`, or `int32`, `uint32`,
+  `int64`, `uint64`, `flo32` or `flo64`, whose addition and subtraction are one instruction with SSE2.
+  A `simd_uint8` is compared and searched, the others are computed with, in this version. A pack is a
+  local variable's value alone: it is not passed, returned, or stored in a field or an element. A
+  built-in function is chosen by an argument of these types, so its name needs no `__` and hides no
   function of the program's.
+- **A pack outside the loop.** A sum over an array keeps one partial sum for each element of a pack,
+  in a variable that outlives the iterations:
+
+  ```
+  simd_int32 t = 0;
+  pack for copy s in a { t + s -> t; }
+  return sum(t);
+  ```
+
+  It is declared anywhere a local variable is, with its first value; a number there, or beside a pack
+  in `+` and `-`, is every element's. Both sides of an operator have one element type: nothing is
+  widened.
+- **Whole and counted packs.** A variable declared from numbers and whole packs is whole: it has all
+  the elements a pack can have, and `len(t)` is their number. The loop's `s`, and whatever is computed
+  from it, has `len(s)`, `t + s` too. Which one a value is follows from the program's text, not from
+  the iteration. Assigned to a whole variable, a counted pack replaces the elements it has, and the
+  others keep the variable's values: `t + s - 1 -> t` neither adds nor subtracts for an element the
+  array does not have. Not taken: zeros in place of the missing elements, right for `t + s` only; a
+  whole result of `t + s`, from which `- 1` would then subtract for the missing elements too.
+- **`sum(t)`** adds the elements of a pack, those it has, into one value of the element's type,
+  integers wrapping as `+` does. It adds the upper half to the lower until one is left. A sum of
+  floats made this way adds in another order than a `for` does, so its last digits may differ, also
+  between processors with packs of different sizes: `pack for` is where the program accepts that.
 - **Two values.** As a part of an array, a pack is two variables: its elements, and their count in
-  `__<name>_d0`. The loop is an ordinary `while` stepping by the pack's size, with one copy of the
-  body in sa.json. palan-codegen makes a second one in a release build, for the whole packs, where
-  the count is a constant (Optimization.md 4). Not taken: two bodies from palan-sa, which cannot
-  choose by the size of the machine code, and which every later stage would read twice.
-- **The last pack** has the elements left. Nothing outside the array is read: two loads that may
-  overlap, of 8, 4 or 2 bytes, are shifted into place in integer registers, which make the pack.
-  Not taken: copying the elements to 16 bytes of the frame and loading those, which takes 3 times as
-  long, as the load has to wait for the smaller stores; reading past the end where the page allows
-  it, which memory checkers report; loading the array's last 16 bytes, which an array shorter than
-  that does not have.
+  `__<name>_d0`; a whole one is its elements alone. An operator works on all of them, whatever
+  the count. Assigning a counted pack to a whole variable is a choice between the two by the count: one
+  VProg instruction, which goes where the count is a constant. The loop is an ordinary `while`
+  stepping by the pack's size, with one copy of the body in sa.json. palan-codegen makes a second one
+  in a release build, for the whole packs, where the count is a constant (Optimization.md 4). Not
+  taken: two bodies from palan-sa, which cannot choose by the size of the machine code, and which
+  every later stage would read twice.
+- **The last pack** has the elements left, whose bytes are loaded whatever their type. Nothing outside
+  the array is read: two loads that may overlap, of 8, 4 or 2 bytes, are shifted into place in integer
+  registers, which make the pack. Not taken: copying the elements to 16 bytes of the frame and loading
+  those, which takes 3 times as long, as the load has to wait for the smaller stores; reading past the
+  end where the page allows it, which memory checkers report; loading the array's last 16 bytes, which
+  an array shorter than that does not have.
 - **`findInRanges(s, ranges)`** is the index in `s` of its first element in one of the ranges, or
   `len(s)`: no test and no `-1` to turn into a length. The ranges are a constant, up to 8 pairs of a
   lowest and a highest byte, as one `pcmpestri` takes. It stands for that instruction: a target
@@ -619,15 +647,16 @@ The Language Reference's Arrays states the rules; this section keeps the design.
 - **`findFirst(m)`** is the index of the first yes in a mask, or `len(s)`, as `findInRanges` gives.
 - **Holding a mask.** A variable may be declared of a mask, `simd_mask8 m = s == '\r';` or `m = ...`,
   in the body of a `pack for`, whose pack's count is also the mask's. It is not passed, returned,
-  stored in a field or an element, or declared outside the loop in this version.
+  stored in a field or an element, or declared outside the loop in this version: a mask is of one
+  pack's elements, and there is none outside.
 - **To the target whole.** Loading a pack, a search and a comparison are each one expression of
-  sa.json and one VProg instruction, and become machine instructions only in the x86-64 emitter. The short load
-  stands after the function's code and takes no registers from it. With SSE2 each range is compared
-  with the 16 bytes at once and the results are joined in a bit mask, where the bit at `len(s)` is
-  set before the lowest is looked for: that gives `len(s)` when none is found, and what lies past a
-  short pack is never seen. With SSE4.2 the search is `pcmpestri`, given `len(s)` as the length; it
-  gives 16 when none is found, which a conditional move on its carry flag makes `len(s)`. Its three
-  fixed registers are clobbers of the target description for that level.
+  sa.json and one VProg instruction, and become machine instructions only in the x86-64 emitter. The
+  short load stands after the function's code and takes no registers from it. With SSE2 each range is
+  compared with the 16 bytes at once and the results are joined in a bit mask, where the bit at
+  `len(s)` is set before the lowest is looked for: that gives `len(s)` when none is found, and what
+  lies past a short pack is never seen. With SSE4.2 the search is `pcmpestri`, given `len(s)` as the
+  length; it gives 16 when none is found, which a conditional move on its carry flag makes `len(s)`.
+  Its three fixed registers are clobbers of the target description for that level.
 - **Which instructions** may be used is `palan --cpu`: a level of x86-64 processors, `x86-64` (SSE2)
   or `x86-64-v2` (up to SSE4.2), named as gcc's `-march` names them. Not taken: an option for each
   instruction set, whose combinations would each need work files. The default, `native`, is the

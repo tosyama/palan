@@ -32,6 +32,10 @@ enum class ExprKind {
     BitXor,
     BitNot,
     PackLoad,
+    PackFill,
+    PackArith,
+    PackKeep,
+    PackSum,
     FindInRanges,
     PackCmp,
     FindFirst,
@@ -225,6 +229,36 @@ struct PackLoadExpr : Expr {
     unique_ptr<Expr> array;
     unique_ptr<Expr> index;
     unique_ptr<Expr> count;
+    VRegType elemType = VRegType::Uint8;
+};
+
+struct PackFillExpr : Expr {
+    PackFillExpr() : Expr(ExprKind::PackFill) {}
+    unique_ptr<Expr> value;
+    VRegType elemType = VRegType::Int32;
+};
+
+struct PackArithExpr : Expr {
+    PackArithExpr() : Expr(ExprKind::PackArith) {}
+    unique_ptr<Expr> left;
+    unique_ptr<Expr> right;
+    bool sub = false;
+    VRegType elemType = VRegType::Int32;
+};
+
+struct PackKeepExpr : Expr {
+    PackKeepExpr() : Expr(ExprKind::PackKeep) {}
+    unique_ptr<Expr> value;
+    unique_ptr<Expr> whole;
+    unique_ptr<Expr> count;
+    VRegType elemType = VRegType::Int32;
+};
+
+struct PackSumExpr : Expr {
+    PackSumExpr() : Expr(ExprKind::PackSum) {}
+    unique_ptr<Expr> pack;
+    unique_ptr<Expr> count;  // null for a whole pack
+    VRegType elemType = VRegType::Int32;
 };
 
 struct FindInRangesExpr : Expr {

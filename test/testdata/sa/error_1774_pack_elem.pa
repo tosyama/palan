@@ -1,2 +1,2 @@
-[4]int32 a = 0;
+[4]int16 a = 0;
 pack for copy s in a { }

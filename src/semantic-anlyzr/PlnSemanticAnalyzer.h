@@ -523,7 +523,12 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_expr_rotate(const json& call, const PlnType* expectedType);
 	static bool isRotateCall(const json& expr);
 	json packCall(const json& expr) const;
-	bool isPackVar(const json& expr) const;
+	bool isBytePackVar(const json& expr) const;
+	string packTypeOf(const json& expr) const;
+	json sa_pack(const json& expr, const string& typeName, const string& op);
+	json sa_pack_arith(const json& expr);
+	json sa_pack_var_decl(const json& stmt);
+	json sa_pack_assign(const json& stmt, const json& varType);
 	bool givesMask(const json& expr) const;
 	json sa_mask(const json& expr, PlnSaMessageCode code, const string& arg);
 	json sa_pack_cmp(const json& expr);

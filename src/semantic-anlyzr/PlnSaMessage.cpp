@@ -1388,13 +1388,24 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "'pack for' copies the elements into '" + arg1 + "': write 'pack for copy " + arg1 + "'.";
 		case E_PackForRange:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'pack for' goes over an array of 'uint8' in this version, not '" + arg1 + "'.";
+			return "'pack for' goes over an array of 'uint8', 'int32', 'uint32', 'int64', 'uint64', 'flo32' or 'flo64' in this version, not '" + arg1 + "'.";
 		case E_PackForNested:
 			return "a 'pack for' inside another is not supported in this version.";
 		case E_PackUse:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' is a pack ('" + arg2 + "'), which is only " + (arg2 == "simd_uint8"
+				? "compared with a value and given to 'len' and to built-in functions such as 'findInRanges'"
+				: "added, subtracted, held in a variable and given to 'sum' and 'len'") + " in this version.";
+		case E_PackValueUse:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' is a pack ('simd_uint8'), which is only compared with a value and given to 'len' and "
-			       "to built-in functions such as 'findInRanges' in this version.";
+			return "this is a pack ('" + arg1 + "'), not one value: in this version it is only added, subtracted, held in "
+			       "a variable and given to 'sum' and 'len'.";
+		case E_PackElemDiffers:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01" && arg3 != "\x01");
+			return "'" + arg1 + "' takes a '" + arg2 + "' here, not a '" + arg3 + "': the elements of a pack are not converted.";
+		case E_PackVarNoInit:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' needs a first value, as in '" + arg2 + " " + arg1 + " = 0;'.";
 		case E_MaskUse:
 			return "a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only "
 			       "combined with '&&', '||' and '!', held in a variable and given to 'findFirst'.";
@@ -1411,7 +1422,9 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return arg1 == "simd_mask8"
 				? "'simd_mask8' is only the type of a variable declared in the body of a 'pack for' in this version."
-				: "'" + arg1 + "' is the type of the variable of a 'pack for', and is not written in this version.";
+				: arg1 == "simd_uint8"
+				? "'simd_uint8' is the type of the variable of a 'pack for', and is not written in this version."
+				: "'" + arg1 + "' is only the type of a local variable in this version.";
 		case E_PackRangesNotConst:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "the ranges of '" + arg1 + "' must be a constant string.";

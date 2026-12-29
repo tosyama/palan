@@ -316,7 +316,10 @@ enum PlnSaMessageCode {
 	E_PackForNeedsCopy,	// arg1: loop variable name
 	E_PackForRange,	// arg1: the range's type display name
 	E_PackForNested,
-	E_PackUse,	// arg1: the pack's name
+	E_PackUse,	// arg1: the pack's name, arg2: its type
+	E_PackValueUse,		// arg1: the pack's type
+	E_PackElemDiffers,	// arg1: what takes it, arg2: the type taken, arg3: the type given
+	E_PackVarNoInit,	// arg1: name, arg2: type
 	E_MaskUse,
 	E_MaskWithOther,	// arg1: '&&', '||' or '!'
 	E_MaskVarNoInit,	// arg1: variable name

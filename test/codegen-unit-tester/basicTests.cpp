@@ -1948,6 +1948,31 @@ TEST(split_packs, whole_then_rest) {
     EXPECT_EQ(branches, 5);  // the copy lost the one that limits the count
 }
 
+// Of 4-byte elements a whole pack has 4, which replace all of the variable's.
+TEST(split_packs, whole_replaces_all) {
+    VFunc func = packLoop();
+    for (auto& b : func.blocks)
+        for (size_t k = 0; k < b.instrs.size(); k++)
+            if (auto* p = get_if<PackLoad>(&b.instrs[k])) {
+                p->size = 4;
+                b.instrs.insert(b.instrs.begin() + k + 1, PackKeep{14, 8, 13, 4, 4});
+            }
+    splitPackLoops(func);
+    vector<PackLoad> loads = packLoads(func);
+    ASSERT_EQ(loads.size(), 2u);
+    vector<long long> counts;
+    int kept = 0, copied = 0;
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs) {
+            if (auto* m = get_if<MovImm>(&i); m && b.label == "start_split") counts.push_back(m->value);
+            if (auto* k = get_if<PackKeep>(&i)) { kept++; EXPECT_EQ(k->len, 4); }
+            if (auto* c = get_if<Copy>(&i)) { copied++; EXPECT_EQ(c->src, loads[0].dst); }
+        }
+    EXPECT_EQ(counts, vector<long long>{4});
+    EXPECT_EQ(kept, 1);
+    EXPECT_EQ(copied, 1);
+}
+
 TEST(split_packs, large_body_kept) {
     VFunc func = packLoop(100);
     splitPackLoops(func);

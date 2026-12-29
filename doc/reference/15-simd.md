@@ -4,8 +4,8 @@ A processor's SIMD instructions work on several elements of an array at once. `p
 whose body does so: the program says what to do with a *pack* of elements next to each other, and
 does not say how many there are in one, nor which instructions to use.
 
-In this version a pack is searched: a loop finds the first element that fits a condition, over a
-`uint8` array.
+In this version a pack is searched or summed: a loop finds the first element that fits a condition,
+over a `uint8` array, or adds up the elements of an array of 32- or 64-bit numbers.
 
 ## From One Element to a Pack
 
@@ -54,8 +54,10 @@ The compiler does not turn a `for` into a `pack for`: where SIMD is used is what
 `pack for copy s, i in arr { body }` runs `body` for each pack of `arr`'s elements in order. `i` may
 be left out.
 
-- `len(s)` is the number of elements in the pack. It depends on the processor (16 in this version),
-  and is less for the last pack when the length does not divide evenly, so write `len(s)` rather
+- The elements are `uint8`, `int32`, `uint32`, `int64`, `uint64`, `flo32` or `flo64`. A pack's type is
+  `simd_` and theirs, as `simd_int32`.
+- `len(s)` is the number of elements in the pack. It depends on the processor and the element (16
+  bytes' in this version: 16 `uint8` or 4 `int32`), and is less for the last pack when the length does not divide evenly, so write `len(s)` rather
   than a number. No element past the end of the array is read, and an empty array runs no iteration.
 - The array is what `for` goes over (see [For Loops](06-statements.md#for-loops)), with the same
   rules on changing it in the body and on writing a type before `i`. A
@@ -84,19 +86,51 @@ A comparison of a pack gives a mask, of type `simd_mask8`, where comparing one e
 
 The 8 in `simd_mask8` is the width in bits of the elements compared, not their number.
 
+## Arithmetic and Sums
+
+`+` and `-` on packs work element by element. A sum keeps one partial sum for each element of a pack,
+in a variable declared before the loop, and adds those up at the end:
+
+```palan
+cinclude <stdio.h>;
+
+func total(@[:]int32 a) -> int32 {
+    simd_int32 t = 0;
+    pack for copy s in a { t + s -> t; }
+    return sum(t);
+}
+[+]int32 a = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3];
+printf("%d\n", total(@a));       // 39
+printf("%d\n", total(@a[:3]));   // 8
+```
+
+- The elements are any of the types above but `uint8`. Both sides have the same one: nothing is
+  converted. Integers wrap, as with `+` on two numbers.
+- A number beside a pack is every element's: `s - 1`. So is one given to a variable: `simd_int32 t = 0`.
+- A pack variable is declared where any local variable is, with its first value. A variable declared
+  from a pack may leave the type out: `d = s - 1`.
+- `t` above has all the elements a pack can have, and `len(t)` is their number. `s`, and what is
+  computed from it, `t + s` too, has `len(s)`.
+- **The last pack.** Assigned to a variable like `t`, a pack replaces the elements it has, and the
+  others keep their values. So `t + s - 1 -> t` subtracts nothing for elements the array does not have.
+- `sum(t)` gives one value of the element's type. A sum of `flo32` or `flo64` made this way adds in
+  another order than a `for` does, so its last digits may differ, as they may on a processor with
+  longer packs.
+
 ## Built-in Functions
 
-| Function | Result (`int64`) |
+| Function | Result |
 |---|---|
-| `len(s)` | the number of elements in the pack |
+| `len(s)` | the number of elements in the pack (`int64`, as the next two) |
 | `findFirst(m)` | the index in the pack of the first yes in the mask `m`, or `len(s)` when there is none |
 | `findInRanges(s, ranges)` | the index in the pack of the first element in one of `ranges`, or `len(s)` when there is none |
+| `sum(t)` | the sum of the pack's elements, in their type |
 
 - `ranges` is a constant string of 1 to 8 pairs, each the lowest and the highest byte of a range:
   `"09af"` is `0` to `9` and `a` to `f`, and `"::"` is `:` alone.
 - Each can be written as a method too: `m -> findFirst()`, `s -> findInRanges(ranges)`.
-- They are chosen by their first argument, so a function of your own named `findInRanges` or
-  `findFirst` is still called with any other argument.
+- They are chosen by their first argument, so a function of your own named `findInRanges`,
+  `findFirst` or `sum` is still called with any other argument.
 
 **Which to use.** A search for up to 3 bytes or ranges is faster as comparisons and `findFirst`, and
 one for more ranges as `findInRanges`: with SSE4.2 it is one instruction, `pcmpestri`, which takes
@@ -231,6 +265,15 @@ release build on one machine (ns for a call):
 | 256 | 242 | 15 |
 | 4096 | 3709 | 229 |
 
+Sums of a whole array, by its length:
+
+| Elements | `int32`: `for` | `pack for` | `flo32`: `for` | `pack for` | `flo64`: `for` | `pack for` |
+|---|---|---|---|---|---|---|
+| 2 | 3.0 | 8.6 | 3.0 | 8.6 | 2.5 | 3.6 |
+| 63 | 48 | 15 | 57 | 17 | 57 | 30 |
+| 4095 | 2400 | 553 | 5480 | 1406 | 5456 | 2791 |
+
+- A sum gains by the number of elements in a pack, and loses on arrays of only a few elements.
 - It gains most where little is found in much: the end of a long text, a character to be escaped, a
   byte that is not ASCII.
 - A search that mostly stops within a few elements gains little or nothing, as the end of a run of
@@ -245,9 +288,9 @@ machine compiling, so give `--cpu=x86-64` for a program others will run.
 
 ## Not in This Version
 
-- Elements other than `uint8`.
-- Arithmetic on packs, and storing a pack or a mask in an array. A pack is only compared and given to
-  the built-in functions: assigning, passing, returning or indexing `s` is a compile error.
+- Comparing packs of elements other than `uint8`, and arithmetic on packs of `uint8`.
+- Arithmetic other than `+` and `-`, and adding elements up in a wider type, as `uint8` in `uint64`.
+- Storing a pack or a mask in an array or a field, passing or returning a pack, and indexing one.
 - Passing or returning a mask, storing one in a field, and declaring one outside a `pack for`.
 - Borrowing the pack: the variable is written with `copy`.
 - A `pack for` inside another.

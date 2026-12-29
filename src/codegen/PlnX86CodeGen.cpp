@@ -134,6 +134,9 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<Abs>      (&instr)) emitInstrAbs(*i, rm);
                 else if (auto* i  = std::get_if<Sqrt>     (&instr)) emitInstrSqrt(*i, rm);
                 else if (auto* i  = std::get_if<Splat>    (&instr)) emitInstrSplat(*i, rm);
+                else if (auto* i  = std::get_if<PackArith>(&instr)) emitInstrPackArith(*i, rm);
+                else if (auto* i  = std::get_if<PackKeep> (&instr)) emitInstrPackKeep(*i, rm);
+                else if (auto* i  = std::get_if<PackSum>  (&instr)) emitInstrPackSum(*i, rm);
                 else if (auto* i  = std::get_if<PackCmp>  (&instr)) emitPackCmp(i->dst, i->lhs, packReg(i->rhs, "%xmm9", rm), i->op, rm);
                 else if (auto* i  = std::get_if<PackCmpImm>(&instr)) emitPackCmp(i->dst, i->src, byteSplat(i->imm), i->op, rm);
                 else if (auto* i  = std::get_if<FindFirst>(&instr)) emitFirstSet(packReg(i->src, "%xmm8", rm), i->dst, i->len, rm);
@@ -176,6 +179,10 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         string label = ".LCbytes" + std::to_string(b);
         emitSectionOf(".rodata", label);
         out << "\t.p2align 4\n" << label << ":\n\t.fill 16, 1, " << b << "\n";
+    }
+    if (firstBytes) {
+        emitSectionOf(".rodata", ".LCfirst");
+        out << "\t.p2align 5\n.LCfirst:\n\t.fill 16, 1, 255\n\t.fill 16, 1, 0\n";
     }
     for (auto& [ranges, label] : rangeLabels) {
         emitSectionOf(".rodata", label);

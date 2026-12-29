@@ -1,0 +1,2 @@
+[4]int32 a = 0;
+pack for copy s in a { simd_uint32 t = s; }

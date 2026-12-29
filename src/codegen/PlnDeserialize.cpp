@@ -5,6 +5,7 @@
 
 #include "PlnDeserialize.h"
 #include "PlnCodegenMessage.h"
+#include <cstring>
 #include <boost/assert.hpp>
 #include <iostream>
 using std::cerr;
@@ -46,6 +47,12 @@ static VRegType toVRegType(const json& vt) {
     if (name == "bool")   return VRegType::Uint8;
     cerr << PlnCodegenMessage::getMessage(E_UnknownType, name) << endl;
     exit(1);
+}
+
+// The type of a pack's elements, which its own type's name ends with.
+static VRegType packElemType(const json& packType) {
+    return toVRegType({{"type-kind", "prim"}, // LCOV_EXCL_BR_LINE
+                       {"type-name", packType["type-name"].get<string>().substr(strlen("simd_"))}}); // LCOV_EXCL_BR_LINE
 }
 
 static unique_ptr<Expr> deserializeExpr(const json& j);
@@ -147,6 +154,14 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->src  = deserializeExpr(j["src"]);
         return e;
     }
+    if ((expr_type == "add" || expr_type == "sub") && j.contains("value-type") && j["value-type"]["type-kind"] == "simd") {
+        auto e = make_unique<PackArithExpr>();
+        e->left     = deserializeExpr(j["left"]);
+        e->right    = deserializeExpr(j["right"]);
+        e->sub      = expr_type == "sub";
+        e->elemType = packElemType(j["value-type"]);
+        return e;
+    }
     if (expr_type == "add") {
         auto e = make_unique<AddExpr>();
         e->left  = deserializeExpr(j["left"]);
@@ -229,6 +244,28 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->array = deserializeExpr(j["array"]);
         e->index = deserializeExpr(j["index"]);
         e->count = deserializeExpr(j["count"]);
+        e->elemType = packElemType(j["value-type"]);
+        return e;
+    }
+    if (expr_type == "pack-fill") {
+        auto e = make_unique<PackFillExpr>();
+        e->value    = deserializeExpr(j["value"]);
+        e->elemType = packElemType(j["value-type"]);
+        return e;
+    }
+    if (expr_type == "pack-keep") {
+        auto e = make_unique<PackKeepExpr>();
+        e->value    = deserializeExpr(j["value"]);
+        e->whole    = deserializeExpr(j["whole"]);
+        e->count    = deserializeExpr(j["count"]);
+        e->elemType = packElemType(j["value-type"]);
+        return e;
+    }
+    if (expr_type == "pack-sum") {
+        auto e = make_unique<PackSumExpr>();
+        e->pack = deserializeExpr(j["pack"]);
+        if (j.contains("count")) e->count = deserializeExpr(j["count"]);
+        e->elemType = packElemType(j["pack"]["value-type"]);
         return e;
     }
     if (expr_type == "pack-cmp") {

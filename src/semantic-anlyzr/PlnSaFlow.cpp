@@ -528,8 +528,11 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	string idx = typedIdx || isDict || !stmt.contains("index") ? "__for_i_" + to_string(tempVarCounter_++) : stmt["index"].get<string>();
 	json saArr = {{"expr-type","id"},{"name",arr},{"var-type",arrType},{"value-type",arrType}};
 	bool isPack = stmt.value("pack", false);
+	// The elements a pack has: its bytes', of the element's type.
+	int64_t packLen = 1;
+	if (isPack) packLen = PackBytes / packElemSize((isVarrPntr(arrType) ? arrType["base-type"]["base-type"] : arrType["base-type"])["type-name"]);
 	json nextIdx = {{"expr-type","add"},{"left",id(idx)},{"loc",loc},
-	                {"right",{{"expr-type","lit-int"},{"value",to_string(isPack ? PackLen : 1)},{"loc",loc}}}};
+	                {"right",{{"expr-type","lit-int"},{"value",to_string(packLen)},{"loc",loc}}}};
 	auto rtCall = [&](const string& name, json pos, json ret) {
 		return json{{"expr-type","call"},{"name",name},{"func-type","c"},
 		            {"args",json::array({saArr, move(pos)})},{"value-type",move(ret)}};
@@ -586,7 +589,7 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	if (isPack) {
 		json data = isVarrPntr(arrType) ? varrData(saArr) : saArr;
 		heads.push_back({{"stmt-type","pack-decl"},{"name",elem["name"]},{"data",move(data)},
-		                 {"index",id(idx)},{"len",id(len)},{"loc",elem["loc"]}});
+		                 {"index",id(idx)},{"len",id(len)},{"elem",elemType["type-name"]},{"loc",elem["loc"]}});
 	} else if (elem["borrow"]) {
 		// `@a`/`@!a` is the element itself, so the body reads and writes it as
 		// it would `arr[i]`. An owned range is writable, so a read-only `@a`
@@ -694,7 +697,7 @@ json PlnSemanticAnalyzer::sa_pack_for(const json& stmt)
 	json range = sa_expression(stmt["range"]);
 	const json& vt = range["value-type"];
 	const json elem = isVarrPntr(vt) ? vt["base-type"]["base-type"] : isArrLevel(vt) ? vt["base-type"] : json();
-	if (elem != json{{"type-kind","prim"},{"type-name","uint8"}}) { // LCOV_EXCL_BR_LINE
+	if (!elem.is_object() || elem.value("type-kind", "") != "prim" || !packElemSize(elem["type-name"])) { // LCOV_EXCL_BR_LINE
 		cerr << locPrefix(stmt["range"]) << PlnSaMessage::getMessage(E_PackForRange, typeDisplayName(vt)) << endl; // LCOV_EXCL_BR_LINE
 		exit(1);
 	}
@@ -712,7 +715,7 @@ json PlnSemanticAnalyzer::sa_pack_decl(const json& head)
 	const json& loc = head["loc"];
 	const string& name = head["name"].get_ref<const string&>();
 	const json i64 = {{"type-kind","prim"},{"type-name","int64"}};
-	const json whole = {{"expr-type","lit-int"},{"value",to_string(PackLen)},{"loc",loc}};
+	const json whole = {{"expr-type","lit-int"},{"value",to_string(PackBytes / packElemSize(head["elem"]))},{"loc",loc}};
 	json count = {{"expr-type","id"},{"name","__" + name + "_d0"},{"loc",loc}};
 	json left = {{"expr-type","sub"},{"left",head["len"]},{"right",head["index"]},{"loc",loc}};
 	json out = sa_statements(json::array({
@@ -723,11 +726,12 @@ json PlnSemanticAnalyzer::sa_pack_decl(const json& head)
 		 {"then",{{"stmt-type","block"},{"loc",loc},
 		          {"body",json::array({{{"stmt-type","assign"},{"name",count["name"]},{"value",whole},{"loc",loc}}})}}}}
 	}));
+	const json type = packType(head["elem"]);
 	json load = {{"expr-type","pack-load"},{"array",head["data"]},{"index",sa_expression(head["index"])},
-	             {"count",sa_expression(count)},{"value-type",packType()}};
-	declareVar(name, packType());
+	             {"count",sa_expression(count)},{"value-type",type}};
+	declareVar(name, type);
 	out.push_back({{"stmt-type","var-decl"},
-	               {"vars",json::array({{{"name",name},{"var-type",packType()},{"init",move(load)}}})}});
+	               {"vars",json::array({{{"name",name},{"var-type",type},{"init",move(load)}}})}});
 	return out;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE

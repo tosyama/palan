@@ -1229,6 +1229,13 @@ TEST(build_mgr, inline_imported) {
 }
 
 // Loops of a constant few iterations, which a release build expands.
+TEST(build_mgr, pack_sum) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/565_pack_sum.pa"),
+			"int32 0\nuint32 0\nint64 0\nuint64 0\nflo32 0\nflo64 0\n") << mode;
+}
+
 TEST(build_mgr, short_loops) {
 	cleanTestEnv();
 	for (string mode : {"--debug", "--release"})

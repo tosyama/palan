@@ -1972,6 +1972,19 @@ TEST(codegen, pack_for_sse42) {
     EXPECT_EQ(asm_text.find("psubusb"), string::npos);
 }
 
+// A sum's variable stays in one register, to which the whole packs are added.
+TEST(codegen, pack_sum) {
+    cleanTestEnv();
+    ASSERT_EQ(execTestCommand("palan-codegen --inline ../test/testdata/codegen/105_pack_sum.sa.json -o out/105_pack_sum.s"), "");
+    string asm_text = readFile("out/105_pack_sum.s");
+    size_t whole = asm_text.find("_body_whole:\n");
+    ASSERT_NE(whole, string::npos);
+    string loop = asm_text.substr(whole, asm_text.find("_start_whole:\n") - whole);
+    EXPECT_NE(loop.find(", 4), %xmm1\n\tpaddd %xmm1, %xmm0\n\taddq $4, "), string::npos) << loop;
+    EXPECT_NE(asm_text.find("\tpshufd $0xee, %xmm0, %xmm8\n\tpaddd %xmm0, %xmm8\n"
+        "\tpshufd $0x55, %xmm8, %xmm9\n\tpaddd %xmm9, %xmm8\n\tmovd %xmm8, %eax\n"), string::npos);
+}
+
 // An order is asked for with the lower of two bytes, '< 32' as '<= 31'; a value
 // that is not a constant is repeated in a register, once and before the loop when inlining,
 // where the whole packs have a loop of their own.
