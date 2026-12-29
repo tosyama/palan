@@ -37,18 +37,18 @@ export func held(int64 p, int64 q, @![]int64 a, int64 s0, int64 s1, int64 s2, in
 	uint8 v9 = uint8(s4);
 	uint32 v10 = uint32(s1);
 	a[int64(v3) & 15] + int64(v0) ^ 6 -> a[int64(v10) & 15];
-	for int64 i1 < 4 {
+	for int64 i1 < 40 {
 		uint32(v6) * uint32(i1) -> v10;
 		v5 & int64(v10) -> v6;
 		int64(v0) * int64(i1) -> v5;
 	}
 	int64 i2 = 0;
-	while i2 < 1 {
+	while i2 < 10 {
 		i2 + 1 -> i2;
-		for int64 i3 < 1 {
+		for int64 i3 < 10 {
 			if (int64(v5) & 3) == 3 { int64(v0) * v5 -> v4; }
 			int64 i4 = 0;
-			while i4 < 1 {
+			while i4 < 10 {
 				i4 + 1 -> i4;
 				if (int64(v4) & 7) == 1 { break; }
 				uint32(v7) * 47 -> v0;

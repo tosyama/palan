@@ -28,7 +28,7 @@ holds, are built in the frame, not on the heap.
 |---|---|
 | Inlining | gdb keeps every function, and a build reads no other module |
 | `hoistInvariants`, `carryStoredElements`, a loop's stack values in free registers (5.1) | in a large function the values kept across loops crowd the registers, and allocation is often done twice: longer builds |
-| `splitPackLoops`, `deferMaskSearch` | larger code |
+| `splitPackLoops`, `unrollLoops`, `deferMaskSearch` | larger code |
 | `mergeCopies` | the copies come mostly from inlining |
 | `deferFrame` | gdb walks the frame pointers; a frame not built yet would hide the caller |
 | No frame pointer where the frame holds only saved registers (4.7) | the same |
@@ -118,28 +118,29 @@ earlier ones leave, so the order matters.
 |---|---|---|---|---|
 | 1 | `dropUnreachableBlocks` | drops code nothing reaches | both | PlnVTransform |
 | 2 | `splitPackLoops` | a loop over packs goes over the whole ones first, their count a constant | release | PlnVPack |
-| 3 | `expandMathCalls` | `fabs`, `sqrt` become instructions | both | PlnVTransform |
-| 4 | `expandCopies` | a small copy becomes loads and stores | both | PlnVTransform |
-| 5 | `foldAddrOffsets` | adds constant offsets of addresses together | both | PlnVTransform |
-| 6 | `forwardFrameStores` | a value stored to the frame goes straight to its load | both | PlnVTransform |
-| 7 | `foldConstants` | computes what constants alone decide | both | PlnVTransform |
-| 8 | `expandConstDivs` | a division by a constant becomes a multiplication or shifts | both | PlnVDivide |
-| 9 | `foldIndexOffsets` | the constant in `a[j - 1]` goes into the displacement | both | PlnVIndex |
-| 10 | `threadJumps` | skips a test whose outcome is known on the way | both | PlnVBranch |
-| 11 | `removeDeadDefs` | drops values nothing reads | both | PlnVTransform |
-| 12 | `hoistInvariants` | computes before a loop what the loop does not change | release | PlnVTransform, PlnVIndex |
-| 13 | `carryStoredElements` | keeps an element stored for the next iteration in a register | release | PlnVIndex |
-| 14 | `eliminateCommonExprs` | does a repeated computation once | both | PlnVTransform |
-| 15 | `narrowCompares` | compares without widening first | both | PlnVTransform |
-| 16 | `fuseCmpJmps` | joins a comparison and the jump on it | both | PlnVBranch |
-| 17 | `selectMoves` | an if that only picks a value becomes a conditional move | both | PlnVBranch |
-| 18 | `straightenJumps` | removes jumps to jumps and to the next block | both | PlnVBranch |
-| 19 | `duplicateLoopTails` | copies a loop's test into the branch that jumped to it | both | PlnVBranch |
-| 20 | `deferMaskSearch` | takes the place in a mask only where one is found | release | PlnVPack |
-| 21 | `mergeCopies` | variables copied to each other and never live together become one | release | PlnVCopy |
-| 22 | `fuseMemUpdates` | load, change and store become one update in memory | both | PlnVTransform |
-| 23 | `rematFrameAddrs` | recomputes frame addresses instead of keeping them | both | PlnVTransform |
-| 24 | `deferFrame` | a quick return runs before the frame is built | release | PlnVTransform |
+| 3 | `unrollLoops` | a loop of a few iterations is a copy of its body for each | release | PlnVUnroll |
+| 4 | `expandMathCalls` | `fabs`, `sqrt` become instructions | both | PlnVTransform |
+| 5 | `expandCopies` | a small copy becomes loads and stores | both | PlnVTransform |
+| 6 | `foldAddrOffsets` | adds constant offsets of addresses together | both | PlnVTransform |
+| 7 | `forwardFrameStores` | a value stored to the frame goes straight to its load | both | PlnVTransform |
+| 8 | `foldConstants` | computes what constants alone decide | both | PlnVTransform |
+| 9 | `expandConstDivs` | a division by a constant becomes a multiplication or shifts | both | PlnVDivide |
+| 10 | `foldIndexOffsets` | the constant in `a[j - 1]` goes into the displacement | both | PlnVIndex |
+| 11 | `threadJumps` | skips a test whose outcome is known on the way | both | PlnVBranch |
+| 12 | `removeDeadDefs` | drops values nothing reads | both | PlnVTransform |
+| 13 | `hoistInvariants` | computes before a loop what the loop does not change | release | PlnVTransform, PlnVIndex |
+| 14 | `carryStoredElements` | keeps an element stored for the next iteration in a register | release | PlnVIndex |
+| 15 | `eliminateCommonExprs` | does a repeated computation once | both | PlnVTransform |
+| 16 | `narrowCompares` | compares without widening first | both | PlnVTransform |
+| 17 | `fuseCmpJmps` | joins a comparison and the jump on it | both | PlnVBranch |
+| 18 | `selectMoves` | an if that only picks a value becomes a conditional move | both | PlnVBranch |
+| 19 | `straightenJumps` | removes jumps to jumps and to the next block | both | PlnVBranch |
+| 20 | `duplicateLoopTails` | copies a loop's test into the branch that jumped to it | both | PlnVBranch |
+| 21 | `deferMaskSearch` | takes the place in a mask only where one is found | release | PlnVPack |
+| 22 | `mergeCopies` | variables copied to each other and never live together become one | release | PlnVCopy |
+| 23 | `fuseMemUpdates` | load, change and store become one update in memory | both | PlnVTransform |
+| 24 | `rematFrameAddrs` | recomputes frame addresses instead of keeping them | both | PlnVTransform |
+| 25 | `deferFrame` | a quick return runs before the frame is built | release | PlnVTransform |
 
 Assembly in the examples is what a release build gives, shortened.
 
@@ -159,7 +160,8 @@ Assembly in the examples is what a release build gives, shortened.
 
 **Folding** (`foldConstants`). An integer computed from constants alone is a constant; an expanded
 call's literal argument, bound to its parameter, counts as one. A shift by a constant count shifts by an
-immediate, `0 - x` is a negation, two constants are compared, and a branch on a constant (`while true`) goes one way.
+immediate, an element at a constant index is at a constant offset, `0 - x` is a negation, two
+constants are compared, and a branch on a constant (`while true`) goes one way.
 
 **Doubling** (`addForDoubling`). A float multiplied by the constant 2.0 is added to itself, which
 gives the same result, rounding, infinities, NaNs and -0.0 included, and takes 3 cycles instead of 5
@@ -264,6 +266,25 @@ and the loop as it was takes what is left.
   and with eight (about 60) nothing is gained.
 - The code grows by the copy: 1,287 to 1,669 bytes for the three loops of the HTTP parser's scans.
 
+**Short loops** (`unrollLoops`). A loop that runs a constant number of times, 8 at most, is a copy of its
+body for each, in which its variable is a constant:
+
+```
+$[3]uint8 name = ['a', 'b', 'c'];       cmpb $97, (%rdi)
+for copy c, i in name {                 jne  .no
+	if s[i] != c { return false; }      cmpb $98, 1(%rdi)
+}                                       ...
+```
+
+- The variable's values are found by running its step and the loop's test from the constant it starts at,
+  so a `while` that counts is one too, as long as only the loop reads the variable.
+- The body has no loop, calls nothing, and is at most 128 virtual instructions for all its copies
+  together, those becoming constants not counted.
+- Most of the gain is from elements at constant places: a frame array of constants only the loop read is then
+  not built (4.5). Without that, reading the seven characters of `HTTP/1.` gained nothing.
+- Status line of an HTTP response: 51 ns to 46 ns; a response of 38 bytes: 74 ns to 67 ns; a request of
+  37 bytes: 76 ns to 73 ns; nbody: 1.15 s to 1.12 s. bench.pa's code grows by 1%, std's by nothing.
+
 **A mask's place** (`deferMaskSearch`). `n = findFirst(m); if n < len(s) { ... }` on a whole pack first
 tests whether any byte of the mask is set, and computes `n` only inside the `if`, when nothing else
 reads it.
@@ -295,7 +316,8 @@ not joined, only a definition and updates, as a variable has.
 built in the frame.
 
 - When its address does not escape, a stored value goes straight to a later load of the same place in the
-  basic block. Two floats stored packed, as a struct's eightbyte, reach loads of each half.
+  basic block, and a constant also to one in a block reached only from there. Two floats stored
+  packed, as a struct's eightbyte, reach loads of each half.
 - A block nothing loads from is not built.
 - The address of a remaining block is recomputed before each use rather than kept across calls,
   and a load or store names the frame directly, an element's too (`-3032(%rbp, %rsi, 4)`): many

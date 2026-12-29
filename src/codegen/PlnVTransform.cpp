@@ -17,7 +17,11 @@ using namespace std;
 void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vector<VFloatLiteral>& floats)
 {
     dropUnreachableBlocks(func);
-    if (release) splitPackLoops(func);
+    if (release) {
+        splitPackLoops(func);
+        // The frame's elements are then at constant places.
+        if (unrollLoops(func)) foldConstants(func);
+    }
     expandMathCalls(func, target);
     expandCopies(func, target);
     foldAddrOffsets(func);
@@ -358,8 +362,12 @@ void foldConstants(VFunc& func)
                             else if constexpr (is_same_v<T, BitOr>) v = *a | *c;
                             else v = *a ^ *c;
                         }
-                        if constexpr (is_same_v<T, Sub>)
+                        if constexpr (is_same_v<T, Sub>) {
                             if (a && *a == 0 && !c) instr = Neg{i.dst, i.rhs, i.type};
+                        }
+                        else if constexpr (is_same_v<T, Add>) {
+                            if (c && *c == 0 && !a) instr = Copy{i.dst, i.lhs, i.type};
+                        }
                     }
                 }
                 else if constexpr (is_same_v<T, Shift>) {
@@ -376,6 +384,15 @@ void foldConstants(VFunc& func)
                     if (isNum(i.type)) {
                         dst = {i.dst, i.type};
                         if (auto a = value(i.src)) v = shifted(i.op, *a, i.count, i.type);
+                    }
+                }
+                else if constexpr (is_same_v<T, DerefLoadIdx> || is_same_v<T, DerefStoreIdx> || is_same_v<T, CalcAddrIdx>) {
+                    auto n = value(i.idx);
+                    long long at = n ? (long long)*n * i.scale + i.offset : 0;
+                    if (n && at == (int)at) {
+                        if constexpr (is_same_v<T, DerefLoadIdx>) instr = DerefLoad{i.dst, i.base, (int)at, i.type};
+                        else if constexpr (is_same_v<T, DerefStoreIdx>) instr = DerefStore{i.base, (int)at, i.src, i.type};
+                        else instr = CalcAddr{i.dst, i.base, (int)at};
                     }
                 }
             }, instr);
@@ -504,10 +521,25 @@ void forwardFrameStores(VFunc& func)
     }
 
     // Within a basic block: the value stored at each place, while neither an
-    // overlapping store nor a write to that value's VReg intervenes.
+    // overlapping store nor a write to that value's VReg intervenes. A constant,
+    // which takes no register, also in a block reached only from there.
     struct Stored { VReg src; VRegType type; };
-    for (auto& b : func.blocks) {
-        map<pair<int, int>, Stored> known;  // (block, offset)
+    using Known = map<pair<int, int>, Stored>;  // (block, offset)
+    set<VReg> consts;
+    vector<vector<int>> preds(func.blocks.size());
+    vector<Known> atEnd(func.blocks.size());
+    func.linkBlocks();
+    for (size_t b = 0; b < func.blocks.size(); b++) {
+        for (int s : func.blocks[b].succs) preds[s].push_back(b);
+        for (auto& instr : func.blocks[b].instrs)
+            if (auto* m = get_if<MovImm>(&instr); m && defs[m->dst] == 1) consts.insert(m->dst);
+    }
+    for (size_t at = 0; at < func.blocks.size(); at++) {
+        VBlock& b = func.blocks[at];
+        Known known;
+        if (preds[at].size() == 1 && (size_t)preds[at][0] < at)
+            for (auto& [place, stored] : atEnd[preds[at][0]])
+                if (consts.count(stored.src)) known[place] = stored;
         for (auto& instr : b.instrs) {
             Place p;
             if (auto* s = get_if<DerefStore>(&instr); s && placeOf(s->ptr, s->offset, p)) {
@@ -546,6 +578,7 @@ void forwardFrameStores(VFunc& func)
                 for (auto it = known.begin(); it != known.end(); )
                     it = holds(it->second, v) ? known.erase(it) : next(it);
         }
+        atEnd[at] = move(known);
     }
 
     // A block nothing loads from any more is not built: its stores and

@@ -1973,6 +1973,71 @@ TEST(split_packs, other_shapes_kept) {
     EXPECT_EQ(packLoads(tested).size(), 1u);
 }
 
+// for i from 0 below times: s[i] -> s[i + 8], entered at the test.
+static VFunc shortLoop(int times, int filler = 0)
+{
+    const VRegType i64 = VRegType::Int64;
+    VFunc func;
+    func.name = "f";
+    func.params = {{0, VRegType::Ptr64}};
+    func.emit(InitVar{1, i64, 0});
+    func.emit(Jmp{"start"});
+    func.label("body");
+    func.emit(DerefLoadIdx{2, 0, 1, 1, 0, VRegType::Uint8});
+    func.emit(DerefStoreIdx{0, 1, 1, 8, 2, VRegType::Uint8});
+    for (int k = 0; k < filler; k++) func.emit(DerefStore{0, 100 + k, 2, VRegType::Uint8});
+    func.emit(MovImm{3, i64, 1});
+    func.emit(Add{4, 1, 3, i64});
+    func.emit(Mov{1, 4, i64});
+    func.label("start");
+    func.emit(MovImm{5, i64, times});
+    func.emit(Cmp{6, "<", 1, 5, i64});
+    func.emit(CondJmp{"body", 6, false});
+    func.emit(RetPln{{}, {}});
+    return func;
+}
+
+TEST(unroll_loops, copy_for_each) {
+    VFunc func = shortLoop(8);
+    EXPECT_TRUE(unrollLoops(func));
+    foldConstants(func);
+    ASSERT_EQ(func.blocks.size(), 1u);
+    vector<int> from, to;
+    for (auto& i : func.blocks[0].instrs) {
+        if (auto* l = get_if<DerefLoad>(&i)) from.push_back(l->offset);
+        if (auto* s = get_if<DerefStore>(&i)) to.push_back(s->offset);
+    }
+    EXPECT_EQ(from, (vector<int>{0, 1, 2, 3, 4, 5, 6, 7}));
+    EXPECT_EQ(to, (vector<int>{8, 9, 10, 11, 12, 13, 14, 15}));
+}
+
+TEST(unroll_loops, others_kept) {
+    for (int times : {0, 9}) {
+        VFunc func = shortLoop(times);
+        EXPECT_FALSE(unrollLoops(func)) << times;
+    }
+    VFunc large = shortLoop(8, 20);
+    EXPECT_FALSE(unrollLoops(large));
+
+    VFunc readAfter = shortLoop(3);
+    get<RetPln>(readAfter.blocks.back().instrs.back()) = {{1}, {VRegType::Int64}};
+    EXPECT_FALSE(unrollLoops(readAfter));
+
+    VFunc calls = shortLoop(3);
+    calls.blocks[1].instrs.insert(calls.blocks[1].instrs.begin(), CallPln{"g", {}, {}, {}});
+    EXPECT_FALSE(unrollLoops(calls));
+
+    VFunc unknown = shortLoop(3);
+    unknown.params.push_back({7, VRegType::Int64});
+    unknown.blocks[0].instrs[0] = Copy{1, 7, VRegType::Int64};
+    EXPECT_FALSE(unrollLoops(unknown));
+
+    // Its address is taken: a store through it may change the count.
+    VFunc taken = shortLoop(3);
+    taken.blocks[0].instrs.insert(taken.blocks[0].instrs.begin() + 1, LeaLocal{8, 1});
+    EXPECT_FALSE(unrollLoops(taken));
+}
+
 // 9 is the mask of a whole pack; its search moves to where one was found.
 static VFunc maskSearch(VReg after)
 {

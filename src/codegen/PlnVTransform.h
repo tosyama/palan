@@ -14,13 +14,17 @@
 void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vector<VFloatLiteral>& floats);
 
 // A frame block whose address does not escape gives a value stored to it to
-// a later load of the same place and type in the same basic block; a block
+// a later load of the same place and type in the same basic block, a constant
+// also in those reached only from it; a block
 // nothing loads from any more is not built at all.
 // Two floats packed and stored there are read back as the halves.
 void forwardFrameStores(VFunc& func);
 // A loop over packs of small body goes over the whole ones in a copy, where
 // their length is the constant 16; the loop as it was takes what is left.
 void splitPackLoops(VFunc& func);
+// A loop of small body that runs a small constant number of times is a copy of
+// the body for each. Whether any was.
+bool unrollLoops(VFunc& func);
 // Integer variables one is copied to the other of, never live together with
 // different values, become one: a parameter and a result of an expanded call,
 // and the variable of the caller they come from and go to.
@@ -29,7 +33,8 @@ void mergeCopies(VFunc& func, const PlnTarget& target);
 // pack's mask gives, the mask is tested first and the place taken there.
 void deferMaskSearch(VFunc& func);
 // An integer computed from constants alone is a constant, and a shift by a
-// constant count shifts by an immediate: an expanded call's arguments bind
+// constant count shifts by an immediate, and an element at a constant index is
+// at a constant offset: an expanded call's arguments bind
 // its parameters to them. 0 - x is a negation, and a branch on a constant
 // always goes one way.
 void foldConstants(VFunc& func);

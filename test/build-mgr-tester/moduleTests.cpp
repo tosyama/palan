@@ -1227,3 +1227,11 @@ TEST(build_mgr, inline_imported) {
 	for (string gone : {"lib_inline..say", "lib_inline..next2", "lib_inline_b..inc", "lib_inline_b..twiceScaled"})
 		EXPECT_EQ(asm_text.find("call " + gone), string::npos) << gone;
 }
+
+// Loops of a constant few iterations, which a release build expands.
+TEST(build_mgr, short_loops) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/564_short_loops.pa"),
+			"1 0 0 0\n10 6 55\n3 2 1 0 254255 0\n3 12\n5 6\n0 36\n2 5\n1 1 2 6 24\n1886057615\n3.000\n9 45\n") << mode;
+}
