@@ -1,3 +1,20 @@
+palan (0.3.9-1) noble; urgency=medium
+
+  * A part of an array, '@a[s:e]' of type '@[:]T', is borrowed with its length, and can be passed,
+    returned and held by a struct.
+  * 'pack for' goes over a uint8 array with SIMD instructions; comparisons, 'findFirst' and
+    'findInRanges' search it. The reference has a chapter on it.
+  * '--cpu' chooses the processors a program is compiled for. The default is the machine compiling:
+    give '--cpu=x86-64' for a program others will run.
+  * 'x++' and 'x--' are statements, so '5 --a' is now an error ('5 - -a' is not). 'export const'
+    makes a constant importable, and string constants are joined with '+'.
+  * A function that can reach its end without returning a value is now an error.
+  * The borrows a struct holds are followed when it is copied into an element or a field.
+  * Faster code: std/utf8 and std/json scan text 16 bytes at a time, functions called once are
+    expanded, and variables copied to each other share a register.
+
+ -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Tue, 29 Dec 2026 01:30:57 +0000
+
 palan (0.3.8-1) noble; urgency=medium
 
   * A borrow of a sized array, '@[n]T', can be an element of an array or a dictionary and what a
