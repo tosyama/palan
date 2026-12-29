@@ -216,8 +216,8 @@ printf("%ld\n", codeEnd(@a));   // comment at 7
 printf("%ld\n", codeEnd(@b));   // line end at 17
 ```
 
-A larger program is `samples/http-parser` in Palan's source, a parser of HTTP requests whose scans are
-such loops. `std/utf8` and `std/json` use them too.
+A larger program is `samples/http-parser` in Palan's source, parsers of HTTP requests and responses
+whose scans are such loops. `std/utf8` and `std/json` use them too.
 
 ## When It Is Faster
 

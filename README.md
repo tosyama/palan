@@ -131,8 +131,8 @@ In a tree built from the sources, `build/bin/palan` runs the toolchain the same 
   cd samples/raytracer && ../../build/bin/palan raytracer.pa
   ```
 
-- [samples/http-parser/](samples/http-parser/) — a parser of HTTP/1.x requests that copies nothing
-  and searches 16 bytes at a time with `pack for`. Its test needs no library:
+- [samples/http-parser/](samples/http-parser/) — parsers of HTTP/1.x requests and responses that copy
+  nothing and search 16 bytes at a time with `pack for`. Their test needs no library:
 
   ```bash
   build/bin/palan samples/http-parser/test.pa
