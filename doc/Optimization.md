@@ -528,6 +528,8 @@ What was considered, and why it is not done.
 | The emitter's scratch registers for values kept over a loop | gained no time, and codegen took 27% longer (7.6) |
 | Clearing the register `bsf` writes, on whose old value it waits | gained no time (lz 1.32 s to 1.33 s): the search's branch decides |
 | One pack for the same constant used several times | gained no time (raster's three packs of 0.0: 628 ms to 634 ms) |
+| Scheduling instructions by their latencies | gcc's gains nothing here (7.7) |
+| Whole packs apart in a loop of more than 40 instructions | gains in one loop what it loses in another (7.8) |
 | Live ranges with holes | until measuring shows the need |
 | The callee's codegen writing its VProg for importers | needs a format of its own, and codegen run in import order, which a cycle breaks |
 | Shipping a library's whole sa.json for inlining | every user's build reads it: std/json's 1.3 MB added 0.07 s to each importing module; the part it needs is 38 KB |
@@ -596,3 +598,28 @@ placed to see which it used, and the emitter checked each block against those va
   path when it comes only from the block before the loop, which loads them, put two of them in
   registers; sha256 still took 0.55 s.
 - codegen took 0.191 s to 0.243 s for bench2, the emitter being run again for each instruction of a loop.
+
+### 7.7 Scheduling
+
+Ordering the instructions of a block by a graph of what each waits for, and by latencies, was judged by
+what it does for gcc 13 on the C versions of bench2's 24 programs, on a Sandy Bridge Xeon. Their total:
+
+| gcc | Total |
+|---|---|
+| `-O2`, which schedules after register allocation | 25.01 s |
+| `-O2 -fno-schedule-insns2`, no scheduling | 24.86 s |
+| `-O2 -fschedule-insns`, before allocation too | 25.03 s |
+| the same with `-fsched-pressure` | 25.13 s |
+
+Measured again, only collatz was slower without it, 1.11 s to 1.17 s; Palan's takes 1.02 s. The
+processor orders what it executes itself. It was not tried in palan-codegen.
+
+### 7.8 Whole packs in a larger loop
+
+`splitPackLoops` (4.4) leaves a loop of more than 40 instructions as it is. With the limit at 80:
+
+- raster's vertex and pixel loops in packs, of 73 and 76 instructions: 0.65 s to 0.63 s and, measured
+  again, 0.67 s to 0.62 s.
+- lz's match loop, of 50: 1.26 s to 1.34 s, and 1.28 s to 1.34 s. In the loop of whole packs the
+  position itself is on the stack.
+- The code of the program with both grew by 7%. The HTTP parser and std's utf8 have no such loop.
