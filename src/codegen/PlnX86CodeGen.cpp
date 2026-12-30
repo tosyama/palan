@@ -136,6 +136,7 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<Splat>    (&instr)) emitInstrSplat(*i, rm);
                 else if (auto* i  = std::get_if<PackArith>(&instr)) emitInstrPackArith(*i, rm);
                 else if (auto* i  = std::get_if<PackKeep> (&instr)) emitInstrPackKeep(*i, rm);
+                else if (auto* i  = std::get_if<PackAndNot>(&instr)) emitPackLogic("pandn", i->dst, i->lhs, i->rhs, rm);
                 else if (auto* i  = std::get_if<PackSelect>(&instr)) emitInstrPackSelect(*i, rm);
                 else if (auto* i  = std::get_if<PackStore>(&instr)) emitInstrPackStore(*i, rm);
                 else if (auto* i  = std::get_if<PackSum>  (&instr)) emitInstrPackSum(*i, rm);

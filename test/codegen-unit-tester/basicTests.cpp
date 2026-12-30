@@ -2163,6 +2163,36 @@ static VFunc maskSearch(VReg after)
     return func;
 }
 
+// The opposite of a mask, on either side of the '&&', is left out of it. One
+// read elsewhere too, or of a mask changed since, stays.
+TEST(fuse_mask_nots, either_side) {
+    enum { LEFT, RIGHT, BOTH, READ, CHANGED };
+    for (int form : {LEFT, RIGHT, BOTH, READ, CHANGED}) {
+        const VRegType M = VRegType::Vec128;
+        VFunc func;
+        func.emit(PackCmp{0, 8, 9, PackCmpOp::Eq});
+        func.emit(PackCmp{1, 7, 9, PackCmpOp::Eq});
+        func.emit(BitNot{2, 0, M});
+        if (form == BOTH) func.emit(BitNot{4, 1, M});
+        if (form == CHANGED) func.emit(Mov{0, 1, M});
+        int other = form == BOTH ? 4 : 1;
+        func.emit(form == RIGHT ? BitAnd{3, other, 2, M} : BitAnd{3, 2, other, M});
+        func.emit(MaskBits{5, 3, -1});
+        if (form == READ) func.emit(MaskBits{6, 2, -1});
+        func.linkBlocks();
+
+        fuseMaskNots(func);
+
+        auto& in = func.blocks[0].instrs;
+        auto at = find_if(in.begin(), in.end(), [](auto& i) { return holds_alternative<PackAndNot>(i); });
+        ASSERT_EQ(at != in.end(), form != READ && form != CHANGED) << form;
+        if (at == in.end()) continue;
+        EXPECT_EQ(get<PackAndNot>(*at).lhs, 0) << form;
+        EXPECT_EQ(get<PackAndNot>(*at).rhs, other) << form;
+        EXPECT_EQ(count_if(in.begin(), in.end(), [](auto& i) { return holds_alternative<BitNot>(i); }), form == BOTH) << form;
+    }
+}
+
 TEST(defer_mask_search, only_where_found) {
     VFunc func = maskSearch(1);
     deferMaskSearch(func);

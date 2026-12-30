@@ -121,6 +121,8 @@ struct PackArith { VReg dst; VReg lhs; VReg rhs; PackOp op; VRegType type; };
 struct PackKeep { VReg dst; VReg lhs; VReg rhs; VReg len; int size; };
 // The elements of lhs where the mask is set, and those of rhs elsewhere.
 struct PackSelect { VReg dst; VReg mask; VReg lhs; VReg rhs; };
+// The bits of rhs that lhs does not have: a mask with the opposite of another.
+struct PackAndNot { VReg dst; VReg lhs; VReg rhs; };
 // The sum of all elements of src; type: theirs and the sum's.
 struct PackSum { VReg dst; VReg src; VRegType type; };
 // A mask, every bit of an element set where the comparison of lhs's with rhs's, or
@@ -198,7 +200,7 @@ enum class UpdateOp { Add, Sub, And, Or, Xor };
 struct DerefUpdate   { VReg ptr; VReg idx; int scale; int offset; VReg src; UpdateOp op; VRegType type; };
 
 using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, MulHigh, Div, Mod, Neg,
-                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, PackStore, FindInRanges, Splat, PackArith, PackKeep, PackSelect, PackSum, PackCmp, PackCmpImm, FindFirst, MaskBits, LowestBit, Cmp, Convert,
+                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, PackStore, FindInRanges, Splat, PackArith, PackKeep, PackSelect, PackAndNot, PackSum, PackCmp, PackCmpImm, FindFirst, MaskBits, LowestBit, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
                              Jmp, CondJmp, CmpJmp, MaskJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
@@ -256,6 +258,7 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<Splat>(&instr))       return un(i->dst, i->src, VRegType::Vec128);
     if (auto* i = std::get_if<PackArith>(&instr))   return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
     if (auto* i = std::get_if<PackKeep>(&instr))    return packLen(bin(i->dst, i->lhs, i->rhs, VRegType::Vec128), i->len);
+    if (auto* i = std::get_if<PackAndNot>(&instr))  return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
     if (auto* i = std::get_if<PackSelect>(&instr))  return O{{i->mask, i->lhs, i->rhs}, {{i->dst, VRegType::Vec128}}};
     if (auto* i = std::get_if<PackSum>(&instr))     return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<PackCmp>(&instr))     return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);

@@ -29,6 +29,9 @@ bool unrollLoops(VFunc& func);
 // different values, become one: a parameter and a result of an expanded call,
 // and the variable of the caller they come from and go to.
 void mergeCopies(VFunc& func, const PlnTarget& target);
+// A mask combined by '&&' with the opposite of another, which nothing else
+// reads, takes the other's bits out of it.
+void fuseMaskNots(VFunc& func);
 // Where only the way on that found one reads the place a search of a whole
 // pack's mask gives, the mask is tested first and the place taken there.
 void deferMaskSearch(VFunc& func);

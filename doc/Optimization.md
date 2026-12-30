@@ -138,9 +138,10 @@ earlier ones leave, so the order matters.
 | 20 | `duplicateLoopTails` | copies a loop's test into the branch that jumped to it | both | PlnVBranch |
 | 21 | `deferMaskSearch` | takes the place in a mask only where one is found | release | PlnVPack |
 | 22 | `mergeCopies` | variables copied to each other and never live together become one | release | PlnVCopy |
-| 23 | `fuseMemUpdates` | load, change and store become one update in memory | both | PlnVTransform |
-| 24 | `rematFrameAddrs` | recomputes frame addresses instead of keeping them | both | PlnVTransform |
-| 25 | `deferFrame` | a quick return runs before the frame is built | release | PlnVTransform |
+| 23 | `fuseMaskNots` | a mask and the opposite of another take one instruction, not two | both | PlnVPack |
+| 24 | `fuseMemUpdates` | load, change and store become one update in memory | both | PlnVTransform |
+| 25 | `rematFrameAddrs` | recomputes frame addresses instead of keeping them | both | PlnVTransform |
+| 26 | `deferFrame` | a quick return runs before the frame is built | release | PlnVTransform |
 
 Assembly in the examples is what a release build gives, shortened.
 
@@ -293,6 +294,10 @@ reads it.
 
 HTTP requests of 587 bytes: 393 ns to 354 ns with the first, 346 ns with both; of 3427 bytes: 905,
 766 and 695 ns.
+
+**A mask and the opposite of another** (`fuseMaskNots`). The processor compares packs for equality and
+for one of the orders, so `!=` flips every bit of a mask, as `!` does. In `x != 0 && m`, `pandn` takes
+the bits out of `m` without the flip. Life in packs: 146 ms to 131 ms.
 
 ### 4.5 Repeated and unneeded work
 

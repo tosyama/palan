@@ -139,6 +139,33 @@ void splitPackLoops(VFunc& func)
     }
 } // LCOV_EXCL_BR_LINE
 
+void fuseMaskNots(VFunc& func)
+{
+    map<VReg, int> defs = defCounts(func), reads;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+    for (auto& b : func.blocks) {
+        auto& in = b.instrs;
+        for (size_t k = 0; k < in.size(); k++) {
+            auto* a = get_if<BitAnd>(&in[k]);
+            if (!a || a->type != VRegType::Vec128) continue;
+            for (auto [opposite, other] : {pair{a->lhs, a->rhs}, {a->rhs, a->lhs}}) {
+                if (defs[opposite] != 1 || reads[opposite] != 1) continue;
+                size_t n = k;
+                while (n > 0 && !(get_if<BitNot>(&in[n - 1]) && get<BitNot>(in[n - 1]).dst == opposite)) n--;
+                if (n == 0) continue;
+                VReg mask = get<BitNot>(in[n - 1]).src;
+                if (defs[mask] != 1) continue;
+                in[k] = PackAndNot{a->dst, mask, other};
+                in.erase(in.begin() + (n - 1));
+                k--;
+                break;
+            }
+        }
+    }
+}
+
 void deferMaskSearch(VFunc& func)
 {
     map<VReg, int> defs = defCounts(func), reads;

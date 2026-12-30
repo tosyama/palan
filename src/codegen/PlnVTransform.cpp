@@ -50,6 +50,7 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vec
         deferMaskSearch(func);
         mergeCopies(func, target);
     }
+    fuseMaskNots(func);
     fuseMemUpdates(func);
     rematFrameAddrs(func);
     if (release) deferFrame(func);
