@@ -106,7 +106,7 @@ const PlnTarget& x86TargetFor(const string& cpu)
     static const PlnTarget v2 = [] {
         PlnTarget t = x86Target;
         t.clobbers = x86V2Clobbers;
-        t.rangeSearch = true;
+        t.sse42 = true;
         return t;
     }(); // LCOV_EXCL_BR_LINE
     return cpu == PALAN_CPU_V2 ? v2 : x86Target;

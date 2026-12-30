@@ -589,12 +589,15 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   `for` into it, nor say when it cannot. How many elements a pack has is the target's, so a program
   reads it as `len(s)` and `i` is the index of its first. `pack` is a word only before `for`, as
   `copy` is only in one.
-- **What a pack is.** Its type is `simd_` and the element's type: `uint8`, or `int32`, `uint32`,
-  `int64`, `uint64`, `flo32` or `flo64`, whose addition and subtraction are one instruction with SSE2.
-  A `simd_uint8` is compared and searched, the others are computed with, in this version. A pack is a
-  local variable's value alone: it is not passed, returned, or stored in a field or an element. A
-  built-in function is chosen by an argument of these types, so its name needs no `__` and hides no
-  function of the program's.
+- **What a pack is.** Its type is `simd_` and the element's type: `uint8`, `int32`, `uint32`, `int64`,
+  `uint64`, `flo32` or `flo64`. A pack is a local variable's value alone: it is not passed, returned,
+  or stored in a field or an element. A built-in function is chosen by an argument of these types, so
+  its name needs no `__` and hides no function of the program's.
+- **Arithmetic.** `+` and `-` take packs of every type; `*` those of 32-bit integers and floats; `/`
+  those of floats. Each element's result is what the operator gives for two numbers of the type, an
+  integer wrapping. Not taken: `*` of 64-bit integers, which has no instruction up to SSE4.2 and takes
+  about ten for two elements, more than two multiplications of one; `/` of integers, which has none
+  either.
 - **A pack outside the loop.** A sum over an array keeps one partial sum for each element of a pack,
   in a variable that outlives the iterations:
 
@@ -605,7 +608,7 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   ```
 
   It is declared anywhere a local variable is, with its first value; a number there, or beside a pack
-  in `+` and `-`, is every element's. Both sides of an operator have one element type: nothing is
+  in an operator, is every element's. Both sides of an operator have one element type: nothing is
   widened.
 - **Whole and counted packs.** A variable declared from numbers and whole packs is whole: it has all
   the elements a pack can have, and `len(t)` is their number. The loop's `s`, and whatever is computed
@@ -615,9 +618,11 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   array does not have. Not taken: zeros in place of the missing elements, right for `t + s` only; a
   whole result of `t + s`, from which `- 1` would then subtract for the missing elements too.
 - **`sum(t)`** adds the elements of a pack, those it has, into one value of the element's type,
-  integers wrapping as `+` does. It adds the upper half to the lower until one is left. A sum of
-  floats made this way adds in another order than a `for` does, so its last digits may differ, also
-  between processors with packs of different sizes: `pack for` is where the program accepts that.
+  integers wrapping as `+` does. A `simd_uint8` has no `sum`: one of bytes would wrap after a few
+  elements, and waits for a way to add in a wider type. The upper half is added to the lower until one
+  is left. A sum of floats made this way adds in another order than a `for` does, so its last digits
+  may differ, also between processors with packs of different sizes: `pack for` is where the program
+  accepts that.
 - **Two values.** As a part of an array, a pack is two variables: its elements, and their count in
   `__<name>_d0`; a whole one is its elements alone. An operator works on all of them, whatever
   the count. Assigning a counted pack to a whole variable is a choice between the two by the count: one
@@ -637,26 +642,37 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   lowest and a highest byte, as one `pcmpestri` takes. It stands for that instruction: a target
   without one compares each range instead, but none chooses by the number of ranges. A search that
   is faster as comparisons is written as them.
-- **Comparisons and masks.** `s == '\r'` compares every element with the value, a `uint8`, and gives
-  a mask, of type `simd_mask8`: a yes or no for each element, as the comparison of one element gives
-  a `bool`. `==`, `!=`, `<`, `<=`, `>` and `>=` take a pack and a value in either order, and `&&`,
-  `||` and `!` take masks, element by element. So that a condition on an element is one on a pack,
-  they are the operators and the precedence of `bool`; unlike there, the right side is always
-  computed, as no one element decides it. A mask is not a `bool`: an `if` on one is an error, as it
-  could mean any element or all.
-- **`findFirst(m)`** is the index of the first yes in a mask, or `len(s)`, as `findInRanges` gives.
+- **Comparisons and masks.** `s == '\r'` compares every element with the value and gives a mask: a
+  yes or no for each element, as the comparison of one element gives a `bool`. `==`, `!=`, `<`, `<=`,
+  `>` and `>=` take a pack and a number, or two packs of one type. One side at least is counted, as a
+  mask is of `len(s)` elements. `&&`, `||` and `!` take masks, element by element. So that a condition
+  on an element is one on a pack, they are the operators and the precedence of `bool`, and a NaN
+  compares as it does there; unlike there, the right side is always computed, as no one element
+  decides it. A mask is not a `bool`: an `if` on one is an error, as it could mean any element or all.
+- **A mask's type** is `simd_mask8`, `simd_mask32` or `simd_mask64`, by the width of the elements
+  compared: every bit of an element's place is set for a yes, so masks of one width combine whatever
+  was compared, an `int32` with a `flo32`. Those of two widths do not, having different numbers of
+  elements. Not taken: a type for each element type, whose masks could not be combined; one type for
+  all, with which the width would be found out only by looking for where a mask came from.
+- **`findFirst(m)`** is the index of the first yes in a mask of any width, or `len(s)`, as
+  `findInRanges` gives.
 - **Holding a mask.** A variable may be declared of a mask, `simd_mask8 m = s == '\r';` or `m = ...`,
   in the body of a `pack for`, whose pack's count is also the mask's. It is not passed, returned,
   stored in a field or an element, or declared outside the loop in this version: a mask is of one
   pack's elements, and there is none outside.
-- **To the target whole.** Loading a pack, a search and a comparison are each one expression of
-  sa.json and one VProg instruction, and become machine instructions only in the x86-64 emitter. The
-  short load stands after the function's code and takes no registers from it. With SSE2 each range is
-  compared with the 16 bytes at once and the results are joined in a bit mask, where the bit at
-  `len(s)` is set before the lowest is looked for: that gives `len(s)` when none is found, and what
-  lies past a short pack is never seen. With SSE4.2 the search is `pcmpestri`, given `len(s)` as the
-  length; it gives 16 when none is found, which a conditional move on its carry flag makes `len(s)`.
-  Its three fixed registers are clobbers of the target description for that level.
+- **To the target whole.** Loading a pack, a search, an operator and a comparison are each one
+  expression of sa.json and one VProg instruction, and become machine instructions only in the x86-64
+  emitter. The short load stands after the function's code and takes no registers from it. With SSE2
+  each range is compared with the 16 bytes at once and the results are joined in a bit mask, where the
+  bit at `len(s)` is set before the lowest is looked for: that gives `len(s)` when none is found, and
+  what lies past a short pack is never seen. With SSE4.2 the search is `pcmpestri`, given `len(s)` as
+  the length; it gives 16 when none is found, which a conditional move on its carry flag makes
+  `len(s)`. Its three fixed registers are clobbers of the target description for that level.
+- **Operations without an instruction** are made of several in the emitter, by the level: an order of
+  unsigned integers is that of signed ones with the highest bit of both flipped; `*` of 32-bit
+  integers is `pmulld` with SSE4.1, and two `pmuludq` joined without it; a comparison of 64-bit
+  integers is `pcmpeqq` or `pcmpgtq` with x86-64-v2, and with SSE2 is made of one of their halves or,
+  for an order, of the sign of their difference. sa.json and VProg say only what is computed, so neither depends on the level.
 - **Which instructions** may be used is `palan --cpu`: a level of x86-64 processors, `x86-64` (SSE2)
   or `x86-64-v2` (up to SSE4.2), named as gcc's `-march` names them. Not taken: an option for each
   instruction set, whose combinations would each need work files. The default, `native`, is the

@@ -137,9 +137,9 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<PackArith>(&instr)) emitInstrPackArith(*i, rm);
                 else if (auto* i  = std::get_if<PackKeep> (&instr)) emitInstrPackKeep(*i, rm);
                 else if (auto* i  = std::get_if<PackSum>  (&instr)) emitInstrPackSum(*i, rm);
-                else if (auto* i  = std::get_if<PackCmp>  (&instr)) emitPackCmp(i->dst, i->lhs, packReg(i->rhs, "%xmm9", rm), i->op, rm);
-                else if (auto* i  = std::get_if<PackCmpImm>(&instr)) emitPackCmp(i->dst, i->src, byteSplat(i->imm), i->op, rm);
-                else if (auto* i  = std::get_if<FindFirst>(&instr)) emitFirstSet(packReg(i->src, "%xmm8", rm), i->dst, i->len, rm);
+                else if (auto* i  = std::get_if<PackCmp>  (&instr)) emitInstrPackCmp(*i, rm);
+                else if (auto* i  = std::get_if<PackCmpImm>(&instr)) emitByteCmp(i->dst, i->src, byteSplat(i->imm), i->op, rm);
+                else if (auto* i  = std::get_if<FindFirst>(&instr)) emitFirstSet(packReg(i->src, "%xmm8", rm), i->dst, i->len, i->size, rm);
                 else if (auto* i  = std::get_if<FindInRanges>(&instr)) emitInstrFindInRanges(*i, rm);
                 else if (auto* i  = std::get_if<Cmp>      (&instr)) emitInstrCmp(*i, rm);
                 else if (auto* i  = std::get_if<Convert>  (&instr)) emitInstrConvert(*i, rm);
@@ -179,6 +179,13 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         string label = ".LCbytes" + std::to_string(b);
         emitSectionOf(".rodata", label);
         out << "\t.p2align 4\n" << label << ":\n\t.fill 16, 1, " << b << "\n";
+    }
+    for (int wide : {0, 1}) {
+        if (!signBits[wide]) continue;
+        string label = wide ? ".LCsign64" : ".LCsign32";
+        emitSectionOf(".rodata", label);
+        out << "\t.p2align 4\n" << label << ":\n";
+        out << (wide ? "\t.quad 0x8000000000000000, 0x8000000000000000\n" : "\t.fill 4, 4, 0x80000000\n");
     }
     if (firstBytes) {
         emitSectionOf(".rodata", ".LCfirst");

@@ -142,10 +142,10 @@ void deferMaskSearch(VFunc& func)
         VBlock& found = func.blocks[b + 1];
         if (in.empty() || !found.label.empty()) continue;
         auto* j = get_if<CmpJmp>(&in.back());
-        if (!j || j->op != "<" || !j->jumpIfFalse || !consts.count(j->rhs) || consts[j->rhs] != 16) continue;
+        if (!j || j->op != "<" || !j->jumpIfFalse || !consts.count(j->rhs)) continue;
         auto at = find_if(in.begin(), in.end(), [&](auto& i) {
             auto* f = get_if<FindFirst>(&i);
-            return f && f->len < 0 && f->dst == j->lhs;
+            return f && f->len < 0 && f->dst == j->lhs && consts[j->rhs] == 16 / f->size;
         });
         if (at == in.end() || defs[j->lhs] != 1) continue;
         int readThere = 0;

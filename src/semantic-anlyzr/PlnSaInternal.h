@@ -800,7 +800,7 @@ constexpr int PackBytes = 16;
 
 // The element type of a pack type's name, "" for any other name, and its size.
 inline string packElemOf(const string& name) {
-	return name.starts_with("simd_") && name != "simd_mask8" ? name.substr(5) : "";
+	return name.starts_with("simd_") ? name.substr(5) : "";
 }
 inline int packElemSize(const string& elem) {
 	static const map<string, int> sizes = {{"uint8", 1}, {"int32", 4}, {"uint32", 4}, {"int64", 8}, {"uint64", 8}, // LCOV_EXCL_BR_LINE
@@ -815,22 +815,17 @@ inline json packType(const string& elem, bool whole = false) {
 	if (whole) t["whole"] = true;
 	return t;
 } // LCOV_EXCL_BR_LINE
-inline json maskType() { return {{"type-kind","simd"},{"type-name","simd_mask8"}}; } // LCOV_EXCL_BR_LINE
+inline bool isMaskTypeName(const string& name) { return name == "simd_mask8" || name == "simd_mask32" || name == "simd_mask64"; }
+inline json maskType(const string& name) { return {{"type-kind","simd"},{"type-name",name}}; } // LCOV_EXCL_BR_LINE
 inline bool isSimdType(const json& t) { return t.value("type-kind", "") == "simd"; }
-inline bool isMaskType(const json& t) { return isSimdType(t) && t["type-name"] == "simd_mask8"; }
+inline bool isMaskType(const json& t) { return isSimdType(t) && isMaskTypeName(t["type-name"]); }
 inline bool isPackType(const json& t) { return isSimdType(t) && !isMaskType(t); }
-inline bool isBytePackType(const json& t) { return isSimdType(t) && t["type-name"] == "simd_uint8"; }
 inline bool isWholePack(const json& t) { return t.value("whole", false); }
-inline bool isSimdTypeName(const string& name) { return name == "simd_mask8" || packElemSize(packElemOf(name)); }
+inline bool isSimdTypeName(const string& name) { return isMaskTypeName(name) || packElemSize(packElemOf(name)); }
 inline PlnSaMessageCode unknownTypeCode(const string& name) { return isSimdTypeName(name) ? E_SimdTypePlace : E_UnknownType; }
-// Whether a declaration writes the mask type, which the grammar takes as any type's name.
-inline bool writesMaskType(const json& t) { return t.value("type-kind", "") == "prim" && t.value("type-name", "") == "simd_mask8"; } // LCOV_EXCL_BR_LINE
-// The same for the type of a pack a program computes with.
-inline bool writesPackType(const json& t) {
-	if (t.value("type-kind", "") != "prim") return false;
-	const string name = t.value("type-name", "");
-	return name != "simd_uint8" && packElemSize(packElemOf(name));
-}
+// Whether a declaration writes a mask's or a pack's type, which the grammar takes as any type's name.
+inline bool writesMaskType(const json& t) { return t.value("type-kind", "") == "prim" && isMaskTypeName(t.value("type-name", "")); } // LCOV_EXCL_BR_LINE
+inline bool writesPackType(const json& t) { return t.value("type-kind", "") == "prim" && packElemSize(packElemOf(t.value("type-name", ""))); } // LCOV_EXCL_BR_LINE
 
 // Renders an SA type as source-like text for diagnostics: a struct's own
 // storage as "T", a borrow as "@T"/"@!T", an array as "[20][10]int32" or

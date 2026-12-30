@@ -242,7 +242,7 @@ struct PackArithExpr : Expr {
     PackArithExpr() : Expr(ExprKind::PackArith) {}
     unique_ptr<Expr> left;
     unique_ptr<Expr> right;
-    bool sub = false;
+    PackOp op = PackOp::Add;
     VRegType elemType = VRegType::Int32;
 };
 
@@ -273,12 +273,15 @@ struct PackCmpExpr : Expr {
     string op;
     unique_ptr<Expr> pack;
     unique_ptr<Expr> value;
+    bool valueIsPack = false;
+    VRegType elemType = VRegType::Uint8;
 };
 
 struct FindFirstExpr : Expr {
     FindFirstExpr() : Expr(ExprKind::FindFirst) {}
     unique_ptr<Expr> mask;
     unique_ptr<Expr> count;
+    int elemSize = 1;
 };
 
 struct BitNotExpr : Expr {

@@ -154,11 +154,13 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->src  = deserializeExpr(j["src"]);
         return e;
     }
-    if ((expr_type == "add" || expr_type == "sub") && j.contains("value-type") && j["value-type"]["type-kind"] == "simd") {
+    static const map<string, PackOp> packOps = {{"add", PackOp::Add}, {"sub", PackOp::Sub}, // LCOV_EXCL_BR_LINE
+                                                {"mul", PackOp::Mul}, {"div", PackOp::Div}}; // LCOV_EXCL_BR_LINE
+    if (packOps.count(expr_type) && j.contains("value-type") && j["value-type"]["type-kind"] == "simd") {
         auto e = make_unique<PackArithExpr>();
         e->left     = deserializeExpr(j["left"]);
         e->right    = deserializeExpr(j["right"]);
-        e->sub      = expr_type == "sub";
+        e->op       = packOps.at(expr_type);
         e->elemType = packElemType(j["value-type"]);
         return e;
     }
@@ -273,11 +275,14 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->op    = j["op"];
         e->pack  = deserializeExpr(j["pack"]);
         e->value = deserializeExpr(j["value"]);
+        e->elemType = packElemType(j["pack"]["value-type"]);
+        e->valueIsPack = j["value"]["value-type"]["type-kind"] == "simd";
         return e;
     }
     if (expr_type == "find-first") {
         auto e = make_unique<FindFirstExpr>();
         e->mask  = deserializeExpr(j["mask"]);
+        e->elemSize = stoi(j["mask"]["value-type"]["type-name"].get<string>().substr(strlen("simd_mask"))) / 8;
         e->count = deserializeExpr(j["count"]);
         return e;
     }

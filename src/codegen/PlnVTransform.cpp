@@ -655,8 +655,8 @@ static optional<vector<long long>> exprKey(const VInstr& instr, const function<l
             return vector<long long>{kind, ty(i.type), val(i.src)};
         else if constexpr (is_same_v<T, PackArith>) {
             long long a = val(i.lhs), b = val(i.rhs);
-            if (!i.sub && a > b) swap(a, b);
-            return vector<long long>{kind, ty(i.type), i.sub, a, b};
+            if ((i.op == PackOp::Add || i.op == PackOp::Mul) && a > b) swap(a, b);
+            return vector<long long>{kind, ty(i.type), (long long)i.op, a, b};
         }
         else if constexpr (is_same_v<T, PackKeep>)
             return vector<long long>{kind, i.size, val(i.lhs), val(i.rhs), val(i.len)};

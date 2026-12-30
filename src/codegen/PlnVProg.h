@@ -112,19 +112,21 @@ struct ByteRange { int lo, hi; auto operator<=>(const ByteRange&) const = defaul
 struct FindInRanges { VReg dst; VReg src; VReg len; vector<ByteRange> ranges; };
 // Every element of dst, of the type, is src.
 struct Splat { VReg dst; VReg src; VRegType type = VRegType::Uint8; };
-// Each element of lhs with rhs's, added or subtracted; type: the elements'.
-struct PackArith { VReg dst; VReg lhs; VReg rhs; bool sub; VRegType type; };
+// Each element of lhs with rhs's; type: the elements'. Mul is of 32-bit integers and floats, Div of floats.
+enum class PackOp { Add, Sub, Mul, Div };
+struct PackArith { VReg dst; VReg lhs; VReg rhs; PackOp op; VRegType type; };
 // The first len elements, of size bytes, of lhs and the others of rhs.
 struct PackKeep { VReg dst; VReg lhs; VReg rhs; VReg len; int size; };
 // The sum of all elements of src; type: theirs and the sum's.
 struct PackSum { VReg dst; VReg src; VRegType type; };
-// A mask, every bit of a byte set where the comparison (unsigned) of lhs's byte
-// with rhs's, or with imm, holds; and, or and not on Vec128 combine them.
-enum class PackCmpOp { Eq, Le, Ge };
-struct PackCmp    { VReg dst; VReg lhs; VReg rhs; PackCmpOp op; };
+// A mask, every bit of an element set where the comparison of lhs's with rhs's, or
+// of a byte with imm, holds; and, or and not on Vec128 combine them. Bytes are
+// compared by Eq, Le and Ge, other integers by Eq and Gt, floats by Eq, Ne, Lt and Le.
+enum class PackCmpOp { Eq, Ne, Lt, Le, Gt, Ge };
+struct PackCmp    { VReg dst; VReg lhs; VReg rhs; PackCmpOp op; VRegType type = VRegType::Uint8; };
 struct PackCmpImm { VReg dst; VReg src; int imm; PackCmpOp op; };
-// The index of the first byte set in the mask src, whose first len bytes are its elements, or len.
-struct FindFirst  { VReg dst; VReg src; VReg len; };
+// The index of the first element, of size bytes, set in the mask src, which has len of them, or len.
+struct FindFirst  { VReg dst; VReg src; VReg len; int size = 1; };
 struct Cmp      { VReg dst; string op; VReg lhs; VReg rhs; VRegType type; }; // dst (uint8) = (lhs op rhs) ? 1 : 0
 struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (to)src
 // dsts/retTypes hold zero (statement-level, no return used), one (an ordinary

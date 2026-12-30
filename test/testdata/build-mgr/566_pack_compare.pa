@@ -1,0 +1,697 @@
+cinclude <stdio.h>;
+
+// Comparisons of packs and what is computed with them, against the same an
+// element at a time, for each pair of values and for parts of 1 to 11 elements.
+
+func check_u8() -> int64 {
+	[11]uint8 v = [0, 1, 2, 127, 128, 129, 254, 255, 128, 1, 7];
+	int64 wrong = 0;
+	for from < 11 {
+		for n < 12 - from {
+			@[:]uint8 p = @v[from:from + n];
+			for copy x in v { wrong + number_u8(p, x) + packs_u8(p, x) + logic_u8(p, x) -> wrong; }
+			wrong + computed_u8(p) -> wrong;
+		}
+	}
+	return wrong;
+}
+
+// Whether the place in a pack is the first of the elements for which the comparison holds.
+func number_u8(@[:]uint8 a, uint8 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func packs_u8(@[:]uint8 a, uint8 x) -> int64 {
+	int64 wrong = 0;
+	simd_uint8 t = x;
+	pack for copy s, i in a {
+		u = s + x;
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(uint8(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func logic_u8(@[:]uint8 a, uint8 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		simd_mask8 m = s < x;
+		both = !m && s != 5;
+		int64 n = 0;
+		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
+		if n < len(s) { if findFirst(both) != n { wrong++; } }
+		else { if findFirst(both) < len(s) { wrong++; } }
+		(m || s == x) -> m;
+		0 -> n;
+		while n < len(s) && !(a[i + n] <= x) { n++; }
+		if findFirst(m) != n { wrong++; }
+	}
+	return wrong;
+}
+
+func computed_u8(@[:]uint8 a) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		for k < len(s) {
+			uint8 x = a[i + k];
+			if findFirst(s + 3 - x == uint8(x + 3 - x)) > k { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func check_i32() -> int64 {
+	[11]int32 v = [0, 1, -1, 2147483647, -2147483648, 65536, -65536, 5, 5, -7, 46341];
+	int64 wrong = 0;
+	for from < 11 {
+		for n < 12 - from {
+			@[:]int32 p = @v[from:from + n];
+			for copy x in v { wrong + number_i32(p, x) + packs_i32(p, x) + logic_i32(p, x) -> wrong; }
+			wrong + computed_i32(p) -> wrong;
+		}
+	}
+	return wrong;
+}
+
+// Whether the place in a pack is the first of the elements for which the comparison holds.
+func number_i32(@[:]int32 a, int32 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func packs_i32(@[:]int32 a, int32 x) -> int64 {
+	int64 wrong = 0;
+	simd_int32 t = x;
+	pack for copy s, i in a {
+		u = s + x;
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(int32(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func logic_i32(@[:]int32 a, int32 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		simd_mask32 m = s < x;
+		both = !m && s != 5;
+		int64 n = 0;
+		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
+		if n < len(s) { if findFirst(both) != n { wrong++; } }
+		else { if findFirst(both) < len(s) { wrong++; } }
+		(m || s == x) -> m;
+		0 -> n;
+		while n < len(s) && !(a[i + n] <= x) { n++; }
+		if findFirst(m) != n { wrong++; }
+	}
+	return wrong;
+}
+
+func computed_i32(@[:]int32 a) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		for k < len(s) {
+			int32 x = a[i + k];
+			if findFirst(s + 3 - x == int32(x + 3 - x)) > k { wrong++; }
+			int32 y = x * x;
+			if y == y && findFirst(s * s == y) > k { wrong++; }
+			int32 z = x * 7;
+			if z == z && findFirst(7 * s == z) > k { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+// More packs at a time than there are registers.
+func many_i32(@[:]int32 a) -> int32 {
+	simd_int32 t = 0;
+	pack for copy s in a {
+		p0 = s * 2;
+		p1 = s * 3;
+		p2 = s * 4;
+		p3 = s * 5;
+		p4 = s * 6;
+		p5 = s * 7;
+		p6 = s * 8;
+		p7 = s * 9;
+		p8 = s * 10;
+		p9 = s * 11;
+		p10 = s * 12;
+		p11 = s * 13;
+		p12 = s * 14;
+		p13 = s * 15;
+		p14 = s * 16;
+		p15 = s * 17;
+		p16 = s * 18;
+		p17 = s * 19;
+		t + p0 * p17 + p1 * p16 + p2 * p15 + p3 * p14 + p4 * p13 + p5 * p12 + p6 * p11 + p7 * p10 + p8 * p9 + p9 * p8 + p10 * p7 + p11 * p6 + p12 * p5 + p13 * p4 + p14 * p3 + p15 * p2 + p16 * p1 + p17 * p0 -> t;
+	}
+	return sum(t);
+}
+
+func slowMany_i32(@[:]int32 a) -> int32 {
+	int32 t = 0;
+	for copy x in a {
+		for k < 18 { t + x * int32(k + 2) * (x * int32(19 - k)) -> t; }
+	}
+	return t;
+}
+
+func check_u32() -> int64 {
+	[11]uint32 v = [0, 1, 4294967295, 2147483647, 2147483648, 65536, 4294901760, 5, 5, 7, 46341];
+	int64 wrong = 0;
+	for from < 11 {
+		for n < 12 - from {
+			@[:]uint32 p = @v[from:from + n];
+			for copy x in v { wrong + number_u32(p, x) + packs_u32(p, x) + logic_u32(p, x) -> wrong; }
+			wrong + computed_u32(p) -> wrong;
+		}
+	}
+	return wrong;
+}
+
+// Whether the place in a pack is the first of the elements for which the comparison holds.
+func number_u32(@[:]uint32 a, uint32 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func packs_u32(@[:]uint32 a, uint32 x) -> int64 {
+	int64 wrong = 0;
+	simd_uint32 t = x;
+	pack for copy s, i in a {
+		u = s + x;
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(uint32(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func logic_u32(@[:]uint32 a, uint32 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		simd_mask32 m = s < x;
+		both = !m && s != 5;
+		int64 n = 0;
+		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
+		if n < len(s) { if findFirst(both) != n { wrong++; } }
+		else { if findFirst(both) < len(s) { wrong++; } }
+		(m || s == x) -> m;
+		0 -> n;
+		while n < len(s) && !(a[i + n] <= x) { n++; }
+		if findFirst(m) != n { wrong++; }
+	}
+	return wrong;
+}
+
+func computed_u32(@[:]uint32 a) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		for k < len(s) {
+			uint32 x = a[i + k];
+			if findFirst(s + 3 - x == uint32(x + 3 - x)) > k { wrong++; }
+			uint32 y = x * x;
+			if y == y && findFirst(s * s == y) > k { wrong++; }
+			uint32 z = x * 7;
+			if z == z && findFirst(7 * s == z) > k { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+// More packs at a time than there are registers.
+func many_u32(@[:]uint32 a) -> uint32 {
+	simd_uint32 t = 0;
+	pack for copy s in a {
+		p0 = s * 2;
+		p1 = s * 3;
+		p2 = s * 4;
+		p3 = s * 5;
+		p4 = s * 6;
+		p5 = s * 7;
+		p6 = s * 8;
+		p7 = s * 9;
+		p8 = s * 10;
+		p9 = s * 11;
+		p10 = s * 12;
+		p11 = s * 13;
+		p12 = s * 14;
+		p13 = s * 15;
+		p14 = s * 16;
+		p15 = s * 17;
+		p16 = s * 18;
+		p17 = s * 19;
+		t + p0 * p17 + p1 * p16 + p2 * p15 + p3 * p14 + p4 * p13 + p5 * p12 + p6 * p11 + p7 * p10 + p8 * p9 + p9 * p8 + p10 * p7 + p11 * p6 + p12 * p5 + p13 * p4 + p14 * p3 + p15 * p2 + p16 * p1 + p17 * p0 -> t;
+	}
+	return sum(t);
+}
+
+func slowMany_u32(@[:]uint32 a) -> uint32 {
+	uint32 t = 0;
+	for copy x in a {
+		for k < 18 { t + x * uint32(k + 2) * (x * uint32(19 - k)) -> t; }
+	}
+	return t;
+}
+
+func check_i64() -> int64 {
+	[11]int64 v = [0, 1, -1, 9223372036854775807, -9223372036854775807, 4294967296, 4294967295, 5, 5, -4294967296, 2147483648];
+	int64 wrong = 0;
+	for from < 11 {
+		for n < 12 - from {
+			@[:]int64 p = @v[from:from + n];
+			for copy x in v { wrong + number_i64(p, x) + packs_i64(p, x) + logic_i64(p, x) -> wrong; }
+			wrong + computed_i64(p) -> wrong;
+		}
+	}
+	return wrong;
+}
+
+// Whether the place in a pack is the first of the elements for which the comparison holds.
+func number_i64(@[:]int64 a, int64 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func packs_i64(@[:]int64 a, int64 x) -> int64 {
+	int64 wrong = 0;
+	simd_int64 t = x;
+	pack for copy s, i in a {
+		u = s + x;
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(int64(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func logic_i64(@[:]int64 a, int64 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		simd_mask64 m = s < x;
+		both = !m && s != 5;
+		int64 n = 0;
+		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
+		if n < len(s) { if findFirst(both) != n { wrong++; } }
+		else { if findFirst(both) < len(s) { wrong++; } }
+		(m || s == x) -> m;
+		0 -> n;
+		while n < len(s) && !(a[i + n] <= x) { n++; }
+		if findFirst(m) != n { wrong++; }
+	}
+	return wrong;
+}
+
+func computed_i64(@[:]int64 a) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		for k < len(s) {
+			int64 x = a[i + k];
+			if findFirst(s + 3 - x == int64(x + 3 - x)) > k { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func check_u64() -> int64 {
+	[11]uint64 v = [0, 1, 18446744073709551615, 9223372036854775807, 9223372036854775808, 4294967296, 4294967295, 5, 5, 18446744069414584320, 2147483648];
+	int64 wrong = 0;
+	for from < 11 {
+		for n < 12 - from {
+			@[:]uint64 p = @v[from:from + n];
+			for copy x in v { wrong + number_u64(p, x) + packs_u64(p, x) + logic_u64(p, x) -> wrong; }
+			wrong + computed_u64(p) -> wrong;
+		}
+	}
+	return wrong;
+}
+
+// Whether the place in a pack is the first of the elements for which the comparison holds.
+func number_u64(@[:]uint64 a, uint64 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func packs_u64(@[:]uint64 a, uint64 x) -> int64 {
+	int64 wrong = 0;
+	simd_uint64 t = x;
+	pack for copy s, i in a {
+		u = s + x;
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(uint64(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func logic_u64(@[:]uint64 a, uint64 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		simd_mask64 m = s < x;
+		both = !m && s != 5;
+		int64 n = 0;
+		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
+		if n < len(s) { if findFirst(both) != n { wrong++; } }
+		else { if findFirst(both) < len(s) { wrong++; } }
+		(m || s == x) -> m;
+		0 -> n;
+		while n < len(s) && !(a[i + n] <= x) { n++; }
+		if findFirst(m) != n { wrong++; }
+	}
+	return wrong;
+}
+
+func computed_u64(@[:]uint64 a) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		for k < len(s) {
+			uint64 x = a[i + k];
+			if findFirst(s + 3 - x == uint64(x + 3 - x)) > k { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func check_f32() -> int64 {
+	[11]flo32 v = [0.0, 1.5, -1.5, 1e30, -1e30, 0.25, 3.0, 5.0, 5.0, -0.0, 7.0];
+	[1]flo32 zero = 0.0;
+	zero[0] / zero[0] -> v[2];
+	int64 wrong = 0;
+	for from < 11 {
+		for n < 12 - from {
+			@[:]flo32 p = @v[from:from + n];
+			for copy x in v { wrong + number_f32(p, x) + packs_f32(p, x) + logic_f32(p, x) -> wrong; }
+			wrong + computed_f32(p) -> wrong;
+		}
+	}
+	return wrong;
+}
+
+// Whether the place in a pack is the first of the elements for which the comparison holds.
+func number_f32(@[:]flo32 a, flo32 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func packs_f32(@[:]flo32 a, flo32 x) -> int64 {
+	int64 wrong = 0;
+	simd_flo32 t = x;
+	pack for copy s, i in a {
+		u = s + x;
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(flo32(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func logic_f32(@[:]flo32 a, flo32 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		simd_mask32 m = s < x;
+		both = !m && s != 5;
+		int64 n = 0;
+		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
+		if n < len(s) { if findFirst(both) != n { wrong++; } }
+		else { if findFirst(both) < len(s) { wrong++; } }
+		(m || s == x) -> m;
+		0 -> n;
+		while n < len(s) && !(a[i + n] <= x) { n++; }
+		if findFirst(m) != n { wrong++; }
+	}
+	return wrong;
+}
+
+func computed_f32(@[:]flo32 a) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		for k < len(s) {
+			flo32 x = a[i + k];
+			if x + 3 - x == x + 3 - x && findFirst(s + 3 - x == flo32(x + 3 - x)) > k { wrong++; }
+			flo32 y = x * x;
+			if y == y && findFirst(s * s == y) > k { wrong++; }
+			flo32 z = x * 7;
+			if z == z && findFirst(7 * s == z) > k { wrong++; }
+			flo32 d = 9 / x;
+			if d == d && findFirst(9 / s == d) > k { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+// More packs at a time than there are registers.
+func many_f32(@[:]flo32 a) -> flo32 {
+	simd_flo32 t = 0;
+	pack for copy s in a {
+		p0 = s * 2;
+		p1 = s * 3;
+		p2 = s * 4;
+		p3 = s * 5;
+		p4 = s * 6;
+		p5 = s * 7;
+		p6 = s * 8;
+		p7 = s * 9;
+		p8 = s * 10;
+		p9 = s * 11;
+		p10 = s * 12;
+		p11 = s * 13;
+		p12 = s * 14;
+		p13 = s * 15;
+		p14 = s * 16;
+		p15 = s * 17;
+		p16 = s * 18;
+		p17 = s * 19;
+		t + p0 * p17 + p1 * p16 + p2 * p15 + p3 * p14 + p4 * p13 + p5 * p12 + p6 * p11 + p7 * p10 + p8 * p9 + p9 * p8 + p10 * p7 + p11 * p6 + p12 * p5 + p13 * p4 + p14 * p3 + p15 * p2 + p16 * p1 + p17 * p0 -> t;
+	}
+	return sum(t);
+}
+
+func slowMany_f32(@[:]flo32 a) -> flo32 {
+	flo32 t = 0;
+	for copy x in a {
+		for k < 18 { t + x * flo32(k + 2) * (x * flo32(19 - k)) -> t; }
+	}
+	return t;
+}
+
+func check_f64() -> int64 {
+	[11]flo64 v = [0.0, 1.5, -1.5, 1e300, -1e300, 0.25, 3.0, 5.0, 5.0, -0.0, 7.0];
+	[1]flo64 zero = 0.0;
+	zero[0] / zero[0] -> v[2];
+	int64 wrong = 0;
+	for from < 11 {
+		for n < 12 - from {
+			@[:]flo64 p = @v[from:from + n];
+			for copy x in v { wrong + number_f64(p, x) + packs_f64(p, x) + logic_f64(p, x) -> wrong; }
+			wrong + computed_f64(p) -> wrong;
+		}
+	}
+	return wrong;
+}
+
+// Whether the place in a pack is the first of the elements for which the comparison holds.
+func number_f64(@[:]flo64 a, flo64 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func packs_f64(@[:]flo64 a, flo64 x) -> int64 {
+	int64 wrong = 0;
+	simd_flo64 t = x;
+	pack for copy s, i in a {
+		u = s + x;
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(flo64(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+	}
+	return wrong;
+}
+
+func logic_f64(@[:]flo64 a, flo64 x) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		simd_mask64 m = s < x;
+		both = !m && s != 5;
+		int64 n = 0;
+		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
+		if n < len(s) { if findFirst(both) != n { wrong++; } }
+		else { if findFirst(both) < len(s) { wrong++; } }
+		(m || s == x) -> m;
+		0 -> n;
+		while n < len(s) && !(a[i + n] <= x) { n++; }
+		if findFirst(m) != n { wrong++; }
+	}
+	return wrong;
+}
+
+func computed_f64(@[:]flo64 a) -> int64 {
+	int64 wrong = 0;
+	pack for copy s, i in a {
+		for k < len(s) {
+			flo64 x = a[i + k];
+			if x + 3 - x == x + 3 - x && findFirst(s + 3 - x == flo64(x + 3 - x)) > k { wrong++; }
+			flo64 y = x * x;
+			if y == y && findFirst(s * s == y) > k { wrong++; }
+			flo64 z = x * 7;
+			if z == z && findFirst(7 * s == z) > k { wrong++; }
+			flo64 d = 9 / x;
+			if d == d && findFirst(9 / s == d) > k { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+// More packs at a time than there are registers.
+func many_f64(@[:]flo64 a) -> flo64 {
+	simd_flo64 t = 0;
+	pack for copy s in a {
+		p0 = s * 2;
+		p1 = s * 3;
+		p2 = s * 4;
+		p3 = s * 5;
+		p4 = s * 6;
+		p5 = s * 7;
+		p6 = s * 8;
+		p7 = s * 9;
+		p8 = s * 10;
+		p9 = s * 11;
+		p10 = s * 12;
+		p11 = s * 13;
+		p12 = s * 14;
+		p13 = s * 15;
+		p14 = s * 16;
+		p15 = s * 17;
+		p16 = s * 18;
+		p17 = s * 19;
+		t + p0 * p17 + p1 * p16 + p2 * p15 + p3 * p14 + p4 * p13 + p5 * p12 + p6 * p11 + p7 * p10 + p8 * p9 + p9 * p8 + p10 * p7 + p11 * p6 + p12 * p5 + p13 * p4 + p14 * p3 + p15 * p2 + p16 * p1 + p17 * p0 -> t;
+	}
+	return sum(t);
+}
+
+func slowMany_f64(@[:]flo64 a) -> flo64 {
+	flo64 t = 0;
+	for copy x in a {
+		for k < 18 { t + x * flo64(k + 2) * (x * flo64(19 - k)) -> t; }
+	}
+	return t;
+}
+
+printf("uint8 %ld\n", check_u8());
+printf("int32 %ld\n", check_i32());
+printf("uint32 %ld\n", check_u32());
+printf("int64 %ld\n", check_i64());
+printf("uint64 %ld\n", check_u64());
+printf("flo32 %ld\n", check_f32());
+printf("flo64 %ld\n", check_f64());
+[7]int32 few_i32 = [1, 2, 3, 4, 5, 6, 7];
+printf("%d", many_i32(@few_i32) == slowMany_i32(@few_i32));
+[7]uint32 few_u32 = [1, 2, 3, 4, 5, 6, 7];
+printf("%d", many_u32(@few_u32) == slowMany_u32(@few_u32));
+[7]flo32 few_f32 = [1, 2, 3, 4, 5, 6, 7];
+printf("%d", many_f32(@few_f32) == slowMany_f32(@few_f32));
+[7]flo64 few_f64 = [1, 2, 3, 4, 5, 6, 7];
+printf("%d", many_f64(@few_f64) == slowMany_f64(@few_f64));
+printf("\n");
+
+// Bytes wrap, as one uint8 does.
+simd_uint8 step = 200;
+[20]uint8 bytes = 100;
+pack for copy s in bytes {
+	printf("%d %ld ", findFirst(s + step == 44) == 0, findInRanges(s - 1 + step, "++"));
+}
+printf("%ld\n", len(step) - 16);

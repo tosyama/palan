@@ -417,14 +417,15 @@ json PlnSemanticAnalyzer::sa_mask_var_decl(const json& stmt)
 {
 	const json& var = stmt["vars"][0];
 	const string& name = var["name"].get_ref<const string&>();
+	const string& typeName = var["var-type"]["type-name"].get_ref<const string&>();
 	if (!var.contains("init")) {
-		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_MaskVarNoInit, name) << endl;
+		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_MaskVarNoInit, name, typeName) << endl;
 		exit(1);
 	}
-	json init = sa_mask(var["init"], E_MaskVarNotMask, name);
-	declareVar(name, maskType(), &stmt);
+	json init = sa_mask(var["init"], typeName, E_MaskVarNotMask, name);
+	declareVar(name, maskType(typeName), &stmt);
 	return json::array({{{"stmt-type","var-decl"}, // LCOV_EXCL_BR_LINE
-		{"vars",json::array({{{"name",name},{"var-type",maskType()},{"init",move(init)}}})}}}); // LCOV_EXCL_BR_LINE
+		{"vars",json::array({{{"name",name},{"var-type",maskType(typeName)},{"init",move(init)}}})}}}); // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::sa_pack_var_decl(const json& stmt)
@@ -458,14 +459,11 @@ void PlnSemanticAnalyzer::inferVarType(const json& stmt, json& var)
 	if (findVar(name)) fail(E_UntypedVarRedeclared);
 	if (!var.contains("init")) fail(E_UntypedVarNoInit);
 	const json& init = var["init"];
-	if (givesMask(init)) {
-		var["var-type"] = {{"type-kind","prim"},{"type-name","simd_mask8"}}; // LCOV_EXCL_BR_LINE
-		return;
-	}
-	if (string pack = packTypeOf(init); !pack.empty()) {
-		var["var-type"] = {{"type-kind","prim"},{"type-name",pack}}; // LCOV_EXCL_BR_LINE
-		return;
-	}
+	for (const string& simd : {maskTypeOf(init), packTypeOf(init)})
+		if (!simd.empty()) {
+			var["var-type"] = {{"type-kind","prim"},{"type-name",simd}}; // LCOV_EXCL_BR_LINE
+			return;
+		}
 	const json folded = foldConstExpr(init).copy();
 	string et = folded.value("expr-type", "");
 	json type;

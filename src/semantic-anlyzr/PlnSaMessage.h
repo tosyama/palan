@@ -320,10 +320,13 @@ enum PlnSaMessageCode {
 	E_PackValueUse,		// arg1: the pack's type
 	E_PackElemDiffers,	// arg1: what takes it, arg2: the type taken, arg3: the type given
 	E_PackVarNoInit,	// arg1: name, arg2: type
-	E_MaskUse,
-	E_MaskWithOther,	// arg1: '&&', '||' or '!'
-	E_MaskVarNoInit,	// arg1: variable name
-	E_MaskVarNotMask,	// arg1: variable name
+	E_PackOpType,		// arg1: the operator or the built-in function, arg2: the pack's type
+	E_MaskUse,	// arg1: the mask's type
+	E_MaskWithOther,	// arg1: '&&', '||' or '!', arg2: the mask's type
+	E_MaskWidthDiffers,	// arg1: what takes it, arg2: the type taken, arg3: the type given
+	E_MaskOfWhole,
+	E_MaskVarNoInit,	// arg1: variable name, arg2: its type
+	E_MaskVarNotMask,	// arg1: variable name, arg2: its type
 	E_SimdTypePlace,	// arg1: type name
 	E_PackRangesNotConst,	// arg1: built-in function name
 	E_PackRangesCount,	// arg1: built-in function name, arg2: the constant's bytes

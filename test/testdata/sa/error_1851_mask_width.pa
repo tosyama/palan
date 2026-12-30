@@ -1,0 +1,3 @@
+simd_int64 t = 0;
+[4]int32 a = 0;
+pack for copy s in a { simd_mask32 m = s > 0; simd_mask64 k = m; }

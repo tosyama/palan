@@ -5,7 +5,7 @@ whose body does so: the program says what to do with a *pack* of elements next t
 does not say how many there are in one, nor which instructions to use.
 
 In this version a pack is searched or summed: a loop finds the first element that fits a condition,
-over a `uint8` array, or adds up the elements of an array of 32- or 64-bit numbers.
+or adds up the elements or what is computed from them.
 
 ## From One Element to a Pack
 
@@ -67,13 +67,15 @@ be left out.
 
 ## Comparisons and Masks
 
-A comparison of a pack gives a mask, of type `simd_mask8`, where comparing one element gives a
-`bool`.
+A comparison of a pack gives a mask, where comparing one element gives a `bool`.
 
-- `==`, `!=`, `<`, `<=`, `>` and `>=` take a pack and a `uint8` value, a constant or not, in either
-  order.
+- `==`, `!=`, `<`, `<=`, `>` and `>=` take a pack and a number, a constant or not, in either order.
+  The number is converted to the elements' type as an initializer is.
+- They also take two packs of one type, as `s > t`, at least one of them `s` or computed from it.
+- A mask's type is `simd_mask8`, `simd_mask32` or `simd_mask64`, by the width in bits of the elements
+  compared, not their number: a comparison of `int32` and one of `flo32` both give a `simd_mask32`.
 - `&&`, `||` and `!` combine masks element by element, with the precedence they have on `bool`. Both
-  sides are always computed. A mask and a `bool` cannot be combined.
+  sides are always computed. A mask is combined with one of its own type, not with a `bool`.
 - A variable holds a mask, as `simd_mask8 end = ...` or `end = ...`, and can be assigned another. It
   is declared in the body of a `pack for`, with its first value.
 - A mask is not a condition: `if s == ' '` is a compile error, as it could mean any element or all.
@@ -84,11 +86,9 @@ A comparison of a pack gives a mask, of type `simd_mask8`, where comparing one e
 | Is none? | `findFirst(s == ' ') == len(s)` |
 | Are all? | `findFirst(s != ' ') == len(s)` |
 
-The 8 in `simd_mask8` is the width in bits of the elements compared, not their number.
-
 ## Arithmetic and Sums
 
-`+` and `-` on packs work element by element. A sum keeps one partial sum for each element of a pack,
+`+`, `-`, `*` and `/` on packs work element by element. A sum keeps one partial sum for each element of a pack,
 in a variable declared before the loop, and adds those up at the end:
 
 ```palan
@@ -104,8 +104,9 @@ printf("%d\n", total(@a));       // 39
 printf("%d\n", total(@a[:3]));   // 8
 ```
 
-- The elements are any of the types above but `uint8`. Both sides have the same one: nothing is
-  converted. Integers wrap, as with `+` on two numbers.
+- `+` and `-` take packs of any type, `*` of `int32`, `uint32`, `flo32` and `flo64`, and `/` of
+  `flo32` and `flo64`. Both sides have the same type: nothing is converted. Integers wrap, as with
+  the operators on two numbers.
 - A number beside a pack is every element's: `s - 1`. So is one given to a variable: `simd_int32 t = 0`.
 - A pack variable is declared where any local variable is, with its first value. A variable declared
   from a pack may leave the type out: `d = s - 1`.
@@ -113,7 +114,7 @@ printf("%d\n", total(@a[:3]));   // 8
   computed from it, `t + s` too, has `len(s)`.
 - **The last pack.** Assigned to a variable like `t`, a pack replaces the elements it has, and the
   others keep their values. So `t + s - 1 -> t` subtracts nothing for elements the array does not have.
-- `sum(t)` gives one value of the element's type. A sum of `flo32` or `flo64` made this way adds in
+- `sum(t)` gives one value of the element's type, which is any but `uint8`. A sum of `flo32` or `flo64` made this way adds in
   another order than a `for` does, so its last digits may differ, as they may on a processor with
   longer packs.
 
@@ -250,6 +251,37 @@ printf("%ld\n", codeEnd(@a));   // comment at 7
 printf("%ld\n", codeEnd(@b));   // line end at 17
 ```
 
+### A sum of squares
+
+```palan
+cinclude <stdio.h>;
+
+func squares(@[:]flo32 a) -> flo32 {
+    simd_flo32 t = 0;
+    pack for copy s in a { t + s * s -> t; }
+    return sum(t);
+}
+[+]flo32 a = [1, 2, 3, 4, 5, 6];
+printf("%.0f\n", squares(@a));   // 91
+```
+
+### The first element out of a range
+
+```palan
+cinclude <stdio.h>;
+
+// The index of the first element below lo or above hi, or len(a).
+func firstOutside(@[:]flo64 a, flo64 lo, flo64 hi) -> int64 {
+    pack for copy s, i in a {
+        int64 n = findFirst(s < lo || s > hi);
+        if n < len(s) { return i + n; }
+    }
+    return len(a);
+}
+[+]flo64 t = [18.5, 20.0, 21.5, 30.5, 19.0];
+printf("%ld\n", firstOutside(@t, 15, 25));   // 3
+```
+
 A larger program is `samples/http-parser` in Palan's source, parsers of HTTP requests and responses
 whose scans are such loops. `std/utf8` and `std/json` use them too.
 
@@ -273,6 +305,9 @@ Sums of a whole array, by its length:
 | 63 | 48 | 15 | 57 | 17 | 57 | 30 |
 | 4095 | 2400 | 553 | 5480 | 1406 | 5456 | 2791 |
 
+- Elements of 4 bytes gain about 4 times on a long array, and those of 8 about twice. Two operations
+  gain less without SSE4.2 (see below): `*` of 32-bit integers about 1.4 times, and an order of
+  64-bit ones nothing.
 - A sum gains by the number of elements in a pack, and loses on arrays of only a few elements.
 - It gains most where little is found in much: the end of a long text, a character to be escaped, a
   byte that is not ASCII.
@@ -283,13 +318,14 @@ Sums of a whole array, by its length:
 ## Processors
 
 [`--cpu`](01-command-line.md) chooses the instructions, and the program stays the same. `x86-64` gives
-SSE2, and `x86-64-v2` SSE4.2, where `findInRanges` is one instruction. By default they are those of the
+SSE2, and `x86-64-v2` SSE4.2, where `findInRanges`, `*` of 32-bit integers and comparisons of 64-bit
+ones are one instruction each. By default they are those of the
 machine compiling, so give `--cpu=x86-64` for a program others will run.
 
 ## Not in This Version
 
-- Comparing packs of elements other than `uint8`, and arithmetic on packs of `uint8`.
-- Arithmetic other than `+` and `-`, and adding elements up in a wider type, as `uint8` in `uint64`.
+- `*` of 64-bit integers, `/` of integers, and other operators, as `%` and `&`.
+- Adding elements up in a wider type, as `uint8` in `uint64`.
 - Storing a pack or a mask in an array or a field, passing or returning a pack, and indexing one.
 - Passing or returning a mask, storing one in a field, and declaring one outside a `pack for`.
 - Borrowing the pack: the variable is written with `copy`.

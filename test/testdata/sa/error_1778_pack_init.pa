@@ -1,2 +1,2 @@
 [4]uint8 a = 0;
-pack for copy s in a { t = s; }
+pack for copy s in a { uint8 x = s; }

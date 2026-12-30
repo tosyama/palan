@@ -32,8 +32,8 @@ struct PlnTarget {
     // for its square root.
     bool floatAbs = false;
     bool floatSqrt = false;
-    // Whether the target has an instruction finding a byte in ranges (FindInRanges).
-    bool rangeSearch = false;
+    // Whether the target has SSE4.2, whose pcmpestri finds a byte in ranges (FindInRanges).
+    bool sse42 = false;
     // The widest move between memory and a register (8, or 16 for Vec128), and
     // the largest copy of a known size that is made of such moves rather than
     // a call.

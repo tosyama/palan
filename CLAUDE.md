@@ -144,6 +144,7 @@ src/
 │   ├── PlnX86Target.*   The x86-64 target description and register names
 │   ├── PlnX86CodeGen.*  VProg + RegMap → AT&T assembly (dispatch)
 │   ├── PlnX86Arith.cpp  Arithmetic instruction emission
+│   ├── PlnX86Pack.cpp   Emission of instructions on packs and masks
 │   ├── PlnX86Call.cpp   Call instruction emission (C calls, Palan calls, syscalls)
 │   ├── PlnX86Mem.cpp    Memory/address instruction emission
 │   ├── PlnDeserialize.* sa.json → Module

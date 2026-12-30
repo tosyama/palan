@@ -35,7 +35,7 @@ pair<VReg, vector<VReg>> sharedOperands(const VInstr& instr)
         [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
         [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
         [](const PackArith& a) -> pair<VReg, vector<VReg>> {
-            return {a.dst, a.sub ? vector<VReg>{a.lhs} : vector<VReg>{a.lhs, a.rhs}};
+            return {a.dst, a.op == PackOp::Sub || a.op == PackOp::Div ? vector<VReg>{a.lhs} : vector<VReg>{a.lhs, a.rhs}};
         },
         [](const PackKeep& k) -> pair<VReg, vector<VReg>> { return {k.dst, {k.lhs, k.rhs}}; },
         [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },

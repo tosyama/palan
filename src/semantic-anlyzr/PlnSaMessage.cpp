@@ -1393,13 +1393,15 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			return "a 'pack for' inside another is not supported in this version.";
 		case E_PackUse:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
-			return "'" + arg1 + "' is a pack ('" + arg2 + "'), which is only " + (arg2 == "simd_uint8"
-				? "compared with a value and given to 'len' and to built-in functions such as 'findInRanges'"
-				: "added, subtracted, held in a variable and given to 'sum' and 'len'") + " in this version.";
+			return "'" + arg1 + "' is a pack ('" + arg2 + "'), not one value: in this version it is only computed with, "
+			       "compared, held in a variable and given to built-in functions such as 'len'.";
 		case E_PackValueUse:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "this is a pack ('" + arg1 + "'), not one value: in this version it is only added, subtracted, held in "
-			       "a variable and given to 'sum' and 'len'.";
+			return "this is a pack ('" + arg1 + "'), not one value: in this version it is only computed with, "
+			       "compared, held in a variable and given to built-in functions such as 'len'.";
+		case E_PackOpType:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' does not take a '" + arg2 + "' in this version.";
 		case E_PackElemDiffers:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01" && arg3 != "\x01");
 			return "'" + arg1 + "' takes a '" + arg2 + "' here, not a '" + arg3 + "': the elements of a pack are not converted.";
@@ -1407,24 +1409,27 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "'" + arg1 + "' needs a first value, as in '" + arg2 + " " + arg1 + " = 0;'.";
 		case E_MaskUse:
-			return "a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only "
+			BOOST_ASSERT(arg1 != "\x01");
+			return "a mask ('" + arg1 + "') is a yes or no for each element, not one value: in this version it is only "
 			       "combined with '&&', '||' and '!', held in a variable and given to 'findFirst'.";
 		case E_MaskWithOther:
-			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' combines a mask ('simd_mask8') only with another mask.";
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' combines a mask ('" + arg2 + "') only with another mask.";
+		case E_MaskWidthDiffers:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01" && arg3 != "\x01");
+			return "'" + arg1 + "' takes a '" + arg2 + "' here, not a '" + arg3 + "': the elements compared differ in width.";
+		case E_MaskOfWhole:
+			return "a mask is of the elements a 'pack for' is at: compare its variable, or what is computed from it.";
 		case E_MaskVarNoInit:
-			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' needs a mask to start from, as in 'simd_mask8 " + arg1 + " = s == 0;'.";
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' needs a mask to start from, as in '" + arg2 + " " + arg1 + " = s == 0;'.";
 		case E_MaskVarNotMask:
-			BOOST_ASSERT(arg1 != "\x01");
-			return "'" + arg1 + "' holds a mask ('simd_mask8'), which a comparison of a pack gives.";
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "'" + arg1 + "' holds a mask ('" + arg2 + "'), which a comparison of a pack gives.";
 		case E_SimdTypePlace:
 			BOOST_ASSERT(arg1 != "\x01");
-			return arg1 == "simd_mask8"
-				? "'simd_mask8' is only the type of a variable declared in the body of a 'pack for' in this version."
-				: arg1 == "simd_uint8"
-				? "'simd_uint8' is the type of the variable of a 'pack for', and is not written in this version."
-				: "'" + arg1 + "' is only the type of a local variable in this version.";
+			return "'" + arg1 + "' is only the type of a " + (arg1.starts_with("simd_mask")
+				? "variable declared in the body of a 'pack for'" : "local variable") + " in this version.";
 		case E_PackRangesNotConst:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "the ranges of '" + arg1 + "' must be a constant string.";

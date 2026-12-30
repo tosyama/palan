@@ -1972,6 +1972,23 @@ TEST(codegen, pack_for_sse42) {
     EXPECT_EQ(asm_text.find("psubusb"), string::npos);
 }
 
+// What SSE2 has no instruction for is made of several; both levels compare
+// unsigned integers with the highest bit flipped.
+TEST(codegen, pack_compare) {
+    cleanTestEnv();
+    for (string cpu : {"x86-64", "x86-64-v2"}) {
+        ASSERT_EQ(execTestCommand("palan-codegen --inline --cpu " + cpu + " ../test/testdata/codegen/106_pack_compare.sa.json -o out/106.s"), "");
+        string asm_text = readFile("out/106.s");
+        bool v2 = cpu == "x86-64-v2";
+        EXPECT_EQ(asm_text.find("\tpmulld ") != string::npos, v2) << cpu;
+        EXPECT_EQ(asm_text.find("\tpmuludq ") == string::npos, v2) << cpu;
+        EXPECT_NE(asm_text.find("\tpxor .LCsign32(%rip), %xmm8\n\tpxor .LCsign32(%rip), %xmm9\n\tpcmpgtd %xmm9, %xmm8\n"), string::npos);
+        // The place is of 4 elements, looked for only once there is one.
+        EXPECT_NE(asm_text.find("\ttestl %eax, %eax\n\tje "), string::npos);
+        EXPECT_NE(asm_text.find("\tmovmskps %xmm3, %eax\n\tbtsl $4, %eax\n"), string::npos);
+    }
+}
+
 // A sum's variable stays in one register, to which the whole packs are added.
 TEST(codegen, pack_sum) {
     cleanTestEnv();
