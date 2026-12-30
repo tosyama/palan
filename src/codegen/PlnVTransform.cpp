@@ -792,9 +792,17 @@ void hoistInvariants(VFunc& func)
     set<VReg> taken = addrTakenLocals(func);
     VReg next = nextVReg(func);
     map<VReg, int> reads;
+    // A float constant only made a pack of goes with the pack; any other stays,
+    // as it would hold a register all through the loop.
+    set<VReg> keptFloats;
     for (auto& b : func.blocks)
-        for (auto& instr : b.instrs)
-            for (VReg v : operandsOf(instr).reads) reads[v]++;
+        for (auto& instr : b.instrs) {
+            for (VReg v : operandsOf(instr).reads) {
+                reads[v]++;
+                if (!holds_alternative<Splat>(instr)) keptFloats.insert(v);
+            }
+            if (auto* l = get_if<BlockLeave>(&instr)) keptFloats.insert(l->expiredVars.begin(), l->expiredVars.end());
+        }
     vector<pair<size_t, size_t>> loops;  // (first block, the one jumping back to it)
     for (size_t b = 0; b < func.blocks.size(); b++)
         for (int s : func.blocks[b].succs)
@@ -835,7 +843,8 @@ void hoistInvariants(VFunc& func)
                         // A division may trap on a path the loop never takes.
                         // A constant goes too, so what is computed from it may.
                         bool invariant = !holds_alternative<Div>(instrs[k]) && !holds_alternative<Mod>(instrs[k])
-                            && (holds_alternative<MovImm>(instrs[k]) || isComputation(instrs[k]))
+                            && (holds_alternative<MovImm>(instrs[k]) || isComputation(instrs[k])
+                                || (holds_alternative<InitVarF>(instrs[k]) && !keptFloats.count(ops.writes[0].first)))
                             && defs[ops.writes[0].first] == 1
                             && none_of(ops.reads.begin(), ops.reads.end(),
                                        [&](VReg v) { return written.count(v) || taken.count(v); });

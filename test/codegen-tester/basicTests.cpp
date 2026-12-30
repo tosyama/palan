@@ -2004,6 +2004,10 @@ TEST(codegen, pack_store) {
     size_t fill = asm_text.find("st..fill");
     ASSERT_NE(fill, string::npos);
     EXPECT_EQ(asm_text.find("\tmovdqu (", fill), string::npos);
+    // The float constant is made a pack of before the loop.
+    size_t body = asm_text.find("_body_whole:", fill);
+    EXPECT_LT(asm_text.find("\tmovsd .LF0(%rip)", fill), body);
+    EXPECT_GT(asm_text.find("\tmovsd .LF0(%rip)", body), asm_text.find("_start_whole:", body));
 }
 
 // A sum's variable stays in one register, to which the whole packs are added.

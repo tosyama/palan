@@ -221,7 +221,8 @@ for int64 j < n {               imulq %rdx, %rsi              # i * n, before th
 ```
 
 - Not a division, which may trap on a path the loop never takes.
-- Not a load (section 7).
+- Not a load (section 7), nor a float constant, which is one and would keep a register through the
+  loop. One that is only made a pack of goes with the pack: `s * 1.5 + 0.5` on 4096 `flo32` 1404 ns to 779.
 - The address is split only when nothing else reads the index, which would keep both across the
   loop.
 - Release only: doing it in a debug build took bench.pa's codegen from 0.08 s to 0.10 s.
