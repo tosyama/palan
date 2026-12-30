@@ -576,15 +576,9 @@ export func join(@[+]utf8 parts, @utf8 sep) -> utf8 r
 	}
 }
 
-// What c maps to, added to r: upper case for kind 0, lower case for 1, folded for 2.
+// What c, not an ASCII character, maps to, added to r: upper case for kind 0, lower case for 1, folded for 2.
 func appendMapped(@!utf8 r, int32 c, int32 kind)
 {
-	if c < 128 {
-		if kind == 0 && c >= 'a' && c <= 'z' { appendChar(r, c - 32); }
-		else if kind != 0 && c >= 'A' && c <= 'Z' { appendChar(r, c + 32); }
-		else { appendChar(r, c); }
-		return;
-	}
 	int64 i = -1;
 	if kind == 0 { upperFull(c) -> i; } else if kind == 1 { lowerFull(c) -> i; } else { foldFull(c) -> i; }
 	if i < 0 {
@@ -618,8 +612,10 @@ func casedFollows(@utf8 s, int64 from) -> bool
 	return false;
 }
 
+// Maps the ASCII letters where they are, and only a text with other characters into a new one.
 func mapCase(@!utf8 s, int32 kind) -> @!utf8
 {
+	if mapAscii(@!s.bytes[:byteLen(s)], kind == 0) { return s; }
 	utf8 r;
 	s.mode -> r.mode;
 	s.hadInvalid -> r.hadInvalid;
@@ -628,6 +624,14 @@ func mapCase(@!utf8 s, int32 kind) -> @!utf8
 	int64 pos = 0;
 	while pos < byteLen(s) {
 		int64 i = pos;
+		skipAscii(cstr(s), i, byteLen(s)) -> pos;
+		if pos > i {
+			r.bytes.pop();
+			addBytes(@!r.bytes, cstr(s), i, pos);
+			r.bytes.push(0);
+			casedAfter(s, i, pos, cased) -> cased;
+			continue;
+		}
 		int32 c = nextChar(s, @!pos);
 		if c < 0 {
 			takeIn(@!r, cstr(s), i, pos);
@@ -642,6 +646,33 @@ func mapCase(@!utf8 s, int32 kind) -> @!utf8
 	}
 	r -> s[0];
 	return s;
+}
+
+// Changes the case of the ASCII letters, and tells whether b is all ASCII. The bytes of other
+// characters, and of invalid parts, are above 127.
+func mapAscii(@![:]uint8 b, bool upper) -> bool
+{
+	uint8 first = 'A';
+	uint8 last = 'Z';
+	uint8 delta = 32;
+	if upper { 'a' -> first; 'z' -> last; 224 -> delta; } // 224 is -32
+	bool ascii = true;
+	pack for @!d in b {
+		if firstPos(d >= 128) < len(d) { false -> ascii; }
+		select(d >= first && d <= last, d + delta, d) -> d;
+	}
+	return ascii;
+}
+
+// `cased` of mapCase after the ASCII bytes from `from` to `to`, given what it is before them.
+func casedAfter(@utf8 s, int64 from, int64 to, bool before) -> bool
+{
+	for i = to - 1 >= from {
+		uint8 p = caseProps(int32(s.bytes[i]));
+		if isCased(p) { return true; }
+		if !isCaseIgnorable(p) { return false; }
+	}
+	return before;
 }
 
 export func toUpper(@!utf8 s) -> @!utf8 { return mapCase(s, 0); }
@@ -1120,6 +1151,39 @@ func testCase()
 	if k.mode != utf8mode.KEEP_INVALID { fail("case mode"); }
 }
 
+// Texts of every length around a pack's, against each byte mapped alone.
+func testCasePacks()
+{
+	for n < 48 {
+		for at < n + 1 {
+			[+]uint8 b = [], up = [], low = [];
+			for i < n {
+				uint8 c = uint8(33 + (i * 7 + at) % 94);
+				b.push(c);
+				if c >= 'a' && c <= 'z' { up.push(c - 32); } else { up.push(c); }
+				if c >= 'A' && c <= 'Z' { low.push(c + 32); } else { low.push(c); }
+				if i == at { b.push(0xC3); b.push(0xA9); up.push(0xC3); up.push(0x89); low.push(0xC3); low.push(0xA9); }
+			}
+			b.push(0);
+			up.push(0);
+			low.push(0);
+			utf8 s = utf8(@b);
+			s.toUpper();
+			expectText(@s, @up, false, "upper packs");
+			utf8(@b) -> s;
+			s.toLower();
+			expectText(@s, @low, false, "lower packs");
+			utf8(@b) -> s;
+			s.foldCase();
+			expectText(@s, @low, false, "fold packs");
+		}
+	}
+	// What ASCII characters before a sigma tell of its place in the word.
+	utf8 g = "\u{3A3}''\u{3A3} THE A'.\u{3A3} A' \u{3A3}";
+	g.toLower();
+	expectText(@g, "\u{3C3}''\u{3C2} the a'.\u{3C2} a' \u{3C3}", false, "sigma after ASCII");
+}
+
 func testNormalize()
 {
 	utf8 e = "e\u{301}";
@@ -1214,4 +1278,5 @@ testMakeFrom();
 testGraphemes();
 testNext();
 testCase();
+testCasePacks();
 testNormalize();
