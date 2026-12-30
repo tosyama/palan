@@ -1564,10 +1564,10 @@ modulo the width. It takes two arguments (`E_ArgCountMismatch`), both integers
 operator's two sides, one of them a pack (E_SelectNoPack), and the mask of its elements' width
 (E_MaskWidthDiffers). The result is not whole.
 
-A call of `len`, `sum` or `findInRanges` whose first argument is a pack, `f(s, ...)` or `s -> f(...)`, is
+A call of `len`, `sum` or `firstPosInRanges` whose first argument is a pack, `f(s, ...)` or `s -> f(...)`, is
 the built-in one, whatever functions of the name the program has; `sum` takes no `simd_uint8`, and
-`findInRanges` no other (E_PackOpType). `len(s)` is the `id` `__s_d0`.
-`findInRanges(s, ranges)` is a `find-in-ranges` node; `ranges` must fold to a string literal
+`firstPosInRanges` no other (E_PackOpType). `len(s)` is the `id` `__s_d0`.
+`firstPosInRanges(s, ranges)` is a `find-in-ranges` node; `ranges` must fold to a string literal
 (E_PackRangesNotConst) of 1 to 8 pairs of bytes (E_PackRangesCount), each in order
 (E_PackRangeOrder). Neither is a constant expression.
 
@@ -1582,8 +1582,8 @@ a `lit-int` for a whole pack and `__s_d0` for another.
 A `cmp` with a pack operand is a `pack-cmp`, a number in it converted to the element's type as an
 initializer is, and one pack at least not whole (E_MaskOfWhole). `&&`, `||` and `!` with such a
 mask are `bitand`, `bitor` and `bitnot` of the masks' type, both sides computed; every operand
-must be a mask (E_MaskWithOther), of one type (E_MaskWidthDiffers). `findFirst(m)` or `m ->
-findFirst()` given a mask is a `find-first`. A mask is otherwise only the initializer or the
+must be a mask (E_MaskWithOther), of one type (E_MaskWidthDiffers). `firstPos(m)` or `m ->
+firstPos()` given a mask is a `find-first`. A mask is otherwise only the initializer or the
 assigned value of a variable of type `{"type-kind":"simd","type-name":"simd_mask8"}`, or of the
 other widths (E_MaskVarNotMask, E_MaskVarNoInit), declared in the body of a `pack for`; any other
 use is E_MaskUse. A mask type anywhere else, and a pack type where no local variable is declared

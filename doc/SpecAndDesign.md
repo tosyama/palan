@@ -662,7 +662,7 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   those, which takes 3 times as long, as the load has to wait for the smaller stores; reading past the
   end where the page allows it, which memory checkers report; loading the array's last 16 bytes, which
   an array shorter than that does not have.
-- **`findInRanges(s, ranges)`** is the index in `s` of its first element in one of the ranges, or
+- **`firstPosInRanges(s, ranges)`** is the index in `s` of its first element in one of the ranges, or
   `len(s)`: no test and no `-1` to turn into a length. The ranges are a constant, up to 8 pairs of a
   lowest and a highest byte, as one `pcmpestri` takes. It stands for that instruction: a target
   without one compares each range instead, but none chooses by the number of ranges. A search that
@@ -679,13 +679,13 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   was compared, an `int32` with a `flo32`. Those of two widths do not, having different numbers of
   elements. Not taken: a type for each element type, whose masks could not be combined; one type for
   all, with which the width would be found out only by looking for where a mask came from.
-- **`findFirst(m)`** is the index of the first yes in a mask of any width, or `len(s)`, as
-  `findInRanges` gives.
+- **`firstPos(m)`** is the index of the first yes in a mask of any width, or `len(s)`, as
+  `firstPosInRanges` gives.
 - **`select(m, x, y)`** has the element of `x` where the mask `m` has a yes, and that of `y`
   elsewhere: `select(d >= 'a' && d <= 'z', d - 32, d) -> d`. `x` and `y` are packs of one type, of
   the mask's width, or one of them a number; two numbers would not say the type. Both are always
   computed. The result is counted, as the mask is. It is chosen by its first argument, a mask, as
-  `findFirst` is. Not taken: an `if` on a mask, whose body would have to run for some elements and
+  `firstPos` is. Not taken: an `if` on a mask, whose body would have to run for some elements and
   not for others, calls and `return` included.
 - **Holding a mask.** A variable may be declared of a mask, `simd_mask8 m = s == '\r';` or `m = ...`,
   in the body of a `pack for`, whose pack's count is also the mask's. It is not passed, returned,

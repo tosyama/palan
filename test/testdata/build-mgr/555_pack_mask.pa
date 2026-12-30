@@ -32,62 +32,62 @@ func add(int64 sum, int64 first, int64 count) -> int64 {
 
 func eq(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(s == v), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(s == v), len(s)) -> sum; }
 	return sum;
 }
 func eqTurned(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(v == s), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(v == s), len(s)) -> sum; }
 	return sum;
 }
 func ne(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(s != v), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(s != v), len(s)) -> sum; }
 	return sum;
 }
 func neTurned(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(v != s), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(v != s), len(s)) -> sum; }
 	return sum;
 }
 func lt(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(s < v), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(s < v), len(s)) -> sum; }
 	return sum;
 }
 func ltTurned(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(v > s), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(v > s), len(s)) -> sum; }
 	return sum;
 }
 func le(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(s <= v), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(s <= v), len(s)) -> sum; }
 	return sum;
 }
 func leTurned(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(v >= s), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(v >= s), len(s)) -> sum; }
 	return sum;
 }
 func gt(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(s > v), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(s > v), len(s)) -> sum; }
 	return sum;
 }
 func gtTurned(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(v < s), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(v < s), len(s)) -> sum; }
 	return sum;
 }
 func ge(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(s >= v), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(s >= v), len(s)) -> sum; }
 	return sum;
 }
 func geTurned(@[:]uint8 a, uint8 v) -> int64 {
 	int64 sum = 0;
-	pack for copy s in a { add(sum, findFirst(v <= s), len(s)) -> sum; }
+	pack for copy s in a { add(sum, firstPos(v <= s), len(s)) -> sum; }
 	return sum;
 }
 
@@ -98,42 +98,42 @@ func firstOf(@[:]uint8 a, int64 op, uint8 v) -> int64 {
 func constants(@[:]uint8 a) -> int64 {
 	int64 wrong = 0;
 	pack for copy s, i in a {
-		if findFirst(s == 0) != firstOf(@a[i:i + len(s)], 0, 0) { wrong + 1 -> wrong; }
-		if findFirst(s == 1) != firstOf(@a[i:i + len(s)], 0, 1) { wrong + 1 -> wrong; }
-		if findFirst(s == 127) != firstOf(@a[i:i + len(s)], 0, 127) { wrong + 1 -> wrong; }
-		if findFirst(s == 128) != firstOf(@a[i:i + len(s)], 0, 128) { wrong + 1 -> wrong; }
-		if findFirst(s == 254) != firstOf(@a[i:i + len(s)], 0, 254) { wrong + 1 -> wrong; }
-		if findFirst(s == 255) != firstOf(@a[i:i + len(s)], 0, 255) { wrong + 1 -> wrong; }
-		if findFirst(s != 0) != firstOf(@a[i:i + len(s)], 1, 0) { wrong + 1 -> wrong; }
-		if findFirst(s != 1) != firstOf(@a[i:i + len(s)], 1, 1) { wrong + 1 -> wrong; }
-		if findFirst(s != 127) != firstOf(@a[i:i + len(s)], 1, 127) { wrong + 1 -> wrong; }
-		if findFirst(s != 128) != firstOf(@a[i:i + len(s)], 1, 128) { wrong + 1 -> wrong; }
-		if findFirst(s != 254) != firstOf(@a[i:i + len(s)], 1, 254) { wrong + 1 -> wrong; }
-		if findFirst(s != 255) != firstOf(@a[i:i + len(s)], 1, 255) { wrong + 1 -> wrong; }
-		if findFirst(s < 0) != firstOf(@a[i:i + len(s)], 2, 0) { wrong + 1 -> wrong; }
-		if findFirst(s < 1) != firstOf(@a[i:i + len(s)], 2, 1) { wrong + 1 -> wrong; }
-		if findFirst(s < 127) != firstOf(@a[i:i + len(s)], 2, 127) { wrong + 1 -> wrong; }
-		if findFirst(s < 128) != firstOf(@a[i:i + len(s)], 2, 128) { wrong + 1 -> wrong; }
-		if findFirst(s < 254) != firstOf(@a[i:i + len(s)], 2, 254) { wrong + 1 -> wrong; }
-		if findFirst(s < 255) != firstOf(@a[i:i + len(s)], 2, 255) { wrong + 1 -> wrong; }
-		if findFirst(s <= 0) != firstOf(@a[i:i + len(s)], 3, 0) { wrong + 1 -> wrong; }
-		if findFirst(s <= 1) != firstOf(@a[i:i + len(s)], 3, 1) { wrong + 1 -> wrong; }
-		if findFirst(s <= 127) != firstOf(@a[i:i + len(s)], 3, 127) { wrong + 1 -> wrong; }
-		if findFirst(s <= 128) != firstOf(@a[i:i + len(s)], 3, 128) { wrong + 1 -> wrong; }
-		if findFirst(s <= 254) != firstOf(@a[i:i + len(s)], 3, 254) { wrong + 1 -> wrong; }
-		if findFirst(s <= 255) != firstOf(@a[i:i + len(s)], 3, 255) { wrong + 1 -> wrong; }
-		if findFirst(s > 0) != firstOf(@a[i:i + len(s)], 4, 0) { wrong + 1 -> wrong; }
-		if findFirst(s > 1) != firstOf(@a[i:i + len(s)], 4, 1) { wrong + 1 -> wrong; }
-		if findFirst(s > 127) != firstOf(@a[i:i + len(s)], 4, 127) { wrong + 1 -> wrong; }
-		if findFirst(s > 128) != firstOf(@a[i:i + len(s)], 4, 128) { wrong + 1 -> wrong; }
-		if findFirst(s > 254) != firstOf(@a[i:i + len(s)], 4, 254) { wrong + 1 -> wrong; }
-		if findFirst(s > 255) != firstOf(@a[i:i + len(s)], 4, 255) { wrong + 1 -> wrong; }
-		if findFirst(s >= 0) != firstOf(@a[i:i + len(s)], 5, 0) { wrong + 1 -> wrong; }
-		if findFirst(s >= 1) != firstOf(@a[i:i + len(s)], 5, 1) { wrong + 1 -> wrong; }
-		if findFirst(s >= 127) != firstOf(@a[i:i + len(s)], 5, 127) { wrong + 1 -> wrong; }
-		if findFirst(s >= 128) != firstOf(@a[i:i + len(s)], 5, 128) { wrong + 1 -> wrong; }
-		if findFirst(s >= 254) != firstOf(@a[i:i + len(s)], 5, 254) { wrong + 1 -> wrong; }
-		if findFirst(s >= 255) != firstOf(@a[i:i + len(s)], 5, 255) { wrong + 1 -> wrong; }
+		if firstPos(s == 0) != firstOf(@a[i:i + len(s)], 0, 0) { wrong + 1 -> wrong; }
+		if firstPos(s == 1) != firstOf(@a[i:i + len(s)], 0, 1) { wrong + 1 -> wrong; }
+		if firstPos(s == 127) != firstOf(@a[i:i + len(s)], 0, 127) { wrong + 1 -> wrong; }
+		if firstPos(s == 128) != firstOf(@a[i:i + len(s)], 0, 128) { wrong + 1 -> wrong; }
+		if firstPos(s == 254) != firstOf(@a[i:i + len(s)], 0, 254) { wrong + 1 -> wrong; }
+		if firstPos(s == 255) != firstOf(@a[i:i + len(s)], 0, 255) { wrong + 1 -> wrong; }
+		if firstPos(s != 0) != firstOf(@a[i:i + len(s)], 1, 0) { wrong + 1 -> wrong; }
+		if firstPos(s != 1) != firstOf(@a[i:i + len(s)], 1, 1) { wrong + 1 -> wrong; }
+		if firstPos(s != 127) != firstOf(@a[i:i + len(s)], 1, 127) { wrong + 1 -> wrong; }
+		if firstPos(s != 128) != firstOf(@a[i:i + len(s)], 1, 128) { wrong + 1 -> wrong; }
+		if firstPos(s != 254) != firstOf(@a[i:i + len(s)], 1, 254) { wrong + 1 -> wrong; }
+		if firstPos(s != 255) != firstOf(@a[i:i + len(s)], 1, 255) { wrong + 1 -> wrong; }
+		if firstPos(s < 0) != firstOf(@a[i:i + len(s)], 2, 0) { wrong + 1 -> wrong; }
+		if firstPos(s < 1) != firstOf(@a[i:i + len(s)], 2, 1) { wrong + 1 -> wrong; }
+		if firstPos(s < 127) != firstOf(@a[i:i + len(s)], 2, 127) { wrong + 1 -> wrong; }
+		if firstPos(s < 128) != firstOf(@a[i:i + len(s)], 2, 128) { wrong + 1 -> wrong; }
+		if firstPos(s < 254) != firstOf(@a[i:i + len(s)], 2, 254) { wrong + 1 -> wrong; }
+		if firstPos(s < 255) != firstOf(@a[i:i + len(s)], 2, 255) { wrong + 1 -> wrong; }
+		if firstPos(s <= 0) != firstOf(@a[i:i + len(s)], 3, 0) { wrong + 1 -> wrong; }
+		if firstPos(s <= 1) != firstOf(@a[i:i + len(s)], 3, 1) { wrong + 1 -> wrong; }
+		if firstPos(s <= 127) != firstOf(@a[i:i + len(s)], 3, 127) { wrong + 1 -> wrong; }
+		if firstPos(s <= 128) != firstOf(@a[i:i + len(s)], 3, 128) { wrong + 1 -> wrong; }
+		if firstPos(s <= 254) != firstOf(@a[i:i + len(s)], 3, 254) { wrong + 1 -> wrong; }
+		if firstPos(s <= 255) != firstOf(@a[i:i + len(s)], 3, 255) { wrong + 1 -> wrong; }
+		if firstPos(s > 0) != firstOf(@a[i:i + len(s)], 4, 0) { wrong + 1 -> wrong; }
+		if firstPos(s > 1) != firstOf(@a[i:i + len(s)], 4, 1) { wrong + 1 -> wrong; }
+		if firstPos(s > 127) != firstOf(@a[i:i + len(s)], 4, 127) { wrong + 1 -> wrong; }
+		if firstPos(s > 128) != firstOf(@a[i:i + len(s)], 4, 128) { wrong + 1 -> wrong; }
+		if firstPos(s > 254) != firstOf(@a[i:i + len(s)], 4, 254) { wrong + 1 -> wrong; }
+		if firstPos(s > 255) != firstOf(@a[i:i + len(s)], 4, 255) { wrong + 1 -> wrong; }
+		if firstPos(s >= 0) != firstOf(@a[i:i + len(s)], 5, 0) { wrong + 1 -> wrong; }
+		if firstPos(s >= 1) != firstOf(@a[i:i + len(s)], 5, 1) { wrong + 1 -> wrong; }
+		if firstPos(s >= 127) != firstOf(@a[i:i + len(s)], 5, 127) { wrong + 1 -> wrong; }
+		if firstPos(s >= 128) != firstOf(@a[i:i + len(s)], 5, 128) { wrong + 1 -> wrong; }
+		if firstPos(s >= 254) != firstOf(@a[i:i + len(s)], 5, 254) { wrong + 1 -> wrong; }
+		if firstPos(s >= 255) != firstOf(@a[i:i + len(s)], 5, 255) { wrong + 1 -> wrong; }
 	}
 	return wrong;
 }
@@ -164,20 +164,20 @@ pack for copy s, i in text {
 	simd_mask8 end = s == '\r' || s == '\n';
 	word = s >= 'A' && s <= 'Z' || s >= 'a' && s <= 'z';
 	other = !(word || end);
-	printf("[%ld: %ld %ld %ld", i, findFirst(end), word -> findFirst(), findFirst(other));
-	if findFirst(end) == len(s) { (s == ' ') -> end; }
+	printf("[%ld: %ld %ld %ld", i, firstPos(end), word -> firstPos(), firstPos(other));
+	if firstPos(end) == len(s) { (s == ' ') -> end; }
 	simd_mask8 none = s == 'x' && s == 'y', all = !none;
-	printf(" %ld %ld %ld]\n", findFirst(end), findFirst(none), findFirst(all));
+	printf(" %ld %ld %ld]\n", firstPos(end), firstPos(none), firstPos(all));
 	// The right mask is used no more, the left one is.
 	upper = s < 'a', letter = s >= 'A';
 	both = upper && letter;
-	printf("%ld %ld\n", findFirst(both), findFirst(upper));
+	printf("%ld %ld\n", firstPos(both), firstPos(upper));
 }
 
 // The program's own function takes what is not a mask.
-func findFirst(int32 a) -> int32 { return a * 2; }
+func firstPos(int32 a) -> int32 { return a * 2; }
 int32 simd = 21;
-printf("%d\n", findFirst(simd));
+printf("%d\n", firstPos(simd));
 
 // More masks live over calls than there are registers.
 func half(int64 n) -> int64 { return n / 2; }
@@ -223,24 +223,24 @@ func crowded(@[:]uint8 text, uint8 v) -> int64 {
 		n16 = !m16 && !m17;
 		n17 = !(m17 || m0);
 		half(sum) + half(sum + 5) -> sum;
-		sum + findFirst(n0) * 1 + findFirst(m0) -> sum;
-		sum + findFirst(n1) * 2 + findFirst(m1) -> sum;
-		sum + findFirst(n2) * 3 + findFirst(m2) -> sum;
-		sum + findFirst(n3) * 4 + findFirst(m3) -> sum;
-		sum + findFirst(n4) * 5 + findFirst(m4) -> sum;
-		sum + findFirst(n5) * 6 + findFirst(m5) -> sum;
-		sum + findFirst(n6) * 7 + findFirst(m6) -> sum;
-		sum + findFirst(n7) * 8 + findFirst(m7) -> sum;
-		sum + findFirst(n8) * 9 + findFirst(m8) -> sum;
-		sum + findFirst(n9) * 10 + findFirst(m9) -> sum;
-		sum + findFirst(n10) * 11 + findFirst(m10) -> sum;
-		sum + findFirst(n11) * 12 + findFirst(m11) -> sum;
-		sum + findFirst(n12) * 13 + findFirst(m12) -> sum;
-		sum + findFirst(n13) * 14 + findFirst(m13) -> sum;
-		sum + findFirst(n14) * 15 + findFirst(m14) -> sum;
-		sum + findFirst(n15) * 16 + findFirst(m15) -> sum;
-		sum + findFirst(n16) * 17 + findFirst(m16) -> sum;
-		sum + findFirst(n17) * 18 + findFirst(m17) -> sum;
+		sum + firstPos(n0) * 1 + firstPos(m0) -> sum;
+		sum + firstPos(n1) * 2 + firstPos(m1) -> sum;
+		sum + firstPos(n2) * 3 + firstPos(m2) -> sum;
+		sum + firstPos(n3) * 4 + firstPos(m3) -> sum;
+		sum + firstPos(n4) * 5 + firstPos(m4) -> sum;
+		sum + firstPos(n5) * 6 + firstPos(m5) -> sum;
+		sum + firstPos(n6) * 7 + firstPos(m6) -> sum;
+		sum + firstPos(n7) * 8 + firstPos(m7) -> sum;
+		sum + firstPos(n8) * 9 + firstPos(m8) -> sum;
+		sum + firstPos(n9) * 10 + firstPos(m9) -> sum;
+		sum + firstPos(n10) * 11 + firstPos(m10) -> sum;
+		sum + firstPos(n11) * 12 + firstPos(m11) -> sum;
+		sum + firstPos(n12) * 13 + firstPos(m12) -> sum;
+		sum + firstPos(n13) * 14 + firstPos(m13) -> sum;
+		sum + firstPos(n14) * 15 + firstPos(m14) -> sum;
+		sum + firstPos(n15) * 16 + firstPos(m15) -> sum;
+		sum + firstPos(n16) * 17 + firstPos(m16) -> sum;
+		sum + firstPos(n17) * 18 + firstPos(m17) -> sum;
 	}
 	return sum;
 }

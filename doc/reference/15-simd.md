@@ -28,7 +28,7 @@ cinclude <stdio.h>;
 // The index of the first c in b, or len(b).
 func findByte(@[:]uint8 b, uint8 c) -> int64 {
     pack for copy s, i in b {
-        int64 n = findFirst(s == c);
+        int64 n = firstPos(s == c);
         if n < len(s) { return i + n; }
     }
     return len(b);
@@ -44,8 +44,8 @@ printf("%ld\n", findByte(@text[:5], 'v'));  // 5
 | `i` is its index | `i` is the index of the pack's first element |
 | one iteration for each element | one for each pack, of `len(s)` elements |
 | `x == c` is a `bool` | `s == c` is a *mask*, a yes or no for each element |
-| `if x == c` | `findFirst(s == c) < len(s)`: is any of them a yes? |
-| found at `i` | found at `i + n`, `n` being the place in the pack |
+| `if x == c` | `firstPos(s == c) < len(s)`: is any of them a yes? |
+| found at `i` | found at `i + n`, `n` being the position in the pack |
 
 The compiler does not turn a `for` into a `pack for`: where SIMD is used is what the program says.
 
@@ -84,9 +84,9 @@ A comparison of a pack gives a mask, where comparing one element gives a `bool`.
 
 | Asked of the pack | Written |
 |---|---|
-| Is any element a space? | `findFirst(s == ' ') < len(s)` |
-| Is none? | `findFirst(s == ' ') == len(s)` |
-| Are all? | `findFirst(s != ' ') == len(s)` |
+| Is any element a space? | `firstPos(s == ' ') < len(s)` |
+| Is none? | `firstPos(s == ' ') == len(s)` |
+| Are all? | `firstPos(s != ' ') == len(s)` |
 
 ## Arithmetic and Sums
 
@@ -191,19 +191,21 @@ and `flo64` gives an infinity that is then left out.
 | Function | Result |
 |---|---|
 | `len(s)` | the number of elements in the pack (`int64`, as the next two) |
-| `findFirst(m)` | the index in the pack of the first yes in the mask `m`, or `len(s)` when there is none |
-| `findInRanges(s, ranges)` | the index in the pack of the first element in one of `ranges`, or `len(s)` when there is none |
+| `firstPos(m)` | the position in the pack of the first yes in the mask `m`, or `len(s)` when there is none |
+| `firstPosInRanges(s, ranges)` | the position in the pack of the first element in one of `ranges`, or `len(s)` when there is none |
 | `sum(t)` | the sum of the pack's elements, in their type |
 | `select(m, x, y)` | `x`'s elements where the mask `m` has a yes, `y`'s elsewhere |
 
+- A position (`Pos`) counts from the pack's first element, 0 to `len(s) - 1`. The index in the array
+  is `i + n`.
 - `ranges` is a constant string of 1 to 8 pairs, each the lowest and the highest byte of a range:
   `"09af"` is `0` to `9` and `a` to `f`, and `"::"` is `:` alone.
-- Each can be written as a method too: `m -> findFirst()`, `s -> findInRanges(ranges)`.
-- They are chosen by their first argument, so a function of your own named `findInRanges`,
-  `findFirst`, `sum` or `select` is still called with any other argument.
+- Each can be written as a method too: `m -> firstPos()`, `s -> firstPosInRanges(ranges)`.
+- They are chosen by their first argument, so a function of your own named `firstPosInRanges`,
+  `firstPos`, `sum` or `select` is still called with any other argument.
 
-**Which to use.** A search for up to 3 bytes or ranges is faster as comparisons and `findFirst`, and
-one for more ranges as `findInRanges`: with SSE4.2 it is one instruction, `pcmpestri`, which takes
+**Which to use.** A search for up to 3 bytes or ranges is faster as comparisons and `firstPos`, and
+one for more ranges as `firstPosInRanges`: with SSE4.2 it is one instruction, `pcmpestri`, which takes
 the same time for 1 range as for 8.
 
 ## Examples
@@ -218,7 +220,7 @@ cinclude <stdio.h>;
 // The index of the first byte that is not a digit, or len(b).
 func digitsEnd(@[:]uint8 b) -> int64 {
     pack for copy s, i in b {
-        int64 n = findFirst(s < '0' || s > '9');
+        int64 n = firstPos(s < '0' || s > '9');
         if n < len(s) { return i + n; }
     }
     return len(b);
@@ -234,7 +236,7 @@ cinclude <stdio.h>;
 
 func isAscii(@[:]uint8 b) -> bool {
     pack for copy s in b {
-        if findFirst(s >= 128) < len(s) { return false; }
+        if firstPos(s >= 128) < len(s) { return false; }
     }
     return true;
 }
@@ -254,7 +256,7 @@ cinclude <stdio.h>;
 // The index of the first c from pos on, or len(b).
 func findFrom(@[:]uint8 b, int64 pos, uint8 c) -> int64 {
     pack for copy s, i in @b[pos:] {
-        int64 n = findFirst(s == c);
+        int64 n = firstPos(s == c);
         if n < len(s) { return pos + i + n; }
     }
     return len(b);
@@ -277,7 +279,7 @@ printFields(@csv[:len(@csv) - 1]);   // without the NUL at the end
 ### Many kinds of characters
 
 A name is made of letters, digits and `_`. What ends one is five ranges, so this is a search for
-`findInRanges`; joining the pairs with `+` shows them one by one:
+`firstPosInRanges`; joining the pairs with `+` shows them one by one:
 
 ```palan
 cinclude <stdio.h>;
@@ -287,7 +289,7 @@ const NotName = "\x00/" + ":@" + "[^" + "``" + "{\xff";
 // The index of the first byte from pos on that is not of a name, or len(b).
 func nameEnd(@[:]uint8 b, int64 pos) -> int64 {
     pack for copy s, i in @b[pos:] {
-        int64 n = findInRanges(s, NotName);
+        int64 n = firstPosInRanges(s, NotName);
         if n < len(s) { return pos + i + n; }
     }
     return len(b);
@@ -307,9 +309,9 @@ cinclude <stdio.h>;
 func codeEnd(@[:]uint8 b) -> int64 {
     pack for copy s, i in b {
         simd_mask8 lineEnd = s == '\r' || s == '\n';
-        int64 n = findFirst(lineEnd || s == '#');
+        int64 n = firstPos(lineEnd || s == '#');
         if n == len(s) { continue; }
-        if findFirst(lineEnd) == n { printf("line end at "); } else { printf("comment at "); }
+        if firstPos(lineEnd) == n { printf("line end at "); } else { printf("comment at "); }
         return i + n;
     }
     return len(b);
@@ -374,7 +376,7 @@ cinclude <stdio.h>;
 // The index of the first element below lo or above hi, or len(a).
 func firstOutside(@[:]flo64 a, flo64 lo, flo64 hi) -> int64 {
     pack for copy s, i in a {
-        int64 n = findFirst(s < lo || s > hi);
+        int64 n = firstPos(s < lo || s > hi);
         if n < len(s) { return i + n; }
     }
     return len(a);
@@ -430,7 +432,7 @@ Loops that write an array of 4096 elements, with `--cpu=x86-64-v2`:
 ## Processors
 
 [`--cpu`](01-command-line.md) chooses the instructions, and the program stays the same. `x86-64` gives
-SSE2, and `x86-64-v2` SSE4.2, where `findInRanges`, `*` of 32-bit integers and comparisons of 64-bit
+SSE2, and `x86-64-v2` SSE4.2, where `firstPosInRanges`, `*` of 32-bit integers and comparisons of 64-bit
 ones are one instruction each. By default they are those of the
 machine compiling, so give `--cpu=x86-64` for a program others will run.
 

@@ -1772,11 +1772,11 @@ json PlnSemanticAnalyzer::packCall(const json& expr) const
 	const json& call = chained ? expr["call"] : expr;
 	if (call.value("expr-type", "") != "call") return json();
 	const string& name = call["name"].get_ref<const string&>();
-	if ((name != "len" && name != "findInRanges" && name != "findFirst" && name != "sum" && name != "select") || findVar(name)) return json();
+	if ((name != "len" && name != "firstPosInRanges" && name != "firstPos" && name != "sum" && name != "select") || findVar(name)) return json();
 	const json& args = call["args"];
 	if (!chained && args.empty()) return json();
 	const json& first = chained ? expr["value"] : args[0];
-	if ((name == "findFirst" || name == "select" ? maskTypeOf(first) : packTypeOf(first)).empty()) return json();
+	if ((name == "firstPos" || name == "select" ? maskTypeOf(first) : packTypeOf(first)).empty()) return json();
 	json out = call;
 	if (chained) out["args"].insert(out["args"].begin(), first);
 	return out;
@@ -1786,14 +1786,14 @@ json PlnSemanticAnalyzer::sa_expr_pack_call(const json& call)
 {
 	const string& name = call["name"].get_ref<const string&>();
 	const json& args = call["args"];
-	size_t argc = name == "select" ? 3 : name == "findInRanges" ? 2 : 1;
+	size_t argc = name == "select" ? 3 : name == "firstPosInRanges" ? 2 : 1;
 	if (args.size() != argc) {
 		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_ArgCountMismatch, name, to_string(argc),
 			to_string(args.size())) << endl;
 		exit(1);
 	}
 	const json i64 = {{"type-kind", "prim"}, {"type-name", "int64"}}; // LCOV_EXCL_BR_LINE
-	if (name == "findFirst")
+	if (name == "firstPos")
 		return {{"expr-type", "find-first"}, {"mask", sa_expr_maybe_void(args[0])}, {"count", packCount(call)}, // LCOV_EXCL_BR_LINE
 		        {"value-type", i64}}; // LCOV_EXCL_BR_LINE
 	if (name == "select") {
@@ -1807,7 +1807,7 @@ json PlnSemanticAnalyzer::sa_expr_pack_call(const json& call)
 		        {"no", sa_pack(args[2], typeName, name)}, {"value-type", packType(elem)}}; // LCOV_EXCL_BR_LINE
 	}
 	string typeName = packTypeOf(args[0]), elem = packElemOf(typeName);
-	if ((elem == "uint8") ? name == "sum" : name == "findInRanges") {
+	if ((elem == "uint8") ? name == "sum" : name == "firstPosInRanges") {
 		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_PackOpType, name, typeName) << endl;
 		exit(1);
 	}

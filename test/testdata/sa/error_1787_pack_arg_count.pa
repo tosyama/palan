@@ -1,2 +1,2 @@
 [4]uint8 a = 0;
-pack for copy s in a { findInRanges(s); }
+pack for copy s in a { firstPosInRanges(s); }

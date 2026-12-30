@@ -41,7 +41,7 @@ export func addBytes(@![+]uint8 buf, @[]uint8 b, int64 from, int64 to)
 export func skipAscii(@[]uint8 b, int64 i, int64 n) -> int64
 {
 	pack for copy s, k in @b[i:n] {
-		int64 at = findFirst(s >= 128);
+		int64 at = firstPos(s >= 128);
 		if at < len(s) { return i + k + at; }
 	}
 	return n;
@@ -51,7 +51,7 @@ export func skipAscii(@[]uint8 b, int64 i, int64 n) -> int64
 export func skipPlain(@[]uint8 b, int64 i, int64 n) -> int64
 {
 	pack for copy s, k in @b[i:n] {
-		int64 at = findFirst(s < ' ' || s >= 128 || s == '"' || s == '\\');
+		int64 at = firstPos(s < ' ' || s >= 128 || s == '"' || s == '\\');
 		if at < len(s) { return i + k + at; }
 	}
 	return n;
@@ -61,7 +61,7 @@ export func skipPlain(@[]uint8 b, int64 i, int64 n) -> int64
 export func findByte(@[]uint8 b, int64 i, int64 n, uint8 c) -> int64
 {
 	pack for copy s, k in @b[i:n] {
-		int64 at = findFirst(s == c);
+		int64 at = firstPos(s == c);
 		if at < len(s) { return i + k + at; }
 	}
 	return n;

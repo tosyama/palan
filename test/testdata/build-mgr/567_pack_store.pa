@@ -349,7 +349,7 @@ type Grid { [3]$[5]int32 cells; [+]flo32 xs; };
 
 func upper(@![:]uint8 s) -> int64 {
 	pack for @!d, i in s {
-		int64 n = findFirst(d >= 128);
+		int64 n = firstPos(d >= 128);
 		if n < len(d) { return i + n; }
 		select(d >= 'a' && d <= 'z', d - 32, d) -> d;
 	}

@@ -1419,7 +1419,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_MaskUse:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "a mask ('" + arg1 + "') is a yes or no for each element, not one value: in this version it is only "
-			       "combined with '&&', '||' and '!', held in a variable and given to 'findFirst' and 'select'.";
+			       "combined with '&&', '||' and '!', held in a variable and given to 'firstPos' and 'select'.";
 		case E_MaskWithOther:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "'" + arg1 + "' combines a mask ('" + arg2 + "') only with another mask.";

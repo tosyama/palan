@@ -21,7 +21,7 @@ printf("%ld\n", wrong);
 func broken(@[:]uint8 text) -> int64 {
 	int64 found = len(text);
 	pack for copy s, i in text {
-		n = findFirst(s == '|');
+		n = firstPos(s == '|');
 		if n < len(s) {
 			i + n -> found;
 			break;
@@ -34,7 +34,7 @@ func broken(@[:]uint8 text) -> int64 {
 func skipped(@[:]uint8 text) -> int64 {
 	int64 sum = 0;
 	pack for copy s, i in text {
-		if findInRanges(s, "||") == len(s) {
+		if firstPosInRanges(s, "||") == len(s) {
 			sum + len(s) -> sum;
 			continue;
 		}
@@ -63,7 +63,7 @@ func repeated(@[:]uint8 text) -> int64 {
 func notFound(@[:]uint8 text) -> int64 {
 	int64 sum = 0;
 	pack for copy s in text {
-		n = findFirst(s == '|');
+		n = firstPos(s == '|');
 		if n < len(s) { sum + 1000 -> sum; }
 		sum + n -> sum;
 	}

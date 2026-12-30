@@ -287,7 +287,7 @@ for copy c, i in name {                 jne  .no
 - Status line of an HTTP response: 51 ns to 46 ns; a response of 38 bytes: 74 ns to 67 ns; a request of
   37 bytes: 76 ns to 73 ns; nbody: 1.15 s to 1.12 s. bench.pa's code grows by 1%, std's by nothing.
 
-**A mask's place** (`deferMaskSearch`). `n = findFirst(m); if n < len(s) { ... }` on a whole pack first
+**A mask's place** (`deferMaskSearch`). `n = firstPos(m); if n < len(s) { ... }` on a whole pack first
 tests whether any byte of the mask is set, and computes `n` only inside the `if`, when nothing else
 reads it.
 

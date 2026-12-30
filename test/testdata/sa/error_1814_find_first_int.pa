@@ -1,2 +1,2 @@
 int64 n = 1;
-findFirst(n);
+firstPos(n);

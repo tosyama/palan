@@ -20,13 +20,13 @@ func check_u8() -> int64 {
 func number_u8(@[:]uint8 a, uint8 x) -> int64 {
 	int64 wrong = 0;
 	pack for copy s, i in a {
-		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if firstPos(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if firstPos(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if firstPos(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if firstPos(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if firstPos(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if firstPos(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(x < s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -36,13 +36,13 @@ func packs_u8(@[:]uint8 a, uint8 x) -> int64 {
 	simd_uint8 t = x;
 	pack for copy s, i in a {
 		u = s + x;
-		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(uint8(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if firstPos(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if firstPos(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if firstPos(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if firstPos(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if firstPos(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(uint8(a[i + n] + x) > a[i + n]) { n++; } if firstPos(u > s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -54,12 +54,12 @@ func logic_u8(@[:]uint8 a, uint8 x) -> int64 {
 		both = !m && s != 5;
 		int64 n = 0;
 		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
-		if n < len(s) { if findFirst(both) != n { wrong++; } }
-		else { if findFirst(both) < len(s) { wrong++; } }
+		if n < len(s) { if firstPos(both) != n { wrong++; } }
+		else { if firstPos(both) < len(s) { wrong++; } }
 		(m || s == x) -> m;
 		0 -> n;
 		while n < len(s) && !(a[i + n] <= x) { n++; }
-		if findFirst(m) != n { wrong++; }
+		if firstPos(m) != n { wrong++; }
 	}
 	return wrong;
 }
@@ -69,7 +69,7 @@ func computed_u8(@[:]uint8 a) -> int64 {
 	pack for copy s, i in a {
 		for k < len(s) {
 			uint8 x = a[i + k];
-			if findFirst(s + 3 - x == uint8(x + 3 - x)) > k { wrong++; }
+			if firstPos(s + 3 - x == uint8(x + 3 - x)) > k { wrong++; }
 		}
 	}
 	return wrong;
@@ -92,13 +92,13 @@ func check_i32() -> int64 {
 func number_i32(@[:]int32 a, int32 x) -> int64 {
 	int64 wrong = 0;
 	pack for copy s, i in a {
-		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if firstPos(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if firstPos(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if firstPos(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if firstPos(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if firstPos(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if firstPos(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(x < s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -108,13 +108,13 @@ func packs_i32(@[:]int32 a, int32 x) -> int64 {
 	simd_int32 t = x;
 	pack for copy s, i in a {
 		u = s + x;
-		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(int32(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if firstPos(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if firstPos(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if firstPos(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if firstPos(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if firstPos(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(int32(a[i + n] + x) > a[i + n]) { n++; } if firstPos(u > s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -126,12 +126,12 @@ func logic_i32(@[:]int32 a, int32 x) -> int64 {
 		both = !m && s != 5;
 		int64 n = 0;
 		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
-		if n < len(s) { if findFirst(both) != n { wrong++; } }
-		else { if findFirst(both) < len(s) { wrong++; } }
+		if n < len(s) { if firstPos(both) != n { wrong++; } }
+		else { if firstPos(both) < len(s) { wrong++; } }
 		(m || s == x) -> m;
 		0 -> n;
 		while n < len(s) && !(a[i + n] <= x) { n++; }
-		if findFirst(m) != n { wrong++; }
+		if firstPos(m) != n { wrong++; }
 	}
 	return wrong;
 }
@@ -141,11 +141,11 @@ func computed_i32(@[:]int32 a) -> int64 {
 	pack for copy s, i in a {
 		for k < len(s) {
 			int32 x = a[i + k];
-			if findFirst(s + 3 - x == int32(x + 3 - x)) > k { wrong++; }
+			if firstPos(s + 3 - x == int32(x + 3 - x)) > k { wrong++; }
 			int32 y = x * x;
-			if y == y && findFirst(s * s == y) > k { wrong++; }
+			if y == y && firstPos(s * s == y) > k { wrong++; }
 			int32 z = x * 7;
-			if z == z && findFirst(7 * s == z) > k { wrong++; }
+			if z == z && firstPos(7 * s == z) > k { wrong++; }
 		}
 	}
 	return wrong;
@@ -203,13 +203,13 @@ func check_u32() -> int64 {
 func number_u32(@[:]uint32 a, uint32 x) -> int64 {
 	int64 wrong = 0;
 	pack for copy s, i in a {
-		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if firstPos(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if firstPos(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if firstPos(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if firstPos(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if firstPos(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if firstPos(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(x < s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -219,13 +219,13 @@ func packs_u32(@[:]uint32 a, uint32 x) -> int64 {
 	simd_uint32 t = x;
 	pack for copy s, i in a {
 		u = s + x;
-		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(uint32(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if firstPos(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if firstPos(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if firstPos(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if firstPos(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if firstPos(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(uint32(a[i + n] + x) > a[i + n]) { n++; } if firstPos(u > s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -237,12 +237,12 @@ func logic_u32(@[:]uint32 a, uint32 x) -> int64 {
 		both = !m && s != 5;
 		int64 n = 0;
 		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
-		if n < len(s) { if findFirst(both) != n { wrong++; } }
-		else { if findFirst(both) < len(s) { wrong++; } }
+		if n < len(s) { if firstPos(both) != n { wrong++; } }
+		else { if firstPos(both) < len(s) { wrong++; } }
 		(m || s == x) -> m;
 		0 -> n;
 		while n < len(s) && !(a[i + n] <= x) { n++; }
-		if findFirst(m) != n { wrong++; }
+		if firstPos(m) != n { wrong++; }
 	}
 	return wrong;
 }
@@ -252,11 +252,11 @@ func computed_u32(@[:]uint32 a) -> int64 {
 	pack for copy s, i in a {
 		for k < len(s) {
 			uint32 x = a[i + k];
-			if findFirst(s + 3 - x == uint32(x + 3 - x)) > k { wrong++; }
+			if firstPos(s + 3 - x == uint32(x + 3 - x)) > k { wrong++; }
 			uint32 y = x * x;
-			if y == y && findFirst(s * s == y) > k { wrong++; }
+			if y == y && firstPos(s * s == y) > k { wrong++; }
 			uint32 z = x * 7;
-			if z == z && findFirst(7 * s == z) > k { wrong++; }
+			if z == z && firstPos(7 * s == z) > k { wrong++; }
 		}
 	}
 	return wrong;
@@ -314,13 +314,13 @@ func check_i64() -> int64 {
 func number_i64(@[:]int64 a, int64 x) -> int64 {
 	int64 wrong = 0;
 	pack for copy s, i in a {
-		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if firstPos(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if firstPos(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if firstPos(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if firstPos(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if firstPos(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if firstPos(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(x < s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -330,13 +330,13 @@ func packs_i64(@[:]int64 a, int64 x) -> int64 {
 	simd_int64 t = x;
 	pack for copy s, i in a {
 		u = s + x;
-		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(int64(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if firstPos(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if firstPos(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if firstPos(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if firstPos(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if firstPos(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(int64(a[i + n] + x) > a[i + n]) { n++; } if firstPos(u > s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -348,12 +348,12 @@ func logic_i64(@[:]int64 a, int64 x) -> int64 {
 		both = !m && s != 5;
 		int64 n = 0;
 		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
-		if n < len(s) { if findFirst(both) != n { wrong++; } }
-		else { if findFirst(both) < len(s) { wrong++; } }
+		if n < len(s) { if firstPos(both) != n { wrong++; } }
+		else { if firstPos(both) < len(s) { wrong++; } }
 		(m || s == x) -> m;
 		0 -> n;
 		while n < len(s) && !(a[i + n] <= x) { n++; }
-		if findFirst(m) != n { wrong++; }
+		if firstPos(m) != n { wrong++; }
 	}
 	return wrong;
 }
@@ -363,7 +363,7 @@ func computed_i64(@[:]int64 a) -> int64 {
 	pack for copy s, i in a {
 		for k < len(s) {
 			int64 x = a[i + k];
-			if findFirst(s + 3 - x == int64(x + 3 - x)) > k { wrong++; }
+			if firstPos(s + 3 - x == int64(x + 3 - x)) > k { wrong++; }
 		}
 	}
 	return wrong;
@@ -386,13 +386,13 @@ func check_u64() -> int64 {
 func number_u64(@[:]uint64 a, uint64 x) -> int64 {
 	int64 wrong = 0;
 	pack for copy s, i in a {
-		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if firstPos(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if firstPos(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if firstPos(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if firstPos(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if firstPos(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if firstPos(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(x < s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -402,13 +402,13 @@ func packs_u64(@[:]uint64 a, uint64 x) -> int64 {
 	simd_uint64 t = x;
 	pack for copy s, i in a {
 		u = s + x;
-		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(uint64(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if firstPos(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if firstPos(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if firstPos(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if firstPos(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if firstPos(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(uint64(a[i + n] + x) > a[i + n]) { n++; } if firstPos(u > s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -420,12 +420,12 @@ func logic_u64(@[:]uint64 a, uint64 x) -> int64 {
 		both = !m && s != 5;
 		int64 n = 0;
 		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
-		if n < len(s) { if findFirst(both) != n { wrong++; } }
-		else { if findFirst(both) < len(s) { wrong++; } }
+		if n < len(s) { if firstPos(both) != n { wrong++; } }
+		else { if firstPos(both) < len(s) { wrong++; } }
 		(m || s == x) -> m;
 		0 -> n;
 		while n < len(s) && !(a[i + n] <= x) { n++; }
-		if findFirst(m) != n { wrong++; }
+		if firstPos(m) != n { wrong++; }
 	}
 	return wrong;
 }
@@ -435,7 +435,7 @@ func computed_u64(@[:]uint64 a) -> int64 {
 	pack for copy s, i in a {
 		for k < len(s) {
 			uint64 x = a[i + k];
-			if findFirst(s + 3 - x == uint64(x + 3 - x)) > k { wrong++; }
+			if firstPos(s + 3 - x == uint64(x + 3 - x)) > k { wrong++; }
 		}
 	}
 	return wrong;
@@ -460,13 +460,13 @@ func check_f32() -> int64 {
 func number_f32(@[:]flo32 a, flo32 x) -> int64 {
 	int64 wrong = 0;
 	pack for copy s, i in a {
-		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if firstPos(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if firstPos(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if firstPos(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if firstPos(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if firstPos(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if firstPos(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(x < s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -476,13 +476,13 @@ func packs_f32(@[:]flo32 a, flo32 x) -> int64 {
 	simd_flo32 t = x;
 	pack for copy s, i in a {
 		u = s + x;
-		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(flo32(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if firstPos(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if firstPos(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if firstPos(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if firstPos(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if firstPos(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(flo32(a[i + n] + x) > a[i + n]) { n++; } if firstPos(u > s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -494,12 +494,12 @@ func logic_f32(@[:]flo32 a, flo32 x) -> int64 {
 		both = !m && s != 5;
 		int64 n = 0;
 		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
-		if n < len(s) { if findFirst(both) != n { wrong++; } }
-		else { if findFirst(both) < len(s) { wrong++; } }
+		if n < len(s) { if firstPos(both) != n { wrong++; } }
+		else { if firstPos(both) < len(s) { wrong++; } }
 		(m || s == x) -> m;
 		0 -> n;
 		while n < len(s) && !(a[i + n] <= x) { n++; }
-		if findFirst(m) != n { wrong++; }
+		if firstPos(m) != n { wrong++; }
 	}
 	return wrong;
 }
@@ -509,13 +509,13 @@ func computed_f32(@[:]flo32 a) -> int64 {
 	pack for copy s, i in a {
 		for k < len(s) {
 			flo32 x = a[i + k];
-			if x + 3 - x == x + 3 - x && findFirst(s + 3 - x == flo32(x + 3 - x)) > k { wrong++; }
+			if x + 3 - x == x + 3 - x && firstPos(s + 3 - x == flo32(x + 3 - x)) > k { wrong++; }
 			flo32 y = x * x;
-			if y == y && findFirst(s * s == y) > k { wrong++; }
+			if y == y && firstPos(s * s == y) > k { wrong++; }
 			flo32 z = x * 7;
-			if z == z && findFirst(7 * s == z) > k { wrong++; }
+			if z == z && firstPos(7 * s == z) > k { wrong++; }
 			flo32 d = 9 / x;
-			if d == d && findFirst(9 / s == d) > k { wrong++; }
+			if d == d && firstPos(9 / s == d) > k { wrong++; }
 		}
 	}
 	return wrong;
@@ -575,13 +575,13 @@ func check_f64() -> int64 {
 func number_f64(@[:]flo64 a, flo64 x) -> int64 {
 	int64 wrong = 0;
 	pack for copy s, i in a {
-		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if findFirst(s == x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if findFirst(s != x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if findFirst(s < x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if findFirst(s <= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if findFirst(s > x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if findFirst(s >= x) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(x < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] == x) { n++; } if firstPos(s == x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] != x) { n++; } if firstPos(s != x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] < x) { n++; } if firstPos(s < x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] <= x) { n++; } if firstPos(s <= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] > x) { n++; } if firstPos(s > x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(a[i + n] >= x) { n++; } if firstPos(s >= x) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(x < s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -591,13 +591,13 @@ func packs_f64(@[:]flo64 a, flo64 x) -> int64 {
 	simd_flo64 t = x;
 	pack for copy s, i in a {
 		u = s + x;
-		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if findFirst(t == s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if findFirst(t != s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if findFirst(t < s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if findFirst(t <= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if findFirst(t > s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if findFirst(t >= s) != n { wrong++; } }
-		{ int64 n = 0; while n < len(s) && !(flo64(a[i + n] + x) > a[i + n]) { n++; } if findFirst(u > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x == a[i + n]) { n++; } if firstPos(t == s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x != a[i + n]) { n++; } if firstPos(t != s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x < a[i + n]) { n++; } if firstPos(t < s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x <= a[i + n]) { n++; } if firstPos(t <= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x > a[i + n]) { n++; } if firstPos(t > s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(x >= a[i + n]) { n++; } if firstPos(t >= s) != n { wrong++; } }
+		{ int64 n = 0; while n < len(s) && !(flo64(a[i + n] + x) > a[i + n]) { n++; } if firstPos(u > s) != n { wrong++; } }
 	}
 	return wrong;
 }
@@ -609,12 +609,12 @@ func logic_f64(@[:]flo64 a, flo64 x) -> int64 {
 		both = !m && s != 5;
 		int64 n = 0;
 		while n < len(s) && !(!(a[i + n] < x) && a[i + n] != 5) { n++; }
-		if n < len(s) { if findFirst(both) != n { wrong++; } }
-		else { if findFirst(both) < len(s) { wrong++; } }
+		if n < len(s) { if firstPos(both) != n { wrong++; } }
+		else { if firstPos(both) < len(s) { wrong++; } }
 		(m || s == x) -> m;
 		0 -> n;
 		while n < len(s) && !(a[i + n] <= x) { n++; }
-		if findFirst(m) != n { wrong++; }
+		if firstPos(m) != n { wrong++; }
 	}
 	return wrong;
 }
@@ -624,13 +624,13 @@ func computed_f64(@[:]flo64 a) -> int64 {
 	pack for copy s, i in a {
 		for k < len(s) {
 			flo64 x = a[i + k];
-			if x + 3 - x == x + 3 - x && findFirst(s + 3 - x == flo64(x + 3 - x)) > k { wrong++; }
+			if x + 3 - x == x + 3 - x && firstPos(s + 3 - x == flo64(x + 3 - x)) > k { wrong++; }
 			flo64 y = x * x;
-			if y == y && findFirst(s * s == y) > k { wrong++; }
+			if y == y && firstPos(s * s == y) > k { wrong++; }
 			flo64 z = x * 7;
-			if z == z && findFirst(7 * s == z) > k { wrong++; }
+			if z == z && firstPos(7 * s == z) > k { wrong++; }
 			flo64 d = 9 / x;
-			if d == d && findFirst(9 / s == d) > k { wrong++; }
+			if d == d && firstPos(9 / s == d) > k { wrong++; }
 		}
 	}
 	return wrong;
@@ -692,6 +692,6 @@ printf("\n");
 simd_uint8 step = 200;
 [20]uint8 bytes = 100;
 pack for copy s in bytes {
-	printf("%d %ld ", findFirst(s + step == 44) == 0, findInRanges(s - 1 + step, "++"));
+	printf("%d %ld ", firstPos(s + step == 44) == 0, firstPosInRanges(s - 1 + step, "++"));
 }
 printf("%ld\n", len(step) - 16);
