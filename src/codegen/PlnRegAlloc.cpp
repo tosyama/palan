@@ -734,7 +734,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // the stack costs every access; a register costs, for a value living across
     // a call (XMM registers are all caller-saved), a store to its home slot
     // after each write and a reload after each such call. Linear scan; when
-    // registers run short, the values saving the most keep them.
+    // registers run short, the densest values keep them, as with integers.
     map<int, vector<VReg>> storesAfter, reloadsAfter;
     vector<int> floatClobbers;  // instructions overwriting some register of floatAlloc
     for (auto& reg : target.floatAlloc) {
@@ -745,7 +745,10 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     floatClobbers.erase(unique(floatClobbers.begin(), floatClobbers.end()), floatClobbers.end());
     vector<tuple<PhysReg, VReg, VRegType>> homeParamCopies;
     {
-        struct Cand { VReg vr; int start, end; double gain; vector<int> crossed; int reg = -1; };
+        struct Cand {
+            VReg vr; int start, end; double gain; vector<int> crossed; int reg = -1;
+            double density() const { return gain / (end - start + 1); }
+        };
         vector<Cand> cands;
         auto paramToStack = [&](VReg vr) {
             allocStackSlot(vr, meta[vr].type);
@@ -777,7 +780,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         stable_sort(cands.begin(), cands.end(),
                     [](const Cand& a, const Cand& b) { return a.start < b.start; });
         // floatAlloc, then floatCallerAlloc: a value in one of the latter
-        // never moves out of its way, and is never evicted.
+        // never moves out of the way of a clobber, so lives across none.
         vector<PhysReg> regs = target.floatAlloc;
         int nHomed = regs.size();
         regs.insert(regs.end(), target.floatCallerAlloc.begin(), target.floatCallerAlloc.end());
@@ -823,9 +826,10 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             for (int r = 0; pick < 0 && r < nHomed; r++)
                 if (freeFor(r, c)) pick = r;
             if (pick < 0) {
-                for (int r = 0; r < nHomed; r++)
-                    if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
-                if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
+                for (int r = 0; r < (int)regs.size(); r++)
+                    if (owner[r] >= 0 && fits(r, c)
+                            && (pick < 0 || cands[owner[r]].density() < cands[owner[pick]].density())) pick = r;
+                if (pick < 0 || cands[owner[pick]].density() >= c.density()) continue;
                 for (int o : partners[owner[pick]]) {
                     assigned.erase(cands[o].vr);
                     cands[o].reg = -1;

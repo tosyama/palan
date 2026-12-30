@@ -672,7 +672,7 @@ TEST(regalloc, float_loop_weighting) {
     }
 }
 
-TEST(regalloc, float_pressure_keeps_highest_gain) {
+TEST(regalloc, float_pressure_keeps_densest) {
     static const PlnTarget onePhys = { {}, {}, {}, {}, {}, { X86Reg::XMM10 }, x86RetRegs, x86Clobbers };
     VFunc func;
     func.params = {{9, VRegType::Ptr64}};
@@ -687,6 +687,28 @@ TEST(regalloc, float_pressure_keeps_highest_gain) {
 
     EXPECT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM10);
+}
+
+// v0 is accessed more in all, but not by the second loop.
+TEST(regalloc, float_pressure_keeps_loop_value) {
+    const PlnTarget oneReg = { {}, {}, {}, {}, {}, {}, x86RetRegs, x86Clobbers, {}, { X86Reg::XMM0 } };
+    VFunc func;
+    func.params = {{9, VRegType::Ptr64}};
+    func.emit(DerefLoad{0, 9, 0, F64});
+    func.label("first");
+    for (int i = 0; i < 4; i++) func.emit(DerefStore{9, 8 * i, 0, F64});
+    func.emit(CondJmp{"first", 9, false});
+    func.label("second");
+    func.emit(DerefLoad{1, 9, 0, F64});
+    func.emit(DerefStore{9, 8, 1, F64});
+    func.emit(DerefStore{9, 16, 1, F64});
+    func.emit(CondJmp{"second", 9, false});
+    func.emit(DerefStore{9, 24, 0, F64});
+
+    auto r = allocate(func, oneReg);
+
+    EXPECT_TRUE(r.regMap.at(0).isStack());
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM0);
 }
 
 TEST(regalloc, float_address_taken_on_stack) {

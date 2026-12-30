@@ -429,6 +429,11 @@ lz: 3.51 s to 3.22 s, inputlat: 2.06 s to 1.98 s.
 - A float takes xmm0-xmm7 where not clobbered.
 - Else one of xmm10-xmm15 (xmm8 and xmm9 are scratch), with a home slot stored after each write and
   reloaded after each call, only when estimated cheaper than the stack.
+- When none is free, the values accessed most per instruction of their live range keep registers of
+  either kind, as with integers (5.1), packs included. The most in all kept them before, and those
+  in xmm0-xmm7 were never moved out: values the inner loop did not read held registers through it,
+  and its own went to the stack. raster with its pixels in packs: 747 ms to 670 ms; the scalar
+  benchmarks did not change.
 - A `flo80` always takes a 16-byte slot.
 
 ### 5.3 Moves that go away
@@ -513,6 +518,8 @@ What was considered, and why it is not done.
 | A register for a parameter passed on the stack | costs a save and a restore where a loop could have it in a free register (7.4) |
 | A division's multiplier kept in fewer instructions or places | gained no time (7.5) |
 | The emitter's scratch registers for values kept over a loop | gained no time, and codegen took 27% longer (7.6) |
+| Clearing the register `bsf` writes, on whose old value it waits | gained no time (lz 1.32 s to 1.33 s): the search's branch decides |
+| One pack for the same constant used several times | gained no time (raster's three packs of 0.0: 628 ms to 634 ms) |
 | Live ranges with holes | until measuring shows the need |
 | The callee's codegen writing its VProg for importers | needs a format of its own, and codegen run in import order, which a cycle breaks |
 | Shipping a library's whole sa.json for inlining | every user's build reads it: std/json's 1.3 MB added 0.07 s to each importing module; the part it needs is 38 KB |
