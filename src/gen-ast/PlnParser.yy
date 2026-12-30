@@ -286,6 +286,12 @@ struct BodyList {
 		return forCount(file, loc, type, var, &start, op, (*cmp)["right"], body);
 	}
 
+	[[noreturn]] static void indexNotFirst(const string& file, const Loc& loc, const string& name)
+	{
+		throw runtime_error(PlnGenAstMessage::locatedError(file, loc.begin.line, loc.begin.column,
+			PlnGenAstMessage::getMessage(E_ForIndexNotFirst, name)));
+	}
+
 	static void requireMode(const string& file, const json& elem)
 	{
 		if (elem.value("bare", false))
@@ -1915,6 +1921,10 @@ for_others: /* empty */
 		requireMode(lexer.inputFile, $3);
 		$$ = $1.push(JVal(json{{"elem", $3}, {"range", $5}})); // LCOV_EXCL_BR_LINE
 	}
+	| for_others ',' for_elem ',' ID KW_IN expression
+	{ indexNotFirst(lexer.inputFile, @5, $5); }
+	| for_others ',' for_elem ',' type_expr ID KW_IN expression
+	{ indexNotFirst(lexer.inputFile, @6, $6); }
 	;
 
 for_count: KW_FOR ID count_cmp expression block

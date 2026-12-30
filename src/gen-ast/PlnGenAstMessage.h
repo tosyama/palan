@@ -26,6 +26,7 @@ enum PlnMessageCode {
 	E_ExpectedCopyKeyword,	// identifier
 	E_ExpectedPackKeyword,	// identifier
 	E_ForSeveralNotPack,
+	E_ForIndexNotFirst,		// the index's name
 	E_ForCountNoStart,		// loop variable name, comparison
 	E_ForCountNoCompare,	// loop variable name
 	E_InterfaceOnly,		// what was written

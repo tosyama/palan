@@ -334,6 +334,38 @@ func squares(@[:]flo32 a) -> flo32 {
 printf("%.0f\n", squares(@a));   // 91
 ```
 
+### The cells around each one
+
+A generation of Conway's Game of Life for a row: how many of the 8 cells around each are alive. The
+rows are read shifted by one to each side, as parts of one length:
+
+```palan
+cinclude <stdio.h>;
+
+// next's cells from those of row and the rows above and below it, but for the first and the last.
+func life(@[:]uint8 up, @[:]uint8 row, @[:]uint8 down, @![:]uint8 next) {
+    int64 e = len(row);
+    simd_uint8 one = 1;
+    pack for @!d in @!next[1:e - 1], copy me in @row[1:e - 1],
+             copy a in @up[:e - 2],   copy b in @up[1:e - 1],   copy c in @up[2:],
+             copy f in @row[:e - 2],                            copy g in @row[2:],
+             copy x in @down[:e - 2], copy y in @down[1:e - 1], copy z in @down[2:] {
+        n = a + b + c + f + g + x + y + z;
+        select(n == 3 || (me != 0 && n == 2), one, 0) -> d;
+    }
+}
+[3][8]uint8 g = [[0, 0, 0, 1, 0, 0, 0, 0],
+                 [0, 0, 0, 1, 0, 1, 1, 0],
+                 [0, 0, 0, 1, 0, 1, 1, 0]];
+[8]uint8 next = 0;
+life(@g[0], @g[1], @g[2], @!next);
+for copy c in next { printf("%d", c); }
+printf("\n");   // 00110110
+```
+
+Both `1` and `0` in the `select` would be numbers, which do not say the type of the elements, so
+one of them is a pack.
+
 ### The first element out of a range
 
 ```palan
@@ -387,6 +419,8 @@ Loops that write an array of 4096 elements, with `--cpu=x86-64-v2`:
   gain less without SSE4.2 (see below): `*` of 32-bit integers about 1.4 times, and an order of
   64-bit ones nothing.
 - A sum gains by the number of elements in a pack, and loses on arrays of only a few elements.
+- So does a loop that writes: `upper` takes 10.8 ns for 1 element where the `for` takes 3.6, as long
+  as it for 7 (12 ns), and 14 ns for 40 where the `for` takes 59.
 - It gains most where little is found in much: the end of a long text, a character to be escaped, a
   byte that is not ASCII.
 - A search that mostly stops within a few elements gains little or nothing, as the end of a run of
