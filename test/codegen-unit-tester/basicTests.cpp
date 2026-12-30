@@ -7,6 +7,7 @@
 #include "PlnRegAlloc.h"
 #include "PlnVTransform.h"
 #include "PlnX86Internal.h"
+#include <algorithm>
 
 static RegAllocResult allocate(VFunc& f, const PlnTarget& target)
 {
