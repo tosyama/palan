@@ -319,6 +319,8 @@ enum PlnSaMessageCode {
 	E_PackForWidths,	// arg1, arg2: the bytes of the first array's elements, and of this one's
 	E_PackForLengths,	// arg1, arg2: the length of the first array, and of this one
 	E_SelectNoPack,
+	E_AllPosNotMask,
+	E_AllPosPlace,
 	E_PackUse,	// arg1: the pack's name, arg2: its type
 	E_PackValueUse,		// arg1: the pack's type
 	E_PackElemDiffers,	// arg1: what takes it, arg2: the type taken, arg3: the type given

@@ -621,7 +621,8 @@ static bool isComputation(const VInstr& instr)
         || holds_alternative<ShiftImm>(instr) || holds_alternative<Neg>(instr) || holds_alternative<BitNot>(instr)
         || holds_alternative<Convert>(instr) || holds_alternative<CalcAddrIdx>(instr)
         || holds_alternative<PackArith>(instr) || holds_alternative<PackKeep>(instr) || holds_alternative<PackSelect>(instr) || holds_alternative<PackSum>(instr)
-        || holds_alternative<Splat>(instr) || holds_alternative<PackCmp>(instr) || holds_alternative<PackCmpImm>(instr);
+        || holds_alternative<Splat>(instr) || holds_alternative<PackCmp>(instr) || holds_alternative<PackCmpImm>(instr)
+        || holds_alternative<MaskBits>(instr) || holds_alternative<LowestBit>(instr);
 }
 
 // The key of a computation whose value depends only on its operands, given

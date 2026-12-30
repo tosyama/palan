@@ -40,6 +40,8 @@ enum class ExprKind {
     FindInRanges,
     PackCmp,
     FindFirst,
+    MaskBits,
+    LowestBit,
     Shift,
     Cmp,
     Convert,
@@ -291,6 +293,18 @@ struct FindFirstExpr : Expr {
     unique_ptr<Expr> mask;
     unique_ptr<Expr> count;
     int elemSize = 1;
+};
+
+struct MaskBitsExpr : Expr {
+    MaskBitsExpr() : Expr(ExprKind::MaskBits) {}
+    unique_ptr<Expr> mask;
+    unique_ptr<Expr> count;
+    int elemSize = 1;
+};
+
+struct LowestBitExpr : Expr {
+    LowestBitExpr() : Expr(ExprKind::LowestBit) {}
+    unique_ptr<Expr> operand;
 };
 
 struct BitNotExpr : Expr {

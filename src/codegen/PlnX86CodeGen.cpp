@@ -141,6 +141,8 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<PackSum>  (&instr)) emitInstrPackSum(*i, rm);
                 else if (auto* i  = std::get_if<PackCmp>  (&instr)) emitInstrPackCmp(*i, rm);
                 else if (auto* i  = std::get_if<PackCmpImm>(&instr)) emitByteCmp(i->dst, i->src, byteSplat(i->imm), i->op, rm);
+                else if (auto* i  = std::get_if<MaskBits>(&instr)) emitInstrMaskBits(*i, rm);
+                else if (auto* i  = std::get_if<LowestBit>(&instr)) emitInstrLowestBit(*i, rm);
                 else if (auto* i  = std::get_if<FindFirst>(&instr)) emitFirstSet(packReg(i->src, "%xmm8", rm), i->dst, i->len, i->size, rm);
                 else if (auto* i  = std::get_if<FindInRanges>(&instr)) emitInstrFindInRanges(*i, rm);
                 else if (auto* i  = std::get_if<Cmp>      (&instr)) emitInstrCmp(*i, rm);

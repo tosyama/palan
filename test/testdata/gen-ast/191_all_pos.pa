@@ -1,0 +1,1 @@
+pack for copy s in a { for n in allPos(s == 1) { } for n in (s == 1) -> allPos() { } }

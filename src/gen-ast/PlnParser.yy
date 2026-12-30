@@ -240,11 +240,20 @@ struct BodyList {
 	} while (false)
 
 	// A loop variable written bare is taken only over a dictionary's keys,
-	// `keys(@d)` or `d -> keys()`, which becomes a for without elem over d.
+	// `keys(@d)` or `d -> keys()`, which becomes a for without elem over d, and
+	// over a mask's positions, `allPos(m)` or `m -> allPos()`.
 	static json keysLoop(const string& file, const json& elem, json range)
 	{
 		const json* d = nullptr;
 		string et = range.value("expr-type", "");
+		const json* m = nullptr;
+		if (et == "call" && range["name"] == "allPos" && range["args"].size() == 1)
+			m = &range["args"][0];
+		else if (et == "chain-call" && range["call"].value("expr-type", "") == "call" // LCOV_EXCL_BR_LINE
+				&& range["call"]["name"] == "allPos" && range["call"]["args"].empty()) // LCOV_EXCL_BR_LINE
+			m = &range["value"];
+		if (m)
+			return {{"stmt-type", "for"}, {"index", elem["name"]}, {"range", *m}, {"positions", true}}; // LCOV_EXCL_BR_LINE
 		if (et == "call" && range["name"] == "keys" && range["args"].size() == 1
 				&& range["args"][0].value("expr-type", "") == "addr-of" && !range["args"][0].value("mutable", false)) // LCOV_EXCL_BR_LINE
 			d = &range["args"][0]["object"];

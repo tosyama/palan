@@ -917,6 +917,11 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   A pack is read only by comparisons, `+`, `-`, `*`, `/`, assignments and the calls below; any other
   use is E_PackUse or E_PackValueUse.
 
+  Over a mask's positions (`for n in allPos(m)`, `m` a mask, else E_AllPosNotMask), SA lowers it to
+  a `block` holding `__pos_N`, a `uint32` from a `mask-bits`, and a `while` until it is 0. The body
+  starts with `n`, an `int64` from a `lowest-bit` of `__pos_N`, read-only as an index is, and an
+  `assign` clearing that bit. `allPos` given a mask anywhere else is E_AllPosPlace.
+
   Over a struct `s` (`for copy c, i in s`), SA lowers it to a `block` holding, in order:
   - the iterator `__pin_N` that the call `iter(@s)` (or `iter(@!s)`) returns. When `s` is a value
     a call returns, it is first held in a `__pin_N` of its own, which the block frees if it owns it.
@@ -1300,6 +1305,13 @@ SA-only expression kinds (not present in AST JSON):
     what it holds past the pack's elements is not specified
 - find-first - The index of a mask's first yes, or the count
   - mask\*, count\* - Expression models of the mask and its pack's elements' count
+  - value-type\* - `int64`
+- mask-bits - A mask as an integer with a bit for each element, the first's the lowest
+  - mask\*, count\* - Expression models of the mask and its pack's elements' count; the bits from
+    there on are 0
+  - value-type\* - `uint32`
+- lowest-bit - The position of the lowest bit set
+  - operand\* - Expression model of a `uint32` that is not 0
   - value-type\* - `int64`
 - convert - Type conversion inserted by SA. Wraps an expression whose value-type
   differs from the required type. Used for both implicit widening and explicit casts

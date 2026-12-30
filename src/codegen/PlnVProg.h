@@ -131,6 +131,10 @@ struct PackCmp    { VReg dst; VReg lhs; VReg rhs; PackCmpOp op; VRegType type = 
 struct PackCmpImm { VReg dst; VReg src; int imm; PackCmpOp op; };
 // The index of the first element, of size bytes, set in the mask src, which has len of them, or len.
 struct FindFirst  { VReg dst; VReg src; VReg len; int size = 1; };
+// A uint32 with a bit for each of the first len elements, of size bytes, of the mask src: set for a yes.
+struct MaskBits   { VReg dst; VReg src; VReg len; int size = 1; };
+// The position, an int64, of the lowest bit set in a uint32 that is not 0.
+struct LowestBit  { VReg dst; VReg src; };
 struct Cmp      { VReg dst; string op; VReg lhs; VReg rhs; VRegType type; }; // dst (uint8) = (lhs op rhs) ? 1 : 0
 struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (to)src
 // dsts/retTypes hold zero (statement-level, no return used), one (an ordinary
@@ -194,7 +198,7 @@ enum class UpdateOp { Add, Sub, And, Or, Xor };
 struct DerefUpdate   { VReg ptr; VReg idx; int scale; int offset; VReg src; UpdateOp op; VRegType type; };
 
 using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, MulHigh, Div, Mod, Neg,
-                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, PackStore, FindInRanges, Splat, PackArith, PackKeep, PackSelect, PackSum, PackCmp, PackCmpImm, FindFirst, Cmp, Convert,
+                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, PackStore, FindInRanges, Splat, PackArith, PackKeep, PackSelect, PackSum, PackCmp, PackCmpImm, FindFirst, MaskBits, LowestBit, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
                              Jmp, CondJmp, CmpJmp, MaskJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
@@ -257,6 +261,8 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<PackCmp>(&instr))     return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
     if (auto* i = std::get_if<PackCmpImm>(&instr))  return un(i->dst, i->src, VRegType::Vec128);
     if (auto* i = std::get_if<FindFirst>(&instr))   return packLen(un(i->dst, i->src, VRegType::Int64), i->len);
+    if (auto* i = std::get_if<MaskBits>(&instr))    return packLen(un(i->dst, i->src, VRegType::Uint32), i->len);
+    if (auto* i = std::get_if<LowestBit>(&instr))   return un(i->dst, i->src, VRegType::Int64);
     if (auto* i = std::get_if<PackLoad>(&instr))    return packLen(bin(i->dst, i->base, i->idx, VRegType::Vec128), i->len);
     if (auto* i = std::get_if<PackStore>(&instr))   return packLen(O{{i->base, i->idx, i->src}, {}}, i->len);
     if (auto* i = std::get_if<Cmp>(&instr))         return bin(i->dst, i->lhs, i->rhs, VRegType::Uint8);

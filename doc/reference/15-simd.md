@@ -198,6 +198,7 @@ and `flo64` gives an infinity that is then left out.
 
 - A position (`Pos`) counts from the pack's first element, 0 to `len(s) - 1`. The index in the array
   is `i + n`.
+- `for n in allPos(m)` goes over all the yeses: see [All the Positions](#all-the-positions).
 - `ranges` is a constant string of 1 to 8 pairs, each the lowest and the highest byte of a range:
   `"09af"` is `0` to `9` and `a` to `f`, and `"::"` is `:` alone.
 - Each can be written as a method too: `m -> firstPos()`, `s -> firstPosInRanges(ranges)`.
@@ -207,6 +208,37 @@ and `flo64` gives an infinity that is then left out.
 **Which to use.** A search for up to 3 bytes or ranges is faster as comparisons and `firstPos`, and
 one for more ranges as `firstPosInRanges`: with SSE4.2 it is one instruction, `pcmpestri`, which takes
 the same time for 1 range as for 8.
+
+## All the Positions
+
+`for n in allPos(m) { body }` runs `body` for each yes in the mask `m`, in order, with `n` its position
+in the pack:
+
+```palan
+cinclude <stdio.h>;
+
+func printFields(@[:]uint8 line) {
+    int64 start = 0;
+    pack for copy s, i in line {
+        for n in allPos(s == ',') {
+            printf("[%.*s]", int32(i + n - start), @line[start:i + n]);
+            i + n + 1 -> start;
+        }
+    }
+    printf("[%.*s]\n", int32(len(line) - start), @line[start:]);
+}
+[+]uint8 csv = "id,name,,a longer field than one pack holds,end";
+printFields(@csv[:len(@csv) - 1]);   // without the NUL at the end
+// [id][name][][a longer field than one pack holds][end]
+```
+
+- `n` is an `int64` from 0 to `len(s) - 1`, as what `firstPos` gives: the index in the array is
+  `i + n`. It cannot be assigned to.
+- Where the mask has no yes, `body` does not run.
+- The mask is computed once: assigning to a variable that holds it does not change where the loop goes.
+- `break` and `continue` are this loop's, not the `pack for`'s around it.
+- `n` is written without `copy` or `@`, as the `k` of `for k in keys(@d)`. `allPos` is not a function:
+  it names the loop's range only. It can be written `m -> allPos()` too.
 
 ## Examples
 
@@ -245,10 +277,11 @@ func isAscii(@[:]uint8 b) -> bool {
 printf("%d %d\n", isAscii(@a), isAscii(@b));   // 1 0
 ```
 
-### Splitting a line
+### Searching on from a place
 
-To go on after what was found, a search takes where to start, and goes over the part from there. What
-it returns is an index in the whole array, so `pos` is added too:
+`allPos` suits a loop that treats all it finds alike. Where what to look for next depends on what was
+found, a search takes where to start, and goes over the part from there. What it returns is an index
+in the whole array, so `pos` is added too:
 
 ```palan
 cinclude <stdio.h>;
@@ -445,7 +478,6 @@ machine compiling, so give `--cpu=x86-64` for a program others will run.
 - Passing or returning a mask, storing one in a field, and declaring one outside a `pack for`.
 - `pack for @s`: a loop that only reads the elements writes `copy s`.
 - A `pack for` inside another.
-- The second and later yes of a mask: after the first, search again from the element after it.
 
 ---
 

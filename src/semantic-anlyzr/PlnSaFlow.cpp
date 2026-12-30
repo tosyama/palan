@@ -355,6 +355,7 @@ json PlnSemanticAnalyzer::sa_loop_body(const json& astBody, const json& heads, j
 		json out = t == "var-decl" ? sa_resolved_var_decl(head, {})
 		         : t == "pack-count" ? sa_pack_count(head)
 		         : t == "pack-decl" ? sa_pack_decl(head)
+		         : t == "position-decl" ? sa_position_decl(head)
 		         : t == "tapple-decl" ? sa_resolved_tapple_decl(head, vector<VarStorage>(head["vars"].size(), VarStorage::Heap)) // LCOV_EXCL_BR_LINE
 		         : sa_statements(json::array({head})); // LCOV_EXCL_BR_LINE
 		for (auto& s : out) body.push_back(move(s));
@@ -723,6 +724,59 @@ void PlnSemanticAnalyzer::holdCallTemps(json& node)
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
+// `for n in allPos(m) { }` becomes a while over the bits of m, one for each
+// element, of which an iteration takes the lowest and clears it.
+json PlnSemanticAnalyzer::sa_for_positions(const json& stmt)
+{
+	// LCOV_EXCL_BR_START
+	const json& loc = stmt["loc"];
+	string typeName = maskTypeOf(stmt["range"]);
+	if (typeName.empty()) {
+		cerr << locPrefix(stmt["range"]) << PlnSaMessage::getMessage(E_AllPosNotMask) << endl;
+		exit(1);
+	}
+	const json u32 = {{"type-kind","prim"},{"type-name","uint32"}};
+	json value = {{"expr-type","mask-bits"},{"mask",sa_expr_maybe_void(stmt["range"])},{"count",packCount(stmt)},{"value-type",u32}};
+	enterScope();
+	string bits = "__pos_" + to_string(tempVarCounter_++);
+	declareVar(bits, u32);
+	json block = json::array({{{"stmt-type","var-decl"},
+	                           {"vars",json::array({{{"name",bits},{"var-type",u32},{"init",move(value)}}})}}});
+	json zero = {{"expr-type","lit-int"},{"value","0"},{"loc",loc}};
+	json cond = sa_expression({{"expr-type","cmp"},{"op","!="},{"left",{{"expr-type","id"},{"name",bits},{"loc",loc}}},
+	                           {"right",move(zero)},{"loc",loc}});
+
+	const string& var = stmt["index"].get_ref<const string&>();
+	json heads = json::array({{{"stmt-type","position-decl"},{"name",var},{"bits",bits},{"loc",loc}}});
+	forIndexVars_.insert(var);
+	safety_.enterLoop({var}, var);
+	json body = sa_loop_body(stmt["body"], heads, json::array());
+	safety_.leaveLoop();
+	forIndexVars_.erase(var);
+	block.push_back({{"stmt-type","while"},{"cond",move(cond)},{"body",move(body)},{"loc",loc}});
+	leaveScope();
+	return {{"stmt-type","block"},{"body",move(block)}};
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// The bit is cleared before the body, so a 'continue' finds it done.
+json PlnSemanticAnalyzer::sa_position_decl(const json& head)
+{
+	// LCOV_EXCL_BR_START
+	const json& loc = head["loc"];
+	const json i64 = {{"type-kind","prim"},{"type-name","int64"}};
+	json bits = {{"expr-type","id"},{"name",head["bits"]},{"loc",loc}};
+	json lowest = {{"expr-type","lowest-bit"},{"operand",sa_expression(bits)},{"value-type",i64}};
+	json less = {{"expr-type","sub"},{"left",bits},{"right",{{"expr-type","lit-int"},{"value","1"},{"loc",loc}}},{"loc",loc}};
+	json cleared = {{"expr-type","bitand"},{"left",bits},{"right",move(less)},{"loc",loc}};
+	declareVar(head["name"], i64, &head);
+	return json::array({
+		{{"stmt-type","var-decl"},{"vars",json::array({{{"name",head["name"]},{"var-type",i64},{"init",move(lowest)}}})}},
+		{{"stmt-type","assign"},{"name",head["bits"]},{"value",sa_expression(cleared)}}
+	});
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
 // The array a loop goes over, as a value; `writes` says its elements are written.
 json PlnSemanticAnalyzer::sa_for_range(const json& range, bool writes)
 {
@@ -827,6 +881,7 @@ json PlnSemanticAnalyzer::sa_pack_decl(const json& head)
 json PlnSemanticAnalyzer::sa_for_stmt(const json& stmt)
 {
 	if (stmt.value("pack", false)) return sa_pack_for(stmt);
+	if (stmt.value("positions", false)) return sa_for_positions(stmt);
 	const json& range = stmt["range"];
 	// Over the keys alone, the values are reached by a hidden borrow nothing reads.
 	if (!stmt.contains("elem")) {

@@ -681,6 +681,22 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   all, with which the width would be found out only by looking for where a mask came from.
 - **`firstPos(m)`** is the index of the first yes in a mask of any width, or `len(s)`, as
   `firstPosInRanges` gives.
+- **`for n in allPos(m)`** goes over the positions of all the yeses in a mask, in order: `n`, an
+  `int64`, counts from the pack's first element as `firstPos(m)` does, so an element's index in the
+  array is `i + n`. It has the form of `for k in keys(@d)`: neither `n` nor `k` is an element, so
+  neither takes `copy` or `@`, and `allPos` is no function but names what the loop goes over.
+  `for copy x in allPos(...)` therefore still calls a program's function of the name. `n` cannot be
+  assigned to, as an index cannot, and `break` and `continue` are the inner loop's.
+- **How the positions are taken.** The mask is computed once and turned into an integer with a bit
+  for each element, those past `len(s)` cleared, so an assignment to the mask in the body changes
+  nothing in the loop. Each iteration takes the lowest bit's position and clears the bit before the
+  body, so that `continue` finds it done; the loop ends at 0. It is lowered to a `while` over that
+  integer, for which sa.json has two expressions of its own: a mask as bits, and the position of the
+  lowest bit. Not taken: `for n in m`, which does not say whether `n` is a position or a yes or no;
+  a function giving the position after a given one, with which every loop repeats the test for the
+  end and the `+ 1`; a function returning the positions as an array, which needs memory; a loop over
+  the whole array's indices, `for j in allPos(a == ',')`, which would hide the pack and the work
+  done once for each.
 - **`select(m, x, y)`** has the element of `x` where the mask `m` has a yes, and that of `y`
   elsewhere: `select(d >= 'a' && d <= 'z', d - 32, d) -> d`. `x` and `y` are packs of one type, of
   the mask's width, or one of them a number; two numbers would not say the type. Both are always

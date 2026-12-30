@@ -308,6 +308,20 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
             func.emit(FindFirst{dst, mask, count, e.elemSize});
             return dst;
         }
+        case ExprKind::MaskBits: {
+            auto& e = static_cast<const MaskBitsExpr&>(expr);
+            VReg mask = lowerExpr(*e.mask, func);
+            VReg count = lowerExpr(*e.count, func);
+            VReg dst = allocVReg();
+            func.emit(MaskBits{dst, mask, count, e.elemSize});
+            return dst;
+        }
+        case ExprKind::LowestBit: {
+            VReg bits = lowerExpr(*static_cast<const LowestBitExpr&>(expr).operand, func);
+            VReg dst = allocVReg();
+            func.emit(LowestBit{dst, bits});
+            return dst;
+        }
         case ExprKind::FindInRanges: {
             auto& e = static_cast<const FindInRangesExpr&>(expr);
             VReg pack = lowerExpr(*e.pack, func);

@@ -1,0 +1,3 @@
+func f(@[:]int32 a) {
+	pack for copy s in a { for n in allPos(s == 1) { 0 -> n; } }
+}

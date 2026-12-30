@@ -603,6 +603,8 @@ Statement model
     - pack - true for `pack for copy s, i in arr`, the elements a pack at a time (omitted when not)
     - others - With `pack`, the arrays after the first (`pack for @!d in a, copy s in b`), a list of
       `elem` and `range` as above (omitted for one array)
+    - positions - true for `for n in allPos(m)` or `for n in m -> allPos()`, where index is `n` and
+      range is `m`, a mask (omitted when not); there is no elem
     - body\* - Statement model list (raw array, no block wrapper)
   18. break - exit the innermost while, for or for-count loop (no additional fields)
   19. continue - skip to next iteration of innermost while, for or for-count loop (no additional fields)

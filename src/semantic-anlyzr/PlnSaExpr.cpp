@@ -1772,11 +1772,11 @@ json PlnSemanticAnalyzer::packCall(const json& expr) const
 	const json& call = chained ? expr["call"] : expr;
 	if (call.value("expr-type", "") != "call") return json();
 	const string& name = call["name"].get_ref<const string&>();
-	if ((name != "len" && name != "firstPosInRanges" && name != "firstPos" && name != "sum" && name != "select") || findVar(name)) return json();
+	if ((name != "len" && name != "firstPosInRanges" && name != "firstPos" && name != "allPos" && name != "sum" && name != "select") || findVar(name)) return json();
 	const json& args = call["args"];
 	if (!chained && args.empty()) return json();
 	const json& first = chained ? expr["value"] : args[0];
-	if ((name == "firstPos" || name == "select" ? maskTypeOf(first) : packTypeOf(first)).empty()) return json();
+	if ((name == "firstPos" || name == "allPos" || name == "select" ? maskTypeOf(first) : packTypeOf(first)).empty()) return json();
 	json out = call;
 	if (chained) out["args"].insert(out["args"].begin(), first);
 	return out;
@@ -1786,6 +1786,10 @@ json PlnSemanticAnalyzer::sa_expr_pack_call(const json& call)
 {
 	const string& name = call["name"].get_ref<const string&>();
 	const json& args = call["args"];
+	if (name == "allPos") {
+		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_AllPosPlace) << endl;
+		exit(1);
+	}
 	size_t argc = name == "select" ? 3 : name == "firstPosInRanges" ? 2 : 1;
 	if (args.size() != argc) {
 		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_ArgCountMismatch, name, to_string(argc),

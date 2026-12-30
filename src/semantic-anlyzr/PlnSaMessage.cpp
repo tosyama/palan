@@ -1397,6 +1397,10 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_PackForLengths:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "the arrays of a 'pack for' have one length: the first has " + arg1 + " elements, this one " + arg2 + ".";
+		case E_AllPosNotMask:
+			return "'for n in allPos(m)' goes over the positions in a mask, which a comparison of a pack gives.";
+		case E_AllPosPlace:
+			return "'allPos' only names what a loop goes over: write 'for n in allPos(m)'.";
 		case E_SelectNoPack:
 			return "'select' takes a pack to choose from: two numbers do not say the type of the elements.";
 		case E_PackUse:
@@ -1419,7 +1423,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_MaskUse:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "a mask ('" + arg1 + "') is a yes or no for each element, not one value: in this version it is only "
-			       "combined with '&&', '||' and '!', held in a variable and given to 'firstPos' and 'select'.";
+			       "combined with '&&', '||' and '!', held in a variable and given to 'firstPos', 'allPos' and 'select'.";
 		case E_MaskWithOther:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "'" + arg1 + "' combines a mask ('" + arg2 + "') only with another mask.";

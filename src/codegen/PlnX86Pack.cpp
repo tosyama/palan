@@ -352,13 +352,48 @@ void PlnX86CodeGen::emitPcmpestri(const FindInRanges& f, const RegMap& rm)
     if (dst.isStack() || dst.reg != RCX) out << "\tmovq %rcx, " << srcOperand(dst) << "\n";
 }
 
+// Takes a bit from each element of a mask of the size to an integer register.
+static const char* movMask(int size)
+{
+    return size == 1 ? "\tpmovmskb " : size == 4 ? "\tmovmskps " : "\tmovmskpd ";
+}
+
+void PlnX86CodeGen::emitInstrMaskBits(const MaskBits& m, const RegMap& rm)
+{
+    if (!rm.count(m.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const PhysLoc& dst = rm.at(m.dst);
+    string src = packReg(m.src, "%xmm8", rm);
+    bool direct = m.len < 0 && !dst.isStack();
+    string bits = direct ? sizedRegName(dst.reg, VRegType::Uint32) : "%eax";
+    out << movMask(m.size) << src << ", " << bits << "\n";
+    if (direct) return;
+    if (m.len >= 0) {
+        // Every bit below the one at len.
+        const PhysLoc& len = rm.at(m.len);
+        string at = len.isStack() ? "%r10" : srcOperand(len);
+        if (len.isStack()) out << "\tmovq " << srcOperand(len) << ", %r10\n";
+        out << "\txorl %r11d, %r11d\n\tbtsq " << at << ", %r11\n\tdecl %r11d\n\tandl %r11d, %eax\n";
+    }
+    out << "\tmovl %eax, " << srcOperand(PhysLoc{dst.reg, VRegType::Uint32, dst.stackOffset}) << "\n"; // LCOV_EXCL_BR_LINE
+}
+
+void PlnX86CodeGen::emitInstrLowestBit(const LowestBit& b, const RegMap& rm)
+{
+    if (!rm.count(b.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    const PhysLoc& dst = rm.at(b.dst);
+    const PhysLoc& src = rm.at(b.src);
+    out << "\tbsfl " << srcOperand(PhysLoc{src.reg, VRegType::Uint32, src.stackOffset}) << ", " // LCOV_EXCL_BR_LINE
+        << (dst.isStack() ? "%eax" : sizedRegName(dst.reg, VRegType::Uint32)) << "\n";
+    if (dst.isStack()) out << "\tmovq %rax, " << srcOperand(dst) << "\n";
+}
+
 // The index of the first element set in the mask register, or len, whose bit is
 // set too and stands before what lies past the elements.
 void PlnX86CodeGen::emitFirstSet(const string& mask, VReg dstReg, VReg len, int size, const RegMap& rm)
 {
     if (!rm.count(dstReg)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
     const PhysLoc& dst = rm.at(dstReg);
-    out << (size == 1 ? "\tpmovmskb " : size == 4 ? "\tmovmskps " : "\tmovmskpd ") << mask << ", %eax\n";
+    out << movMask(size) << mask << ", %eax\n";
     if (len < 0) {
         out << "\tbtsl $" << 16 / size << ", %eax\n";
         out << "\tbsfl %eax, " << (dst.isStack() ? "%eax" : sizedRegName(dst.reg, VRegType::Int32)) << "\n";

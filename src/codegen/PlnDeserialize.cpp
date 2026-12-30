@@ -55,6 +55,11 @@ static VRegType packElemType(const json& packType) {
                        {"type-name", packType["type-name"].get<string>().substr(strlen("simd_"))}}); // LCOV_EXCL_BR_LINE
 }
 
+// The bytes of an element a mask is of, which its type's name ends with in bits.
+static int maskElemSize(const json& mask) {
+    return stoi(mask["value-type"]["type-name"].get<string>().substr(strlen("simd_mask"))) / 8;
+}
+
 static unique_ptr<Expr> deserializeExpr(const json& j);
 static vector<unique_ptr<Stmt>> deserializeStatements(const json& arr);
 static std::optional<StructRet> deserializeStructRet(const json& j);
@@ -289,8 +294,20 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
     if (expr_type == "find-first") {
         auto e = make_unique<FindFirstExpr>();
         e->mask  = deserializeExpr(j["mask"]);
-        e->elemSize = stoi(j["mask"]["value-type"]["type-name"].get<string>().substr(strlen("simd_mask"))) / 8;
+        e->elemSize = maskElemSize(j["mask"]);
         e->count = deserializeExpr(j["count"]);
+        return e;
+    }
+    if (expr_type == "mask-bits") {
+        auto e = make_unique<MaskBitsExpr>();
+        e->mask  = deserializeExpr(j["mask"]);
+        e->elemSize = maskElemSize(j["mask"]);
+        e->count = deserializeExpr(j["count"]);
+        return e;
+    }
+    if (expr_type == "lowest-bit") {
+        auto e = make_unique<LowestBitExpr>();
+        e->operand = deserializeExpr(j["operand"]);
         return e;
     }
     if (expr_type == "find-in-ranges") {

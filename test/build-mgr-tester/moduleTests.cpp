@@ -1251,6 +1251,14 @@ TEST(build_mgr, pack_store) {
 			"1 6 6 2 2.25 30.25\n31 STRAIGHT FROM THe start, to caf\u00E9 and on\nlife 0\n") << mode;
 }
 
+TEST(build_mgr, pack_all_pos) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --debug", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/569_pack_all_pos.pa"),
+			"uint8 0\nint32 0\nuint32 0\nint64 0\nuint64 0\nflo32 0\nflo64 0\n"
+			"[id][name][][a longer field than one pack holds][end]\n[id]\n[]\n-425 42506\n4\n7 8 \n") << mode;
+}
+
 TEST(build_mgr, short_loops) {
 	cleanTestEnv();
 	for (string mode : {"--debug", "--release"})

@@ -1409,9 +1409,9 @@ TEST(sa_error, pack)
 		{"error_1787_pack_arg_count.pa", ":2:24: error: "},
 		{"error_1788_pack_change_range.pa", ": error: cannot change what a 'for' loop iterates over"},
 		{"error_1789_pack_undefined_find.pa", ":2:1: error: "},
-		{"error_1790_mask_as_value.pa", ":4:15: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'firstPos' and 'select'."},
-		{"error_1791_mask_if.pa", ":4:5: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'firstPos' and 'select'."},
-		{"error_1792_mask_while.pa", ":4:8: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'firstPos' and 'select'."},
+		{"error_1790_mask_as_value.pa", ":4:15: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'firstPos', 'allPos' and 'select'."},
+		{"error_1791_mask_if.pa", ":4:5: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'firstPos', 'allPos' and 'select'."},
+		{"error_1792_mask_while.pa", ":4:8: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'firstPos', 'allPos' and 'select'."},
 		{"error_1793_mask_with_bool.pa", ":4:16: error: '&&' combines a mask ('simd_mask8') only with another mask."},
 		{"error_1794_mask_or_bool_left.pa", ":4:6: error: '||' combines a mask"},
 		{"error_1795_mask_not_bool.pa", ":4:18: error: '||' combines a mask"},
@@ -1468,6 +1468,10 @@ TEST(sa_error, pack)
 		{"error_1863_pack_write_type.pa", ":2:35: error: 'd' takes a 'simd_int32' here, not a 'simd_flo32'"},
 		{"error_1864_pack_same_name.pa", ":2:24: error: Variable 's' is already declared."},
 		{"error_1865_select_as_value.pa", ":2:32: error: this is a pack ('simd_int32'), not one value"},
+		{"error_1866_all_pos_not_mask.pa", ":2:18: error: 'for n in allPos(m)' goes over the positions in a mask, which a comparison of a pack gives."},
+		{"error_1867_all_pos_value.pa", ":2:35: error: 'allPos' only names what a loop goes over: write 'for n in allPos(m)'."},
+		{"error_1868_all_pos_assigned.pa", ":2:51: error: cannot assign to 'n': the index or key of a 'for' loop is read-only."},
+		{"error_1869_all_pos_pack.pa", ":2:41: error: 'for n in allPos(m)' goes over the positions in a mask"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

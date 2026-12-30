@@ -433,6 +433,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_for_array(const json& stmt, json range, vector<json> others = {});
 	json sa_pack_for(const json& stmt);
 	json sa_pack_count(const json& head);
+	json sa_for_positions(const json& stmt);
+	json sa_position_decl(const json& head);
 	json sa_pack_decl(const json& head);
 	json sa_for_range(const json& range, bool writes);
 	void  holdCallTemps(json& node);

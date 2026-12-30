@@ -1881,6 +1881,19 @@ TEST(gen_ast, pack_for)
 	ASSERT_FALSE(s[0].contains("others"));
 }
 
+TEST(gen_ast, all_pos)
+{
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/191_all_pos.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json s = json::parse(output)["ast"]["statements"][0]["body"];
+	for (int k : {0, 1}) {
+		ASSERT_EQ(s[k]["positions"], true);
+		ASSERT_EQ(s[k]["index"], "n");
+		ASSERT_EQ(s[k]["range"]["expr-type"], "cmp");
+		ASSERT_FALSE(s[k].contains("elem"));
+	}
+}
+
 TEST(gen_ast, pack_for_several)
 {
 	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/190_pack_for_several.pa");
