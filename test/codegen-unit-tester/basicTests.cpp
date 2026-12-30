@@ -275,6 +275,53 @@ TEST(regalloc, caller_saved_pressure_keeps_loop_value) {
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RCX);
 }
 
+// v0, which the outer loop hands to its next iteration, and v1, which the inner
+// one only reads, went to the stack for the loop before them.
+TEST(regalloc, free_register_in_loop_to_carried_value) {
+    const PlnTarget oneCallerSaved = {
+        { X86Reg::RDI }, {}, {}, {}, {}, {}, x86RetRegs, x86Clobbers,
+        { X86Reg::RCX }
+    };
+    for (int reads : {2, 5}) {
+        VFunc func;
+        func.params = {{9, VRegType::Ptr64}};
+        func.emit(MovImm{0, VRegType::Int64, kWide});
+        func.emit(MovImm{1, VRegType::Int64, kWide});
+        func.label("before");
+        func.label("dense");
+        func.emit(DerefLoad{2, 9, 0, VRegType::Int64});
+        func.emit(DerefStore{9, 8, 2, VRegType::Int64});
+        func.emit(CondJmp{"dense", 9, false});
+        func.label("latch");
+        func.emit(CondJmp{"before", 9, false});
+        func.label("enter");
+        func.emit(Jmp{"outer"});
+        func.label("outer");
+        for (int i = 0; i < reads; i++) func.emit(DerefStore{9, 8 * i, 0, VRegType::Int64});
+        func.emit(Mov{0, 9, VRegType::Int64});
+        func.label("inner");
+        func.emit(DerefStore{9, 0, 1, VRegType::Int64});
+        func.emit(CondJmp{"inner", 9, false});
+        func.label("next");
+        func.emit(CondJmp{"outer", 9, false});
+
+        func.linkBlocks();
+        auto r = allocateRegisters(func, oneCallerSaved, true);
+
+        ASSERT_TRUE(r.regMap.at(0).isStack());
+        ASSERT_TRUE(r.regMap.at(1).isStack());
+        auto readIn = [&](const string& label) {
+            for (auto& b : func.blocks)
+                if (b.label == label)
+                    for (auto& i : b.instrs)
+                        if (auto* st = std::get_if<DerefStore>(&i)) return r.regMap.at(st->src);
+            return PhysLoc{};
+        };
+        EXPECT_EQ(readIn("outer").isStack(), reads == 2);
+        EXPECT_EQ(readIn("inner").isStack(), reads == 5);
+    }
+}
+
 // Convert src: has last_any_use but no call_uses → allocCalleeSavedOrStack path
 TEST(regalloc, convert_src_uses_callee_saved) {
     // r0 is used only as Convert source, not directly by a call.

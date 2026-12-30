@@ -418,7 +418,10 @@ overwrites from before the loop to its end:
   Variables in 5.3, so `i + 1 -> i` does not go through the stack. Only the value right before the
   move: one before that, which shared the variable's register until the variable went to the stack
   and went there with it, has by then been kept in a register of its own, costing a move.
-- Inner loops choose first, and in each the values used most.
+- The registers go first where a value is used most: each use counts 10 times as much for each loop
+  around it, and twice for a value the loop hands to its next iteration, which waits there for the
+  store it loads from. So a position an outer loop advances may come before an address an inner one
+  only reads. In lz written with `pack for`, 1.37 s to 1.26 s; counting it 4 times cost sha256 4%.
 - No other value loses its register, and a callee-saved register is used only if the function saves it
   already: saving one more for this gained no time.
 
