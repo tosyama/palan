@@ -1973,6 +1973,20 @@ TEST(split_packs, whole_replaces_all) {
     EXPECT_EQ(copied, 1);
 }
 
+// A loop that only writes has no load to be found by.
+TEST(split_packs, only_stored) {
+    VFunc func = packLoop();
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs)
+            if (auto* p = get_if<PackLoad>(&i)) i = PackStore{p->base, p->idx, 9, p->len, 1};
+    splitPackLoops(func);
+    vector<VReg> lens;
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs)
+            if (auto* p = get_if<PackStore>(&i)) lens.push_back(p->len);
+    EXPECT_EQ(lens, (vector<VReg>{-1, 4}));
+}
+
 TEST(split_packs, large_body_kept) {
     VFunc func = packLoop(100);
     splitPackLoops(func);

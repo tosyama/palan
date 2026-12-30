@@ -1,0 +1,6 @@
+func add(@![:]int32 a, @[:]int32 b) {
+	pack for @!d in a, copy s in b { d + s -> d; }
+}
+[+]int32 a = [1, 2, 3];
+[+]int32 b = [1, 2];
+add(@!a, @b);

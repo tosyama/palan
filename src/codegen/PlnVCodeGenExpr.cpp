@@ -274,6 +274,15 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
             func.emit(PackKeep{dst, value, whole, count, sizeOf(e.elemType)});
             return dst;
         }
+        case ExprKind::PackSelect: {
+            auto& e = static_cast<const PackSelectExpr&>(expr);
+            VReg mask = lowerExpr(*e.mask, func);
+            VReg yes = lowerExpr(*e.yes, func);
+            VReg no = lowerExpr(*e.no, func);
+            VReg dst = allocVReg();
+            func.emit(PackSelect{dst, mask, yes, no});
+            return dst;
+        }
         case ExprKind::PackSum: {
             auto& e = static_cast<const PackSumExpr&>(expr);
             VReg pack = lowerExpr(*e.pack, func);

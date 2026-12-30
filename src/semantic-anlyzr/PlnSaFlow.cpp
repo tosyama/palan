@@ -353,6 +353,7 @@ json PlnSemanticAnalyzer::sa_loop_body(const json& astBody, const json& heads, j
 	for (auto& head : heads) {
 		string t = head["stmt-type"];
 		json out = t == "var-decl" ? sa_resolved_var_decl(head, {})
+		         : t == "pack-count" ? sa_pack_count(head)
 		         : t == "pack-decl" ? sa_pack_decl(head)
 		         : t == "tapple-decl" ? sa_resolved_tapple_decl(head, vector<VarStorage>(head["vars"].size(), VarStorage::Heap)) // LCOV_EXCL_BR_LINE
 		         : sa_statements(json::array({head})); // LCOV_EXCL_BR_LINE
@@ -461,10 +462,12 @@ void PlnSemanticAnalyzer::checkRangeBorrowBinding(const json& locNode, const jso
 // holds arr, evaluated once, and its length. Over a dictionary `for a, k in d`,
 // i runs over the values' positions that std/rt finds live, and k is the key
 // at i.
-json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
+//
+// A 'pack for' goes over other arrays too: `others` are the analyzed ranges of
+// stmt's "others", held as the first is and indexed by the same i.
+json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range, vector<json> others)
 {
 	// LCOV_EXCL_BR_START
-	json rangePlace = partPlace(stmt["range"], range);
 	const json& loc = stmt["loc"];
 	const json& elem = stmt["elem"];
 	auto id = [&](const string& name) { return json{{"expr-type","id"},{"name",name},{"loc",loc}}; };
@@ -481,46 +484,56 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	enterScope();
 	json block = json::array();
 
-	json arrType = range["value-type"];
-	bool isDict = isDictPntr(arrType);
+	bool isDict = isDictPntr(range["value-type"]);
 	bool typedIdx = stmt.contains("index-type");
 	if (isDict && typedIdx) {
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_ForDictKeyTyped) << endl;
 		exit(1);
 	}
-	bool rangeBorrow = arrType.contains("mutable");
-	string arr = "__for_" + to_string(tempVarCounter_++);
-	// The range is moved into `arr` below; a length known only at run time is
-	// kept by the location it names, which the copy's rows then index by.
-	json runLens = json::array();
-	if (isSliceType(arrType)) {
-		// A part a call returns keeps its count in the temp receiving it.
-		const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
-		string count = "__" + arr + "_d0";
-		declareVar(count, u64);
-		runLens.push_back(varDecl(count, u64, wrapConvert(sliceLen(range), u64), loc));
-	} else {
-		runLens = bindRunLens(arr, range);
-	}
-	if (isExpiringOwned(range)) {
-		holdCallTemps(range);
-		declareVar(arr, arrType);
-		addOwnedScopeVar(arr, makeOwnedFreeStmt(arr, arrType));
-	} else {
-		safety_.checkTempNotKept(range, stmt["range"]);
-		// Through a read-only '@a', the range is only read.
-		if (isWritablePath(range) && !(elem["borrow"] && !elem["mutable"])) arrType["mutable"] = true;
-		else arrType = readOnly(move(arrType));
-		declareVar(arr, arrType);
-		// `arr` points into the range, or where the range points.
-		const json& rangeAst = stmt["range"];
-		safety_.setOrigins(arr, rangeBorrow || rangeAst.value("expr-type", "") == "addr-of"
-		                ? safety_.originsOf(rangeAst, &range, false, placeOrNull(rangePlace))
-		                : safety_.storageOriginsAt(rangeAst, placeOrNull(rangePlace)));
-	}
-	block.push_back({{"stmt-type","var-decl"},
-	                 {"vars",json::array({{{"name",arr},{"var-type",arrType},{"init",move(range)}}})}});
-	for (auto& s : runLens) block.push_back(s);
+	struct Held { const json& ast; const json& elem; json place; bool borrow; string arr; json type; };
+	auto hold = [&](const json& rangeAst, const json& elem, json range) {
+		json rangePlace = partPlace(rangeAst, range);
+		json arrType = range["value-type"];
+		bool rangeBorrow = arrType.contains("mutable");
+		string arr = "__for_" + to_string(tempVarCounter_++);
+		// The range is moved into `arr` below; a length known only at run time is
+		// kept by the location it names, which the copy's rows then index by.
+		json runLens = json::array();
+		if (isSliceType(arrType)) {
+			// A part a call returns keeps its count in the temp receiving it.
+			const json u64 = {{"type-kind","prim"},{"type-name","uint64"}};
+			string count = "__" + arr + "_d0";
+			declareVar(count, u64);
+			runLens.push_back(varDecl(count, u64, wrapConvert(sliceLen(range), u64), loc));
+		} else {
+			runLens = bindRunLens(arr, range);
+		}
+		if (isExpiringOwned(range)) {
+			holdCallTemps(range);
+			declareVar(arr, arrType);
+			addOwnedScopeVar(arr, makeOwnedFreeStmt(arr, arrType));
+		} else {
+			safety_.checkTempNotKept(range, rangeAst);
+			// Through a read-only '@a', the range is only read.
+			if (isWritablePath(range) && !(elem["borrow"] && !elem["mutable"])) arrType["mutable"] = true;
+			else arrType = readOnly(move(arrType));
+			declareVar(arr, arrType);
+			// `arr` points into the range, or where the range points.
+			safety_.setOrigins(arr, rangeBorrow || rangeAst.value("expr-type", "") == "addr-of"
+			                ? safety_.originsOf(rangeAst, &range, false, placeOrNull(rangePlace))
+			                : safety_.storageOriginsAt(rangeAst, placeOrNull(rangePlace)));
+		}
+		block.push_back({{"stmt-type","var-decl"},
+		                 {"vars",json::array({{{"name",arr},{"var-type",arrType},{"init",move(range)}}})}});
+		for (auto& s : runLens) block.push_back(s);
+		return Held{rangeAst, elem, move(rangePlace), rangeBorrow, arr, move(arrType)};
+	};
+	vector<Held> held;
+	held.push_back(hold(stmt["range"], elem, move(range)));
+	for (size_t k = 0; k < others.size(); k++)
+		held.push_back(hold(stmt["others"][k]["range"], stmt["others"][k]["elem"], move(others[k])));
+	string arr = held[0].arr;
+	json arrType = held[0].type;
 
 	// A typed index is a conversion of a hidden int64 counter, so an index type
 	// too narrow for a run-time length wraps like `int32(i)` instead of
@@ -530,7 +543,7 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	bool isPack = stmt.value("pack", false);
 	// The elements a pack has: its bytes', of the element's type.
 	int64_t packLen = 1;
-	if (isPack) packLen = PackBytes / packElemSize((isVarrPntr(arrType) ? arrType["base-type"]["base-type"] : arrType["base-type"])["type-name"]);
+	if (isPack) packLen = PackBytes / packElemSize(loopElemType(arrType)["type-name"]);
 	json nextIdx = {{"expr-type","add"},{"left",id(idx)},{"loc",loc},
 	                {"right",{{"expr-type","lit-int"},{"value",to_string(packLen)},{"loc",loc}}}};
 	auto rtCall = [&](const string& name, json pos, json ret) {
@@ -561,7 +574,23 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 	                     : arrLenOf(saArr, stmt["range"]);
 	declareVar(len, i64);
 	block.push_back({{"stmt-type","var-decl"},
-	                 {"vars",json::array({{{"name",len},{"var-type",i64},{"init",move(lenVal)}}})}});
+	                 {"vars",json::array({{{"name",len},{"var-type",i64},{"init",lenVal}}})}});
+	for (size_t k = 1; k < held.size(); k++) {
+		const Held& h = held[k];
+		json other = arrLenOf({{"expr-type","id"},{"name",h.arr},{"var-type",h.type},{"value-type",h.type}}, h.ast);
+		int64_t a = constArrSize(lenVal), b = constArrSize(other);
+		if (a >= 0 && b >= 0 && a != b) {
+			cerr << locPrefix(h.elem) << PlnSaMessage::getMessage(E_PackForLengths, to_string(a), to_string(b)) << endl;
+			exit(1);
+		}
+		if (!checks_ || (a >= 0 && b >= 0)) continue;
+		json fail = {{"stmt-type","expr"},{"body",{{"expr-type","call"},{"name","__pln_pack_lengths"},
+		             {"func-type","c"},{"args",json::array()}}}};
+		block.push_back({{"stmt-type","if"},
+		                 {"cond",{{"expr-type","cmp"},{"op","!="},{"left",sa_expression(id(len))},{"right",move(other)},
+		                          {"value-type",{{"type-kind","prim"},{"type-name","bool"}}}}},
+		                 {"then",{{"stmt-type","block"},{"body",json::array({move(fail)})}}}});
+	}
 
 	json cond = sa_expression({{"expr-type","cmp"},{"op","<"},{"left",id(idx)},{"right",id(len)},{"loc",loc}});
 
@@ -580,16 +609,26 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 		saArr = {{"expr-type","id"},{"name",arr},{"var-type",arrType},{"value-type",arrType}};
 	}
 
-	const json& elemType = isVarrPntr(arrType) ? arrType["base-type"]["base-type"] : arrType["base-type"];
+	const json& elemType = loopElemType(arrType);
 	json declType = astElemTypeOf(elemType);
 	if (declType.is_null()) declType = elemType;
 	json heads = json::array();
 	if (typedIdx) heads.push_back(forIndexHead(stmt, idx, &arrType));
 	json astBody = stmt["body"];
 	if (isPack) {
-		json data = isVarrPntr(arrType) ? varrData(saArr) : saArr;
-		heads.push_back({{"stmt-type","pack-decl"},{"name",elem["name"]},{"data",move(data)},
-		                 {"index",id(idx)},{"len",id(len)},{"elem",elemType["type-name"]},{"loc",elem["loc"]}});
+		heads.push_back({{"stmt-type","pack-count"},{"name",elem["name"]},{"index",id(idx)},{"len",id(len)},
+		                 {"whole",packLen},{"loc",elem["loc"]}});
+		for (auto& h : held) {
+			bool mut = h.elem["borrow"];
+			if (mut && !isWritableThrough(h.type)) {
+				cerr << locPrefix(h.elem) << PlnSaMessage::getMessage(E_PtrMutabilityUpgrade) << endl;
+				exit(1);
+			}
+			json at = {{"expr-type","id"},{"name",h.arr},{"var-type",h.type},{"value-type",h.type}};
+			heads.push_back({{"stmt-type","pack-decl"},{"name",h.elem["name"]},{"loc",h.elem["loc"]},{"index",id(idx)},
+			                 {"data",isVarrPntr(h.type) ? varrData(at) : at},{"elem",loopElemType(h.type)["type-name"]},
+			                 {"writes",mut},{"read",!mut || astMentions(astBody, h.elem["name"])}});
+		}
 	} else if (elem["borrow"]) {
 		// `@a`/`@!a` is the element itself, so the body reads and writes it as
 		// it would `arr[i]`. An owned range is writable, so a read-only `@a`
@@ -620,28 +659,31 @@ json PlnSemanticAnalyzer::sa_for_array(const json& stmt, json range)
 		heads.push_back(varDecl(elem["name"], declType, move(init), elem["loc"]));
 	}
 
-	const json& rangeAst = stmt["range"];
-	bool viaAddrOf = rangeAst.value("expr-type", "") == "addr-of";
-	vector<string> path;
-	const json& rangeLoc = viaAddrOf ? rangeAst["object"] : rangeAst;
-	bool resizable = isDict || isVarrPntr(arrType), holdsBorrow = !viaAddrOf && rangeBorrow;
-	// Going over a part holds the storage of the array it is of.
-	bool isPart = rangeLoc.value("expr-type", "") == "arr-range";
-	if (isPart) {
-		const json& whole = rangePlace[rangePlace.size() - 2]["type"];
-		resizable = isVarrPntr(whole);
-		holdsBorrow = whole.contains("mutable");
+	size_t pins = pinnedRanges_.size();
+	vector<PlnSaSafety::HeldRange> ranges;
+	for (auto& h : held) {
+		bool viaAddrOf = h.ast.value("expr-type", "") == "addr-of";
+		vector<string> path;
+		const json& rangeLoc = viaAddrOf ? h.ast["object"] : h.ast;
+		bool resizable = isDict || isVarrPntr(h.type), holdsBorrow = !viaAddrOf && h.borrow;
+		// Going over a part holds the storage of the array it is of.
+		bool isPart = rangeLoc.value("expr-type", "") == "arr-range";
+		if (isPart) {
+			const json& whole = h.place[h.place.size() - 2]["type"];
+			resizable = isVarrPntr(whole);
+			holdsBorrow = whole.contains("mutable");
+		}
+		if (locationPath(isPart ? rangeLoc["array"] : rangeLoc, path))
+			pinnedRanges_.push_back({move(path), resizable, holdsBorrow});
+		ranges.push_back({"__for_held_" + to_string(tempVarCounter_++), rangeLoc, placeOrNull(h.place)});
 	}
-	bool pinned = locationPath(isPart ? rangeLoc["array"] : rangeLoc, path);
-	if (pinned) pinnedRanges_.push_back({move(path), resizable, holdsBorrow});
 	string idxName = stmt.value("index", idx);
 	forIndexVars_.insert(idxName);
-	string held = "__for_held_" + to_string(tempVarCounter_++);
-	safety_.enterRangeLoop(held, rangeLoc, {idx, idxName}, idxName, stmt, placeOrNull(rangePlace));
+	safety_.enterRangeLoop(ranges, {idx, idxName}, idxName, stmt);
 	json body = sa_loop_body(astBody, heads, move(step));
-	safety_.leaveRangeLoop(held);
+	safety_.leaveRangeLoop(ranges);
 	forIndexVars_.erase(idxName);
-	if (pinned) pinnedRanges_.pop_back();
+	pinnedRanges_.erase(pinnedRanges_.begin() + pins, pinnedRanges_.end());
 	block.push_back({{"stmt-type","while"},{"cond",move(cond)},{"body",move(body)},{"loc",loc}});
 
 	size_t scope = arrayScopeVars_.size() - 1;
@@ -681,6 +723,15 @@ void PlnSemanticAnalyzer::holdCallTemps(json& node)
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
 
+// The array a loop goes over, as a value; `writes` says its elements are written.
+json PlnSemanticAnalyzer::sa_for_range(const json& range, bool writes)
+{
+	string kind = range.value("expr-type", "");
+	return writes && kind == "field-access" ? sa_expr_field_access(range, true)
+	     : writes && kind == "arr-index"    ? sa_expr_arr_index(range, true)
+	     : sa_expression(range);
+}
+
 // `pack for copy s, i in a { }`: as over a's elements, with i stepping by the
 // pack's size and s the elements from i on.
 json PlnSemanticAnalyzer::sa_pack_for(const json& stmt)
@@ -689,36 +740,53 @@ json PlnSemanticAnalyzer::sa_pack_for(const json& stmt)
 		cerr << locPrefix(stmt) << PlnSaMessage::getMessage(E_PackForNested) << endl;
 		exit(1);
 	}
-	if (stmt.contains("elem") && stmt["elem"]["borrow"]) {
-		cerr << locPrefix(stmt["elem"]) << PlnSaMessage::getMessage(E_PackForNeedsCopy, // LCOV_EXCL_BR_LINE
-			stmt["elem"]["name"].get<string>()) << endl; // LCOV_EXCL_BR_LINE
-		exit(1);
-	}
-	json range = sa_expression(stmt["range"]);
-	const json& vt = range["value-type"];
-	const json elem = isVarrPntr(vt) ? vt["base-type"]["base-type"] : isArrLevel(vt) ? vt["base-type"] : json();
-	if (!elem.is_object() || elem.value("type-kind", "") != "prim" || !packElemSize(elem["type-name"])) { // LCOV_EXCL_BR_LINE
-		cerr << locPrefix(stmt["range"]) << PlnSaMessage::getMessage(E_PackForRange, typeDisplayName(vt)) << endl; // LCOV_EXCL_BR_LINE
-		exit(1);
-	}
+	int size = 0;
+	auto range = [&](const json& ast, const json& var) {
+		if (var["borrow"] && !var["mutable"]) {
+			cerr << locPrefix(var) << PlnSaMessage::getMessage(E_PackForReadBorrow, // LCOV_EXCL_BR_LINE
+				var["name"].get<string>()) << endl; // LCOV_EXCL_BR_LINE
+			exit(1);
+		}
+		json range = sa_for_range(ast, var["borrow"]);
+		const json& vt = range["value-type"];
+		const json elem = isVarrPntr(vt) || isArrLevel(vt) ? loopElemType(vt) : json();
+		if (!elem.is_object() || elem.value("type-kind", "") != "prim" || !packElemSize(elem["type-name"])) { // LCOV_EXCL_BR_LINE
+			cerr << locPrefix(ast) << PlnSaMessage::getMessage(E_PackForRange, typeDisplayName(vt)) << endl; // LCOV_EXCL_BR_LINE
+			exit(1);
+		}
+		int given = packElemSize(elem["type-name"]);
+		if (size && given != size) {
+			cerr << locPrefix(var) << PlnSaMessage::getMessage(E_PackForWidths, to_string(size), to_string(given)) << endl;
+			exit(1);
+		}
+		size = given;
+		return range;
+	};
+	// Over a dictionary's keys alone, which are no array.
+	const json keys = {{"borrow", false}}; // LCOV_EXCL_BR_LINE
+	json first = range(stmt["range"], stmt.contains("elem") ? stmt["elem"] : keys);
+	vector<json> others;
+	if (stmt.contains("others"))
+		for (auto& o : stmt["others"]) others.push_back(range(o["range"], o["elem"]));
 	packVar_ = stmt["elem"]["name"].get<string>();
-	json out = sa_for_array(stmt, move(range));
+	auto outerTargets = exchange(packTargets_, {});
+	json out = sa_for_array(stmt, move(first), move(others));
+	packTargets_ = move(outerTargets);
 	packVar_.clear();
 	return out;
 } // LCOV_EXCL_BR_LINE
 
-// The pack of an iteration and its count, the elements left when fewer than a
-// whole pack.
-json PlnSemanticAnalyzer::sa_pack_decl(const json& head)
+// The count of an iteration's packs, the elements left when fewer than a whole
+// pack.
+json PlnSemanticAnalyzer::sa_pack_count(const json& head)
 {
 	// LCOV_EXCL_BR_START
 	const json& loc = head["loc"];
-	const string& name = head["name"].get_ref<const string&>();
 	const json i64 = {{"type-kind","prim"},{"type-name","int64"}};
-	const json whole = {{"expr-type","lit-int"},{"value",to_string(PackBytes / packElemSize(head["elem"]))},{"loc",loc}};
-	json count = {{"expr-type","id"},{"name","__" + name + "_d0"},{"loc",loc}};
+	const json whole = {{"expr-type","lit-int"},{"value",to_string(head["whole"].get<int>())},{"loc",loc}};
+	json count = {{"expr-type","id"},{"name","__" + head["name"].get<string>() + "_d0"},{"loc",loc}};
 	json left = {{"expr-type","sub"},{"left",head["len"]},{"right",head["index"]},{"loc",loc}};
-	json out = sa_statements(json::array({
+	return sa_statements(json::array({
 		{{"stmt-type","var-decl"},{"loc",loc},
 		 {"vars",json::array({{{"name",count["name"]},{"var-type",i64},{"init",move(left)}}})}},
 		{{"stmt-type","if"},{"loc",loc},
@@ -726,12 +794,30 @@ json PlnSemanticAnalyzer::sa_pack_decl(const json& head)
 		 {"then",{{"stmt-type","block"},{"loc",loc},
 		          {"body",json::array({{{"stmt-type","assign"},{"name",count["name"]},{"value",whole},{"loc",loc}}})}}}}
 	}));
-	const json type = packType(head["elem"]);
-	json load = {{"expr-type","pack-load"},{"array",head["data"]},{"index",sa_expression(head["index"])},
-	             {"count",sa_expression(count)},{"value-type",type}};
-	declareVar(name, type);
-	out.push_back({{"stmt-type","var-decl"},
-	               {"vars",json::array({{{"name",name},{"var-type",type},{"init",move(load)}}})}});
+	// LCOV_EXCL_BR_STOP
+} // LCOV_EXCL_BR_LINE
+
+// The pack of an iteration, loaded only if the body reads it.
+json PlnSemanticAnalyzer::sa_pack_decl(const json& head)
+{
+	// LCOV_EXCL_BR_START
+	const string& name = head["name"].get_ref<const string&>();
+	json type = packType(head["elem"]);
+	json at = {{"array",head["data"]},{"index",sa_expression(head["index"])},{"count",packCount(head)}};
+	json out = json::array();
+	if (head["read"]) {
+		json load = at;
+		load["expr-type"] = "pack-load";
+		load["value-type"] = type;
+		out.push_back({{"stmt-type","var-decl"},
+		               {"vars",json::array({{{"name",name},{"var-type",type},{"init",move(load)}}})}});
+	}
+	if (head["writes"]) {
+		type["mutable"] = true;
+		at["read"] = head["read"];
+		packTargets_[name] = move(at);
+	}
+	declareVar(name, move(type), &head);
 	return out;
 	// LCOV_EXCL_BR_STOP
 } // LCOV_EXCL_BR_LINE
@@ -762,12 +848,7 @@ json PlnSemanticAnalyzer::sa_for_stmt(const json& stmt)
 		if (isStructPntr(vt)) return sa_for_struct(stmt, vt, nullptr);
 	}
 	const json& elem = stmt["elem"];
-	string rangeKind = range.value("expr-type", "");
-	bool writes = elem.value("borrow", false) && elem.value("mutable", false);
-	json rangeSa = !writes ? sa_expression(range)
-		: rangeKind == "field-access" ? sa_expr_field_access(range, true)
-		: rangeKind == "arr-index"    ? sa_expr_arr_index(range, true)
-		: sa_expression(range);
+	json rangeSa = sa_for_range(range, elem.value("borrow", false) && elem.value("mutable", false));
 	const json& vt = rangeSa["value-type"];
 	if (isStructPntr(vt)) {
 		json t = vt;

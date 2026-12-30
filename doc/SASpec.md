@@ -902,7 +902,18 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   `if` setting it to N when greater, and `s`, whose var-type is `{"type-kind":"simd",
   "type-name":"simd_uint8"}` (`simd_` and the element's type), from a `pack-load`. The elements must be
   `uint8`, `int32`, `uint32`, `int64`, `uint64`, `flo32` or `flo64` (E_PackForRange),
-  the variable `copy` (E_PackForNeedsCopy), and the loop in no other `pack for` (E_PackForNested).
+  the variable `copy` or `@!` (E_PackForReadBorrow), and the loop in no other `pack for`
+  (E_PackForNested).
+
+  An assignment to a `@!d` is one to the variable, then a `pack-store` of it. Where the body does
+  not read `d`, there is no variable and no `pack-load`: the value itself is stored. The array must
+  be writable, as for a `@!a`.
+
+  Each of `others` is evaluated after the first range and held as it is, before the index is
+  declared; its variable comes from a `pack-load` with the same index and the count of the first,
+  `__s_d0`. Its elements must be of the first's size (E_PackForWidths). Two constant lengths must be
+  equal (E_PackForLengths); for any other, a debug build has after the length an `if` calling
+  `__pln_pack_lengths()` (std/rt) where they differ.
   A pack is read only by comparisons, `+`, `-`, `*`, `/`, assignments and the calls below; any other
   use is E_PackUse or E_PackValueUse.
 
@@ -1267,6 +1278,11 @@ SA-only expression kinds (not present in AST JSON):
   - value\*, count\* - Expression models of the pack and its elements' count
   - whole\* - Expression model of the whole pack
   - value-type\* - The pack's type, `whole`
+- pack-select - The elements of one pack or of another, as a mask says
+  - mask\* - Expression model of the mask
+  - yes\*, no\* - Expression models of the packs the elements are of where the mask is set, and
+    elsewhere
+  - value-type\* - The pack's type
 - pack-sum - The sum of a pack's elements
   - pack\* - Expression model of the pack
   - count - Expression model of its elements' count; omitted for a whole pack
@@ -1543,6 +1559,10 @@ A call of the built-in `__rotl(x, n)` or `__rotr(x, n)` is a `rotl` or `rotr` no
 modulo the width. It takes two arguments (`E_ArgCountMismatch`), both integers
 (`E_RotateNotInteger`), is not a constant expression, and has no method form
 (`E_MethodNeedsMutableFirstParam`).
+
+`select(m, x, y)` or `m -> select(x, y)` given a mask is a `pack-select`: `x` and `y` are taken as an
+operator's two sides, one of them a pack (E_SelectNoPack), and the mask of its elements' width
+(E_MaskWidthDiffers). The result is not whole.
 
 A call of `len`, `sum` or `findInRanges` whose first argument is a pack, `f(s, ...)` or `s -> f(...)`, is
 the built-in one, whatever functions of the name the program has; `sum` takes no `simd_uint8`, and

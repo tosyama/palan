@@ -107,6 +107,8 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitInstrSplat(const Splat& i, const RegMap& rm);
     void emitInstrPackArith(const PackArith& i, const RegMap& rm);
     void emitInstrPackKeep(const PackKeep& i, const RegMap& rm);
+    void emitInstrPackSelect(const PackSelect& i, const RegMap& rm);
+    void emitInstrPackStore(const PackStore& i, const RegMap& rm);
     void emitInstrPackSum(const PackSum& i, const RegMap& rm);
     void emitOnPackCopies(VReg dst, VReg lhs, VReg rhs, const RegMap& rm, const std::function<void(const string&)>& ops);
     void emitInstrPackCmp(const PackCmp& i, const RegMap& rm);

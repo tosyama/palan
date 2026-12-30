@@ -332,6 +332,15 @@ void PlnVCodeGen::lowerStmtKeepingTemps(const Stmt& stmt, VFunc& func)
         case StmtKind::ArrAssign:
             lowerArrAssignStmt(static_cast<const ArrAssignStmt&>(stmt), func);
             break;
+        case StmtKind::PackStore: {
+            auto& s = static_cast<const PackStoreStmt&>(stmt);
+            VReg value = lowerExpr(*s.value, func);
+            VReg array = lowerExpr(*s.array, func);
+            VReg index = lowerExpr(*s.index, func);
+            VReg count = lowerExpr(*s.count, func);
+            func.emit(PackStore{array, index, value, count, sizeOf(s.elemType)});
+            break;
+        }
         case StmtKind::FieldAssign: {
             auto& s   = static_cast<const FieldAssignStmt&>(stmt);
             VReg  src = lowerExpr(*s.value, func);

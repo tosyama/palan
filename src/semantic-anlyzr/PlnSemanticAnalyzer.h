@@ -44,7 +44,8 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	string            symbolScope_;
 	int               blockSymbolSeq_ = 0;       // blocks with functions seen in this function
 	int               loopDepth_     = 0;        // nesting depth of while loops
-	string            packVar_;                 // the variable of the 'pack for' being analyzed, or ""
+	string            packVar_;                 // the first variable of the 'pack for' being analyzed, or ""
+	map<string, json> packTargets_;             // where each '@!' variable of it is stored, and whether the body reads it
 	size_t            funcBodyScopeIdx_ = 0;     // 0 = top-level (no function)
 
 	vector<map<string, json>> varScopes;
@@ -429,9 +430,11 @@ class PlnSemanticAnalyzer : private PlnSaSafetyQueries {
 	json sa_loop_body(const json& astBody, const json& heads, json step);
 	json sa_for_stmt(const json& stmt);
 	json sa_for_count(const json& stmt);
-	json sa_for_array(const json& stmt, json range);
+	json sa_for_array(const json& stmt, json range, vector<json> others = {});
 	json sa_pack_for(const json& stmt);
+	json sa_pack_count(const json& head);
 	json sa_pack_decl(const json& head);
+	json sa_for_range(const json& range, bool writes);
 	void  holdCallTemps(json& node);
 	json sa_for_struct(const json& stmt, const json& rangeVT, json* rangeSa);
 	json forIndexHead(const json& stmt, const string& idx, const json* arrType);

@@ -263,6 +263,13 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->elemType = packElemType(j["value-type"]);
         return e;
     }
+    if (expr_type == "pack-select") {
+        auto e = make_unique<PackSelectExpr>();
+        e->mask = deserializeExpr(j["mask"]);
+        e->yes  = deserializeExpr(j["yes"]);
+        e->no   = deserializeExpr(j["no"]);
+        return e;
+    }
     if (expr_type == "pack-sum") {
         auto e = make_unique<PackSumExpr>();
         e->pack = deserializeExpr(j["pack"]);
@@ -512,6 +519,15 @@ static unique_ptr<Stmt> deserializeStmt(const json& j)
         s->type     = toVRegType(target["value-type"]);
         s->idx_type = toVRegType(target["index"]["value-type"]);
         s->value    = deserializeExpr(j["value"]);
+        return s;
+    }
+    if (stmt_type == "pack-store") {
+        auto s = make_unique<PackStoreStmt>();
+        s->array    = deserializeExpr(j["array"]);
+        s->index    = deserializeExpr(j["index"]);
+        s->count    = deserializeExpr(j["count"]);
+        s->value    = deserializeExpr(j["value"]);
+        s->elemType = packElemType(j["value"]["value-type"]);
         return s;
     }
     if (stmt_type == "field-assign") {

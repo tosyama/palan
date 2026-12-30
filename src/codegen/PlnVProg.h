@@ -106,6 +106,8 @@ struct Sqrt { VReg dst; VReg src; VRegType type; string fallback; vector<PhysReg
 // the first len when that is less, with none past them read; the rest of dst is
 // then unspecified. A len of -1, here and in the searches of a pack, is all.
 struct PackLoad { VReg dst; VReg base; VReg idx; VReg len; int size = 1; };
+// Those elements in memory = src's; no byte past them is written.
+struct PackStore { VReg base; VReg idx; VReg src; VReg len; int size = 1; };
 // The index in the pack src, whose first len bytes are its elements, of the
 // first one in one of the ranges (both ends included), or len.
 struct ByteRange { int lo, hi; auto operator<=>(const ByteRange&) const = default; };
@@ -117,6 +119,8 @@ enum class PackOp { Add, Sub, Mul, Div };
 struct PackArith { VReg dst; VReg lhs; VReg rhs; PackOp op; VRegType type; };
 // The first len elements, of size bytes, of lhs and the others of rhs.
 struct PackKeep { VReg dst; VReg lhs; VReg rhs; VReg len; int size; };
+// The elements of lhs where the mask is set, and those of rhs elsewhere.
+struct PackSelect { VReg dst; VReg mask; VReg lhs; VReg rhs; };
 // The sum of all elements of src; type: theirs and the sum's.
 struct PackSum { VReg dst; VReg src; VRegType type; };
 // A mask, every bit of an element set where the comparison of lhs's with rhs's, or
@@ -190,7 +194,7 @@ enum class UpdateOp { Add, Sub, And, Or, Xor };
 struct DerefUpdate   { VReg ptr; VReg idx; int scale; int offset; VReg src; UpdateOp op; VRegType type; };
 
 using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, MulHigh, Div, Mod, Neg,
-                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, FindInRanges, Splat, PackArith, PackKeep, PackSum, PackCmp, PackCmpImm, FindFirst, Cmp, Convert,
+                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, PackStore, FindInRanges, Splat, PackArith, PackKeep, PackSelect, PackSum, PackCmp, PackCmpImm, FindFirst, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
                              Jmp, CondJmp, CmpJmp, MaskJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
@@ -248,11 +252,13 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<Splat>(&instr))       return un(i->dst, i->src, VRegType::Vec128);
     if (auto* i = std::get_if<PackArith>(&instr))   return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
     if (auto* i = std::get_if<PackKeep>(&instr))    return packLen(bin(i->dst, i->lhs, i->rhs, VRegType::Vec128), i->len);
+    if (auto* i = std::get_if<PackSelect>(&instr))  return O{{i->mask, i->lhs, i->rhs}, {{i->dst, VRegType::Vec128}}};
     if (auto* i = std::get_if<PackSum>(&instr))     return un(i->dst, i->src, i->type);
     if (auto* i = std::get_if<PackCmp>(&instr))     return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
     if (auto* i = std::get_if<PackCmpImm>(&instr))  return un(i->dst, i->src, VRegType::Vec128);
     if (auto* i = std::get_if<FindFirst>(&instr))   return packLen(un(i->dst, i->src, VRegType::Int64), i->len);
     if (auto* i = std::get_if<PackLoad>(&instr))    return packLen(bin(i->dst, i->base, i->idx, VRegType::Vec128), i->len);
+    if (auto* i = std::get_if<PackStore>(&instr))   return packLen(O{{i->base, i->idx, i->src}, {}}, i->len);
     if (auto* i = std::get_if<Cmp>(&instr))         return bin(i->dst, i->lhs, i->rhs, VRegType::Uint8);
     if (auto* i = std::get_if<Convert>(&instr))     return un(i->dst, i->src, i->to);
     if (auto* i = std::get_if<CallC>(&instr))       return call(i->callee, i->args, i->dsts, i->retTypes);
@@ -291,6 +297,7 @@ inline void renameReads(VInstr& instr, const std::map<VReg, VReg>& to)
         if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
         if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
         if constexpr (requires { i.len; }) r(i.len);
+        if constexpr (requires { i.mask; }) r(i.mask);
         if constexpr (requires { i.base; }) r(i.base);
         if constexpr (requires { i.idx; }) r(i.idx);
         if constexpr (requires { i.ptr; }) r(i.ptr);

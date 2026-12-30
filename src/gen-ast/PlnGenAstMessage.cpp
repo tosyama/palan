@@ -133,6 +133,9 @@ string PlnGenAstMessage::getMessage(PlnMessageCode msg_code, string arg1, string
 			BOOST_ASSERT(arg1 != "\x01");
 			return "Expected 'pack' or nothing before 'for', but found '" + arg1 + "'.";
 
+		case E_ForSeveralNotPack:
+			return "Only a 'pack for' goes over several arrays at once.";
+
 		case E_ForCountNoStart:
 			BOOST_ASSERT(arg2 != "\x01");
 			return "A loop counting down needs its start: 'for " + arg1 + " = start " + arg2 + " bound'.";

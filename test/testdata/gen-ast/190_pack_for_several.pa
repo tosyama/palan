@@ -1,0 +1,2 @@
+pack for @!d, i in a, copy s in b, copy t in @c[1:] { }
+pack for copy s in a, @!d in f(b) { }

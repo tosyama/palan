@@ -4,8 +4,8 @@ A processor's SIMD instructions work on several elements of an array at once. `p
 whose body does so: the program says what to do with a *pack* of elements next to each other, and
 does not say how many there are in one, nor which instructions to use.
 
-In this version a pack is searched or summed: a loop finds the first element that fits a condition,
-or adds up the elements or what is computed from them.
+A loop finds the first element that fits a condition, adds up the elements, or computes an array
+from others.
 
 ## From One Element to a Pack
 
@@ -59,6 +59,8 @@ be left out.
 - `len(s)` is the number of elements in the pack. It depends on the processor and the element (16
   bytes' in this version: 16 `uint8` or 4 `int32`), and is less for the last pack when the length does not divide evenly, so write `len(s)` rather
   than a number. No element past the end of the array is read, and an empty array runs no iteration.
+- `copy s` is a copy of the elements, and `@!d` the elements themselves, which an assignment writes
+  (see [Writing and Several Arrays](#writing-and-several-arrays)).
 - The array is what `for` goes over (see [For Loops](06-statements.md#for-loops)), with the same
   rules on changing it in the body and on writing a type before `i`. A
   [part](08-arrays.md#parts-of-arrays) of an array starts anywhere: `@b[pos:]`.
@@ -118,6 +120,72 @@ printf("%d\n", total(@a[:3]));   // 8
   another order than a `for` does, so its last digits may differ, as they may on a processor with
   longer packs.
 
+## Writing and Several Arrays
+
+`pack for @!d in a` writes to `a`: what is assigned to `d` replaces the array's elements.
+
+```palan
+cinclude <stdio.h>;
+
+[+]int32 a = [1, 2, 3, 4, 5, 6];
+pack for @!d in a { d * d -> d; }
+printf("%d %d\n", a[1], a[5]);   // 4 36
+pack for @!d in @!a[1:3] { 0 -> d; }
+printf("%d %d %d %d\n", a[0], a[1], a[2], a[3]);   // 1 0 0 16
+```
+
+More arrays follow with commas, and the loop goes over all of them together:
+
+```palan
+cinclude <stdio.h>;
+
+func blend(@![:]flo32 out, @[:]flo32 a, @[:]flo32 b, flo32 k) {
+    pack for @!d in out, copy s in a, copy t in b { s + (t - s) * k -> d; }
+}
+[+]flo32 a = [0, 10, 20, 30, 40];
+[+]flo32 b = [10, 10, 10, 10, 10];
+[5]flo32 c;
+blend(@!c, @a, @b, 0.5);
+printf("%.0f %.0f %.0f\n", c[0], c[2], c[4]);   // 5 15 25
+```
+
+- Only the array's elements are written: the last pack writes `len(d)` of them. A number is written
+  to each.
+- The elements are read once, at the start of the iteration: a change made in it to the same
+  elements under another name, as `a[i]`, is not seen in `d`.
+- The arrays have one length. A debug build stops where they do not
+  (`runtime error: arrays of different lengths in a pack for`); a release build goes by the first
+  one's, and reads and writes outside a shorter one.
+- Their elements have one width: `int32` goes with `flo32`, and not with `int64`. The index is written
+  after the first variable only, `@!d, i in out, copy s in a`, and `len` is the same for all.
+- An element beside another is that of a part: `copy s in @b[1:]`, whose elements are one further on
+  than `b`'s.
+- **Do not read what an earlier iteration writes.** Where a loop writes to `@!a[1:]` and reads
+  `@a[:n - 1]`, how many elements are read before they are written depends on the size of a pack, and
+  so does the result. The compiler does not find this. Reading and writing the same elements, with
+  one `@!d`, is fine, and so are parts that have none in common.
+
+### Choosing by a mask
+
+`select(m, x, y)` is `x`'s element where the mask `m` has a yes, and `y`'s elsewhere, as an `if` with an
+`else` does for one element:
+
+```palan
+cinclude <stdio.h>;
+
+// The ASCII letters of a text in upper case.
+func upper(@![:]uint8 a) {
+    pack for @!d in a { select(d >= 'a' && d <= 'z', d - 32, d) -> d; }
+}
+[+]uint8 text = "A pack at a time";
+upper(@!text);
+printf("%s\n", @text);   // A PACK AT A TIME
+```
+
+`x` and `y` are packs of one type, whose elements are as wide as those compared, or one of them a
+number. Both are always computed, so `select(s != 0, k / s, 0)` does divide by 0, which in `flo32`
+and `flo64` gives an infinity that is then left out.
+
 ## Built-in Functions
 
 | Function | Result |
@@ -126,12 +194,13 @@ printf("%d\n", total(@a[:3]));   // 8
 | `findFirst(m)` | the index in the pack of the first yes in the mask `m`, or `len(s)` when there is none |
 | `findInRanges(s, ranges)` | the index in the pack of the first element in one of `ranges`, or `len(s)` when there is none |
 | `sum(t)` | the sum of the pack's elements, in their type |
+| `select(m, x, y)` | `x`'s elements where the mask `m` has a yes, `y`'s elsewhere |
 
 - `ranges` is a constant string of 1 to 8 pairs, each the lowest and the highest byte of a range:
   `"09af"` is `0` to `9` and `a` to `f`, and `"::"` is `:` alone.
 - Each can be written as a method too: `m -> findFirst()`, `s -> findInRanges(ranges)`.
 - They are chosen by their first argument, so a function of your own named `findInRanges`,
-  `findFirst` or `sum` is still called with any other argument.
+  `findFirst`, `sum` or `select` is still called with any other argument.
 
 **Which to use.** A search for up to 3 bytes or ranges is faster as comparisons and `findFirst`, and
 one for more ranges as `findInRanges`: with SSE4.2 it is one instruction, `pcmpestri`, which takes
@@ -305,6 +374,15 @@ Sums of a whole array, by its length:
 | 63 | 48 | 15 | 57 | 17 | 57 | 30 |
 | 4095 | 2400 | 553 | 5480 | 1406 | 5456 | 2791 |
 
+Loops that write an array of 4096 elements, with `--cpu=x86-64-v2`:
+
+| Loop | `for` | `pack for` |
+|---|---|---|
+| filled with a number, `int32` | 2024 | 523 |
+| `s * 1.5 + 0.5`, `flo32` | 3781 | 779 |
+| `s + 3 * t`, `uint32` | 3608 | 1347 |
+| `upper` above | 3797 | 549 |
+
 - Elements of 4 bytes gain about 4 times on a long array, and those of 8 about twice. Two operations
   gain less without SSE4.2 (see below): `*` of 32-bit integers about 1.4 times, and an order of
   64-bit ones nothing.
@@ -326,9 +404,10 @@ machine compiling, so give `--cpu=x86-64` for a program others will run.
 
 - `*` of 64-bit integers, `/` of integers, and other operators, as `%` and `&`.
 - Adding elements up in a wider type, as `uint8` in `uint64`.
-- Storing a pack or a mask in an array or a field, passing or returning a pack, and indexing one.
+- Storing a pack or a mask in a field, passing or returning a pack, and indexing one. A pack is
+  written to an array through `@!d` alone.
 - Passing or returning a mask, storing one in a field, and declaring one outside a `pack for`.
-- Borrowing the pack: the variable is written with `copy`.
+- `pack for @s`: a loop that only reads the elements writes `copy s`.
 - A `pack for` inside another.
 - The second and later yes of a mask: after the first, search again from the element after it.
 

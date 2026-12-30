@@ -577,6 +577,8 @@ TEST(gen_ast_error, for_count) {
 		{"error_061_for_count_no_bound.pa", ":1:9: error: Expected a comparison '<', '<=', '>' or '>=' after 'for i = start'"},
 		{"error_062_for_count_down_no_start_ge.pa", ":1:1: error: A loop counting down needs its start: 'for i = start >= bound'."},
 		{"error_064_pack_keyword.pa", ":1:1: error: Expected 'pack' or nothing before 'for', but found 'pakc'."},
+		{"error_065_for_several.pa", ":1:18: error: Only a 'pack for' goes over several arrays at once."},
+		{"error_066_pack_other_no_mode.pa", ":1:23: error: The loop variable 'y' needs 'copy', '@' or '@!'"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

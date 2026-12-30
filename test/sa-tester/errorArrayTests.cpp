@@ -1392,7 +1392,7 @@ TEST(sa_error, slice)
 TEST(sa_error, pack)
 {
 	const pair<string, string> cases[] = {
-		{"error_1773_pack_borrow.pa", ":2:10: error: 'pack for' copies the elements into 's': write 'pack for copy s'."},
+		{"error_1773_pack_borrow.pa", ":2:10: error: a 'pack for' that only reads the elements copies them: write 'copy s', or '@!s' to write them."},
 		{"error_1774_pack_elem.pa", ":2:20: error: 'pack for' goes over an array of 'uint8', 'int32', 'uint32', 'int64', 'uint64', 'flo32' or 'flo64' in this version, not '[4]int16'."},
 		{"error_1775_pack_not_array.pa", ":2:20: error: 'pack for' goes over an array of 'uint8', 'int32', 'uint32', 'int64', 'uint64', 'flo32' or 'flo64' in this version, not 'int32'."},
 		{"error_1776_pack_keys.pa", ":2:21: error: 'pack for' goes over an array of 'uint8', 'int32', 'uint32', 'int64', 'uint64', 'flo32' or 'flo64' in this version, not '[\"\"]uint8'."},
@@ -1409,9 +1409,9 @@ TEST(sa_error, pack)
 		{"error_1787_pack_arg_count.pa", ":2:24: error: "},
 		{"error_1788_pack_change_range.pa", ": error: cannot change what a 'for' loop iterates over"},
 		{"error_1789_pack_undefined_find.pa", ":2:1: error: "},
-		{"error_1790_mask_as_value.pa", ":4:15: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'findFirst'."},
-		{"error_1791_mask_if.pa", ":4:5: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'findFirst'."},
-		{"error_1792_mask_while.pa", ":4:8: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'findFirst'."},
+		{"error_1790_mask_as_value.pa", ":4:15: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'findFirst' and 'select'."},
+		{"error_1791_mask_if.pa", ":4:5: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'findFirst' and 'select'."},
+		{"error_1792_mask_while.pa", ":4:8: error: a mask ('simd_mask8') is a yes or no for each element, not one value: in this version it is only combined with '&&', '||' and '!', held in a variable and given to 'findFirst' and 'select'."},
 		{"error_1793_mask_with_bool.pa", ":4:16: error: '&&' combines a mask ('simd_mask8') only with another mask."},
 		{"error_1794_mask_or_bool_left.pa", ":4:6: error: '||' combines a mask"},
 		{"error_1795_mask_not_bool.pa", ":4:18: error: '||' combines a mask"},
@@ -1456,6 +1456,18 @@ TEST(sa_error, pack)
 		{"error_1851_mask_width.pa", ":3:63: error: 'k' takes a 'simd_mask64' here, not a 'simd_mask32': the elements compared differ in width."},
 		{"error_1852_mask_width_bytes.pa", ":2:39: error: 'm' takes a 'simd_mask8' here, not a 'simd_mask32'"},
 		{"error_1853_mask32_outside.pa", ":1:1: error: 'simd_mask32' is only the type of a variable declared in the body of a 'pack for' in this version."},
+		{"error_1854_pack_widths.pa", ":2:21: error: the arrays of a 'pack for' have elements of one width: the first's are of 4 bytes, these of 1."},
+		{"error_1855_pack_lengths.pa", ":2:21: error: the arrays of a 'pack for' have one length: the first has 4 elements, this one 5."},
+		{"error_1856_pack_write_readonly.pa", ":2:24: error: cannot bind a read-only pointer '@T' to a mutable pointer '@!T'."},
+		{"error_1857_pack_other_elem.pa", ":2:34: error: 'pack for' goes over an array of 'uint8', "},
+		{"error_1858_select_numbers.pa", ":2:22: error: 'select' takes a pack to choose from: two numbers do not say the type of the elements."},
+		{"error_1859_select_mask_width.pa", ":3:32: error: 'select' takes a 'simd_mask64' here, not a 'simd_mask32'"},
+		{"error_1860_select_types.pa", ":3:43: error: 'select' takes a 'simd_flo32' here, not a 'simd_int32'"},
+		{"error_1861_select_count.pa", ":2:25: error: function 'select' takes 3 argument(s), but 2 given."},
+		{"error_1862_pack_change_other.pa", ":2:38: error: cannot change what a 'for' loop iterates over ('b')."},
+		{"error_1863_pack_write_type.pa", ":2:35: error: 'd' takes a 'simd_int32' here, not a 'simd_flo32'"},
+		{"error_1864_pack_same_name.pa", ":2:24: error: Variable 's' is already declared."},
+		{"error_1865_select_as_value.pa", ":2:32: error: this is a pack ('simd_int32'), not one value"},
 	};
 	for (auto& [file, expected] : cases) {
 		cleanTestEnv();

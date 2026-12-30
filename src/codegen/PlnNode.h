@@ -35,6 +35,7 @@ enum class ExprKind {
     PackFill,
     PackArith,
     PackKeep,
+    PackSelect,
     PackSum,
     FindInRanges,
     PackCmp,
@@ -254,6 +255,14 @@ struct PackKeepExpr : Expr {
     VRegType elemType = VRegType::Int32;
 };
 
+// The elements of yes where the mask is set, and those of no elsewhere.
+struct PackSelectExpr : Expr {
+    PackSelectExpr() : Expr(ExprKind::PackSelect) {}
+    unique_ptr<Expr> mask;
+    unique_ptr<Expr> yes;
+    unique_ptr<Expr> no;
+};
+
 struct PackSumExpr : Expr {
     PackSumExpr() : Expr(ExprKind::PackSum) {}
     unique_ptr<Expr> pack;
@@ -372,6 +381,7 @@ enum class StmtKind {
     Break,
     Continue,
     ArrAssign,
+    PackStore,
     FieldAssign,
 };
 
@@ -485,6 +495,15 @@ struct ArrAssignStmt : Stmt {
     VRegType type;
     VRegType idx_type = VRegType::Int64;  // index expression type
     unique_ptr<Expr> value;
+};
+
+struct PackStoreStmt : Stmt {
+    PackStoreStmt() : Stmt(StmtKind::PackStore) {}
+    unique_ptr<Expr> array;
+    unique_ptr<Expr> index;
+    unique_ptr<Expr> count;
+    unique_ptr<Expr> value;
+    VRegType elemType = VRegType::Uint8;
 };
 
 struct FieldAccessExpr : Expr {

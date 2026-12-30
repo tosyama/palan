@@ -1989,6 +1989,23 @@ TEST(codegen, pack_compare) {
     }
 }
 
+// The whole packs are loaded, computed and stored with nothing in between; a short
+// one is stored in pieces, none past its elements.
+TEST(codegen, pack_store) {
+    cleanTestEnv();
+    ASSERT_EQ(execTestCommand("palan-codegen --inline --cpu x86-64-v2 ../test/testdata/codegen/107_pack_store.sa.json -o out/107.s"), "");
+    string asm_text = readFile("out/107.s");
+    EXPECT_NE(asm_text.find(", 4), %xmm1\n\tmovdqu (%r"), string::npos);
+    EXPECT_NE(asm_text.find("\tpmulld %xmm0, %xmm2\n\tpaddd %xmm2, %xmm1\n\tmovdqu %xmm1, (%r"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovq %xmm8, (%r10)\n\tpsrldq $8, %xmm8\n\taddq $8, %r10\n"), string::npos);
+    EXPECT_NE(asm_text.find("\ttestl $1, %r11d\n\tje "), string::npos);
+    EXPECT_NE(asm_text.find("\tmovb %al, (%r10)\n"), string::npos);
+    // Nothing is loaded for elements that are only written.
+    size_t fill = asm_text.find("st..fill");
+    ASSERT_NE(fill, string::npos);
+    EXPECT_EQ(asm_text.find("\tmovdqu (", fill), string::npos);
+}
+
 // A sum's variable stays in one register, to which the whole packs are added.
 TEST(codegen, pack_sum) {
     cleanTestEnv();

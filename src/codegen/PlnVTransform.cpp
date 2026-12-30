@@ -620,7 +620,7 @@ static bool isComputation(const VInstr& instr)
         || holds_alternative<BitOr>(instr) || holds_alternative<BitXor>(instr) || holds_alternative<Shift>(instr)
         || holds_alternative<ShiftImm>(instr) || holds_alternative<Neg>(instr) || holds_alternative<BitNot>(instr)
         || holds_alternative<Convert>(instr) || holds_alternative<CalcAddrIdx>(instr)
-        || holds_alternative<PackArith>(instr) || holds_alternative<PackKeep>(instr) || holds_alternative<PackSum>(instr)
+        || holds_alternative<PackArith>(instr) || holds_alternative<PackKeep>(instr) || holds_alternative<PackSelect>(instr) || holds_alternative<PackSum>(instr)
         || holds_alternative<Splat>(instr) || holds_alternative<PackCmp>(instr) || holds_alternative<PackCmpImm>(instr);
 }
 
@@ -660,6 +660,8 @@ static optional<vector<long long>> exprKey(const VInstr& instr, const function<l
         }
         else if constexpr (is_same_v<T, PackKeep>)
             return vector<long long>{kind, i.size, val(i.lhs), val(i.rhs), val(i.len)};
+        else if constexpr (is_same_v<T, PackSelect>)
+            return vector<long long>{kind, val(i.mask), val(i.lhs), val(i.rhs)};
         else return nullopt;
     }, instr);
 }
@@ -920,6 +922,7 @@ void deferFrame(VFunc& func)
                 if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
                 if constexpr (requires { i.base; }) r(i.base);
                 if constexpr (requires { i.idx; }) r(i.idx);
+                if constexpr (requires { i.mask; }) r(i.mask);
                 if constexpr (requires { i.ptr; }) r(i.ptr);
                 if constexpr (requires { i.local; }) r(i.local);
                 if constexpr (requires { i.cond; }) r(i.cond);
@@ -958,6 +961,7 @@ void fuseMemUpdates(VFunc& func)
     };
     auto writesMemory = [](const VInstr& i) {
         return holds_alternative<DerefStore>(i) || holds_alternative<DerefStoreIdx>(i) || holds_alternative<DerefUpdate>(i)
+            || holds_alternative<PackStore>(i)
             || holds_alternative<CallC>(i) || holds_alternative<CallPln>(i) || holds_alternative<CallSys>(i);
     };
     for (auto& b : func.blocks) {

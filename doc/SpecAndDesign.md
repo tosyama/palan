@@ -591,8 +591,30 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   `copy` is only in one.
 - **What a pack is.** Its type is `simd_` and the element's type: `uint8`, `int32`, `uint32`, `int64`,
   `uint64`, `flo32` or `flo64`. A pack is a local variable's value alone: it is not passed, returned,
-  or stored in a field or an element. A built-in function is chosen by an argument of these types, so
-  its name needs no `__` and hides no function of the program's.
+  or stored in a field, and is written to an array only through the loop's `@!d`. A
+  built-in function is chosen by an argument of these types, so its name needs no `__` and hides no
+  function of the program's.
+- **Writing to the array.** With `@!d` in place of `copy s`, as in a `for`, `d` is the array's own
+  elements: `d + 1 -> d` writes them, `len(d)` of them, and nothing outside the array. A value
+  assigned is any the elements' type has: a counted pack, a whole one, or a number. `copy s` stays a
+  copy, whose assignment leaves the array alone. The elements are loaded once, at the start of the
+  iteration, and only if the body reads `d`; an assignment changes `d` and the array at once. So `d`
+  does not see its elements changed under another name in the same iteration. Not taken: a load
+  wherever `d` is read, which would load a condition's elements several times over. `@s` is an error:
+  reading is what `copy` does.
+- **Several arrays.** `pack for @!d in a, copy s in b, copy t in c { s + K * t -> d; }` goes over
+  all of them at one position. The index is written after the first variable only, and is
+  everyone's; so is the count, so the elements must be of one width, though not of one type. The
+  arrays must be of one length: an error where two constant lengths differ, and otherwise checked by
+  a debug build before the first iteration; a release build goes by the first array's. Elements at
+  an offset are those of a part, `copy r in @a[1:]`. The arrays are evaluated in the order written,
+  once, and the rules of `for` on changing its array in the body hold for each. Not taken: a
+  function that loads a pack at an index, whose bounds would have to be checked at every load; the
+  shortest length, which would hide a mistake in one.
+- **An array written and read at an offset.** All of an iteration's loads come before its body. So
+  where `d` and `s` are parts of one array that overlap at an offset, whether `s` has what an earlier
+  iteration wrote depends on the size of a pack, and so does the result. It is not an error, as
+  palan-sa cannot tell the parts that overlap from those that do not; the Reference says so.
 - **Arithmetic.** `+` and `-` take packs of every type; `*` those of 32-bit integers and floats; `/`
   those of floats. Each element's result is what the operator gives for two numbers of the type, an
   integer wrapping. Not taken: `*` of 64-bit integers, which has no instruction up to SSE4.2 and takes
@@ -631,6 +653,9 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   in a release build, for the whole packs, where the count is a constant (Optimization.md 4). Not
   taken: two bodies from palan-sa, which cannot choose by the size of the machine code, and which
   every later stage would read twice.
+- **Storing a short pack** writes its bytes in pieces of 8, 4, 2 and 1, those its count has, so no
+  byte past it is written, not even with the value it had: another thread may be writing there. Not
+  taken: loading 16 bytes, replacing the first and storing them back.
 - **The last pack** has the elements left, whose bytes are loaded whatever their type. Nothing outside
   the array is read: two loads that may overlap, of 8, 4 or 2 bytes, are shifted into place in integer
   registers, which make the pack. Not taken: copying the elements to 16 bytes of the frame and loading
@@ -656,18 +681,25 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   all, with which the width would be found out only by looking for where a mask came from.
 - **`findFirst(m)`** is the index of the first yes in a mask of any width, or `len(s)`, as
   `findInRanges` gives.
+- **`select(m, x, y)`** has the element of `x` where the mask `m` has a yes, and that of `y`
+  elsewhere: `select(d >= 'a' && d <= 'z', d - 32, d) -> d`. `x` and `y` are packs of one type, of
+  the mask's width, or one of them a number; two numbers would not say the type. Both are always
+  computed. The result is counted, as the mask is. It is chosen by its first argument, a mask, as
+  `findFirst` is. Not taken: an `if` on a mask, whose body would have to run for some elements and
+  not for others, calls and `return` included.
 - **Holding a mask.** A variable may be declared of a mask, `simd_mask8 m = s == '\r';` or `m = ...`,
   in the body of a `pack for`, whose pack's count is also the mask's. It is not passed, returned,
   stored in a field or an element, or declared outside the loop in this version: a mask is of one
   pack's elements, and there is none outside.
-- **To the target whole.** Loading a pack, a search, an operator and a comparison are each one
-  expression of sa.json and one VProg instruction, and become machine instructions only in the x86-64
-  emitter. The short load stands after the function's code and takes no registers from it. With SSE2
-  each range is compared with the 16 bytes at once and the results are joined in a bit mask, where the
-  bit at `len(s)` is set before the lowest is looked for: that gives `len(s)` when none is found, and
-  what lies past a short pack is never seen. With SSE4.2 the search is `pcmpestri`, given `len(s)` as
-  the length; it gives 16 when none is found, which a conditional move on its carry flag makes
-  `len(s)`. Its three fixed registers are clobbers of the target description for that level.
+- **To the target whole.** Loading a pack, storing one, a search, an operator, a comparison and a
+  `select` are each one expression or statement of sa.json and one VProg instruction, and become
+  machine instructions only in the x86-64 emitter. The short load stands after the function's code
+  and takes no registers from it. With SSE2 each range is compared with the 16 bytes at once and the
+  results are joined in a bit mask, where the bit at `len(s)` is set before the lowest is looked
+  for: that gives `len(s)` when none is found, and what lies past a short pack is never seen. With
+  SSE4.2 the search is `pcmpestri`, given `len(s)` as the length; it gives 16 when none is found,
+  which a conditional move on its carry flag makes `len(s)`. Its three fixed registers are clobbers
+  of the target description for that level.
 - **Operations without an instruction** are made of several in the emitter, by the level: an order of
   unsigned integers is that of signed ones with the highest bit of both flipped; `*` of 32-bit
   integers is `pmulld` with SSE4.1, and two `pmuludq` joined without it; a comparison of 64-bit

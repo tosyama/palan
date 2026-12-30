@@ -1383,14 +1383,22 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'" + arg1 + "' has no length to give a part of an array ('@[:]T'): give a part of it, as in '@a[0:n]'.";
 
-		case E_PackForNeedsCopy:
+		case E_PackForReadBorrow:
 			BOOST_ASSERT(arg1 != "\x01");
-			return "'pack for' copies the elements into '" + arg1 + "': write 'pack for copy " + arg1 + "'.";
+			return "a 'pack for' that only reads the elements copies them: write 'copy " + arg1 + "', or '@!" + arg1 + "' to write them.";
 		case E_PackForRange:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "'pack for' goes over an array of 'uint8', 'int32', 'uint32', 'int64', 'uint64', 'flo32' or 'flo64' in this version, not '" + arg1 + "'.";
 		case E_PackForNested:
 			return "a 'pack for' inside another is not supported in this version.";
+		case E_PackForWidths:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the arrays of a 'pack for' have elements of one width: the first's are of " + arg1 + " bytes, these of " + arg2 + ".";
+		case E_PackForLengths:
+			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
+			return "the arrays of a 'pack for' have one length: the first has " + arg1 + " elements, this one " + arg2 + ".";
+		case E_SelectNoPack:
+			return "'select' takes a pack to choose from: two numbers do not say the type of the elements.";
 		case E_PackUse:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "'" + arg1 + "' is a pack ('" + arg2 + "'), not one value: in this version it is only computed with, "
@@ -1411,7 +1419,7 @@ string PlnSaMessage::format(PlnSaMessageCode msg_code, string arg1, string arg2,
 		case E_MaskUse:
 			BOOST_ASSERT(arg1 != "\x01");
 			return "a mask ('" + arg1 + "') is a yes or no for each element, not one value: in this version it is only "
-			       "combined with '&&', '||' and '!', held in a variable and given to 'findFirst'.";
+			       "combined with '&&', '||' and '!', held in a variable and given to 'findFirst' and 'select'.";
 		case E_MaskWithOther:
 			BOOST_ASSERT(arg1 != "\x01" && arg2 != "\x01");
 			return "'" + arg1 + "' combines a mask ('" + arg2 + "') only with another mask.";

@@ -221,8 +221,8 @@ printf("\n");
 
 ## Pack Loops
 
-`pack for copy s, i in arr { body }` goes over a `uint8` array a pack of elements at a time, with the
-processor's SIMD instructions:
+`pack for copy s, i in arr { body }` goes over an array of numbers a pack of elements at a time, with
+the processor's SIMD instructions; `@!d` in place of `copy s` writes them:
 
 ```palan
 pack for copy s, i in text {

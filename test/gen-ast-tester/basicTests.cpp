@@ -1878,4 +1878,20 @@ TEST(gen_ast, pack_for)
 	ASSERT_EQ(s[1]["pack"], true);
 	ASSERT_EQ(s[2]["vars"][0]["name"], "pack");
 	ASSERT_FALSE(s[3].contains("pack"));
+	ASSERT_FALSE(s[0].contains("others"));
+}
+
+TEST(gen_ast, pack_for_several)
+{
+	string output = execTestCommand("palan-gen-ast ../test/testdata/gen-ast/190_pack_for_several.pa");
+	ASSERT_TRUE(checkerr(output));
+	const json s = json::parse(output)["ast"]["statements"];
+	ASSERT_EQ(s[0]["index"], "i");
+	ASSERT_EQ(s[0]["elem"]["mutable"], true);
+	ASSERT_EQ(s[0]["others"].size(), 2u);
+	ASSERT_EQ(s[0]["others"][0]["elem"]["name"], "s");
+	ASSERT_EQ(s[0]["others"][0]["range"]["name"], "b");
+	ASSERT_EQ(s[0]["others"][1]["range"]["object"]["expr-type"], "arr-range");
+	ASSERT_EQ(s[1]["others"][0]["elem"]["mutable"], true);
+	ASSERT_EQ(s[1]["others"][0]["range"]["expr-type"], "call");
 }

@@ -164,6 +164,61 @@ void PlnX86CodeGen::emitInstrPackKeep(const PackKeep& k, const RegMap& rm)
     out << "\t" << (dst.isStack() ? "movdqu" : "movdqa") << " %xmm8, " << srcOperand(dst) << "\n";
 }
 
+void PlnX86CodeGen::emitInstrPackSelect(const PackSelect& s, const RegMap& rm)
+{
+    if (!rm.count(s.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
+    // rhs ^ ((lhs ^ rhs) & mask), as in a PackKeep.
+    const PhysLoc& lhs = rm.at(s.lhs);
+    out << "\t" << (lhs.isStack() ? "movdqu " : "movdqa ") << srcOperand(lhs) << ", %xmm8\n";
+    string rhs = packReg(s.rhs, "%xmm9", rm);
+    out << "\tpxor " << rhs << ", %xmm8\n";
+    string mask = packReg(s.mask, "%xmm9", rm);
+    out << "\tpand " << mask << ", %xmm8\n";
+    rhs = packReg(s.rhs, "%xmm9", rm);
+    const PhysLoc& dst = rm.at(s.dst);
+    if (!dst.isStack() && !rm.at(s.rhs).isStack() && dst.reg == rm.at(s.rhs).reg) {
+        out << "\tpxor %xmm8, " << rhs << "\n";
+        return;
+    }
+    out << "\tpxor " << rhs << ", %xmm8\n";
+    out << "\t" << (dst.isStack() ? "movdqu" : "movdqa") << " %xmm8, " << srcOperand(dst) << "\n";
+}
+
+// A short pack goes in pieces of 8, 4, 2 and 1 bytes, for the bits of its length.
+void PlnX86CodeGen::emitInstrPackStore(const PackStore& p, const RegMap& rm)
+{
+    string src = packReg(p.src, "%xmm8", rm);
+    string addr = indexedAddr(rm.at(p.base), rm.at(p.idx), p.size, 0);
+    if (p.len < 0) {
+        out << "\tmovdqu " << src << ", " << addr << "\n";
+        return;
+    }
+    string len = srcOperand(rm.at(p.len));
+    string label = ".Lpack" + std::to_string(coldLabels++);
+    out << "\tcmpq $" << 16 / p.size << ", " << len << "\n";
+    out << "\tjl " << label << "\n";
+    out << "\tmovdqu " << src << ", " << addr << "\n";
+    out << label << "_back:\n";
+
+    cold << label << ":\n";
+    cold << "\tleaq " << addr << ", %r10\n";
+    if (p.size == 8) {
+        cold << "\tmovq " << src << ", (%r10)\n\tjmp " << label << "_back\n";
+        return;
+    }
+    cold << "\tmovq " << len << ", %r11\n";
+    if (src != "%xmm8") cold << "\tmovdqa " << src << ", %xmm8\n";
+    for (int bytes = 8; bytes >= p.size; bytes /= 2) {
+        string next = bytes == p.size ? label + "_back" : label + "_" + std::to_string(bytes / 2);
+        if (bytes < 8) cold << label << "_" << bytes << ":\n";
+        cold << "\ttestl $" << bytes / p.size << ", %r11d\n\tje " << next << "\n";
+        if (bytes >= 4) cold << "\t" << (bytes == 8 ? "movq" : "movd") << " %xmm8, (%r10)\n";
+        else cold << "\tmovd %xmm8, %eax\n\t" << (bytes == 2 ? "movw %ax" : "movb %al") << ", (%r10)\n";
+        if (bytes == p.size) cold << "\tjmp " << next << "\n";
+        else cold << "\tpsrldq $" << bytes << ", %xmm8\n\taddq $" << bytes << ", %r10\n";
+    }
+}
+
 void PlnX86CodeGen::emitInstrPackSum(const PackSum& s, const RegMap& rm)
 {
     if (!rm.count(s.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used

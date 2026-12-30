@@ -313,9 +313,12 @@ enum PlnSaMessageCode {
 	E_SliceOfUnsized,	// the part's end left out of a '@[]T', which has no length
 	E_SliceNeedsLength,	// arg1: the argument's type display name
 	E_SliceNotOuter,
-	E_PackForNeedsCopy,	// arg1: loop variable name
+	E_PackForReadBorrow,	// arg1: loop variable name
 	E_PackForRange,	// arg1: the range's type display name
 	E_PackForNested,
+	E_PackForWidths,	// arg1, arg2: the bytes of the first array's elements, and of this one's
+	E_PackForLengths,	// arg1, arg2: the length of the first array, and of this one
+	E_SelectNoPack,
 	E_PackUse,	// arg1: the pack's name, arg2: its type
 	E_PackValueUse,		// arg1: the pack's type
 	E_PackElemDiffers,	// arg1: what takes it, arg2: the type taken, arg3: the type given

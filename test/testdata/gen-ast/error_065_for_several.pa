@@ -1,0 +1,1 @@
+for copy x in a, copy y in b { }

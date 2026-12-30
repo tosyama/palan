@@ -815,6 +815,11 @@ inline json packType(const string& elem, bool whole = false) {
 	if (whole) t["whole"] = true;
 	return t;
 } // LCOV_EXCL_BR_LINE
+// What a loop over an array of type vt has as its element: a row for one of rows.
+inline const json& loopElemType(const json& vt)
+{
+	return isVarrPntr(vt) ? vt["base-type"]["base-type"] : vt["base-type"];
+}
 inline bool isMaskTypeName(const string& name) { return name == "simd_mask8" || name == "simd_mask32" || name == "simd_mask64"; }
 inline json maskType(const string& name) { return {{"type-kind","simd"},{"type-name",name}}; } // LCOV_EXCL_BR_LINE
 inline bool isSimdType(const json& t) { return t.value("type-kind", "") == "simd"; }

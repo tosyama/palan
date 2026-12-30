@@ -674,6 +674,7 @@ struct BodyList {
 %type <NodeRef>	block_obj standalone_block block_body_items
 %type <JVal>	tapple_decl receive_target
 %type <PList<JVal>>	receive_targets
+%type <PList<JVal>>	for_others
 %type <PList<JVal>>	tapple_decl_inner
 %type <NodeRef>	if_stmt else_stmt while_loop for_loop for_count
 %type <JVal>	for_elem
@@ -758,7 +759,14 @@ statements: /* empty */
 block_stmt: standalone_block
 	{ $$ = $1; }
 	| for_loop
-	{ $$ = $1; }
+	{
+		if (const json& f = *$1->self; f.contains("others")) {
+			const json& loc = f["others"][0]["elem"]["loc"];
+			throw runtime_error(PlnGenAstMessage::locatedError(lexer.inputFile, loc[0], loc[1],
+				PlnGenAstMessage::getMessage(E_ForSeveralNotPack)));
+		}
+		$$ = $1;
+	}
 	| ID for_loop
 	{
 		if ($1 != "pack")
@@ -1872,26 +1880,40 @@ return: KW_RETURN
 	{ $$["values"] = $2.toVector(); }
 	;
 
-for_loop: KW_FOR for_elem KW_IN expression block
+for_loop: KW_FOR for_elem KW_IN expression for_others block
 	{
+		if ($5.size) requireMode(lexer.inputFile, $2);
 		json f = $2->value("bare", false) ? keysLoop(lexer.inputFile, $2, $4) // LCOV_EXCL_BR_LINE
 			: json{{"stmt-type", "for"}, {"elem", $2}, {"range", $4}}; // LCOV_EXCL_BR_LINE
+		if ($5.size) f["others"] = $5.toVector();
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
-		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $5}} }); // LCOV_EXCL_BR_LINE
+		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $6}} }); // LCOV_EXCL_BR_LINE
 	}
-	| KW_FOR for_elem ',' ID KW_IN expression block
+	| KW_FOR for_elem ',' ID KW_IN expression for_others block
 	{
 		requireMode(lexer.inputFile, $2);
 		json f = {{"stmt-type", "for"}, {"elem", move($2)}, {"index", $4}, {"range", move($6)}}; // LCOV_EXCL_BR_LINE
+		if ($7.size) f["others"] = $7.toVector();
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
-		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $7}} }); // LCOV_EXCL_BR_LINE
+		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $8}} }); // LCOV_EXCL_BR_LINE
 	}
-	| KW_FOR for_elem ',' type_expr ID KW_IN expression block
+	| KW_FOR for_elem ',' type_expr ID KW_IN expression for_others block
 	{
 		requireMode(lexer.inputFile, $2);
 		json f = {{"stmt-type", "for"}, {"elem", move($2)}, {"index", $5}, {"index-type", move($4)}, {"range", move($7)}}; // LCOV_EXCL_BR_LINE
+		if ($8.size) f["others"] = $8.toVector();
 		LOC(f, @$); // LCOV_EXCL_BR_LINE
-		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $8}} }); // LCOV_EXCL_BR_LINE
+		$$ = std::make_shared<const LazyNode>(LazyNode{ move(f), {}, {{"body", $9}} }); // LCOV_EXCL_BR_LINE
+	}
+	;
+
+// The arrays after the first of a 'pack for'.
+for_others: /* empty */
+	{ }
+	| for_others ',' for_elem KW_IN expression
+	{
+		requireMode(lexer.inputFile, $3);
+		$$ = $1.push(JVal(json{{"elem", $3}, {"range", $5}})); // LCOV_EXCL_BR_LINE
 	}
 	;
 

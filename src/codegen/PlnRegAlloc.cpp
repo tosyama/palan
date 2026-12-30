@@ -38,6 +38,7 @@ pair<VReg, vector<VReg>> sharedOperands(const VInstr& instr)
             return {a.dst, a.op == PackOp::Sub || a.op == PackOp::Div ? vector<VReg>{a.lhs} : vector<VReg>{a.lhs, a.rhs}};
         },
         [](const PackKeep& k) -> pair<VReg, vector<VReg>> { return {k.dst, {k.lhs, k.rhs}}; },
+        [](const PackSelect& s) -> pair<VReg, vector<VReg>> { return {s.dst, {s.lhs, s.rhs}}; },
         [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
         [](const Abs& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.src}}; },
         // In place, widening a uint32 takes no instruction.

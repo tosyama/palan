@@ -1243,6 +1243,14 @@ TEST(build_mgr, pack_compare) {
 			"uint8 0\nint32 0\nuint32 0\nint64 0\nuint64 0\nflo32 0\nflo64 0\n1111\n1 0 1 0 0\n") << mode;
 }
 
+TEST(build_mgr, pack_store) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --debug", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/567_pack_store.pa"),
+			"uint8 0\nint32 0\nuint32 0\nint64 0\nuint64 0\nflo32 0\nflo64 0\n65: 3 4 5 6 61 71 81 91 10 11\n"
+			"1 6 6 2 2.25 30.25\n31 STRAIGHT FROM THe start, to caf\u00E9 and on\nlife 0\n") << mode;
+}
+
 TEST(build_mgr, short_loops) {
 	cleanTestEnv();
 	for (string mode : {"--debug", "--release"})
