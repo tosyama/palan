@@ -94,7 +94,9 @@ void hoistInvariants(VFunc& func);
 // An element a loop stores each iteration and loads in the next is carried in
 // a register, loaded once before the loop.
 void carryStoredElements(VFunc& func);
-// A computation a block repeats with the same operands is done once.
+// A computation repeated with the same operands is done once: in a block, or in
+// one that is only reached from the block it was done in. Of the latter, not the
+// widening of an integer.
 void eliminateCommonExprs(VFunc& func);
 // An int32 made only of constants at least 0, copies and sums of such is an
 // index without widening: its register holds it zero-extended, and a sum is

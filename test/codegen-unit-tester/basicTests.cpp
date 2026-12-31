@@ -720,6 +720,70 @@ TEST(regalloc, float_loop_weighting) {
     }
 }
 
+// v0 is written at the loop's end and read last at its start: what is computed
+// from it there may take its register until then.
+TEST(regalloc, float_resting_register_lent) {
+    enum Case { rests, readWhile, readAfter, notWritten, writtenWhile };
+    for (Case c : {rests, readWhile, readAfter, notWritten, writtenWhile}) {
+        VFunc func;
+        func.params = {{9, VRegType::Ptr64}};
+        func.emit(DerefLoad{2, 9, 0, F64});
+        func.emit(DerefLoad{0, 9, 24, F64});
+        func.label("top");
+        func.emit(Sub{1, 0, 2, F64});
+        func.emit(Add{3, 1, 2, F64});
+        if (c == readWhile) func.emit(DerefStore{9, 16, 0, F64});
+        if (c == writtenWhile) func.emit(Mov{0, 2, F64});
+        func.emit(DerefStore{9, 8, 3, F64});
+        if (c == readAfter) func.emit(DerefStore{9, 16, 0, F64});
+        if (c != notWritten) func.emit(Mov{0, 2, F64});
+        func.emit(Jmp{"top"});
+
+        auto r = allocate(func, fltPhys);
+
+        ASSERT_FALSE(r.regMap.at(0).isStack()) << c;
+        // The step after takes it on. Written meanwhile, it is lent to the first alone, which ends before.
+        EXPECT_EQ(r.regMap.at(1).reg == r.regMap.at(0).reg, c == rests || c == writtenWhile) << c;
+        EXPECT_EQ(r.regMap.at(3).reg == r.regMap.at(0).reg, c == rests) << c;
+    }
+}
+
+// v0 ends where v1 is computed from it, so v1 owns the register it takes on.
+TEST(regalloc, float_register_taken_over_is_held) {
+    VFunc func;
+    func.params = {{9, VRegType::Ptr64}, {0, F64}};
+    func.emit(Add{1, 0, 0, F64});
+    func.emit(DerefLoad{2, 9, 0, F64});
+    func.emit(DerefStore{9, 8, 2, F64});
+    func.emit(DerefStore{9, 16, 1, F64});
+    func.emit(DerefStore{9, 24, 2, F64});
+
+    auto r = allocate(func, fltPhys);
+
+    ASSERT_FALSE(r.regMap.at(1).isStack());
+    EXPECT_NE(r.regMap.at(1).reg, r.regMap.at(2).reg);
+}
+
+// The variable's next value, computed while its register is lent, takes another.
+TEST(regalloc, float_lent_register_not_taken_back) {
+    VFunc func;
+    func.params = {{9, VRegType::Ptr64}};
+    func.emit(DerefLoad{2, 9, 0, F64});
+    func.emit(InitVarF{0, F64, ".LF0"});
+    func.label("top");
+    func.emit(Sub{1, 0, 2, F64});
+    func.emit(Mul{3, 2, 2, F64});
+    func.emit(DerefStore{9, 8, 1, F64});
+    func.emit(Mov{0, 3, F64});
+    func.emit(Jmp{"top"});
+
+    auto r = allocate(func, fltPhys);
+
+    EXPECT_EQ(r.regMap.at(1).reg, r.regMap.at(0).reg);
+    ASSERT_FALSE(r.regMap.at(3).isStack());
+    EXPECT_NE(r.regMap.at(3).reg, r.regMap.at(0).reg);
+}
+
 TEST(regalloc, float_pressure_keeps_densest) {
     static const PlnTarget onePhys = { {}, {}, {}, {}, {}, { X86Reg::XMM10 }, x86RetRegs, x86Clobbers };
     VFunc func;
@@ -1828,6 +1892,41 @@ TEST(common_exprs, block_repeats_a_sum) {
         for (auto& i : func.blocks[0].instrs) if (auto* x = get_if<Mul>(&i)) m = x;
         ASSERT_NE(m, nullptr);
         EXPECT_EQ(m->lhs == m->rhs, !written) << written;
+    }
+}
+
+// while a * a < b { a * a + b -> a; }: the body, reached only from the test, takes
+// the test's product. Not when a changes before, nor where another way leads in,
+// and an integer's widening is done again.
+TEST(common_exprs, block_after_the_test) {
+    const VRegType F = VRegType::Float64, I32 = VRegType::Int32, I64 = VRegType::Int64;
+    enum Case { alone, written, joined };
+    for (Case c : {alone, written, joined}) {
+        VFunc func;
+        func.params = {{0, F}, {1, F}, {7, I32}};
+        func.emit(CondJmp{c == joined ? "body" : "test", 7, true});
+        func.emit(Jmp{"test"});
+        func.label("body");
+        if (c == written) func.emit(Mov{0, 1, F});
+        func.emit(Mul{2, 0, 0, F});
+        func.emit(Convert{5, 7, I32, I64});
+        func.emit(DerefStore{5, 0, 2, F});
+        func.emit(Add{3, 2, 1, F});
+        func.emit(Mov{0, 3, F});
+        func.label("test");
+        func.emit(Convert{6, 7, I32, I64});
+        func.emit(DerefStore{6, 0, 1, F});
+        func.emit(Mul{4, 0, 0, F});
+        func.emit(CmpJmp{"body", "<", 4, 1, F, false});
+        func.label("end");
+        func.emit(RetPln{{0}, {F}});
+
+        eliminateCommonExprs(func);
+
+        EXPECT_EQ(countOf(func, VInstr(Mul{}).index()), c == alone ? 1 : 2) << c;
+        EXPECT_EQ(countOf(func, VInstr(Convert{}).index()), 2) << c;
+        for (auto& i : code(func))
+            if (auto* a = get_if<Add>(&i)) EXPECT_EQ(a->lhs, c == alone ? 4 : 2) << c;
     }
 }
 

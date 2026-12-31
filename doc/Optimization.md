@@ -307,7 +307,13 @@ the bits out of `m` without the flip. Life in packs: 146 ms to 131 ms.
 ### 4.5 Repeated and unneeded work
 
 **Common expressions** (`eliminateCommonExprs`). A computation a basic block repeats with the same
-operands is done once. Not across blocks (section 7).
+operands is done once. So is one a later block repeats that is only reached from the block that did it, as
+a loop's body from its test: `while x * x + y * y <= 4.0` leaves `x * x` to the body, while `x` is
+unchanged. gcc does so from -O1. Not where paths join (7.2), nor the widening of an integer: an index does without
+one only in its own block, and sha256 lost 7%.
+
+- mandelbrot: 0.72 s to 0.67 s, gcc -O2's time, together with the resting register of 5.3; either alone gained
+  1 to 2%. The other 23 programs of the benchmark took the same time.
 
 **Dead values** (`removeDeadDefs`, `dropUnreachableBlocks`). A copy, a packing, a setting to a
 constant or a computation that no path reads afterwards is dropped, a division aside, which may
@@ -460,6 +466,10 @@ lz: 3.51 s to 3.22 s, inputlat: 2.06 s to 1.98 s.
   step may share, so `(g + d2 / g) * 0.5 -> g` adds and multiplies in g's register. A float does so
   unless a call lies between, which would leave the register to the variable's reload. A
   register-to-register move takes a cycle on the chain a loop carries: nbody took 1.26 s to 1.18 s.
+- **Resting registers.** A live range is one interval, so a float written at a loop's end and read last at
+  its start holds its register in between. A value computed from it by the last read takes the
+  register, and so does the next one computed from that, if they end before the float is written, in the same
+  block. Integers do not: it saved 15 moves in the benchmark's 24 programs and no time.
 - **Call results.** A call's integer value that only the arithmetic right after it reads is read there
   from its return register (`addq %rax, %r12`), which the emitter reads before it uses that register
   as its scratch.
@@ -529,7 +539,7 @@ What was considered, and why it is not done.
 | Optimization | Why not |
 |---|---|
 | Loads through a pointer out of a loop | gained no time (7.1) |
-| Common expressions across basic blocks | little to gain (7.2) |
+| Common expressions where paths join | little to gain (7.2) |
 | Updating a spilled variable in place | gained no time (7.3) |
 | Splitting a live range at a loop's bounds | the weighting of accesses is used instead, and a register left free in the loop (5.1) |
 | A register for a parameter passed on the stack | costs a save and a restore where a loop could have it in a free register (7.4) |
@@ -554,13 +564,14 @@ only there leaves the loads through a pointer unchanged, and they could be done 
   vertex coordinates 1.32 s to 1.35 s (six more floats kept across the loop).
 - With a store in the loop, the arrays would also have to be told apart.
 
-### 7.2 Common expressions across basic blocks
+### 7.2 Common expressions where paths join
 
-The case is a computation repeated in a later block its first one always reaches, its operands
-unchanged on the way.
+A block only one other leads to takes what that one computed (4.5). Left is a computation repeated
+after paths have joined, its operands unchanged on each of them, and an integer's widening.
 
-- Counted in loops, bench.pa had 48, nine in ten a widening of an `int32` index: one instruction. 24
-  were in raster's pixel loop, whose element loads they precede are L1 hits. The raytracer had none.
+- Before 4.5 did its part, bench.pa's loops had 48 repeats in later blocks, nine in ten a widening of
+  an `int32` index: one instruction. 24 were in raster's pixel loop, whose element loads they precede
+  are L1 hits. The raytracer had none.
 - lz's `p + len`, the case that raised it, went with the invariant part of an index (`buf + p` before
   the loop).
 

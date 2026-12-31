@@ -760,9 +760,33 @@ void eliminateCommonExprs(VFunc& func)
         return it != immOf.end() ? it->second : v;
     };
 
+    // A block only one other leads to is reached with what that one computed.
+    func.linkBlocks();
+    size_t n = func.blocks.size();
+    vector<set<size_t>> preds(n);
+    for (size_t b = 0; b < n; b++)
+        for (int s : func.blocks[b].succs) preds[s].insert(b);
+    auto follows = [&](size_t b) { return b > 0 && preds[b].size() == 1; };
+    vector<size_t> order;  // each block after the one it follows
+    for (size_t b = 0; b < n; b++) if (!follows(b)) order.push_back(b);
+    for (size_t k = 0; k < order.size(); k++) {
+        set<int> succs(func.blocks[order[k]].succs.begin(), func.blocks[order[k]].succs.end());
+        for (int s : succs) if (follows(s)) order.push_back(s);
+    }
+
     map<VReg, VReg> same;
-    for (auto& b : func.blocks) {
-        map<vector<long long>, pair<VReg, vector<VReg>>> seen;  // key -> (value, operands)
+    using Seen = map<vector<long long>, pair<VReg, vector<VReg>>>;  // key -> (value, operands)
+    vector<Seen> seenIn(n);
+    set<VReg> widenings;
+    for (size_t at : order) {
+        VBlock& b = func.blocks[at];
+        Seen& seen = seenIn[at];
+        if (follows(at)) {
+            seen = seenIn[*preds[at].begin()];
+            // useNonNegIndexes has an index do without its widening only in the
+            // widening's own block.
+            erase_if(seen, [&](auto& e) { return widenings.count(e.second.first) > 0; });
+        }
         for (size_t k = 0; k < b.instrs.size(); ) {
             VInstr& instr = b.instrs[k];
             renameReads(instr, same);
@@ -776,6 +800,7 @@ void eliminateCommonExprs(VFunc& func)
                     continue;
                 }
                 seen[*key] = {ops.writes[0].first, ops.reads};
+                if (auto* c = get_if<Convert>(&instr); c && !isFloat(c->from) && !isFloat(c->to)) widenings.insert(c->dst);
             }
             for (auto& [w, t] : ops.writes)
                 erase_if(seen, [&](auto& e) { auto& rs = e.second.second; return find(rs.begin(), rs.end(), w) != rs.end(); });
