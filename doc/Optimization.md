@@ -530,6 +530,7 @@ What was considered, and why it is not done.
 | One pack for the same constant used several times | gained no time (raster's three packs of 0.0: 628 ms to 634 ms) |
 | Scheduling instructions by their latencies | gcc's gains nothing here (7.7) |
 | Whole packs apart in a loop of more than 40 instructions | gains in one loop what it loses in another (7.8) |
+| A loop writing several arrays made one for each | the source can say it, and it needs to know the arrays apart (7.9) |
 | Live ranges with holes | until measuring shows the need |
 | The callee's codegen writing its VProg for importers | needs a format of its own, and codegen run in import order, which a cycle breaks |
 | Shipping a library's whole sa.json for inlining | every user's build reads it: std/json's 1.3 MB added 0.07 s to each importing module; the part it needs is 38 KB |
@@ -623,3 +624,19 @@ processor orders what it executes itself. It was not tried in palan-codegen.
 - lz's match loop, of 50: 1.26 s to 1.34 s, and 1.28 s to 1.34 s. In the loop of whole packs the
   position itself is on the stack.
 - The code of the program with both grew by 7%. The HTTP parser and std's utf8 have no such loop.
+
+### 7.9 A loop for each array written
+
+raster cleared its two arrays, of `uint8` and `flo64`, in one `for`, 73.7 million elements in all: 162 ms
+against gcc's 46 ms, the largest part of what it lost to gcc `-O2`. gcc makes a loop for each array
+(`-ftree-loop-distribute-patterns`) and the first a `memset`; without that it takes 164 ms.
+
+| raster's clearing | Time |
+|---|---|
+| one `for` | 162 ms |
+| the same, the constant out of the loop or the index not widened, by hand | 163 ms |
+| a `for` for each | 97 ms |
+| a `pack for` for each | 50 ms |
+
+Moving one store past the others is right only where the arrays do not overlap, which palan-codegen does
+not know, and the source says the same in one more line.

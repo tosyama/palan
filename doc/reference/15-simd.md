@@ -503,6 +503,9 @@ Loops that write an array of 4096 elements, with `--cpu=x86-64-v2`:
   either.
 - A loop that does little with much memory, as `s + 3 * t` over arrays too large for the
   processor's cache, waits for the memory and may gain nothing.
+- To fill several arrays of more than a few thousand elements, write a loop for each: writing to them
+  in turn in one loop is slower. A `uint8` and a `flo64` array of 80000 elements took 2.2 ns an
+  element filled in one `for`, 1.1 in two, and 0.6 in two `pack for`.
 
 ## Processors
 
