@@ -456,30 +456,53 @@ Sums of a whole array, by its length:
 
 | Elements | `int32`: `for` | `pack for` | `flo32`: `for` | `pack for` | `flo64`: `for` | `pack for` |
 |---|---|---|---|---|---|---|
-| 2 | 3.0 | 8.6 | 3.0 | 8.6 | 2.5 | 3.6 |
-| 63 | 48 | 15 | 57 | 17 | 57 | 30 |
-| 4095 | 2400 | 553 | 5480 | 1406 | 5456 | 2791 |
+| 2 | 1.8 | 6.8 | 4.0 | 7.3 | 4.1 | 4.3 |
+| 63 | 48 | 14 | 57 | 16 | 56 | 28 |
+| 4095 | 2398 | 537 | 5666 | 1328 | 5636 | 2776 |
+
+Those of `uint8`, with `total + sum(s) -> total`, and how many are spaces, one in six:
+
+| Elements | Sum: `for` | `pack for` | Count: `for` | `pack for` |
+|---|---|---|---|---|
+| 2 | 2.1 | 6.7 | 2.5 | 8.3 |
+| 63 | 48 | 9.4 | 58 | 12 |
+| 4095 | 2528 | 296 | 3795 | 476 |
+
+Every comma of 4096 bytes, by how far apart they are on average:
+
+| One in | `for` | `allPos` |
+|---|---|---|
+| 3 | 10647 | 2983 |
+| 8 | 9209 | 1238 |
+| 32 | 5934 | 522 |
+| 200 | 4077 | 557 |
 
 Loops that write an array of 4096 elements, with `--cpu=x86-64-v2`:
 
 | Loop | `for` | `pack for` |
 |---|---|---|
-| filled with a number, `int32` | 2024 | 523 |
-| `s * 1.5 + 0.5`, `flo32` | 3781 | 779 |
-| `s + 3 * t`, `uint32` | 3608 | 1347 |
-| `upper` above | 3797 | 549 |
+| filled with a number, `int32` | 1895 | 483 |
+| `s * 1.5 + 0.5`, `flo32` | 3926 | 770 |
+| `s + 3 * t`, `uint32` | 3576 | 1333 |
+| `upper` above | 3803 | 544 |
 
 - Elements of 4 bytes gain about 4 times on a long array, and those of 8 about twice. Two operations
   gain less without SSE4.2 (see below): `*` of 32-bit integers about 1.4 times, and an order of
   64-bit ones nothing.
 - A sum gains by the number of elements in a pack, and loses on arrays of only a few elements.
-- So does a loop that writes: `upper` takes 10.8 ns for 1 element where the `for` takes 3.6, as long
-  as it for 7 (12 ns), and 14 ns for 40 where the `for` takes 59.
+- So does a loop that writes: `upper` takes 11 ns for 1 element where the `for` takes 3.7, as long
+  as it for 7 (13 ns), and 14 ns for 40 where the `for` takes 58.
+- `total + sum(s) -> total` costs more in each iteration than `t + s -> t`. For `uint8` it still takes a
+  ninth of the time of the `for`, but for `int32` four fifths: there it is for sums that would wrap.
 - It gains most where little is found in much: the end of a long text, a character to be escaped, a
   byte that is not ASCII.
 - A search that mostly stops within a few elements gains little or nothing, as the end of a run of
   equal bytes when runs are short.
-- Where each element's result needs the one before it, as in a hash, a pack does not fit.
+- Where each element's result needs the one before it, as in a hash, a pack does not fit. Nor does it
+  where the elements change places, as in a transposition, or are shifted: packs have no operation for
+  either.
+- A loop that does little with much memory, as `s + 3 * t` over arrays too large for the
+  processor's cache, waits for the memory and may gain nothing.
 
 ## Processors
 
