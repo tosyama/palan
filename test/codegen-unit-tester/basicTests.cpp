@@ -1353,6 +1353,50 @@ static VFunc earlyReturn(long long init)
     return func;
 }
 
+// while a < b { while c < b { c + 1 -> c; } a + 1 -> a; }, each loop entered by a jump to its test.
+static VFunc nestedLoops()
+{
+    const VRegType I32 = VRegType::Int32;
+    VFunc func;
+    func.params = {{0, I32}, {1, I32}, {2, I32}};
+    func.emit(Jmp{"outer_test"});
+    func.label("outer");
+    func.emit(Jmp{"inner_test"});
+    func.label("inner");
+    func.emit(MovImm{3, I32, 1});
+    func.emit(Add{2, 2, 3, I32});
+    func.label("inner_test");
+    func.emit(CmpJmp{"inner", "<", 2, 1, I32, false});
+    func.label("outer_next");
+    func.emit(MovImm{4, I32, 1});
+    func.emit(Add{0, 0, 4, I32});
+    func.label("outer_test");
+    func.emit(CmpJmp{"outer", "<", 0, 1, I32, false});
+    func.label("end");
+    func.emit(RetPln{{2}, {I32}});
+    func.linkBlocks();
+    return func;
+}
+
+TEST(transform, loop_heads_know_loops_inside) {
+    EXPECT_EQ(nestedLoops().loopHeads(), (std::map<string, bool>{{"inner", false}, {"outer", true}}));
+}
+
+TEST(transform, outer_loop_entered_by_one_jump) {
+    VFunc func = nestedLoops();
+    duplicateLoopTails(func);
+    // The outer one leaves on the opposite condition and falls into the body.
+    auto& leave = std::get<CmpJmp>(func.blocks[0].instrs.back());
+    EXPECT_EQ(leave.label, "end");
+    EXPECT_TRUE(leave.jumpIfFalse);
+    ASSERT_EQ(func.blocks[1].label, "outer");
+    // The inner one is jumped to, with a jump out of its own.
+    auto& enter = std::get<CmpJmp>(func.blocks[1].instrs.back());
+    EXPECT_EQ(enter.label, "inner");
+    EXPECT_FALSE(enter.jumpIfFalse);
+    EXPECT_EQ(std::get<Jmp>(func.blocks[2].instrs.back()).label, "outer_next");
+}
+
 TEST(transform, jump_threaded_to_taken) {
     VFunc func = earlyReturn(0);
     threadJumps(func);

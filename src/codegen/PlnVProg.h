@@ -411,6 +411,16 @@ inline bool endsBlock(const VInstr& i)
         || std::holds_alternative<MaskJmp>(i) || std::holds_alternative<RetPln>(i);
 }
 
+// Where a jump goes. Null for any other instruction.
+inline const string* jumpTarget(const VInstr& i)
+{
+    if (auto* j = std::get_if<Jmp>(&i))     return &j->label;
+    if (auto* j = std::get_if<CondJmp>(&i)) return &j->label;
+    if (auto* j = std::get_if<CmpJmp>(&i))  return &j->label;
+    if (auto* j = std::get_if<MaskJmp>(&i)) return &j->label;
+    return nullptr;
+}
+
 struct VFunc {
     string         name;
     vector<VBlock> blocks;  // blocks[0] is the entry, which no jump targets
@@ -436,6 +446,25 @@ struct VFunc {
     {
         if (blocks.empty()) blocks.push_back({});
         blocks.push_back({name});
+    } // LCOV_EXCL_BR_LINE
+
+    // The labels a jump from the same or a later block reaches, each with
+    // whether another loop is inside its loop.
+    std::map<string, bool> loopHeads() const
+    {
+        std::map<string, size_t> at, last;
+        for (size_t b = 0; b < blocks.size(); b++) {
+            if (!blocks[b].label.empty()) at[blocks[b].label] = b;
+            const string* to = blocks[b].instrs.empty() ? nullptr : jumpTarget(blocks[b].instrs.back());
+            if (to && at.count(*to)) last[*to] = b;
+        }
+        std::map<string, bool> heads;
+        for (auto& [head, end] : last) {
+            bool& outer = heads[head] = false;
+            for (auto& [other, otherEnd] : last)
+                if (at.at(other) > at.at(head) && at.at(other) <= end) outer = true;
+        }
+        return heads;
     } // LCOV_EXCL_BR_LINE
 
     // Sets each block's successors from its last instruction.

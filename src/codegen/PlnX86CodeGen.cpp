@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <set>
 
 using namespace std;
 
@@ -22,27 +21,6 @@ static bool negatesFloat(const VProg& prog, VRegType type)
                 if (auto* n = std::get_if<Neg>(&instr); n && n->type == type)
                     return true;
     return false;
-}
-
-static const string* jumpTarget(const VInstr& instr)
-{
-    if (auto* j = std::get_if<Jmp>(&instr))     return &j->label;
-    if (auto* j = std::get_if<CondJmp>(&instr)) return &j->label;
-    if (auto* j = std::get_if<CmpJmp>(&instr))  return &j->label;
-    if (auto* j = std::get_if<MaskJmp>(&instr)) return &j->label;
-    return nullptr;
-}
-
-// The labels a jump from the same or a later block reaches: loop heads.
-static std::set<string> backEdgeTargets(const VFunc& func)
-{
-    std::set<string> seen, targets;
-    for (auto& b : func.blocks) {
-        if (!b.label.empty()) seen.insert(b.label);
-        if (b.instrs.empty()) continue;
-        if (auto* t = jumpTarget(b.instrs.back()); t && seen.count(*t)) targets.insert(*t);
-    }
-    return targets;
 }
 
 void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs)
@@ -101,10 +79,19 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
 
         emitFuncPrologue(func, ra);
 
-        std::set<string> loopHeads = backEdgeTargets(func);
+        const std::map<string, bool> loopHeads = func.loopHeads();
         for (size_t bi = 0; bi < func.blocks.size(); bi++) {
             const VBlock& block = func.blocks[bi];
-            if (loopHeads.count(block.label)) out << "\t.p2align " << std::countr_zero((unsigned)codeAlign) << "\n";
+            if (auto head = loopHeads.find(block.label); head != loopHeads.end()) {
+                const auto& before = func.blocks[bi - 1].instrs;
+                bool pastTest = !before.empty()
+                    && (holds_alternative<CondJmp>(before.back()) || holds_alternative<CmpJmp>(before.back()));
+                // Falling into a loop runs its padding. An outer loop entered past
+                // its test may go round few times for each entry; a loop that counts,
+                // set up between its test and its head, gained nothing by less padding.
+                if (head->second && pastTest) out << "\t.p2align 4,,10\n";
+                else out << "\t.p2align " << std::countr_zero((unsigned)codeAlign) << "\n";
+            }
             if (!block.label.empty()) out << block.label << ":\n";
             if (quickExitFrameless) {
                 frame.built = bi != 0 && (int)bi != func.quickExit;

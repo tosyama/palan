@@ -2064,3 +2064,21 @@ TEST(codegen, pack_mask) {
     EXPECT_LT(rest, asm_text.find("Lwhile3_body:\n"));
     EXPECT_EQ(asm_text.find("\tpshuflw $0, ", rest + 1), string::npos);
 }
+
+TEST(codegen, loop_entry) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/109_loop_entry.sa.json";
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/109_release.s"), "");
+    string asm_text = readFile("out/109_release.s");
+    // The outer loop: out on the opposite condition, else into the body.
+    EXPECT_NE(asm_text.find("\tjle .Lwhile0_end\n\t.p2align 4,,10\n.Lwhile0_body:\n"), string::npos);
+    // The one inside is jumped to.
+    EXPECT_NE(asm_text.find("\tjl .Lwhile1_body\n\tjmp .Lwhile1_end\n\t.p2align 6\n.Lwhile1_body:\n"), string::npos);
+    // A counted outer loop keeps the boundary.
+    EXPECT_NE(asm_text.find("\t.p2align 6\n.Lwhile3_body:\n"), string::npos);
+
+    ASSERT_EQ(run_codegen(sa, "out/109_loop_entry.s"), "");
+    asm_text = readFile("out/109_loop_entry.s");
+    EXPECT_NE(asm_text.find("\tjle .Lwhile0_end\n\t.p2align 4,,10\n.Lwhile0_body:\n"), string::npos);
+    EXPECT_NE(asm_text.find("\t.p2align 4\n.Lwhile3_body:\n"), string::npos);
+}

@@ -286,6 +286,7 @@ void duplicateLoopTails(VFunc& func)
             }, i);
         }
     };
+    const map<string, bool> heads = func.loopHeads();
     int added = 0;
     for (size_t b = 0; b < blocks.size(); b++) {
         if (blocks[b].instrs.empty()) continue;
@@ -317,6 +318,19 @@ void duplicateLoopTails(VFunc& func)
         auto& instrs = blocks[b].instrs;
         instrs.pop_back();
         instrs.insert(instrs.end(), copy.begin(), copy.end());
+        // An outer loop's head right after is fallen into: one jump, not two.
+        // An inner loop's is jumped to, over the padding that aligns it.
+        const string& head = *jumpTarget(instrs.back());
+        if (b + 1 < blocks.size() && blocks[b + 1].label == head && heads.at(head)) {
+            if (auto* c = get_if<CondJmp>(&instrs.back())) {
+                c->jumpIfZero = !c->jumpIfZero;
+                c->label = exitLabel;
+            } else if (auto* c = get_if<CmpJmp>(&instrs.back())) {
+                c->jumpIfFalse = !c->jumpIfFalse;
+                c->label = exitLabel;
+            }
+            continue;
+        }
         // Its conditional jump ends the block; leaving the loop takes a block of its own.
         blocks.insert(blocks.begin() + b + 1, VBlock{"", {Jmp{exitLabel}}, {}}); // LCOV_EXCL_BR_LINE
         for (auto& [label, index] : at)

@@ -116,6 +116,8 @@ void selectMoves(VFunc& func);
 void straightenJumps(VFunc& func);
 // A jump to a loop's tail, a few instructions falling to the conditional jump
 // back to the loop's head, is a copy of the tail and a jump to what follows it.
+// Where an outer loop's head comes right after, the copy leaves the loop on the
+// opposite condition and falls into the head.
 void duplicateLoopTails(VFunc& func);
 // An integer loaded, added to (or subtracted from, or a bit operation) and
 // stored back to the same place, with nothing writing memory between, is

@@ -259,6 +259,11 @@ copy of the tail (at most four instructions falling to the conditional jump back
 what follows the loop, as gcc's tail duplication does. The jump a loop is entered with is
 treated alike. A loop then has a back edge for each copy. collatz: 1.30 s to 0.96 s.
 
+A loop with another inside, entered this way with its head right after, is left on the opposite
+condition instead and fallen into, one jump, with little padding (6.2). fib, whose expanded recursion
+is loops in loops: 2.06 s to 1.82 s (gcc -O2 1.94 s). An innermost loop keeps the two jumps and its alignment:
+entered with one jump and little padding too, fib took 1.65 s, but collatz lost 5% and sha256 3%.
+
 **Whole packs** (`splitPackLoops`). Only the last pack of a `pack for` can be short, yet each iteration
 of the one loop computes its count and limits it to that of a whole pack, 16 bytes'. A copy of the loop placed before it
 goes on while a whole pack is left; there `len(s)` is a constant, which the later transforms and the
@@ -508,8 +513,12 @@ build, the target's cache line in a release build (64 bytes on x86-64).
 - **Result.** bench.pa's total was 32.13 s to 30.16 s, its code 15% larger.
 - **Where.** `.p2align` aligns its own section, so ld keeps each function at its boundary. The emitter
   finds loop heads from the blocks, so a loop of any statement or expanded call is aligned alike.
-- **Padding.** A loop is entered by a jump, so its padding never runs. A loop head reached by falling
-  would run it on each entry; gcc pads that only up to 10 bytes (`.p2align 4,,10`).
+- **Padding.** A loop entered by a jump never runs its padding; one fallen into runs it on each entry.
+  An outer loop fallen into past its test is padded only up to 10 bytes (`.p2align 4,,10`), as gcc
+  pads. A counted loop is fallen into too, after what sets its counter up, and keeps the boundary:
+  with little padding for outer ones, lz took 7% longer and rle 4%.
+- **Placement still counts.** fib's same calculation took 1.63 s to 2.28 s by the jumps and the
+  alignment alone; which part of the processor decides it was not found.
 - The line's size is a constant of the target description: the machine compiling need not be the
   one running.
 
