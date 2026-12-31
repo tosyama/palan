@@ -280,6 +280,7 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->pack = deserializeExpr(j["pack"]);
         if (j.contains("count")) e->count = deserializeExpr(j["count"]);
         e->elemType = packElemType(j["pack"]["value-type"]);
+        e->sumType = toVRegType(j["value-type"]);
         return e;
     }
     if (expr_type == "pack-cmp") {

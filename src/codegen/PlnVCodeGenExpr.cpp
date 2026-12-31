@@ -76,6 +76,17 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         }
         case ExprKind::Convert: {
             auto& e = static_cast<const ConvertExpr&>(expr);
+            // The low bits of a sum are the same however wide it is added.
+            if (e.src->kind == ExprKind::PackSum && !isFloat(e.to) && !isX87(e.to) && sizeOf(e.to) <= 4) {
+                auto& sum = static_cast<const PackSumExpr&>(*e.src);
+                if (!isFloat(sum.elemType) && sizeOf(sum.elemType) == 4) {
+                    VReg src = lowerPackSum(sum, sum.elemType, func);
+                    if (e.to == sum.elemType) return src;
+                    VReg dst = allocVReg();
+                    func.emit(Convert{dst, src, sum.elemType, e.to});
+                    return dst;
+                }
+            }
             VReg src = lowerExpr(*e.src, func);
             // The x87 unit reads a uint64 exactly itself (PlnX86CodeGen).
             bool fromF = isFloat(e.from) || isX87(e.from);
@@ -285,18 +296,7 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         }
         case ExprKind::PackSum: {
             auto& e = static_cast<const PackSumExpr&>(expr);
-            VReg pack = lowerExpr(*e.pack, func);
-            if (e.count) {
-                VReg count = lowerExpr(*e.count, func);
-                VReg zero = allocVReg(), zeros = allocVReg(), kept = allocVReg();
-                func.emit(MovImm{zero, VRegType::Int32, 0});
-                func.emit(Splat{zeros, zero, VRegType::Int32});
-                func.emit(PackKeep{kept, pack, zeros, count, sizeOf(e.elemType)});
-                pack = kept;
-            }
-            VReg dst = allocVReg();
-            func.emit(PackSum{dst, pack, e.elemType});
-            return dst;
+            return lowerPackSum(e, e.sumType, func);
         }
         case ExprKind::PackCmp:
             return lowerPackCmpExpr(static_cast<const PackCmpExpr&>(expr), func);
@@ -358,6 +358,22 @@ static std::optional<int> literalOffset(const Expr& idx, int scale)
     long double off = stold(text) * scale;
     if (off < INT32_MIN || off > INT32_MAX) return std::nullopt;
     return (int)off;
+}
+
+VReg PlnVCodeGen::lowerPackSum(const PackSumExpr& e, VRegType sumType, VFunc& func)
+{
+    VReg pack = lowerExpr(*e.pack, func);
+    if (e.count) {
+        VReg count = lowerExpr(*e.count, func);
+        VReg zero = allocVReg(), zeros = allocVReg(), kept = allocVReg();
+        func.emit(MovImm{zero, VRegType::Int32, 0});
+        func.emit(Splat{zeros, zero, VRegType::Int32});
+        func.emit(PackKeep{kept, pack, zeros, count, sizeOf(e.elemType)});
+        pack = kept;
+    }
+    VReg dst = allocVReg();
+    func.emit(PackSum{dst, pack, e.elemType, sumType});
+    return dst;
 }
 
 // A target compares bytes for equality and for the lower or the higher of two,

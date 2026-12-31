@@ -270,6 +270,7 @@ struct PackSumExpr : Expr {
     unique_ptr<Expr> pack;
     unique_ptr<Expr> count;  // null for a whole pack
     VRegType elemType = VRegType::Int32;
+    VRegType sumType = VRegType::Int64;
 };
 
 struct FindInRangesExpr : Expr {

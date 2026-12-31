@@ -2023,6 +2023,28 @@ TEST(codegen, pack_sum) {
         "\tpshufd $0x55, %xmm8, %xmm9\n\tpaddd %xmm9, %xmm8\n\tmovd %xmm8, %eax\n"), string::npos);
 }
 
+// Integers are added in 64 bits: bytes by one instruction, others widened first.
+TEST(codegen, pack_sum_wide) {
+    cleanTestEnv();
+    const string half = "\tpshufd $0xee, %xmm0, %xmm9\n", add = "\tpaddq %xmm9, %xmm8\n",
+        up = "\tpshufd $0xee, %xmm8, %xmm9\n" + add;
+    for (string cpu : {"x86-64", "x86-64-v2"}) {
+        ASSERT_EQ(execTestCommand("palan-codegen --cpu " + cpu + " ../test/testdata/codegen/108_pack_sum_wide.sa.json -o out/108.s"), "");
+        string asm_text = readFile("out/108.s");
+        EXPECT_NE(asm_text.find("\tpxor %xmm8, %xmm8\n\tpsadbw %xmm0, %xmm8\n" + up + "\tmovq %xmm8, "), string::npos) << cpu;
+        const string split = "\tmovdqa %xmm8, %xmm9\n\tpsrlq $32, %xmm8\n\tpsllq $32, %xmm9\n\tpsrlq $32, %xmm9\n" + add + up;
+        // Without pmovsxdq, 2^31 is added to each element and four times that taken off.
+        string with = cpu == "x86-64"
+            ? "\tmovdqa %xmm0, %xmm8\n\tpxor .LCsign32(%rip), %xmm8\n" + split
+                + "\tmovabsq $-8589934592, %rax\n\tmovq %rax, %xmm9\n" + add
+            : "\tpmovsxdq %xmm0, %xmm8\n" + half + "\tpmovsxdq %xmm9, %xmm9\n" + add + up;
+        string without = cpu == "x86-64" ? "\tmovdqa %xmm0, %xmm8\n" + split
+            : "\tpmovzxdq %xmm0, %xmm8\n" + half + "\tpmovzxdq %xmm9, %xmm9\n" + add + up;
+        EXPECT_NE(asm_text.find(with + "\tmovq %xmm8, %rax\n"), string::npos) << cpu;
+        EXPECT_NE(asm_text.find(without + "\tmovq %xmm8, %rax\n"), string::npos) << cpu;
+    }
+}
+
 // An order is asked for with the lower of two bytes, '< 32' as '<= 31'; a value
 // that is not a constant is repeated in a register, once and before the loop when inlining,
 // where the whole packs have a loop of their own.

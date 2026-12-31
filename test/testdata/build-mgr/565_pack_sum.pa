@@ -23,7 +23,7 @@ func check_i32() -> int64 {
 func total_i32(@[:]int32 a) -> int32 {
 	simd_int32 t = 0;
 	pack for copy s in a { t + s -> t; }
-	return sum(t);
+	return int32(sum(t));
 }
 
 func slow_i32(@[:]int32 a) -> int32 {
@@ -36,7 +36,7 @@ func slow_i32(@[:]int32 a) -> int32 {
 func less_i32(@[:]int32 a, int32 by) -> int32 {
 	simd_int32 t = 0;
 	pack for copy s in a { t + s - 1 - by -> t; }
-	return sum(t);
+	return int32(sum(t));
 }
 
 func slowLess_i32(@[:]int32 a, int32 by) -> int32 {
@@ -51,7 +51,7 @@ func parts_i32(@[:]int32 a) -> int32 {
 	simd_int32 one = 1;
 	pack for copy s in a {
 		u = one + s;
-		t + sum(u - one) -> t;
+		t + int32(sum(u - one)) -> t;
 	}
 	return t;
 }
@@ -60,7 +60,7 @@ func parts_i32(@[:]int32 a) -> int32 {
 func last_i32(@[:]int32 a) -> int32 {
 	simd_int32 t = 5;
 	pack for copy s in a { s -> t; }
-	return sum(t);
+	return int32(sum(t));
 }
 
 func slowLast_i32(@[:]int32 a) -> int32 {
@@ -81,7 +81,7 @@ func two_i32(@[:]int32 a) -> int32 {
 		if seen > 1000 { printf("long\n"); }
 	}
 	if seen != len(a) { return 1; }
-	return sum(up) + sum(down);
+	return int32(sum(up)) + int32(sum(down));
 }
 
 func check_u32() -> int64 {
@@ -104,7 +104,7 @@ func check_u32() -> int64 {
 func total_u32(@[:]uint32 a) -> uint32 {
 	simd_uint32 t = 0;
 	pack for copy s in a { t + s -> t; }
-	return sum(t);
+	return uint32(sum(t));
 }
 
 func slow_u32(@[:]uint32 a) -> uint32 {
@@ -117,7 +117,7 @@ func slow_u32(@[:]uint32 a) -> uint32 {
 func less_u32(@[:]uint32 a, uint32 by) -> uint32 {
 	simd_uint32 t = 0;
 	pack for copy s in a { t + s - 1 - by -> t; }
-	return sum(t);
+	return uint32(sum(t));
 }
 
 func slowLess_u32(@[:]uint32 a, uint32 by) -> uint32 {
@@ -132,7 +132,7 @@ func parts_u32(@[:]uint32 a) -> uint32 {
 	simd_uint32 one = 1;
 	pack for copy s in a {
 		u = one + s;
-		t + sum(u - one) -> t;
+		t + uint32(sum(u - one)) -> t;
 	}
 	return t;
 }
@@ -141,7 +141,7 @@ func parts_u32(@[:]uint32 a) -> uint32 {
 func last_u32(@[:]uint32 a) -> uint32 {
 	simd_uint32 t = 5;
 	pack for copy s in a { s -> t; }
-	return sum(t);
+	return uint32(sum(t));
 }
 
 func slowLast_u32(@[:]uint32 a) -> uint32 {
@@ -162,7 +162,7 @@ func two_u32(@[:]uint32 a) -> uint32 {
 		if seen > 1000 { printf("long\n"); }
 	}
 	if seen != len(a) { return 1; }
-	return sum(up) + sum(down);
+	return uint32(sum(up)) + uint32(sum(down));
 }
 
 func check_i64() -> int64 {

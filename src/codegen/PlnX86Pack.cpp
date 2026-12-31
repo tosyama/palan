@@ -219,18 +219,42 @@ void PlnX86CodeGen::emitInstrPackStore(const PackStore& p, const RegMap& rm)
     }
 }
 
+// Integers added wider than they are become two 64-bit sums first.
 void PlnX86CodeGen::emitInstrPackSum(const PackSum& s, const RegMap& rm)
 {
     if (!rm.count(s.dst)) return;  // LCOV_EXCL_BR_LINE -- dead: result never used
-    string add = packArithInstr(s.type, PackOp::Add);
     string src = packReg(s.src, "%xmm9", rm);
+    string dst = srcOperand(rm.at(s.dst));
+    if (sizeOf(s.sumType) > sizeOf(s.type)) {
+        // Signed integers without pmovsxdq are added with 2^31 more each.
+        bool biased = s.type == VRegType::Int32 && !sse42;
+        if (sizeOf(s.type) == 1) {
+            out << "\tpxor %xmm8, %xmm8\n\tpsadbw " << src << ", %xmm8\n";
+        } else if (sse42) {
+            const char* widen = s.type == VRegType::Int32 ? "\tpmovsxdq " : "\tpmovzxdq ";
+            out << widen << src << ", %xmm8\n\tpshufd $0xee, " << src << ", %xmm9\n";
+            out << widen << "%xmm9, %xmm9\n\tpaddq %xmm9, %xmm8\n";
+        } else {
+            out << "\tmovdqa " << src << ", %xmm8\n";
+            if (biased) {
+                signBits[0] = true;
+                out << "\tpxor .LCsign32(%rip), %xmm8\n";
+            }
+            out << "\tmovdqa %xmm8, %xmm9\n\tpsrlq $32, %xmm8\n";
+            out << "\tpsllq $32, %xmm9\n\tpsrlq $32, %xmm9\n\tpaddq %xmm9, %xmm8\n";
+        }
+        out << "\tpshufd $0xee, %xmm8, %xmm9\n\tpaddq %xmm9, %xmm8\n";
+        if (biased) out << "\tmovabsq $-8589934592, %rax\n\tmovq %rax, %xmm9\n\tpaddq %xmm9, %xmm8\n";
+        out << "\tmovq %xmm8, " << dst << "\n";
+        return;
+    }
+    string add = packArithInstr(s.type, PackOp::Add);
     out << "\tpshufd $0xee, " << src << ", %xmm8\n";
     out << "\t" << add << " " << src << ", %xmm8\n";
     if (sizeOf(s.type) == 4) {
         out << "\tpshufd $0x55, %xmm8, %xmm9\n";
         out << "\t" << add << " %xmm9, %xmm8\n";
     }
-    string dst = srcOperand(rm.at(s.dst));
     out << "\t" << (isFloat(s.type) ? movInstr(s.type, "%xmm8", dst) : intWidth(s.type) == 8 ? "movq" : "movd")
         << " %xmm8, " << dst << "\n";
 }

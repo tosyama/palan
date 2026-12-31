@@ -639,12 +639,20 @@ The Language Reference's Arrays states the rules; this section keeps the design.
   others keep the variable's values: `t + s - 1 -> t` neither adds nor subtracts for an element the
   array does not have. Not taken: zeros in place of the missing elements, right for `t + s` only; a
   whole result of `t + s`, from which `- 1` would then subtract for the missing elements too.
-- **`sum(t)`** adds the elements of a pack, those it has, into one value of the element's type,
-  integers wrapping as `+` does. A `simd_uint8` has no `sum`: one of bytes would wrap after a few
-  elements, and waits for a way to add in a wider type. The upper half is added to the lower until one
-  is left. A sum of floats made this way adds in another order than a `for` does, so its last digits
-  may differ, also between processors with packs of different sizes: `pack for` is where the program
-  accepts that.
+- **`sum(t)`** adds the elements of a pack, those it has, into one value. That of integers is of 64
+  bits, an `int64` for a signed type and a `uint64` for an unsigned one, so that in
+  `total + sum(s) -> total` no pack's sum wraps before it is added; that of floats is of the element's
+  type. What wrapped in `t`, as in `t + s -> t`, stays so. `n + sum(select(s == ' ', one, 0)) -> n`,
+  with `simd_uint8 one = 1`, counts. Not taken: the element's type, in which a pack of bytes wraps
+  after a few elements; `sum32` and `sum64`, as `int32(sum(s))` says the first, and has the same low
+  32 bits however wide the additions are, so palan-codegen adds in 32 bits there; `t + s -> t` of a
+  `simd_uint64` and a `simd_uint8`, a fifth to a third faster in C, as `t` has 2 elements and `s` 16,
+  and an operator goes element by element and widens nothing; `sum(@a)` of an array, which neither
+  counts nor adds what is computed.
+- **Adding up a pack.** Bytes take one `psadbw`, which gives two 64-bit sums. 32-bit integers are
+  widened into two packs, added. The upper half is then added to the lower until one is left. A sum
+  of floats made this way adds in another order than a `for` does, so its last digits may differ,
+  also between processors with packs of different sizes: `pack for` is where the program accepts that.
 - **Two values.** As a part of an array, a pack is two variables: its elements, and their count in
   `__<name>_d0`; a whole one is its elements alone. An operator works on all of them, whatever
   the count. Assigning a counted pack to a whole variable is a choice between the two by the count: one

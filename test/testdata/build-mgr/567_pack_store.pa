@@ -342,7 +342,7 @@ func again(@![:]int32 a) -> int32 {
 		if i == 8 { continue; }
 		d + 1 -> d;
 	}
-	return sum(t);
+	return int32(sum(t));
 }
 
 type Grid { [3]$[5]int32 cells; [+]flo32 xs; };

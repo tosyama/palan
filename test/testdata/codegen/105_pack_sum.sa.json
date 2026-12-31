@@ -572,14 +572,25 @@
           "stmt-type": "return",
           "values": [
             {
-              "expr-type": "pack-sum",
-              "pack": {
-                "expr-type": "id",
-                "name": "t",
+              "expr-type": "convert",
+              "from-type": {
+                "type-kind": "prim",
+                "type-name": "int64"
+              },
+              "src": {
+                "expr-type": "pack-sum",
+                "pack": {
+                  "expr-type": "id",
+                  "name": "t",
+                  "value-type": {
+                    "type-kind": "simd",
+                    "type-name": "simd_int32",
+                    "whole": true
+                  }
+                },
                 "value-type": {
-                  "type-kind": "simd",
-                  "type-name": "simd_int32",
-                  "whole": true
+                  "type-kind": "prim",
+                  "type-name": "int64"
                 }
               },
               "value-type": {

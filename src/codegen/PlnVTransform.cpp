@@ -654,7 +654,7 @@ static optional<vector<long long>> exprKey(const VInstr& instr, const function<l
         else if constexpr (is_same_v<T, Splat>)
             return vector<long long>{kind, ty(i.type), val(i.src)};
         else if constexpr (is_same_v<T, PackSum>)
-            return vector<long long>{kind, ty(i.type), val(i.src)};
+            return vector<long long>{kind, ty(i.type), ty(i.sumType), val(i.src)};
         else if constexpr (is_same_v<T, PackArith>) {
             long long a = val(i.lhs), b = val(i.rhs);
             if ((i.op == PackOp::Add || i.op == PackOp::Mul) && a > b) swap(a, b);

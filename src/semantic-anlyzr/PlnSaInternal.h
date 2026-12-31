@@ -808,6 +808,10 @@ inline int packElemSize(const string& elem) {
 	auto it = sizes.find(elem);
 	return it == sizes.end() ? 0 : it->second;
 }
+// The type of the sum of a pack's elements.
+inline string packSumTypeOf(const string& elem) {
+	return elem.starts_with("int") ? "int64" : elem.starts_with("uint") ? "uint64" : elem;
+}
 // A pack's type: with 'whole', it has all the elements a pack can have, else as
 // many as the pack of the 'pack for' around it.
 inline json packType(const string& elem, bool whole = false) {

@@ -1446,7 +1446,7 @@ TEST(sa_error, pack)
 		{"error_1841_pack_var_return.pa", ":1:46: error: 't' is a pack ('simd_int32'), not one value"},
 		{"error_1842_pack_var_step.pa", ": error: 't' is a pack ('simd_int32'), not one value"},
 		{"error_1843_pack_sum_arg_count.pa", ": error: function 'sum' takes 1 argument(s), but 2 given."},
-		{"error_1844_pack_sum_bytes.pa", ": error: 'sum' does not take a 'simd_uint8' in this version."},
+		{"error_1844_pack_sum_narrowed.pa", ":2:36: error: Implicit conversion from 'int64' to 'int32' is not allowed; write an explicit cast 'int32(...)'."},
 		{"error_1845_pack_var_arrow.pa", ":1:23: error: an assignment cannot be used inside an expression"},
 		{"error_1846_pack_type_name.pa", ":1:1: error: type 'simd_int32' is already defined."},
 		{"error_1847_pack_type_global.pa", ":1:1: error: 'simd_int32' is only the type of a local variable in this version."},

@@ -96,14 +96,14 @@ in a variable declared before the loop, and adds those up at the end:
 ```palan
 cinclude <stdio.h>;
 
-func total(@[:]int32 a) -> int32 {
+func total(@[:]int32 a) -> int64 {
     simd_int32 t = 0;
     pack for copy s in a { t + s -> t; }
     return sum(t);
 }
 [+]int32 a = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3];
-printf("%d\n", total(@a));       // 39
-printf("%d\n", total(@a[:3]));   // 8
+printf("%ld\n", total(@a));       // 39
+printf("%ld\n", total(@a[:3]));   // 8
 ```
 
 - `+` and `-` take packs of any type, `*` of `int32`, `uint32`, `flo32` and `flo64`, and `/` of
@@ -116,9 +116,28 @@ printf("%d\n", total(@a[:3]));   // 8
   computed from it, `t + s` too, has `len(s)`.
 - **The last pack.** Assigned to a variable like `t`, a pack replaces the elements it has, and the
   others keep their values. So `t + s - 1 -> t` subtracts nothing for elements the array does not have.
-- `sum(t)` gives one value of the element's type, which is any but `uint8`. A sum of `flo32` or `flo64` made this way adds in
-  another order than a `for` does, so its last digits may differ, as they may on a processor with
-  longer packs.
+- `sum(t)` of integers is of 64 bits, an `int64` for `int32` and `int64`, and a `uint64` for
+  `uint8`, `uint32` and `uint64`. `int32(sum(t))` is one of 32 bits, and is made as one. A sum of
+  `flo32` or `flo64` is of that type.
+- A sum of `flo32` or `flo64` made this way adds in another order than a `for` does, so its last
+  digits may differ, as they may on a processor with longer packs.
+
+**Sums that do not fit the elements' type.** The elements of `t` above are `int32`, and wrap where
+the partial sums are too large. Adding up `sum(s)` in each iteration does not, and is the way to add
+`uint8`, whose partial sums wrap after a few packs. It also counts, with a 1 for each yes of a mask:
+
+```palan
+cinclude <stdio.h>;
+
+[+]uint8 a = [200, 32, 250, 32, 32, 255];
+uint64 total = 0, spaces = 0;
+simd_uint8 one = 1;
+pack for copy s in a {
+    total + sum(s) -> total;
+    spaces + sum(select(s == ' ', one, 0)) -> spaces;
+}
+printf("%lu %lu\n", total, spaces);   // 801 3
+```
 
 ## Writing and Several Arrays
 
@@ -193,7 +212,7 @@ and `flo64` gives an infinity that is then left out.
 | `len(s)` | the number of elements in the pack (`int64`, as the next two) |
 | `firstPos(m)` | the position in the pack of the first yes in the mask `m`, or `len(s)` when there is none |
 | `firstPosInRanges(s, ranges)` | the position in the pack of the first element in one of `ranges`, or `len(s)` when there is none |
-| `sum(t)` | the sum of the pack's elements, in their type |
+| `sum(t)` | the sum of the pack's elements: `int64` or `uint64` for integers, else their type |
 | `select(m, x, y)` | `x`'s elements where the mask `m` has a yes, `y`'s elsewhere |
 
 - A position (`Pos`) counts from the pack's first element, 0 to `len(s) - 1`. The index in the array
@@ -472,7 +491,6 @@ machine compiling, so give `--cpu=x86-64` for a program others will run.
 ## Not in This Version
 
 - `*` of 64-bit integers, `/` of integers, and other operators, as `%` and `&`.
-- Adding elements up in a wider type, as `uint8` in `uint64`.
 - Storing a pack or a mask in a field, passing or returning a pack, and indexing one. A pack is
   written to an array through `@!d` alone.
 - Passing or returning a mask, storing one in a field, and declaring one outside a `pack for`.

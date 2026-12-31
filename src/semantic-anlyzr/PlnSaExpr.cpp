@@ -1811,7 +1811,7 @@ json PlnSemanticAnalyzer::sa_expr_pack_call(const json& call)
 		        {"no", sa_pack(args[2], typeName, name)}, {"value-type", packType(elem)}}; // LCOV_EXCL_BR_LINE
 	}
 	string typeName = packTypeOf(args[0]), elem = packElemOf(typeName);
-	if ((elem == "uint8") ? name == "sum" : name == "firstPosInRanges") {
+	if (elem != "uint8" && name == "firstPosInRanges") {
 		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_PackOpType, name, typeName) << endl;
 		exit(1);
 	}
@@ -1822,7 +1822,7 @@ json PlnSemanticAnalyzer::sa_expr_pack_call(const json& call)
 	if (name == "len") return count;
 	if (name == "sum") {
 		json out = {{"expr-type", "pack-sum"}, {"pack", move(pack)}, // LCOV_EXCL_BR_LINE
-		            {"value-type", {{"type-kind", "prim"}, {"type-name", elem}}}}; // LCOV_EXCL_BR_LINE
+		            {"value-type", {{"type-kind", "prim"}, {"type-name", packSumTypeOf(elem)}}}}; // LCOV_EXCL_BR_LINE
 		if (!whole) out["count"] = move(count);
 		return out;
 	}
@@ -1916,7 +1916,7 @@ json PlnSemanticAnalyzer::knownValueType(const json& expr)
 	}
 	if (json call = packCall(expr); !call.is_null() && call["name"] != "select")
 		return {{"type-kind", "prim"}, // LCOV_EXCL_BR_LINE
-		        {"type-name", call["name"] == "sum" ? packElemOf(packTypeOf(call["args"][0])) : "int64"}}; // LCOV_EXCL_BR_LINE
+		        {"type-name", call["name"] == "sum" ? packSumTypeOf(packElemOf(packTypeOf(call["args"][0]))) : "int64"}}; // LCOV_EXCL_BR_LINE
 	if (isRotateCall(expr))
 		return expr["args"].size() == 2 && !takesExpectedType(expr["args"][0]) ? knownValueType(expr["args"][0]) : json();
 	if (et == "call") {

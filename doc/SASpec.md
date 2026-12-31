@@ -1291,7 +1291,7 @@ SA-only expression kinds (not present in AST JSON):
 - pack-sum - The sum of a pack's elements
   - pack\* - Expression model of the pack
   - count - Expression model of its elements' count; omitted for a whole pack
-  - value-type\* - The element's type
+  - value-type\* - `int64` for signed integers, `uint64` for unsigned ones, else the element's type
 - find-in-ranges - The index in a pack of its first element in one of the ranges, or its count
   - pack\*, count\* - Expression models of the pack and its elements' count
   - ranges\* - List of `[lowest, highest]` byte pairs, 1 to 8, both ends included
@@ -1577,8 +1577,8 @@ operator's two sides, one of them a pack (E_SelectNoPack), and the mask of its e
 (E_MaskWidthDiffers). The result is not whole.
 
 A call of `len`, `sum` or `firstPosInRanges` whose first argument is a pack, `f(s, ...)` or `s -> f(...)`, is
-the built-in one, whatever functions of the name the program has; `sum` takes no `simd_uint8`, and
-`firstPosInRanges` no other (E_PackOpType). `len(s)` is the `id` `__s_d0`.
+the built-in one, whatever functions of the name the program has; `firstPosInRanges` takes only a
+`simd_uint8` (E_PackOpType). `len(s)` is the `id` `__s_d0`.
 `firstPosInRanges(s, ranges)` is a `find-in-ranges` node; `ranges` must fold to a string literal
 (E_PackRangesNotConst) of 1 to 8 pairs of bytes (E_PackRangesCount), each in order
 (E_PackRangeOrder). Neither is a constant expression.

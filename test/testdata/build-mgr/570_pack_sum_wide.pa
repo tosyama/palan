@@ -1,0 +1,159 @@
+cinclude <stdio.h>;
+
+// The sum of a pack of integers is of 64 bits, and gives what adding an
+// element at a time does, for parts of every length and start, and for the
+// largest and the smallest elements.
+
+func check_u8() -> int64 {
+	[60]uint8 a;
+	for i < 60 { uint8(255 - i * i % 7) -> a[i]; }
+	int64 wrong = 0;
+	for from < 4 {
+		for n < 50 {
+			@[:]uint8 p = @a[from:from + n];
+			uint64 slow = 0, over = 0;
+			for copy x in p {
+				slow + x -> slow;
+				if x > 252 { over++; }
+			}
+			if total_u8(p) != slow { wrong++; }
+			if count_u8(p, 252) != over { wrong++; }
+			if low_u8(p) != uint8(slow) { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func total_u8(@[:]uint8 a) -> uint64 {
+	uint64 t = 0;
+	pack for copy s in a { t + sum(s) -> t; }
+	return t;
+}
+
+func count_u8(@[:]uint8 a, uint8 above) -> uint64 {
+	uint64 n = 0;
+	simd_uint8 one = 1;
+	pack for copy s in a { n + sum(select(s > above, one, 0)) -> n; }
+	return n;
+}
+
+func low_u8(@[:]uint8 a) -> uint8 {
+	simd_uint8 t = 0;
+	pack for copy s in a { t + s -> t; }
+	return uint8(sum(t));
+}
+
+func check_i32() -> int64 {
+	[26]int32 a;
+	for i < 26 {
+		int32(-2147483648 + i) -> a[i];
+		if i % 5 == 1 { int32(2147483647 - i) -> a[i]; }
+		if i > 18 { int32(i - 20) -> a[i]; }
+	}
+	int64 wrong = 0;
+	for from < 5 {
+		for n < 21 {
+			@[:]int32 p = @a[from:from + n];
+			int64 slow = 0;
+			for copy x in p { slow + x -> slow; }
+			if total_i32(p) != slow { wrong++; }
+			if n <= 4 && returned_i32(p) != slow { wrong++; }
+			if low_i32(p) != int32(slow) { wrong++; }
+			if unsigned_i32(p) != uint32(slow) { wrong++; }
+			if short_i32(p) != int16(slow) { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func total_i32(@[:]int32 a) -> int64 {
+	int64 t = 0;
+	pack for copy s in a { t + sum(s) -> t; }
+	return t;
+}
+
+func returned_i32(@[:]int32 a) -> int64 {
+	simd_int32 t = 0;
+	pack for copy s in a { s -> t; }
+	return sum(t);
+}
+
+func low_i32(@[:]int32 a) -> int32 {
+	int32 t = 0;
+	pack for copy s in a { t + int32(sum(s)) -> t; }
+	return t;
+}
+
+func unsigned_i32(@[:]int32 a) -> uint32 {
+	uint32 t = 0;
+	pack for copy s in a { t + uint32(sum(s)) -> t; }
+	return t;
+}
+
+func short_i32(@[:]int32 a) -> int16 {
+	simd_int32 t = 0;
+	pack for copy s in a { t + s -> t; }
+	return int16(sum(t));
+}
+
+func check_u32() -> int64 {
+	[26]uint32 a;
+	for i < 26 {
+		uint32(4294967295 - i) -> a[i];
+		if i % 5 == 1 { uint32(i) -> a[i]; }
+	}
+	int64 wrong = 0;
+	for from < 5 {
+		for n < 21 {
+			@[:]uint32 p = @a[from:from + n];
+			uint64 slow = 0;
+			for copy x in p { slow + x -> slow; }
+			if total_u32(p) != slow { wrong++; }
+			if low_u32(p) != uint32(slow) { wrong++; }
+		}
+	}
+	return wrong;
+}
+
+func total_u32(@[:]uint32 a) -> uint64 {
+	uint64 t = 0;
+	pack for copy s in a { t + sum(s) -> t; }
+	return t;
+}
+
+func low_u32(@[:]uint32 a) -> uint32 {
+	uint32 t = 0;
+	pack for copy s in a { t + uint32(sum(s)) -> t; }
+	return t;
+}
+
+// Sums of more packs than there are registers, so some are read from the stack.
+func check_many() -> int64 {
+	[16]uint8 b = 200;
+	[4]int32 a = [-2147483648, 5, -7, 2147483647];
+	int64 t = 0;
+	uint64 u = 0;
+	pack for copy s in a {
+		s1 = s + 1; s2 = s + 2; s3 = s + 3; s4 = s + 4; s5 = s + 5; s6 = s + 6;
+		s7 = s + 7; s8 = s + 8; s9 = s + 9; s10 = s + 10; s11 = s + 11; s12 = s + 12;
+		s13 = s + 13; s14 = s + 14; s15 = s + 15; s16 = s + 16; s17 = s + 17; s18 = s + 18;
+		sum(s1) + sum(s2) + sum(s3) + sum(s4) + sum(s5) + sum(s6) -> t;
+		t + sum(s7) + sum(s8) + sum(s9) + sum(s10) + sum(s11) + sum(s12) -> t;
+		t + sum(s13) + sum(s14) + sum(s15) + sum(s16) + sum(s17) + sum(s18) -> t;
+	}
+	int64 slow = 0;
+	for k < 18 {
+		for copy x in a {
+			int32 y = x + int32(k + 1);
+			slow + y -> slow;
+		}
+	}
+	pack for copy s in b { u + sum(s) -> u; }
+	if t != slow || u != 3200 { return 1; }
+	return 0;
+}
+
+printf("uint8 %ld\n", check_u8());
+printf("int32 %ld\n", check_i32());
+printf("uint32 %ld\n", check_u32());
+printf("many %ld\n", check_many());

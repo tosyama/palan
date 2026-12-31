@@ -123,8 +123,8 @@ struct PackKeep { VReg dst; VReg lhs; VReg rhs; VReg len; int size; };
 struct PackSelect { VReg dst; VReg mask; VReg lhs; VReg rhs; };
 // The bits of rhs that lhs does not have: a mask with the opposite of another.
 struct PackAndNot { VReg dst; VReg lhs; VReg rhs; };
-// The sum of all elements of src; type: theirs and the sum's.
-struct PackSum { VReg dst; VReg src; VRegType type; };
+// The sum of all elements of src, whose type is type, added in sumType.
+struct PackSum { VReg dst; VReg src; VRegType type; VRegType sumType; };
 // A mask, every bit of an element set where the comparison of lhs's with rhs's, or
 // of a byte with imm, holds; and, or and not on Vec128 combine them. Bytes are
 // compared by Eq, Le and Ge, other integers by Eq and Gt, floats by Eq, Ne, Lt and Le.
@@ -260,7 +260,7 @@ inline VOperands operandsOf(const VInstr& instr)
     if (auto* i = std::get_if<PackKeep>(&instr))    return packLen(bin(i->dst, i->lhs, i->rhs, VRegType::Vec128), i->len);
     if (auto* i = std::get_if<PackAndNot>(&instr))  return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
     if (auto* i = std::get_if<PackSelect>(&instr))  return O{{i->mask, i->lhs, i->rhs}, {{i->dst, VRegType::Vec128}}};
-    if (auto* i = std::get_if<PackSum>(&instr))     return un(i->dst, i->src, i->type);
+    if (auto* i = std::get_if<PackSum>(&instr))     return un(i->dst, i->src, i->sumType);
     if (auto* i = std::get_if<PackCmp>(&instr))     return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
     if (auto* i = std::get_if<PackCmpImm>(&instr))  return un(i->dst, i->src, VRegType::Vec128);
     if (auto* i = std::get_if<FindFirst>(&instr))   return packLen(un(i->dst, i->src, VRegType::Int64), i->len);
