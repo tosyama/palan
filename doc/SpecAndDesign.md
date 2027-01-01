@@ -8,16 +8,15 @@ language are the Reference's.
 ## 2. Goals
 - Palan aims to be a simpler, safer, and more enjoyable programming language alternative to C.
 
-### 2.1 Iteration Goal (2026-12-29)
-version: 0.3.10 — arithmetic on packs, and HTTP responses
+### 2.1 Iteration Goal (2027-01-01)
+version: 0.3.11 — shorter builds and tests, benchmarks in the repository, and shifts and shuffles of packs
 
-- The HTTP parser sample parses responses too, for a client, without copying as it does requests.
-- A program declares packs and computes with them: arithmetic, sums over a loop, packs of other
-  elements than `uint8`, and storing the result in an array.
-- All the places a mask marks can be gone over, not only the first.
-- `toUpper` and `toLower` of std convert ASCII text a pack at a time.
-- Loops of the benchmark suite written with packs, among them those gcc -O2 makes SIMD instructions of
-  (SHA-256, the rasterizer), are compared with C.
+- Building the tools takes less time and memory, and the slowest tests are made shorter without
+  checking less. CI builds a commit of a pull request once.
+- The repository has a benchmark suite of its own, in C and in Palan, with plain loops and with
+  packs, which one command compares with gcc.
+- Packs are shifted and their elements rearranged, as SHA-256 needs.
+- The README presents SIMD programming as a feature.
 
 ## 3. Command-line Tools' Responsibilities and Design
 
