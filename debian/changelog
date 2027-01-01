@@ -1,3 +1,18 @@
+palan (0.3.10-1) noble; urgency=medium
+
+  * 'pack for' goes over arrays of int32, uint32, int64, uint64, flo32 and flo64 too. Packs are
+    declared, computed with and added up ('sum'), '@!d' writes them to an array, several arrays are
+    gone over at once, and 'select' chooses elements by a mask.
+  * 'for n in allPos(m)' goes over all the positions a mask marks.
+  * 'findFirst' and 'findInRanges' are renamed 'firstPos' and 'firstPosInRanges'. The old names are
+    gone.
+  * std's toUpper, toLower and foldCase convert ASCII text 16 bytes at a time.
+  * The http-parser sample parses responses too.
+  * Faster code: loops of a few constant iterations are expanded, floats and packs are chosen for
+    registers as integers are, and what a loop's test computed is kept for its body.
+
+ -- YAMAGUCHI Toshinobu <tos-yama@sa2.so-net.ne.jp>  Fri, 01 Jan 2027 08:00:53 +0000
+
 palan (0.3.9-1) noble; urgency=medium
 
   * A part of an array, '@a[s:e]' of type '@[:]T', is borrowed with its length, and can be passed,
