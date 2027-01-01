@@ -1266,6 +1266,21 @@ TEST(build_mgr, pack_all_pos) {
 			"[id][name][][a longer field than one pack holds][end]\n[id]\n[]\n-425 42506\n4\n7 8 \n") << mode;
 }
 
+TEST(build_mgr, pack_results_kept) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --debug", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/572_pack_results_kept.pa"),
+			"10 17 15 \n0: 5 4 3 2 16 1 1596\n16: 5 4 3 2 6 1 597\n"
+			"0 1596\n16 597\n0 5 0 11 16 5 \n165 176 182 224 294\n") << mode;
+}
+
+TEST(build_mgr, outer_while_flag) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/571_outer_while_flag.pa"),
+			"18 0\n") << mode;
+}
+
 TEST(build_mgr, short_loops) {
 	cleanTestEnv();
 	for (string mode : {"--debug", "--release"})

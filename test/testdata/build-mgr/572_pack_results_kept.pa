@@ -1,0 +1,53 @@
+cinclude <stdio.h>;
+
+// A mask in a function that leaves early and calls another.
+func capped(@[:]int32 a, int32 cap) {
+	if cap < 0 { return; }
+	pack for copy s in a { printf("%ld ", sum(select(s < cap, s, cap))); }
+	printf("\n");
+}
+
+// The pack and more positions in it than there are registers that keep their
+// values over a call. The loops are short for release to make a copy of each
+// that is for whole packs.
+func places(@[:]uint8 b) {
+	pack for copy s, i in b {
+		int64 p0 = firstPos(s == 'a');
+		int64 p1 = firstPos(s == 'b');
+		int64 p2 = firstPos(s == 'c');
+		int64 p3 = firstPos(s == 'd');
+		int64 p4 = firstPos(s == 'z');
+		int64 p5 = firstPosInRanges(s, "ce");
+		printf("%ld:", i);
+		printf(" %ld %ld %ld %ld %ld %ld", p0, p1, p2, p3, p4, p5);
+		printf(" %lu\n", sum(s));
+	}
+}
+
+// The pack is first read after a call.
+func sums(@[:]uint8 b) {
+	pack for copy s, i in b { printf("%ld ", i); printf("%lu\n", sum(s)); }
+}
+
+// The positions left, and the one at hand, are kept over calls with sums that
+// are used more.
+func visit(@[:]uint8 b) {
+	int64 n0 = 0; int64 n1 = 1; int64 n2 = 2; int64 n3 = 3; int64 n4 = 4;
+	pack for copy s, i in b {
+		for n in allPos(s == 'a') {
+			n0 + n1 -> n0; n1 + n2 -> n1; n2 + n3 -> n2; n3 + n4 -> n3; n4 + n0 -> n4;
+			printf("%ld ", i);
+			n0 + n1 -> n0; n1 + n2 -> n1; n2 + n3 -> n2; n3 + n4 -> n3; n4 + n0 -> n4;
+			printf("%ld ", n);
+		}
+	}
+	printf("\n%ld %ld %ld %ld %ld\n", n0, n1, n2, n3, n4);
+}
+
+[11]int32 a = [5, -3, 9, 2, 8, 1, 20, 4, 3, 7, 6];
+capped(@a, 6);
+capped(@a, -1);
+[+]uint8 text = "fedcbafedcbafedcfedcba";
+places(@text[:22]);
+sums(@text[:22]);
+visit(@text[:22]);

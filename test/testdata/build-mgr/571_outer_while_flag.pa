@@ -1,0 +1,17 @@
+cinclude <stdio.h>;
+
+// The outer loop is controlled by a variable, not a comparison.
+func triangles(int64 n, int64 rounds) -> int64 {
+	int64 total = 0;
+	int64 round = 0;
+	bool go = rounds > 0;
+	while go {
+		int64 j = 0;
+		while j < n { total + j -> total; j + 1 -> j; }
+		round + 1 -> round;
+		(round < rounds) -> go;
+	}
+	return total;
+}
+
+printf("%ld %ld\n", triangles(4, 3), triangles(4, 0));
