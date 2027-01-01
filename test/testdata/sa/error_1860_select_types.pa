@@ -1,0 +1,4 @@
+func f(@[:]int32 a) {
+	simd_flo32 w = 1;
+	pack for copy s in a { select(s == 0, w, s) -> w; }
+}

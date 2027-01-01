@@ -34,6 +34,12 @@ pair<VReg, vector<VReg>> sharedOperands(const VInstr& instr)
         [](const BitNot& n)   -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
         [](const ShiftImm& n) -> pair<VReg, vector<VReg>> { return {n.dst, {n.src}}; },
         [](const Copy& c)     -> pair<VReg, vector<VReg>> { return {c.dst, {c.src}}; },
+        [](const PackArith& a) -> pair<VReg, vector<VReg>> {
+            return {a.dst, a.op == PackOp::Sub || a.op == PackOp::Div ? vector<VReg>{a.lhs} : vector<VReg>{a.lhs, a.rhs}};
+        },
+        [](const PackKeep& k) -> pair<VReg, vector<VReg>> { return {k.dst, {k.lhs, k.rhs}}; },
+        [](const PackSelect& s) -> pair<VReg, vector<VReg>> { return {s.dst, {s.lhs, s.rhs}}; },
+        [](const PackAndNot& a) -> pair<VReg, vector<VReg>> { return {a.dst, {a.lhs}}; },
         [](const PackF32x2& p) -> pair<VReg, vector<VReg>> { return {p.dst, {p.lo}}; },
         [](const Abs& a)      -> pair<VReg, vector<VReg>> { return {a.dst, {a.src}}; },
         // In place, widening a uint32 takes no instruction.
@@ -467,6 +473,23 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         return mv->dst;
     };
 
+    // Whether o rests over v's live range: read last where v is defined and
+    // written before it is read again, though o's own range, one interval, goes on
+    // past v's. Where that ended, the register would count as free under v.
+    auto restsOver = [&](VReg o, VReg v) {
+        int def = meta[v].first_def, end = meta[v].live_end;
+        if (def < 0 || meta[o].live_end <= end) return false;
+        int b = upper_bound(blockStart.begin(), blockStart.end(), def) - blockStart.begin() - 1;
+        if (end >= blockStart[b + 1]) return false;
+        auto in = [&](const vector<VReg>& vs) { return find(vs.begin(), vs.end(), o) != vs.end(); };
+        if (in(writes[def])) return false;
+        for (int i = def + 1; i < blockStart[b + 1]; i++) {
+            if (in(reads[i])) return false;
+            if (in(writes[i])) return i > end;
+        }
+        return !has(liveOut[b], o);
+    };
+
     // A constant every reader takes as an operand in place takes no register:
     // an integer is an immediate, a float is read at its label. With no live
     // range to keep, readers anywhere take it.
@@ -729,7 +752,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     // the stack costs every access; a register costs, for a value living across
     // a call (XMM registers are all caller-saved), a store to its home slot
     // after each write and a reload after each such call. Linear scan; when
-    // registers run short, the values saving the most keep them.
+    // registers run short, the densest values keep them, as with integers.
     map<int, vector<VReg>> storesAfter, reloadsAfter;
     vector<int> floatClobbers;  // instructions overwriting some register of floatAlloc
     for (auto& reg : target.floatAlloc) {
@@ -740,7 +763,10 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
     floatClobbers.erase(unique(floatClobbers.begin(), floatClobbers.end()), floatClobbers.end());
     vector<tuple<PhysReg, VReg, VRegType>> homeParamCopies;
     {
-        struct Cand { VReg vr; int start, end; double gain; vector<int> crossed; int reg = -1; };
+        struct Cand {
+            VReg vr; int start, end; double gain; vector<int> crossed; int reg = -1;
+            double density() const { return gain / (end - start + 1); }
+        };
         vector<Cand> cands;
         auto paramToStack = [&](VReg vr) {
             allocStackSlot(vr, meta[vr].type);
@@ -772,7 +798,7 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         stable_sort(cands.begin(), cands.end(),
                     [](const Cand& a, const Cand& b) { return a.start < b.start; });
         // floatAlloc, then floatCallerAlloc: a value in one of the latter
-        // never moves out of its way, and is never evicted.
+        // never moves out of the way of a clobber, so lives across none.
         vector<PhysReg> regs = target.floatAlloc;
         int nHomed = regs.size();
         regs.insert(regs.end(), target.floatCallerAlloc.begin(), target.floatCallerAlloc.end());
@@ -797,16 +823,45 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
         // owning it. Not across a call: the variable's reload after it would
         // overwrite the value.
         map<int, vector<int>> partners;
+        // Nor does a value computed from another that then rests own the register
+        // it takes: such values, and who owns it. Integers are not lent one, as
+        // nothing got faster by it.
+        map<VReg, int> lentBy;
+        auto lent = [&](int o, const Cand& c) {
+            return any_of(partners[o].begin(), partners[o].end(), [&](int p) {
+                const Cand& h = cands[p];
+                return lentBy.count(h.vr) && (h.end > c.start || (h.end == c.start && !mayReuse(c.vr, h.vr)));
+            });
+        };
+        auto restingOwner = [&](const Cand& c) -> int {
+            auto [dst, ops] = sharedOperands(meta[c.vr].first_def);
+            if (dst != c.vr || !c.crossed.empty()) return -1;
+            for (VReg v : ops) {
+                if (!candOf.count(v)) continue;
+                auto l = lentBy.find(v);
+                int o = l != lentBy.end() ? l->second : candOf[v];
+                if (cands[o].reg >= 0 && cands[o].vr != c.vr && restsOver(cands[o].vr, c.vr) && !lent(o, c)) return o;
+            }
+            return -1;
+        };
+        auto share = [&](int k, int o) {
+            cands[k].reg = cands[o].reg;
+            assigned[cands[k].vr] = regs[cands[o].reg];
+            partners[o].push_back(k);
+        };
         for (int k = 0; k < (int)cands.size(); k++) {
             Cand& c = cands[k];
             if (VReg v = movedInto(c.vr); v >= 0 && c.crossed.empty() && candOf.count(v)) {
                 int o = candOf[v];
-                if (cands[o].reg >= 0) {
-                    c.reg = cands[o].reg;
-                    assigned[c.vr] = regs[c.reg];
-                    partners[o].push_back(k);
+                if (cands[o].reg >= 0 && !lent(o, c)) {
+                    share(k, o);
                     continue;
                 }
+            }
+            if (int o = restingOwner(c); o >= 0) {
+                share(k, o);
+                lentBy[c.vr] = o;
+                continue;
             }
             int pick = -1;
             for (PhysReg h : hints(c.vr, assigned)) {
@@ -818,11 +873,13 @@ static std::optional<RegAllocResult> allocate(VFunc& func, const PlnTarget& targ
             for (int r = 0; pick < 0 && r < nHomed; r++)
                 if (freeFor(r, c)) pick = r;
             if (pick < 0) {
-                for (int r = 0; r < nHomed; r++)
-                    if (pick < 0 || cands[owner[r]].gain < cands[owner[pick]].gain) pick = r;
-                if (pick < 0 || cands[owner[pick]].gain >= c.gain) continue;
+                for (int r = 0; r < (int)regs.size(); r++)
+                    if (owner[r] >= 0 && fits(r, c)
+                            && (pick < 0 || cands[owner[r]].density() < cands[owner[pick]].density())) pick = r;
+                if (pick < 0 || cands[owner[pick]].density() >= c.density()) continue;
                 for (int o : partners[owner[pick]]) {
                     assigned.erase(cands[o].vr);
+                    lentBy.erase(cands[o].vr);
                     cands[o].reg = -1;
                 }
                 assigned.erase(cands[owner[pick]].vr);

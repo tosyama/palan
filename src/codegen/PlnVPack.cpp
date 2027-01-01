@@ -15,25 +15,34 @@ namespace {
 // The blocks first to last: the body, then the test jumping back to it.
 struct PackLoop {
     size_t first, last;
-    PackLoad load;
 };
+
+// Where a pack is in memory, as an instruction loading or storing it has it.
+struct PackAt { VReg idx, len; int size; };
+
+optional<PackAt> packAt(const VInstr& instr)
+{
+    if (auto* l = get_if<PackLoad>(&instr)) return {{l->idx, l->len, l->size}};
+    if (auto* s = get_if<PackStore>(&instr)) return {{s->idx, s->len, s->size}};
+    return nullopt;
+}
 
 // The loop as a `pack for` is lowered, entered at its test `index < length` by
 // the block before it alone, or none.
-optional<PackLoop> loopOf(const VFunc& func, size_t at, const PackLoad& load)
+optional<PackLoop> loopOf(const VFunc& func, size_t at, VReg idx)
 {
     const auto& blocks = func.blocks;
     optional<PackLoop> loop;
     for (size_t b = at; b < blocks.size(); b++)
         for (int s : blocks[b].succs)
-            if ((size_t)s <= at && (!loop || b - s < loop->last - loop->first)) loop = {(size_t)s, b, load};
+            if ((size_t)s <= at && (!loop || b - s < loop->last - loop->first)) loop = {(size_t)s, b};
     if (!loop || loop->first == 0) return nullopt;
 
     const auto& test = blocks[loop->last].instrs;
     if (test.size() != 2) return nullopt;
     auto* c = get_if<Cmp>(&test[0]);
     auto* j = get_if<CondJmp>(&test[1]);
-    if (!c || !j || c->op != "<" || c->lhs != load.idx || j->cond != c->dst || j->jumpIfZero) return nullopt;
+    if (!c || !j || c->op != "<" || c->lhs != idx || j->cond != c->dst || j->jumpIfZero) return nullopt;
 
     size_t pre = loop->first - 1;
     if (blocks[pre].instrs.empty() || !holds_alternative<Jmp>(blocks[pre].instrs.back())) return nullopt;
@@ -61,16 +70,18 @@ void splitPackLoops(VFunc& func)
 {
     // A larger body takes so long that the count saved does not show.
     const size_t maxBody = 40;
-    const long long packLen = 16;
     func.linkBlocks();
     for (size_t at = 0; at < func.blocks.size(); at++) {
         auto& in = func.blocks[at].instrs;
-        auto found = find_if(in.begin(), in.end(), [](auto& i) { return holds_alternative<PackLoad>(i); });
-        if (found == in.end() || get<PackLoad>(*found).len < 0) continue;
-        optional<PackLoop> loop = loopOf(func, at, get<PackLoad>(*found));
+        auto found = find_if(in.begin(), in.end(), [](auto& i) { return packAt(i).has_value(); });
+        if (found == in.end()) continue;
+        const PackAt pack = *packAt(*found);
+        if (pack.len < 0) continue;
+        optional<PackLoop> loop = loopOf(func, at, pack.idx);
         if (!loop) continue;
         auto& blocks = func.blocks;
-        VReg count = loop->load.len;
+        VReg count = pack.len;
+        const long long packLen = 16 / pack.size;
 
         size_t size = 0;
         bool plainCount = true;
@@ -109,6 +120,7 @@ void splitPackLoops(VFunc& func)
                 VOperands ops = operandsOf(instr);
                 if (any_of(ops.writes.begin(), ops.writes.end(), [&](auto& w) { return w.first == count; })) continue;
                 renameInstr(instr, reg, label);
+                if (auto* k = get_if<PackKeep>(&instr); k && k->len == whole) instr = Copy{k->dst, k->lhs, VRegType::Vec128};
                 visit([&](auto& i) { if constexpr (requires { i.len; }) if (i.len == whole) i.len = -1; }, instr);
                 blk.instrs.push_back(move(instr));
             }
@@ -127,6 +139,33 @@ void splitPackLoops(VFunc& func)
     }
 } // LCOV_EXCL_BR_LINE
 
+void fuseMaskNots(VFunc& func)
+{
+    map<VReg, int> defs = defCounts(func), reads;
+    for (auto& b : func.blocks)
+        for (auto& instr : b.instrs)
+            for (VReg v : operandsOf(instr).reads) reads[v]++;
+    for (auto& b : func.blocks) {
+        auto& in = b.instrs;
+        for (size_t k = 0; k < in.size(); k++) {
+            auto* a = get_if<BitAnd>(&in[k]);
+            if (!a || a->type != VRegType::Vec128) continue;
+            for (auto [opposite, other] : {pair{a->lhs, a->rhs}, {a->rhs, a->lhs}}) {
+                if (defs[opposite] != 1 || reads[opposite] != 1) continue;
+                size_t n = k;
+                while (n > 0 && !(get_if<BitNot>(&in[n - 1]) && get<BitNot>(in[n - 1]).dst == opposite)) n--;
+                if (n == 0) continue;
+                VReg mask = get<BitNot>(in[n - 1]).src;
+                if (defs[mask] != 1) continue;
+                in[k] = PackAndNot{a->dst, mask, other};
+                in.erase(in.begin() + (n - 1));
+                k--;
+                break;
+            }
+        }
+    }
+}
+
 void deferMaskSearch(VFunc& func)
 {
     map<VReg, int> defs = defCounts(func), reads;
@@ -141,10 +180,10 @@ void deferMaskSearch(VFunc& func)
         VBlock& found = func.blocks[b + 1];
         if (in.empty() || !found.label.empty()) continue;
         auto* j = get_if<CmpJmp>(&in.back());
-        if (!j || j->op != "<" || !j->jumpIfFalse || !consts.count(j->rhs) || consts[j->rhs] != 16) continue;
+        if (!j || j->op != "<" || !j->jumpIfFalse || !consts.count(j->rhs)) continue;
         auto at = find_if(in.begin(), in.end(), [&](auto& i) {
             auto* f = get_if<FindFirst>(&i);
-            return f && f->len < 0 && f->dst == j->lhs;
+            return f && f->len < 0 && f->dst == j->lhs && consts[j->rhs] == 16 / f->size;
         });
         if (at == in.end() || defs[j->lhs] != 1) continue;
         int readThere = 0;

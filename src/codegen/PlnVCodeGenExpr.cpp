@@ -76,6 +76,17 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
         }
         case ExprKind::Convert: {
             auto& e = static_cast<const ConvertExpr&>(expr);
+            // The low bits of a sum are the same however wide it is added.
+            if (e.src->kind == ExprKind::PackSum && !isFloat(e.to) && !isX87(e.to) && sizeOf(e.to) <= 4) {
+                auto& sum = static_cast<const PackSumExpr&>(*e.src);
+                if (!isFloat(sum.elemType) && sizeOf(sum.elemType) == 4) {
+                    VReg src = lowerPackSum(sum, sum.elemType, func);
+                    if (e.to == sum.elemType) return src;
+                    VReg dst = allocVReg();
+                    func.emit(Convert{dst, src, sum.elemType, e.to});
+                    return dst;
+                }
+            }
             VReg src = lowerExpr(*e.src, func);
             // The x87 unit reads a uint64 exactly itself (PlnX86CodeGen).
             bool fromF = isFloat(e.from) || isX87(e.from);
@@ -247,8 +258,45 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
             VReg index = lowerExpr(*e.index, func);
             VReg count = lowerExpr(*e.count, func);
             VReg dst = allocVReg();
-            func.emit(PackLoad{dst, array, index, count});
+            func.emit(PackLoad{dst, array, index, count, sizeOf(e.elemType)});
             return dst;
+        }
+        case ExprKind::PackFill: {
+            auto& e = static_cast<const PackFillExpr&>(expr);
+            VReg value = lowerExpr(*e.value, func);
+            VReg dst = allocVReg();
+            func.emit(Splat{dst, value, e.elemType});
+            return dst;
+        }
+        case ExprKind::PackArith: {
+            auto& e = static_cast<const PackArithExpr&>(expr);
+            VReg left = lowerExpr(*e.left, func);
+            VReg right = lowerExpr(*e.right, func);
+            VReg dst = allocVReg();
+            func.emit(PackArith{dst, left, right, e.op, e.elemType});
+            return dst;
+        }
+        case ExprKind::PackKeep: {
+            auto& e = static_cast<const PackKeepExpr&>(expr);
+            VReg value = lowerExpr(*e.value, func);
+            VReg whole = lowerExpr(*e.whole, func);
+            VReg count = lowerExpr(*e.count, func);
+            VReg dst = allocVReg();
+            func.emit(PackKeep{dst, value, whole, count, sizeOf(e.elemType)});
+            return dst;
+        }
+        case ExprKind::PackSelect: {
+            auto& e = static_cast<const PackSelectExpr&>(expr);
+            VReg mask = lowerExpr(*e.mask, func);
+            VReg yes = lowerExpr(*e.yes, func);
+            VReg no = lowerExpr(*e.no, func);
+            VReg dst = allocVReg();
+            func.emit(PackSelect{dst, mask, yes, no});
+            return dst;
+        }
+        case ExprKind::PackSum: {
+            auto& e = static_cast<const PackSumExpr&>(expr);
+            return lowerPackSum(e, e.sumType, func);
         }
         case ExprKind::PackCmp:
             return lowerPackCmpExpr(static_cast<const PackCmpExpr&>(expr), func);
@@ -257,7 +305,21 @@ VReg PlnVCodeGen::lowerExpr(const Expr& expr, VFunc& func)
             VReg mask = lowerExpr(*e.mask, func);
             VReg count = lowerExpr(*e.count, func);
             VReg dst = allocVReg();
-            func.emit(FindFirst{dst, mask, count});
+            func.emit(FindFirst{dst, mask, count, e.elemSize});
+            return dst;
+        }
+        case ExprKind::MaskBits: {
+            auto& e = static_cast<const MaskBitsExpr&>(expr);
+            VReg mask = lowerExpr(*e.mask, func);
+            VReg count = lowerExpr(*e.count, func);
+            VReg dst = allocVReg();
+            func.emit(MaskBits{dst, mask, count, e.elemSize});
+            return dst;
+        }
+        case ExprKind::LowestBit: {
+            VReg bits = lowerExpr(*static_cast<const LowestBitExpr&>(expr).operand, func);
+            VReg dst = allocVReg();
+            func.emit(LowestBit{dst, bits});
             return dst;
         }
         case ExprKind::FindInRanges: {
@@ -298,18 +360,65 @@ static std::optional<int> literalOffset(const Expr& idx, int scale)
     return (int)off;
 }
 
+VReg PlnVCodeGen::lowerPackSum(const PackSumExpr& e, VRegType sumType, VFunc& func)
+{
+    VReg pack = lowerExpr(*e.pack, func);
+    if (e.count) {
+        VReg count = lowerExpr(*e.count, func);
+        VReg zero = allocVReg(), zeros = allocVReg(), kept = allocVReg();
+        func.emit(MovImm{zero, VRegType::Int32, 0});
+        func.emit(Splat{zeros, zero, VRegType::Int32});
+        func.emit(PackKeep{kept, pack, zeros, count, sizeOf(e.elemType)});
+        pack = kept;
+    }
+    VReg dst = allocVReg();
+    func.emit(PackSum{dst, pack, e.elemType, sumType});
+    return dst;
+}
+
 // A target compares bytes for equality and for the lower or the higher of two,
 // so '<', '>' and '!=' are the opposite of another comparison, but for a
-// constant next to which there is one more.
+// constant next to which there is one more. It compares other integers for
+// equality and for the higher, and floats, where a NaN fails the opposite of a
+// comparison too, for these, '<' and '<='.
 VReg PlnVCodeGen::lowerPackCmpExpr(const PackCmpExpr& e, VFunc& func)
 {
     VReg pack = lowerExpr(*e.pack, func);
+    auto packValue = [&] {
+        VReg value = lowerExpr(*e.value, func);
+        if (e.valueIsPack) return value;
+        VReg splat = allocVReg();
+        func.emit(Splat{splat, value, e.elemType});
+        return splat;
+    };
+    auto opposed = [&](VReg mask) {
+        VReg flipped = allocVReg();
+        func.emit(BitNot{flipped, mask, VRegType::Vec128});
+        return flipped;
+    };
+    if (e.elemType != VRegType::Uint8) {
+        VReg lhs = pack, rhs = packValue();
+        PackCmpOp op = e.op == "==" ? PackCmpOp::Eq : PackCmpOp::Ne;
+        bool opposite = false;
+        if (isFloat(e.elemType)) {
+            if (e.op[0] == '>') swap(lhs, rhs);
+            if (e.op == "<" || e.op == ">") op = PackCmpOp::Lt;
+            if (e.op == "<=" || e.op == ">=") op = PackCmpOp::Le;
+        } else {
+            opposite = e.op == "!=" || e.op == "<=" || e.op == ">=";
+            if (e.op == "<" || e.op == ">=") swap(lhs, rhs);
+            op = e.op == "==" || e.op == "!=" ? PackCmpOp::Eq : PackCmpOp::Gt;
+        }
+        VReg dst = allocVReg();
+        func.emit(PackCmp{dst, lhs, rhs, op, e.elemType});
+        return opposite ? opposed(dst) : dst;
+    }
     bool less = e.op == "<", more = e.op == ">";
     PackCmpOp op = e.op == "==" || e.op == "!=" ? PackCmpOp::Eq
                  : e.op == "<=" || more ? PackCmpOp::Le : PackCmpOp::Ge;
     bool opposite = less || more || e.op == "!=";
     VReg dst = allocVReg();
-    if (auto literal = literalOffset(*e.value, 1)) {
+    if (auto literal = e.valueIsPack ? std::nullopt : literalOffset(*e.value, 1)) {
         int imm = *literal;
         if ((less && imm > 0) || (more && imm < 255)) {
             op = less ? PackCmpOp::Le : PackCmpOp::Ge;
@@ -318,15 +427,9 @@ VReg PlnVCodeGen::lowerPackCmpExpr(const PackCmpExpr& e, VFunc& func)
         }
         func.emit(PackCmpImm{dst, pack, imm, op});
     } else {
-        VReg value = lowerExpr(*e.value, func);
-        VReg splat = allocVReg();
-        func.emit(Splat{splat, value});
-        func.emit(PackCmp{dst, pack, splat, op});
+        func.emit(PackCmp{dst, pack, packValue(), op});
     }
-    if (!opposite) return dst;
-    VReg flipped = allocVReg();
-    func.emit(BitNot{flipped, dst, VRegType::Vec128});
-    return flipped;
+    return opposite ? opposed(dst) : dst;
 }
 
 VReg PlnVCodeGen::lowerArrIndexExpr(const ArrIndexExpr& e, VFunc& func)

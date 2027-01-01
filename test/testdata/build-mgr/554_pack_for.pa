@@ -15,35 +15,35 @@ func find(@[:]uint8 s, @[]uint8 ranges, int64 n) -> int64 {
 const NAME = "\x00 \"\"(),,//:@" + "[]{\xff";
 func findPath(@[:]uint8 a) -> int64 {
 	pack for copy s, i in a {
-		int64 n = findInRanges(s, "\x00 \x7f\x7f");
+		int64 n = firstPosInRanges(s, "\x00 \x7f\x7f");
 		if n < len(s) { return i + n; }
 	}
 	return len(a);
 }
 func findName(@[:]uint8 a) -> int64 {
 	pack for copy s, i in a {
-		int64 n = findInRanges(s, NAME);
+		int64 n = firstPosInRanges(s, NAME);
 		if n < len(s) { return i + n; }
 	}
 	return len(a);
 }
 func findValue(@[:]uint8 a) -> int64 {
 	pack for copy s, i in a {
-		int64 n = findInRanges(s, "\x00\x08\x0a\x1f\x7f\x7f");
+		int64 n = firstPosInRanges(s, "\x00\x08\x0a\x1f\x7f\x7f");
 		if n < len(s) { return i + n; }
 	}
 	return len(a);
 }
 func findLine(@[:]uint8 a) -> int64 {
 	pack for copy s, i in a {
-		int64 n = s -> findInRanges("\x0a\x0a\x0d\x0d");
+		int64 n = s -> firstPosInRanges("\x0a\x0a\x0d\x0d");
 		if n < s -> len() { return i + n; }
 	}
 	return len(a);
 }
 
 // The program's own function takes what is not a pack.
-func findInRanges(int32 a, int32 b) -> int32 { return a * b; }
+func firstPosInRanges(int32 a, int32 b) -> int32 { return a * b; }
 func half(int64 n) -> int64 { return n / 2; }
 
 // Every byte value; then each place of a stop in parts of 0 to 33 bytes, once
@@ -83,20 +83,20 @@ check("line", page, "\x0a\x0a\x0d\x0d", 4, findLine, 10);
 [+]uint8 text = "The quick brown fox jumps over the lazy dog, twice.";
 flo64 spaces = 0.0;
 pack for copy s, i in text {
-	int64 a = findInRanges(s, "  ");
+	int64 a = firstPosInRanges(s, "  ");
 	printf("[%ld: %ld %ld]", i, len(s), a);
-	int64 b = half(findInRanges(s, "xz"));
-	printf(" %ld %ld\n", b, findInRanges(s, "  ") - a);
+	int64 b = half(firstPosInRanges(s, "xz"));
+	printf(" %ld %ld\n", b, firstPosInRanges(s, "  ") - a);
 	flo64(a) + spaces -> spaces;
 }
-printf("%.1f %d\n", spaces, findInRanges(6, 7));
+printf("%.1f %d\n", spaces, firstPosInRanges(6, 7));
 
 [40]uint8 zeros = 0;
 int64 pack = 0;
 pack for copy s, int32 at in zeros {
 	if at == 16 { continue; }
 	pack + len(s) -> pack;
-	printf("%d %ld\n", at, findInRanges(s, "\x00\xff"));
+	printf("%d %ld\n", at, firstPosInRanges(s, "\x00\xff"));
 }
 pack for copy s in zeros { pack + 100 -> pack; break; }
 printf("%ld\n", pack);
@@ -136,8 +136,8 @@ func crowded(@[:]uint8 text, int64 n, flo64 x) -> int64 {
 	flo64 f14 = x + 14.0;
 	flo64 f15 = x + 15.0;
 	pack for copy s, i in text {
-		int64 first = findInRanges(s, "  ");
-		int64 second = findInRanges(s, "xz");
+		int64 first = firstPosInRanges(s, "  ");
+		int64 second = firstPosInRanges(s, "xz");
 		int64 size = len(s);
 		a0 + first * 1 -> a0;
 		f0 * 0.5 + flo64(second) -> f0;
@@ -171,8 +171,8 @@ func crowded(@[:]uint8 text, int64 n, flo64 x) -> int64 {
 		f14 * 0.5 + flo64(second) -> f14;
 		a15 + first * 16 -> a15;
 		f15 * 0.5 + flo64(second) -> f15;
-		if findInRanges(s, "  ") != first || len(s) != size { return -1; }
-		a0 + findInRanges(s, "az") -> a0;
+		if firstPosInRanges(s, "  ") != first || len(s) != size { return -1; }
+		a0 + firstPosInRanges(s, "az") -> a0;
 	}
 	return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + int64(f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8 + f9 + f10 + f11 + f12 + f13 + f14 + f15);
 }
@@ -181,7 +181,7 @@ printf("%ld\n", crowded(@text, 1, 2.0));
 // Small enough to be inlined where it is called.
 func firstSpace(@[8]uint8 a) -> int64 {
 	int64 n = 0;
-	pack for copy s in a { findInRanges(s, "  ") -> n; }
+	pack for copy s in a { firstPosInRanges(s, "  ") -> n; }
 	return n;
 }
 [8]uint8 word = "to be";
@@ -193,23 +193,23 @@ printf("%ld\n", total);
 func overCalls(@[:]uint8 text) -> int64 {
 	int64 sum = 0;
 	pack for copy s in text {
-		int64 n0 = findInRanges(s, "aa");
-		int64 n1 = findInRanges(s, "bb");
-		int64 n2 = findInRanges(s, "cc");
-		int64 n3 = findInRanges(s, "dd");
-		int64 n4 = findInRanges(s, "ee");
-		int64 n5 = findInRanges(s, "ff");
-		int64 n6 = findInRanges(s, "gg");
-		int64 n7 = findInRanges(s, "hh");
-		int64 n8 = findInRanges(s, "ii");
-		int64 n9 = findInRanges(s, "jj");
-		int64 n10 = findInRanges(s, "kk");
-		int64 n11 = findInRanges(s, "ll");
+		int64 n0 = firstPosInRanges(s, "aa");
+		int64 n1 = firstPosInRanges(s, "bb");
+		int64 n2 = firstPosInRanges(s, "cc");
+		int64 n3 = firstPosInRanges(s, "dd");
+		int64 n4 = firstPosInRanges(s, "ee");
+		int64 n5 = firstPosInRanges(s, "ff");
+		int64 n6 = firstPosInRanges(s, "gg");
+		int64 n7 = firstPosInRanges(s, "hh");
+		int64 n8 = firstPosInRanges(s, "ii");
+		int64 n9 = firstPosInRanges(s, "jj");
+		int64 n10 = firstPosInRanges(s, "kk");
+		int64 n11 = firstPosInRanges(s, "ll");
 		for i < 2 { half(sum) + 1 -> sum; }
 		half(sum) + half(sum + 1) -> sum;
 		half(sum) + half(sum + 3) -> sum;
 		sum + n0 * 1 + n1 * 2 + n2 * 3 + n3 * 4 + n4 * 5 + n5 * 6 + n6 * 7 + n7 * 8 + n8 * 9 + n9 * 10 + n10 * 11 + n11 * 12 -> sum;
-		sum + findInRanges(s, "zz") * len(s) -> sum;
+		sum + firstPosInRanges(s, "zz") * len(s) -> sum;
 	}
 	return sum;
 }

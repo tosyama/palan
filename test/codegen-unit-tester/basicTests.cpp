@@ -7,6 +7,7 @@
 #include "PlnRegAlloc.h"
 #include "PlnVTransform.h"
 #include "PlnX86Internal.h"
+#include <algorithm>
 
 static RegAllocResult allocate(VFunc& f, const PlnTarget& target)
 {
@@ -273,6 +274,53 @@ TEST(regalloc, caller_saved_pressure_keeps_loop_value) {
 
     EXPECT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::RCX);
+}
+
+// v0, which the outer loop hands to its next iteration, and v1, which the inner
+// one only reads, went to the stack for the loop before them.
+TEST(regalloc, free_register_in_loop_to_carried_value) {
+    const PlnTarget oneCallerSaved = {
+        { X86Reg::RDI }, {}, {}, {}, {}, {}, x86RetRegs, x86Clobbers,
+        { X86Reg::RCX }
+    };
+    for (int reads : {2, 5}) {
+        VFunc func;
+        func.params = {{9, VRegType::Ptr64}};
+        func.emit(MovImm{0, VRegType::Int64, kWide});
+        func.emit(MovImm{1, VRegType::Int64, kWide});
+        func.label("before");
+        func.label("dense");
+        func.emit(DerefLoad{2, 9, 0, VRegType::Int64});
+        func.emit(DerefStore{9, 8, 2, VRegType::Int64});
+        func.emit(CondJmp{"dense", 9, false});
+        func.label("latch");
+        func.emit(CondJmp{"before", 9, false});
+        func.label("enter");
+        func.emit(Jmp{"outer"});
+        func.label("outer");
+        for (int i = 0; i < reads; i++) func.emit(DerefStore{9, 8 * i, 0, VRegType::Int64});
+        func.emit(Mov{0, 9, VRegType::Int64});
+        func.label("inner");
+        func.emit(DerefStore{9, 0, 1, VRegType::Int64});
+        func.emit(CondJmp{"inner", 9, false});
+        func.label("next");
+        func.emit(CondJmp{"outer", 9, false});
+
+        func.linkBlocks();
+        auto r = allocateRegisters(func, oneCallerSaved, true);
+
+        ASSERT_TRUE(r.regMap.at(0).isStack());
+        ASSERT_TRUE(r.regMap.at(1).isStack());
+        auto readIn = [&](const string& label) {
+            for (auto& b : func.blocks)
+                if (b.label == label)
+                    for (auto& i : b.instrs)
+                        if (auto* st = std::get_if<DerefStore>(&i)) return r.regMap.at(st->src);
+            return PhysLoc{};
+        };
+        EXPECT_EQ(readIn("outer").isStack(), reads == 2);
+        EXPECT_EQ(readIn("inner").isStack(), reads == 5);
+    }
 }
 
 // Convert src: has last_any_use but no call_uses → allocCalleeSavedOrStack path
@@ -672,7 +720,71 @@ TEST(regalloc, float_loop_weighting) {
     }
 }
 
-TEST(regalloc, float_pressure_keeps_highest_gain) {
+// v0 is written at the loop's end and read last at its start: what is computed
+// from it there may take its register until then.
+TEST(regalloc, float_resting_register_lent) {
+    enum Case { rests, readWhile, readAfter, notWritten, writtenWhile };
+    for (Case c : {rests, readWhile, readAfter, notWritten, writtenWhile}) {
+        VFunc func;
+        func.params = {{9, VRegType::Ptr64}};
+        func.emit(DerefLoad{2, 9, 0, F64});
+        func.emit(DerefLoad{0, 9, 24, F64});
+        func.label("top");
+        func.emit(Sub{1, 0, 2, F64});
+        func.emit(Add{3, 1, 2, F64});
+        if (c == readWhile) func.emit(DerefStore{9, 16, 0, F64});
+        if (c == writtenWhile) func.emit(Mov{0, 2, F64});
+        func.emit(DerefStore{9, 8, 3, F64});
+        if (c == readAfter) func.emit(DerefStore{9, 16, 0, F64});
+        if (c != notWritten) func.emit(Mov{0, 2, F64});
+        func.emit(Jmp{"top"});
+
+        auto r = allocate(func, fltPhys);
+
+        ASSERT_FALSE(r.regMap.at(0).isStack()) << c;
+        // The step after takes it on. Written meanwhile, it is lent to the first alone, which ends before.
+        EXPECT_EQ(r.regMap.at(1).reg == r.regMap.at(0).reg, c == rests || c == writtenWhile) << c;
+        EXPECT_EQ(r.regMap.at(3).reg == r.regMap.at(0).reg, c == rests) << c;
+    }
+}
+
+// v0 ends where v1 is computed from it, so v1 owns the register it takes on.
+TEST(regalloc, float_register_taken_over_is_held) {
+    VFunc func;
+    func.params = {{9, VRegType::Ptr64}, {0, F64}};
+    func.emit(Add{1, 0, 0, F64});
+    func.emit(DerefLoad{2, 9, 0, F64});
+    func.emit(DerefStore{9, 8, 2, F64});
+    func.emit(DerefStore{9, 16, 1, F64});
+    func.emit(DerefStore{9, 24, 2, F64});
+
+    auto r = allocate(func, fltPhys);
+
+    ASSERT_FALSE(r.regMap.at(1).isStack());
+    EXPECT_NE(r.regMap.at(1).reg, r.regMap.at(2).reg);
+}
+
+// The variable's next value, computed while its register is lent, takes another.
+TEST(regalloc, float_lent_register_not_taken_back) {
+    VFunc func;
+    func.params = {{9, VRegType::Ptr64}};
+    func.emit(DerefLoad{2, 9, 0, F64});
+    func.emit(InitVarF{0, F64, ".LF0"});
+    func.label("top");
+    func.emit(Sub{1, 0, 2, F64});
+    func.emit(Mul{3, 2, 2, F64});
+    func.emit(DerefStore{9, 8, 1, F64});
+    func.emit(Mov{0, 3, F64});
+    func.emit(Jmp{"top"});
+
+    auto r = allocate(func, fltPhys);
+
+    EXPECT_EQ(r.regMap.at(1).reg, r.regMap.at(0).reg);
+    ASSERT_FALSE(r.regMap.at(3).isStack());
+    EXPECT_NE(r.regMap.at(3).reg, r.regMap.at(0).reg);
+}
+
+TEST(regalloc, float_pressure_keeps_densest) {
     static const PlnTarget onePhys = { {}, {}, {}, {}, {}, { X86Reg::XMM10 }, x86RetRegs, x86Clobbers };
     VFunc func;
     func.params = {{9, VRegType::Ptr64}};
@@ -687,6 +799,28 @@ TEST(regalloc, float_pressure_keeps_highest_gain) {
 
     EXPECT_TRUE(r.regMap.at(0).isStack());
     EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM10);
+}
+
+// v0 is accessed more in all, but not by the second loop.
+TEST(regalloc, float_pressure_keeps_loop_value) {
+    const PlnTarget oneReg = { {}, {}, {}, {}, {}, {}, x86RetRegs, x86Clobbers, {}, { X86Reg::XMM0 } };
+    VFunc func;
+    func.params = {{9, VRegType::Ptr64}};
+    func.emit(DerefLoad{0, 9, 0, F64});
+    func.label("first");
+    for (int i = 0; i < 4; i++) func.emit(DerefStore{9, 8 * i, 0, F64});
+    func.emit(CondJmp{"first", 9, false});
+    func.label("second");
+    func.emit(DerefLoad{1, 9, 0, F64});
+    func.emit(DerefStore{9, 8, 1, F64});
+    func.emit(DerefStore{9, 16, 1, F64});
+    func.emit(CondJmp{"second", 9, false});
+    func.emit(DerefStore{9, 24, 0, F64});
+
+    auto r = allocate(func, oneReg);
+
+    EXPECT_TRUE(r.regMap.at(0).isStack());
+    EXPECT_EQ(r.regMap.at(1).reg, X86Reg::XMM0);
 }
 
 TEST(regalloc, float_address_taken_on_stack) {
@@ -1283,6 +1417,50 @@ static VFunc earlyReturn(long long init)
     return func;
 }
 
+// while a < b { while c < b { c + 1 -> c; } a + 1 -> a; }, each loop entered by a jump to its test.
+static VFunc nestedLoops()
+{
+    const VRegType I32 = VRegType::Int32;
+    VFunc func;
+    func.params = {{0, I32}, {1, I32}, {2, I32}};
+    func.emit(Jmp{"outer_test"});
+    func.label("outer");
+    func.emit(Jmp{"inner_test"});
+    func.label("inner");
+    func.emit(MovImm{3, I32, 1});
+    func.emit(Add{2, 2, 3, I32});
+    func.label("inner_test");
+    func.emit(CmpJmp{"inner", "<", 2, 1, I32, false});
+    func.label("outer_next");
+    func.emit(MovImm{4, I32, 1});
+    func.emit(Add{0, 0, 4, I32});
+    func.label("outer_test");
+    func.emit(CmpJmp{"outer", "<", 0, 1, I32, false});
+    func.label("end");
+    func.emit(RetPln{{2}, {I32}});
+    func.linkBlocks();
+    return func;
+}
+
+TEST(transform, loop_heads_know_loops_inside) {
+    EXPECT_EQ(nestedLoops().loopHeads(), (std::map<string, bool>{{"inner", false}, {"outer", true}}));
+}
+
+TEST(transform, outer_loop_entered_by_one_jump) {
+    VFunc func = nestedLoops();
+    duplicateLoopTails(func);
+    // The outer one leaves on the opposite condition and falls into the body.
+    auto& leave = std::get<CmpJmp>(func.blocks[0].instrs.back());
+    EXPECT_EQ(leave.label, "end");
+    EXPECT_TRUE(leave.jumpIfFalse);
+    ASSERT_EQ(func.blocks[1].label, "outer");
+    // The inner one is jumped to, with a jump out of its own.
+    auto& enter = std::get<CmpJmp>(func.blocks[1].instrs.back());
+    EXPECT_EQ(enter.label, "inner");
+    EXPECT_FALSE(enter.jumpIfFalse);
+    EXPECT_EQ(std::get<Jmp>(func.blocks[2].instrs.back()).label, "outer_next");
+}
+
 TEST(transform, jump_threaded_to_taken) {
     VFunc func = earlyReturn(0);
     threadJumps(func);
@@ -1717,6 +1895,41 @@ TEST(common_exprs, block_repeats_a_sum) {
     }
 }
 
+// while a * a < b { a * a + b -> a; }: the body, reached only from the test, takes
+// the test's product. Not when a changes before, nor where another way leads in,
+// and an integer's widening is done again.
+TEST(common_exprs, block_after_the_test) {
+    const VRegType F = VRegType::Float64, I32 = VRegType::Int32, I64 = VRegType::Int64;
+    enum Case { alone, written, joined };
+    for (Case c : {alone, written, joined}) {
+        VFunc func;
+        func.params = {{0, F}, {1, F}, {7, I32}};
+        func.emit(CondJmp{c == joined ? "body" : "test", 7, true});
+        func.emit(Jmp{"test"});
+        func.label("body");
+        if (c == written) func.emit(Mov{0, 1, F});
+        func.emit(Mul{2, 0, 0, F});
+        func.emit(Convert{5, 7, I32, I64});
+        func.emit(DerefStore{5, 0, 2, F});
+        func.emit(Add{3, 2, 1, F});
+        func.emit(Mov{0, 3, F});
+        func.label("test");
+        func.emit(Convert{6, 7, I32, I64});
+        func.emit(DerefStore{6, 0, 1, F});
+        func.emit(Mul{4, 0, 0, F});
+        func.emit(CmpJmp{"body", "<", 4, 1, F, false});
+        func.label("end");
+        func.emit(RetPln{{0}, {F}});
+
+        eliminateCommonExprs(func);
+
+        EXPECT_EQ(countOf(func, VInstr(Mul{}).index()), c == alone ? 1 : 2) << c;
+        EXPECT_EQ(countOf(func, VInstr(Convert{}).index()), 2) << c;
+        for (auto& i : code(func))
+            if (auto* a = get_if<Add>(&i)) EXPECT_EQ(a->lhs, c == alone ? 4 : 2) << c;
+    }
+}
+
 // -------- Indexes at least 0 --------
 
 // t = 0, then t + 1: a[t] reads t itself, unwidened. Not when t starts
@@ -1948,6 +2161,45 @@ TEST(split_packs, whole_then_rest) {
     EXPECT_EQ(branches, 5);  // the copy lost the one that limits the count
 }
 
+// Of 4-byte elements a whole pack has 4, which replace all of the variable's.
+TEST(split_packs, whole_replaces_all) {
+    VFunc func = packLoop();
+    for (auto& b : func.blocks)
+        for (size_t k = 0; k < b.instrs.size(); k++)
+            if (auto* p = get_if<PackLoad>(&b.instrs[k])) {
+                p->size = 4;
+                b.instrs.insert(b.instrs.begin() + k + 1, PackKeep{14, 8, 13, 4, 4});
+            }
+    splitPackLoops(func);
+    vector<PackLoad> loads = packLoads(func);
+    ASSERT_EQ(loads.size(), 2u);
+    vector<long long> counts;
+    int kept = 0, copied = 0;
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs) {
+            if (auto* m = get_if<MovImm>(&i); m && b.label == "start_split") counts.push_back(m->value);
+            if (auto* k = get_if<PackKeep>(&i)) { kept++; EXPECT_EQ(k->len, 4); }
+            if (auto* c = get_if<Copy>(&i)) { copied++; EXPECT_EQ(c->src, loads[0].dst); }
+        }
+    EXPECT_EQ(counts, vector<long long>{4});
+    EXPECT_EQ(kept, 1);
+    EXPECT_EQ(copied, 1);
+}
+
+// A loop that only writes has no load to be found by.
+TEST(split_packs, only_stored) {
+    VFunc func = packLoop();
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs)
+            if (auto* p = get_if<PackLoad>(&i)) i = PackStore{p->base, p->idx, 9, p->len, 1};
+    splitPackLoops(func);
+    vector<VReg> lens;
+    for (auto& b : func.blocks)
+        for (auto& i : b.instrs)
+            if (auto* p = get_if<PackStore>(&i)) lens.push_back(p->len);
+    EXPECT_EQ(lens, (vector<VReg>{-1, 4}));
+}
+
 TEST(split_packs, large_body_kept) {
     VFunc func = packLoop(100);
     splitPackLoops(func);
@@ -1973,6 +2225,71 @@ TEST(split_packs, other_shapes_kept) {
     EXPECT_EQ(packLoads(tested).size(), 1u);
 }
 
+// for i from 0 below times: s[i] -> s[i + 8], entered at the test.
+static VFunc shortLoop(int times, int filler = 0)
+{
+    const VRegType i64 = VRegType::Int64;
+    VFunc func;
+    func.name = "f";
+    func.params = {{0, VRegType::Ptr64}};
+    func.emit(InitVar{1, i64, 0});
+    func.emit(Jmp{"start"});
+    func.label("body");
+    func.emit(DerefLoadIdx{2, 0, 1, 1, 0, VRegType::Uint8});
+    func.emit(DerefStoreIdx{0, 1, 1, 8, 2, VRegType::Uint8});
+    for (int k = 0; k < filler; k++) func.emit(DerefStore{0, 100 + k, 2, VRegType::Uint8});
+    func.emit(MovImm{3, i64, 1});
+    func.emit(Add{4, 1, 3, i64});
+    func.emit(Mov{1, 4, i64});
+    func.label("start");
+    func.emit(MovImm{5, i64, times});
+    func.emit(Cmp{6, "<", 1, 5, i64});
+    func.emit(CondJmp{"body", 6, false});
+    func.emit(RetPln{{}, {}});
+    return func;
+}
+
+TEST(unroll_loops, copy_for_each) {
+    VFunc func = shortLoop(8);
+    EXPECT_TRUE(unrollLoops(func));
+    foldConstants(func);
+    ASSERT_EQ(func.blocks.size(), 1u);
+    vector<int> from, to;
+    for (auto& i : func.blocks[0].instrs) {
+        if (auto* l = get_if<DerefLoad>(&i)) from.push_back(l->offset);
+        if (auto* s = get_if<DerefStore>(&i)) to.push_back(s->offset);
+    }
+    EXPECT_EQ(from, (vector<int>{0, 1, 2, 3, 4, 5, 6, 7}));
+    EXPECT_EQ(to, (vector<int>{8, 9, 10, 11, 12, 13, 14, 15}));
+}
+
+TEST(unroll_loops, others_kept) {
+    for (int times : {0, 9}) {
+        VFunc func = shortLoop(times);
+        EXPECT_FALSE(unrollLoops(func)) << times;
+    }
+    VFunc large = shortLoop(8, 20);
+    EXPECT_FALSE(unrollLoops(large));
+
+    VFunc readAfter = shortLoop(3);
+    get<RetPln>(readAfter.blocks.back().instrs.back()) = {{1}, {VRegType::Int64}};
+    EXPECT_FALSE(unrollLoops(readAfter));
+
+    VFunc calls = shortLoop(3);
+    calls.blocks[1].instrs.insert(calls.blocks[1].instrs.begin(), CallPln{"g", {}, {}, {}});
+    EXPECT_FALSE(unrollLoops(calls));
+
+    VFunc unknown = shortLoop(3);
+    unknown.params.push_back({7, VRegType::Int64});
+    unknown.blocks[0].instrs[0] = Copy{1, 7, VRegType::Int64};
+    EXPECT_FALSE(unrollLoops(unknown));
+
+    // Its address is taken: a store through it may change the count.
+    VFunc taken = shortLoop(3);
+    taken.blocks[0].instrs.insert(taken.blocks[0].instrs.begin() + 1, LeaLocal{8, 1});
+    EXPECT_FALSE(unrollLoops(taken));
+}
+
 // 9 is the mask of a whole pack; its search moves to where one was found.
 static VFunc maskSearch(VReg after)
 {
@@ -1988,6 +2305,36 @@ static VFunc maskSearch(VReg after)
     func.label("none");
     func.emit(RetPln{{after}, {i64}});
     return func;
+}
+
+// The opposite of a mask, on either side of the '&&', is left out of it. One
+// read elsewhere too, or of a mask changed since, stays.
+TEST(fuse_mask_nots, either_side) {
+    enum { LEFT, RIGHT, BOTH, READ, CHANGED };
+    for (int form : {LEFT, RIGHT, BOTH, READ, CHANGED}) {
+        const VRegType M = VRegType::Vec128;
+        VFunc func;
+        func.emit(PackCmp{0, 8, 9, PackCmpOp::Eq});
+        func.emit(PackCmp{1, 7, 9, PackCmpOp::Eq});
+        func.emit(BitNot{2, 0, M});
+        if (form == BOTH) func.emit(BitNot{4, 1, M});
+        if (form == CHANGED) func.emit(Mov{0, 1, M});
+        int other = form == BOTH ? 4 : 1;
+        func.emit(form == RIGHT ? BitAnd{3, other, 2, M} : BitAnd{3, 2, other, M});
+        func.emit(MaskBits{5, 3, -1});
+        if (form == READ) func.emit(MaskBits{6, 2, -1});
+        func.linkBlocks();
+
+        fuseMaskNots(func);
+
+        auto& in = func.blocks[0].instrs;
+        auto at = find_if(in.begin(), in.end(), [](auto& i) { return holds_alternative<PackAndNot>(i); });
+        ASSERT_EQ(at != in.end(), form != READ && form != CHANGED) << form;
+        if (at == in.end()) continue;
+        EXPECT_EQ(get<PackAndNot>(*at).lhs, 0) << form;
+        EXPECT_EQ(get<PackAndNot>(*at).rhs, other) << form;
+        EXPECT_EQ(count_if(in.begin(), in.end(), [](auto& i) { return holds_alternative<BitNot>(i); }), form == BOTH) << form;
+    }
 }
 
 TEST(defer_mask_search, only_where_found) {

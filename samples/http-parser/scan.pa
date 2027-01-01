@@ -14,7 +14,7 @@ export func skipToken(@[:]uint8 buf, int64 pos) -> int64 {
 // Stops at | and ~ too: without them the ranges are two more than there can be.
 func findNotToken(@[:]uint8 buf, int64 pos) -> int64 {
 	pack for copy s, i in @buf[pos:] {
-		int64 n = findInRanges(s, "\x00 \"\"(),,//:@[]{\xff");
+		int64 n = firstPosInRanges(s, "\x00 \"\"(),,//:@[]{\xff");
 		if n < len(s) { return pos + i + n; }
 	}
 	return len(buf);
@@ -23,7 +23,7 @@ func findNotToken(@[:]uint8 buf, int64 pos) -> int64 {
 // Bytes above 127 are let through, as servers find them in paths and values.
 export func skipPath(@[:]uint8 buf, int64 pos) -> int64 {
 	pack for copy s, i in @buf[pos:] {
-		int64 n = findFirst(s <= ' ' || s == 127);
+		int64 n = firstPos(s <= ' ' || s == 127);
 		if n < len(s) { return pos + i + n; }
 	}
 	return len(buf);
@@ -31,7 +31,7 @@ export func skipPath(@[:]uint8 buf, int64 pos) -> int64 {
 
 export func skipValue(@[:]uint8 buf, int64 pos) -> int64 {
 	pack for copy s, i in @buf[pos:] {
-		int64 n = findFirst(s < ' ' && s != '\t' || s == 127);
+		int64 n = firstPos(s < ' ' && s != '\t' || s == 127);
 		if n < len(s) { return pos + i + n; }
 	}
 	return len(buf);

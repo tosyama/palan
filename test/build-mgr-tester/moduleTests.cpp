@@ -780,7 +780,7 @@ TEST(build_mgr, alias_func_value_errors) {
 TEST(build_mgr, sample_http_parser) {
 	for (string mode : {"--debug", "--release", "--release --cpu=x86-64"}) {
 		cleanTestEnv();
-		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../samples/http-parser/test.pa"), "270 checked, 0 failed\n") << mode;
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../samples/http-parser/test.pa"), "424 checked, 0 failed\n") << mode;
 	}
 }
 
@@ -1226,4 +1226,64 @@ TEST(build_mgr, inline_imported) {
 		EXPECT_NE(asm_text.find("call " + kept), string::npos) << kept;
 	for (string gone : {"lib_inline..say", "lib_inline..next2", "lib_inline_b..inc", "lib_inline_b..twiceScaled"})
 		EXPECT_EQ(asm_text.find("call " + gone), string::npos) << gone;
+}
+
+// Loops of a constant few iterations, which a release build expands.
+TEST(build_mgr, pack_sum) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/565_pack_sum.pa"),
+			"int32 0\nuint32 0\nint64 0\nuint64 0\nflo32 0\nflo64 0\n") << mode;
+}
+
+TEST(build_mgr, pack_sum_wide) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --debug", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/570_pack_sum_wide.pa"),
+			"uint8 0\nint32 0\nuint32 0\nmany 0\n") << mode;
+}
+
+TEST(build_mgr, pack_compare) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --debug", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/566_pack_compare.pa"),
+			"uint8 0\nint32 0\nuint32 0\nint64 0\nuint64 0\nflo32 0\nflo64 0\n1111\n1 0 1 0 0\n") << mode;
+}
+
+TEST(build_mgr, pack_store) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --debug", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/567_pack_store.pa"),
+			"uint8 0\nint32 0\nuint32 0\nint64 0\nuint64 0\nflo32 0\nflo64 0\n65: 3 4 5 6 61 71 81 91 10 11\n"
+			"1 6 6 2 2.25 30.25\n31 STRAIGHT FROM THe start, to caf\u00E9 and on\nlife 0\n") << mode;
+}
+
+TEST(build_mgr, pack_all_pos) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --debug", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/569_pack_all_pos.pa"),
+			"uint8 0\nint32 0\nuint32 0\nint64 0\nuint64 0\nflo32 0\nflo64 0\n"
+			"[id][name][][a longer field than one pack holds][end]\n[id]\n[]\n-425 42506\n4\n7 8 \n") << mode;
+}
+
+TEST(build_mgr, pack_results_kept) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release", "--cpu=x86-64 --debug", "--cpu=x86-64 --release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/572_pack_results_kept.pa"),
+			"10 17 15 \n0: 5 4 3 2 16 1 1596\n16: 5 4 3 2 6 1 597\n"
+			"0 1596\n16 597\n0 5 0 11 16 5 \n165 176 182 224 294\n") << mode;
+}
+
+TEST(build_mgr, outer_while_flag) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/571_outer_while_flag.pa"),
+			"18 0\n") << mode;
+}
+
+TEST(build_mgr, short_loops) {
+	cleanTestEnv();
+	for (string mode : {"--debug", "--release"})
+		ASSERT_EQ(execTestCommand("bin/palan " + mode + " ../test/testdata/build-mgr/564_short_loops.pa"),
+			"1 0 0 0\n10 6 55\n3 2 1 0 254255 0\n3 12\n5 6\n0 36\n2 5\n1 1 2 6 24\n1886057615\n3.000\n9 45\n") << mode;
 }

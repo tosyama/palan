@@ -1253,8 +1253,10 @@ json PlnSemanticAnalyzer::sa_expression(const json &rawExpr, const PlnType* expe
 		cerr << locPrefix(rawExpr) << PlnSaMessage::getMessage(E_VoidCallUsedAsValue) << endl;
 		exit(1);
 	}
-	if (isMaskType(sa["value-type"])) {
-		cerr << locPrefix(rawExpr) << PlnSaMessage::getMessage(E_MaskUse) << endl;
+	if (isSimdType(sa["value-type"])) {
+		bool mask = isMaskType(sa["value-type"]);
+		cerr << locPrefix(rawExpr) << PlnSaMessage::getMessage(mask ? E_MaskUse : E_PackValueUse,
+			sa["value-type"]["type-name"].get<string>()) << endl; // LCOV_EXCL_BR_LINE
 		exit(1);
 	}
 	return sa;
@@ -1312,6 +1314,8 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_ExprNotImplemented) << endl;
 		exit(1);
 	}
+
+	if (!packTypeOf(expr).empty() && expr_type != "id" && !expr_type.ends_with("call")) return sa_pack_arith(expr);
 
 	if (expr_type == "lit-int") {
 		sa_expr = expr;
@@ -1428,7 +1432,7 @@ json PlnSemanticAnalyzer::sa_expr_maybe_void(const json &rawExpr, const PlnType*
 		sa_expr["value-type"] = operand["value-type"];
 		sa_expr["operand"]    = move(operand);
 
-	} else if (givesMask(expr) && expr_type != "id") {
+	} else if (!maskTypeOf(expr).empty() && expr_type != "id") {
 		return expr_type == "cmp" ? sa_pack_cmp(expr) : sa_mask_logic(expr);
 
 	} else if (expr_type == "cmp") {
@@ -1600,68 +1604,155 @@ json PlnSemanticAnalyzer::sa_expr_rotate(const json& call, const PlnType* expect
 	return sa_expr_shift(shift, expectedType);
 } // LCOV_EXCL_BR_LINE
 
-bool PlnSemanticAnalyzer::isPackVar(const json& expr) const
-{
-	if (expr.value("expr-type", "") != "id") return false;
-	const json* vt = findVar(expr["name"].get<string>());
-	return vt && isPackType(*vt);
-}
-
-// Whether the expression is a mask, or fails to be one: a comparison of a pack,
-// a mask variable, or a logical operator on either.
-bool PlnSemanticAnalyzer::givesMask(const json& expr) const
+// The type's name of a pack, given by a variable or by an operator on one; ""
+// for any other expression.
+string PlnSemanticAnalyzer::packTypeOf(const json& expr) const
 {
 	string et = expr.value("expr-type", "");
 	if (et == "id") {
 		const json* vt = findVar(expr["name"].get<string>());
-		return vt && isMaskType(*vt);
+		return vt && isPackType(*vt) ? (*vt)["type-name"].get<string>() : "";
 	}
-	if (et == "cmp") return isPackVar(expr["left"]) || isPackVar(expr["right"]);
-	if (et == "logical-and" || et == "logical-or") return givesMask(expr["left"]) || givesMask(expr["right"]);
-	return et == "logical-not" && givesMask(expr["operand"]);
-}
+	if (json call = packCall(expr); !call.is_null() && call["name"] == "select" && call["args"].size() == 3) {
+		string yes = packTypeOf(call["args"][1]);
+		return yes.empty() ? packTypeOf(call["args"][2]) : yes;
+	}
+	if (et != "add" && et != "sub" && et != "mul" && et != "div") return "";
+	string left = packTypeOf(expr["left"]);
+	return left.empty() ? packTypeOf(expr["right"]) : left;
+} // LCOV_EXCL_BR_LINE
 
-// A mask where one is taken; code and arg tell what else was given.
-json PlnSemanticAnalyzer::sa_mask(const json& expr, PlnSaMessageCode code, const string& arg)
+// A pack of the type where one is taken: a pack, or a number every element is.
+// op: the operator or the variable that takes it.
+json PlnSemanticAnalyzer::sa_pack(const json& expr, const string& typeName, const string& op)
 {
-	if (!givesMask(expr)) {
-		cerr << locPrefix(expr) << PlnSaMessage::getMessage(code, arg) << endl;
+	string given = packTypeOf(expr);
+	if (given.empty()) {
+		const json elem = {{"type-kind", "prim"}, {"type-name", packElemOf(typeName)}}; // LCOV_EXCL_BR_LINE
+		json value = convertForBinding(expr, sa_expression_for(expr, elem), registry_.fromJson(elem), elem);
+		return {{"expr-type", "pack-fill"}, {"value", move(value)}, // LCOV_EXCL_BR_LINE
+		        {"value-type", packType(packElemOf(typeName), true)}}; // LCOV_EXCL_BR_LINE
+	}
+	if (given != typeName) {
+		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_PackElemDiffers, op, typeName, given) << endl;
+		exit(1);
+	}
+	if (expr["expr-type"] != "id") return sa_expr_maybe_void(expr);
+	const string& name = expr["name"].get_ref<const string&>();
+	return {{"expr-type", "id"}, {"name", name}, {"value-type", packType(packElemOf(typeName), isWholePack(*findVar(name)))}}; // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::sa_pack_arith(const json& expr)
+{
+	const string& et = expr["expr-type"].get_ref<const string&>();
+	string op = et == "add" ? "+" : et == "sub" ? "-" : et == "mul" ? "*" : "/";
+	rejectArrowOperand(expr, op);
+	string typeName = packTypeOf(expr), elem = packElemOf(typeName);
+	bool isFloat = elem.starts_with("flo");
+	if ((et == "div" && !isFloat) || (et == "mul" && !isFloat && packElemSize(elem) != 4)) {
+		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_PackOpType, op, typeName) << endl;
+		exit(1);
+	}
+	json left = sa_pack(expr["left"], typeName, op);
+	json right = sa_pack(expr["right"], typeName, op);
+	bool whole = isWholePack(left["value-type"]) && isWholePack(right["value-type"]);
+	return {{"expr-type", et}, {"left", move(left)}, {"right", move(right)}, // LCOV_EXCL_BR_LINE
+	        {"value-type", packType(elem, whole)}}; // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+json PlnSemanticAnalyzer::sa_pack_assign(const json& stmt, const json& varType)
+{
+	const string& name = stmt["name"].get_ref<const string&>();
+	json value = sa_pack(stmt["value"], varType["type-name"].get<string>(), name);
+	if (varType.value("mutable", false)) {
+		json store = packTargets_.at(name), out = json::array();
+		if (store["read"]) {
+			out.push_back({{"stmt-type", "assign"}, {"name", name}, {"value", move(value)}}); // LCOV_EXCL_BR_LINE
+			value = {{"expr-type", "id"}, {"name", name}, {"value-type", packType(packElemOf(varType["type-name"]))}}; // LCOV_EXCL_BR_LINE
+		}
+		store.erase("read");
+		store["stmt-type"] = "pack-store";
+		store["value"] = move(value);
+		out.push_back(move(store));
+		return out;
+	}
+	if (isWholePack(varType) && !isWholePack(value["value-type"]))
+		value = {{"expr-type", "pack-keep"}, {"value", move(value)}, {"count", packCount(stmt)}, // LCOV_EXCL_BR_LINE
+		         {"whole", {{"expr-type", "id"}, {"name", name}, {"value-type", varType}}}, // LCOV_EXCL_BR_LINE
+		         {"value-type", varType}}; // LCOV_EXCL_BR_LINE
+	return json::array({{{"stmt-type", "assign"}, {"name", name}, {"value", move(value)}}}); // LCOV_EXCL_BR_LINE
+} // LCOV_EXCL_BR_LINE
+
+// The type's name of a mask, given by a comparison of a pack, a mask variable, or
+// a logical operator on either; "" for any other expression.
+string PlnSemanticAnalyzer::maskTypeOf(const json& expr) const
+{
+	string et = expr.value("expr-type", "");
+	if (et == "id") {
+		const json* vt = findVar(expr["name"].get<string>());
+		return vt && isMaskType(*vt) ? (*vt)["type-name"].get<string>() : "";
+	}
+	if (et == "logical-not") return maskTypeOf(expr["operand"]);
+	if (et != "cmp" && et != "logical-and" && et != "logical-or") return "";
+	auto of = [&](const json& side) {
+		if (et != "cmp") return maskTypeOf(side);
+		string pack = packTypeOf(side);
+		return pack.empty() ? "" : "simd_mask" + to_string(8 * packElemSize(packElemOf(pack)));
+	};
+	string left = of(expr["left"]);
+	return left.empty() ? of(expr["right"]) : left;
+} // LCOV_EXCL_BR_LINE
+
+// A mask of the type where one is taken; code and arg tell what else was given.
+json PlnSemanticAnalyzer::sa_mask(const json& expr, const string& typeName, PlnSaMessageCode code, const string& arg)
+{
+	string given = maskTypeOf(expr);
+	if (given != typeName) {
+		cerr << locPrefix(expr) << (given.empty() ? PlnSaMessage::getMessage(code, arg, typeName)
+			: PlnSaMessage::getMessage(E_MaskWidthDiffers, arg, typeName, given)) << endl;
 		exit(1);
 	}
 	return sa_expr_maybe_void(expr);
 } // LCOV_EXCL_BR_LINE
 
-// The value is converted to an element's type as an initializer is, not both
+// A number is converted to an element's type as an initializer is, not both
 // sides to a common one: a wider comparison would have fewer elements.
 json PlnSemanticAnalyzer::sa_pack_cmp(const json& expr)
 {
 	string op = expr["op"];
 	rejectArrowOperand(expr, op);
-	bool packLeft = isPackVar(expr["left"]);
-	const json& pack = expr[packLeft ? "left" : "right"];
+	bool packLeft = !packTypeOf(expr["left"]).empty();
 	const json& other = expr[packLeft ? "right" : "left"];
+	string typeName = packTypeOf(expr[packLeft ? "left" : "right"]);
+	json pack = sa_pack(expr[packLeft ? "left" : "right"], typeName, op);
+	json value = sa_pack(other, typeName, op);
+	if (isWholePack(pack["value-type"]) && isWholePack(value["value-type"])) {
+		cerr << locPrefix(expr) << PlnSaMessage::getMessage(E_MaskOfWhole) << endl;
+		exit(1);
+	}
+	if (value["expr-type"] == "pack-fill") {
+		json number = move(value["value"]);
+		value = move(number);
+	}
 	if (!packLeft) {
 		static const map<string, string> turned = {{"<", ">"}, {"<=", ">="}, {">", "<"}, {">=", "<="}}; // LCOV_EXCL_BR_LINE
 		if (auto it = turned.find(op); it != turned.end()) op = it->second;
 	}
-	const json u8 = {{"type-kind", "prim"}, {"type-name", "uint8"}}; // LCOV_EXCL_BR_LINE
-	json value = convertForBinding(other, sa_expression_for(other, u8), registry_.fromJson(u8), u8);
-	const string& name = pack["name"].get_ref<const string&>();
-	return {{"expr-type", "pack-cmp"}, {"op", op}, {"value", move(value)}, {"value-type", maskType()}, // LCOV_EXCL_BR_LINE
-	        {"pack", {{"expr-type", "id"}, {"name", name}, {"value-type", *findVar(name)}}}}; // LCOV_EXCL_BR_LINE
+	return {{"expr-type", "pack-cmp"}, {"op", op}, {"value", move(value)}, {"pack", move(pack)}, // LCOV_EXCL_BR_LINE
+	        {"value-type", maskType(maskTypeOf(expr))}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 json PlnSemanticAnalyzer::sa_mask_logic(const json& expr)
 {
-	string et = expr["expr-type"];
+	string et = expr["expr-type"], typeName = maskTypeOf(expr);
 	if (et == "logical-not")
-		return {{"expr-type", "bitnot"}, {"operand", sa_mask(expr["operand"], E_MaskWithOther, "!")}, // LCOV_EXCL_BR_LINE
-		        {"value-type", maskType()}}; // LCOV_EXCL_BR_LINE
+		return {{"expr-type", "bitnot"}, {"operand", sa_mask(expr["operand"], typeName, E_MaskWithOther, "!")}, // LCOV_EXCL_BR_LINE
+		        {"value-type", maskType(typeName)}}; // LCOV_EXCL_BR_LINE
 	string op = et == "logical-and" ? "&&" : "||";
 	rejectArrowOperand(expr, op);
-	json left = sa_mask(expr["left"], E_MaskWithOther, op);
+	json left = sa_mask(expr["left"], typeName, E_MaskWithOther, op);
 	return {{"expr-type", et == "logical-and" ? "bitand" : "bitor"}, {"left", move(left)}, // LCOV_EXCL_BR_LINE
-	        {"right", sa_mask(expr["right"], E_MaskWithOther, op)}, {"value-type", maskType()}}; // LCOV_EXCL_BR_LINE
+	        {"right", sa_mask(expr["right"], typeName, E_MaskWithOther, op)}, {"value-type", maskType(typeName)}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
 
 // The count of the pack of the 'pack for' being analyzed, which its masks have too.
@@ -1681,11 +1772,11 @@ json PlnSemanticAnalyzer::packCall(const json& expr) const
 	const json& call = chained ? expr["call"] : expr;
 	if (call.value("expr-type", "") != "call") return json();
 	const string& name = call["name"].get_ref<const string&>();
-	if ((name != "len" && name != "findInRanges" && name != "findFirst") || findVar(name)) return json();
+	if ((name != "len" && name != "firstPosInRanges" && name != "firstPos" && name != "allPos" && name != "sum" && name != "select") || findVar(name)) return json();
 	const json& args = call["args"];
 	if (!chained && args.empty()) return json();
 	const json& first = chained ? expr["value"] : args[0];
-	if (name == "findFirst" ? !givesMask(first) : !isPackVar(first)) return json();
+	if ((name == "firstPos" || name == "allPos" || name == "select" ? maskTypeOf(first) : packTypeOf(first)).empty()) return json();
 	json out = call;
 	if (chained) out["args"].insert(out["args"].begin(), first);
 	return out;
@@ -1695,19 +1786,46 @@ json PlnSemanticAnalyzer::sa_expr_pack_call(const json& call)
 {
 	const string& name = call["name"].get_ref<const string&>();
 	const json& args = call["args"];
-	size_t argc = name == "findInRanges" ? 2 : 1;
+	if (name == "allPos") {
+		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_AllPosPlace) << endl;
+		exit(1);
+	}
+	size_t argc = name == "select" ? 3 : name == "firstPosInRanges" ? 2 : 1;
 	if (args.size() != argc) {
 		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_ArgCountMismatch, name, to_string(argc),
 			to_string(args.size())) << endl;
 		exit(1);
 	}
-	json count = packCount(call);
-	if (name == "len") return count;
 	const json i64 = {{"type-kind", "prim"}, {"type-name", "int64"}}; // LCOV_EXCL_BR_LINE
-	if (name == "findFirst")
-		return {{"expr-type", "find-first"}, {"mask", sa_expr_maybe_void(args[0])}, {"count", move(count)}, // LCOV_EXCL_BR_LINE
+	if (name == "firstPos")
+		return {{"expr-type", "find-first"}, {"mask", sa_expr_maybe_void(args[0])}, {"count", packCount(call)}, // LCOV_EXCL_BR_LINE
 		        {"value-type", i64}}; // LCOV_EXCL_BR_LINE
-	const string& pack = args[0]["name"].get_ref<const string&>();
+	if (name == "select") {
+		string typeName = packTypeOf(call), elem = packElemOf(typeName);
+		if (typeName.empty()) {
+			cerr << locPrefix(call) << PlnSaMessage::getMessage(E_SelectNoPack) << endl;
+			exit(1);
+		}
+		json mask = sa_mask(args[0], "simd_mask" + to_string(8 * packElemSize(elem)), E_MaskWithOther, name);
+		return {{"expr-type", "pack-select"}, {"mask", move(mask)}, {"yes", sa_pack(args[1], typeName, name)}, // LCOV_EXCL_BR_LINE
+		        {"no", sa_pack(args[2], typeName, name)}, {"value-type", packType(elem)}}; // LCOV_EXCL_BR_LINE
+	}
+	string typeName = packTypeOf(args[0]), elem = packElemOf(typeName);
+	if (elem != "uint8" && name == "firstPosInRanges") {
+		cerr << locPrefix(call) << PlnSaMessage::getMessage(E_PackOpType, name, typeName) << endl;
+		exit(1);
+	}
+	json pack = sa_pack(args[0], typeName, name);
+	bool whole = isWholePack(pack["value-type"]);
+	json count = whole ? json{{"expr-type", "lit-int"}, {"value", to_string(PackBytes / packElemSize(elem))}, {"value-type", i64}} // LCOV_EXCL_BR_LINE
+	                   : packCount(call);
+	if (name == "len") return count;
+	if (name == "sum") {
+		json out = {{"expr-type", "pack-sum"}, {"pack", move(pack)}, // LCOV_EXCL_BR_LINE
+		            {"value-type", {{"type-kind", "prim"}, {"type-name", packSumTypeOf(elem)}}}}; // LCOV_EXCL_BR_LINE
+		if (!whole) out["count"] = move(count);
+		return out;
+	}
 
 	const FoldedExpr folded = foldConstExpr(args[1]);
 	if ((*folded).value("expr-type", "") != "lit-str") {
@@ -1730,8 +1848,7 @@ json PlnSemanticAnalyzer::sa_expr_pack_call(const json& call)
 		}
 		ranges.push_back({lo, hi});
 	}
-	const json* vt = findVar(pack);
-	return {{"expr-type", "find-in-ranges"}, {"pack", {{"expr-type", "id"}, {"name", pack}, {"value-type", *vt}}}, // LCOV_EXCL_BR_LINE
+	return {{"expr-type", "find-in-ranges"}, {"pack", move(pack)}, // LCOV_EXCL_BR_LINE
 	        {"count", move(count)}, {"ranges", move(ranges)}, // LCOV_EXCL_BR_LINE
 	        {"value-type", i64}}; // LCOV_EXCL_BR_LINE
 } // LCOV_EXCL_BR_LINE
@@ -1797,7 +1914,9 @@ json PlnSemanticAnalyzer::knownValueType(const json& expr)
 		if (isStructPntr(at) && subscriptCallees("[]", at).empty()) return elemValueType(at["base-type"]);
 		return json();
 	}
-	if (!packCall(expr).is_null()) return {{"type-kind", "prim"}, {"type-name", "int64"}}; // LCOV_EXCL_BR_LINE
+	if (json call = packCall(expr); !call.is_null() && call["name"] != "select")
+		return {{"type-kind", "prim"}, // LCOV_EXCL_BR_LINE
+		        {"type-name", call["name"] == "sum" ? packSumTypeOf(packElemOf(packTypeOf(call["args"][0]))) : "int64"}}; // LCOV_EXCL_BR_LINE
 	if (isRotateCall(expr))
 		return expr["args"].size() == 2 && !takesExpectedType(expr["args"][0]) ? knownValueType(expr["args"][0]) : json();
 	if (et == "call") {

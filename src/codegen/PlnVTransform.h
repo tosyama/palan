@@ -14,22 +14,30 @@
 void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vector<VFloatLiteral>& floats);
 
 // A frame block whose address does not escape gives a value stored to it to
-// a later load of the same place and type in the same basic block; a block
+// a later load of the same place and type in the same basic block, a constant
+// also in those reached only from it; a block
 // nothing loads from any more is not built at all.
 // Two floats packed and stored there are read back as the halves.
 void forwardFrameStores(VFunc& func);
 // A loop over packs of small body goes over the whole ones in a copy, where
 // their length is the constant 16; the loop as it was takes what is left.
 void splitPackLoops(VFunc& func);
+// A loop of small body that runs a small constant number of times is a copy of
+// the body for each. Whether any was.
+bool unrollLoops(VFunc& func);
 // Integer variables one is copied to the other of, never live together with
 // different values, become one: a parameter and a result of an expanded call,
 // and the variable of the caller they come from and go to.
 void mergeCopies(VFunc& func, const PlnTarget& target);
+// A mask combined by '&&' with the opposite of another, which nothing else
+// reads, takes the other's bits out of it.
+void fuseMaskNots(VFunc& func);
 // Where only the way on that found one reads the place a search of a whole
 // pack's mask gives, the mask is tested first and the place taken there.
 void deferMaskSearch(VFunc& func);
 // An integer computed from constants alone is a constant, and a shift by a
-// constant count shifts by an immediate: an expanded call's arguments bind
+// constant count shifts by an immediate, and an element at a constant index is
+// at a constant offset: an expanded call's arguments bind
 // its parameters to them. 0 - x is a negation, and a branch on a constant
 // always goes one way.
 void foldConstants(VFunc& func);
@@ -86,7 +94,9 @@ void hoistInvariants(VFunc& func);
 // An element a loop stores each iteration and loads in the next is carried in
 // a register, loaded once before the loop.
 void carryStoredElements(VFunc& func);
-// A computation a block repeats with the same operands is done once.
+// A computation repeated with the same operands is done once: in a block, or in
+// one that is only reached from the block it was done in. Of the latter, not the
+// widening of an integer.
 void eliminateCommonExprs(VFunc& func);
 // An int32 made only of constants at least 0, copies and sums of such is an
 // index without widening: its register holds it zero-extended, and a sum is
@@ -108,6 +118,8 @@ void selectMoves(VFunc& func);
 void straightenJumps(VFunc& func);
 // A jump to a loop's tail, a few instructions falling to the conditional jump
 // back to the loop's head, is a copy of the tail and a jump to what follows it.
+// Where an outer loop's head comes right after, the copy leaves the loop on the
+// opposite condition and falls into the head.
 void duplicateLoopTails(VFunc& func);
 // An integer loaded, added to (or subtracted from, or a bit operation) and
 // stored back to the same place, with nothing writing memory between, is

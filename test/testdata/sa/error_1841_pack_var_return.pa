@@ -1,0 +1,1 @@
+func f() -> int32 { simd_int32 t = 0; return t; }

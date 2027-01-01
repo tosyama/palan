@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <set>
 
 using namespace std;
 
@@ -22,27 +21,6 @@ static bool negatesFloat(const VProg& prog, VRegType type)
                 if (auto* n = std::get_if<Neg>(&instr); n && n->type == type)
                     return true;
     return false;
-}
-
-static const string* jumpTarget(const VInstr& instr)
-{
-    if (auto* j = std::get_if<Jmp>(&instr))     return &j->label;
-    if (auto* j = std::get_if<CondJmp>(&instr)) return &j->label;
-    if (auto* j = std::get_if<CmpJmp>(&instr))  return &j->label;
-    if (auto* j = std::get_if<MaskJmp>(&instr)) return &j->label;
-    return nullptr;
-}
-
-// The labels a jump from the same or a later block reaches: loop heads.
-static std::set<string> backEdgeTargets(const VFunc& func)
-{
-    std::set<string> seen, targets;
-    for (auto& b : func.blocks) {
-        if (!b.label.empty()) seen.insert(b.label);
-        if (b.instrs.empty()) continue;
-        if (auto* t = jumpTarget(b.instrs.back()); t && seen.count(*t)) targets.insert(*t);
-    }
-    return targets;
 }
 
 void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs)
@@ -101,10 +79,19 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
 
         emitFuncPrologue(func, ra);
 
-        std::set<string> loopHeads = backEdgeTargets(func);
+        const std::map<string, bool> loopHeads = func.loopHeads();
         for (size_t bi = 0; bi < func.blocks.size(); bi++) {
             const VBlock& block = func.blocks[bi];
-            if (loopHeads.count(block.label)) out << "\t.p2align " << std::countr_zero((unsigned)codeAlign) << "\n";
+            if (auto head = loopHeads.find(block.label); head != loopHeads.end()) {
+                const auto& before = func.blocks[bi - 1].instrs;
+                bool pastTest = !before.empty()
+                    && (holds_alternative<CondJmp>(before.back()) || holds_alternative<CmpJmp>(before.back()));
+                // Falling into a loop runs its padding. An outer loop entered past
+                // its test may go round few times for each entry; a loop that counts,
+                // set up between its test and its head, gained nothing by less padding.
+                if (head->second && pastTest) out << "\t.p2align 4,,10\n";
+                else out << "\t.p2align " << std::countr_zero((unsigned)codeAlign) << "\n";
+            }
             if (!block.label.empty()) out << block.label << ":\n";
             if (quickExitFrameless) {
                 frame.built = bi != 0 && (int)bi != func.quickExit;
@@ -134,9 +121,17 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
                 else if (auto* i  = std::get_if<Abs>      (&instr)) emitInstrAbs(*i, rm);
                 else if (auto* i  = std::get_if<Sqrt>     (&instr)) emitInstrSqrt(*i, rm);
                 else if (auto* i  = std::get_if<Splat>    (&instr)) emitInstrSplat(*i, rm);
-                else if (auto* i  = std::get_if<PackCmp>  (&instr)) emitPackCmp(i->dst, i->lhs, packReg(i->rhs, "%xmm9", rm), i->op, rm);
-                else if (auto* i  = std::get_if<PackCmpImm>(&instr)) emitPackCmp(i->dst, i->src, byteSplat(i->imm), i->op, rm);
-                else if (auto* i  = std::get_if<FindFirst>(&instr)) emitFirstSet(packReg(i->src, "%xmm8", rm), i->dst, i->len, rm);
+                else if (auto* i  = std::get_if<PackArith>(&instr)) emitInstrPackArith(*i, rm);
+                else if (auto* i  = std::get_if<PackKeep> (&instr)) emitInstrPackKeep(*i, rm);
+                else if (auto* i  = std::get_if<PackAndNot>(&instr)) emitPackLogic("pandn", i->dst, i->lhs, i->rhs, rm);
+                else if (auto* i  = std::get_if<PackSelect>(&instr)) emitInstrPackSelect(*i, rm);
+                else if (auto* i  = std::get_if<PackStore>(&instr)) emitInstrPackStore(*i, rm);
+                else if (auto* i  = std::get_if<PackSum>  (&instr)) emitInstrPackSum(*i, rm);
+                else if (auto* i  = std::get_if<PackCmp>  (&instr)) emitInstrPackCmp(*i, rm);
+                else if (auto* i  = std::get_if<PackCmpImm>(&instr)) emitByteCmp(i->dst, i->src, byteSplat(i->imm), i->op, rm);
+                else if (auto* i  = std::get_if<MaskBits>(&instr)) emitInstrMaskBits(*i, rm);
+                else if (auto* i  = std::get_if<LowestBit>(&instr)) emitInstrLowestBit(*i, rm);
+                else if (auto* i  = std::get_if<FindFirst>(&instr)) emitFirstSet(packReg(i->src, "%xmm8", rm), i->dst, i->len, i->size, rm);
                 else if (auto* i  = std::get_if<FindInRanges>(&instr)) emitInstrFindInRanges(*i, rm);
                 else if (auto* i  = std::get_if<Cmp>      (&instr)) emitInstrCmp(*i, rm);
                 else if (auto* i  = std::get_if<Convert>  (&instr)) emitInstrConvert(*i, rm);
@@ -176,6 +171,17 @@ void PlnX86CodeGen::emit(const VProg& prog, const vector<RegAllocResult>& allocs
         string label = ".LCbytes" + std::to_string(b);
         emitSectionOf(".rodata", label);
         out << "\t.p2align 4\n" << label << ":\n\t.fill 16, 1, " << b << "\n";
+    }
+    for (int wide : {0, 1}) {
+        if (!signBits[wide]) continue;
+        string label = wide ? ".LCsign64" : ".LCsign32";
+        emitSectionOf(".rodata", label);
+        out << "\t.p2align 4\n" << label << ":\n";
+        out << (wide ? "\t.quad 0x8000000000000000, 0x8000000000000000\n" : "\t.fill 4, 4, 0x80000000\n");
+    }
+    if (firstBytes) {
+        emitSectionOf(".rodata", ".LCfirst");
+        out << "\t.p2align 5\n.LCfirst:\n\t.fill 16, 1, 255\n\t.fill 16, 1, 0\n";
     }
     for (auto& [ranges, label] : rangeLabels) {
         emitSectionOf(".rodata", label);

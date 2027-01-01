@@ -1,0 +1,3 @@
+simd_int32 t = 0;
+[4]int32 a = 0;
+pack for copy s in a { n = firstPos(t > 3); }

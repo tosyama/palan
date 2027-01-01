@@ -313,14 +313,25 @@ enum PlnSaMessageCode {
 	E_SliceOfUnsized,	// the part's end left out of a '@[]T', which has no length
 	E_SliceNeedsLength,	// arg1: the argument's type display name
 	E_SliceNotOuter,
-	E_PackForNeedsCopy,	// arg1: loop variable name
+	E_PackForReadBorrow,	// arg1: loop variable name
 	E_PackForRange,	// arg1: the range's type display name
 	E_PackForNested,
-	E_PackUse,	// arg1: the pack's name
-	E_MaskUse,
-	E_MaskWithOther,	// arg1: '&&', '||' or '!'
-	E_MaskVarNoInit,	// arg1: variable name
-	E_MaskVarNotMask,	// arg1: variable name
+	E_PackForWidths,	// arg1, arg2: the bytes of the first array's elements, and of this one's
+	E_PackForLengths,	// arg1, arg2: the length of the first array, and of this one
+	E_SelectNoPack,
+	E_AllPosNotMask,
+	E_AllPosPlace,
+	E_PackUse,	// arg1: the pack's name, arg2: its type
+	E_PackValueUse,		// arg1: the pack's type
+	E_PackElemDiffers,	// arg1: what takes it, arg2: the type taken, arg3: the type given
+	E_PackVarNoInit,	// arg1: name, arg2: type
+	E_PackOpType,		// arg1: the operator or the built-in function, arg2: the pack's type
+	E_MaskUse,	// arg1: the mask's type
+	E_MaskWithOther,	// arg1: '&&', '||' or '!', arg2: the mask's type
+	E_MaskWidthDiffers,	// arg1: what takes it, arg2: the type taken, arg3: the type given
+	E_MaskOfWhole,
+	E_MaskVarNoInit,	// arg1: variable name, arg2: its type
+	E_MaskVarNotMask,	// arg1: variable name, arg2: its type
 	E_SimdTypePlace,	// arg1: type name
 	E_PackRangesNotConst,	// arg1: built-in function name
 	E_PackRangesCount,	// arg1: built-in function name, arg2: the constant's bytes

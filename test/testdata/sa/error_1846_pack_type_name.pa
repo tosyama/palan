@@ -1,0 +1,1 @@
+type simd_int32 { int32 a; };

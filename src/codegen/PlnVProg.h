@@ -55,6 +55,14 @@ inline int intWidth(VRegType t) {
     }
 }
 
+inline int sizeOf(VRegType t)
+{
+    if (t == VRegType::Float32) return 4;
+    if (t == VRegType::Float64) return 8;
+    if (t == VRegType::Float80 || t == VRegType::Vec128) return 16;
+    return intWidth(t);
+}
+
 inline bool isSignedInt(VRegType t) {
     switch (t) {
         case VRegType::Int8: case VRegType::Int16: case VRegType::Int32: case VRegType::Int64:
@@ -94,23 +102,41 @@ struct PackF32x2 { VReg dst; VReg lo; VReg hi; };                               
 // allocation fills in.
 struct Abs  { VReg dst; VReg src; VRegType type; };
 struct Sqrt { VReg dst; VReg src; VRegType type; string fallback; vector<PhysReg> saved = {}; };
-// The pack of the bytes from base + idx on: 16, or the first len when that is
-// less, with none past them read; the rest of dst is then unspecified. A len of
-// -1, here and in the searches of a pack, is 16.
-struct PackLoad { VReg dst; VReg base; VReg idx; VReg len; };
+// The pack of the elements of size bytes from base + idx * size on: 16 / size, or
+// the first len when that is less, with none past them read; the rest of dst is
+// then unspecified. A len of -1, here and in the searches of a pack, is all.
+struct PackLoad { VReg dst; VReg base; VReg idx; VReg len; int size = 1; };
+// Those elements in memory = src's; no byte past them is written.
+struct PackStore { VReg base; VReg idx; VReg src; VReg len; int size = 1; };
 // The index in the pack src, whose first len bytes are its elements, of the
 // first one in one of the ranges (both ends included), or len.
 struct ByteRange { int lo, hi; auto operator<=>(const ByteRange&) const = default; };
 struct FindInRanges { VReg dst; VReg src; VReg len; vector<ByteRange> ranges; };
-// dst holds the byte src 16 times.
-struct Splat { VReg dst; VReg src; };
-// A mask, every bit of a byte set where the comparison (unsigned) of lhs's byte
-// with rhs's, or with imm, holds; and, or and not on Vec128 combine them.
-enum class PackCmpOp { Eq, Le, Ge };
-struct PackCmp    { VReg dst; VReg lhs; VReg rhs; PackCmpOp op; };
+// Every element of dst, of the type, is src.
+struct Splat { VReg dst; VReg src; VRegType type = VRegType::Uint8; };
+// Each element of lhs with rhs's; type: the elements'. Mul is of 32-bit integers and floats, Div of floats.
+enum class PackOp { Add, Sub, Mul, Div };
+struct PackArith { VReg dst; VReg lhs; VReg rhs; PackOp op; VRegType type; };
+// The first len elements, of size bytes, of lhs and the others of rhs.
+struct PackKeep { VReg dst; VReg lhs; VReg rhs; VReg len; int size; };
+// The elements of lhs where the mask is set, and those of rhs elsewhere.
+struct PackSelect { VReg dst; VReg mask; VReg lhs; VReg rhs; };
+// The bits of rhs that lhs does not have: a mask with the opposite of another.
+struct PackAndNot { VReg dst; VReg lhs; VReg rhs; };
+// The sum of all elements of src, whose type is type, added in sumType.
+struct PackSum { VReg dst; VReg src; VRegType type; VRegType sumType; };
+// A mask, every bit of an element set where the comparison of lhs's with rhs's, or
+// of a byte with imm, holds; and, or and not on Vec128 combine them. Bytes are
+// compared by Eq, Le and Ge, other integers by Eq and Gt, floats by Eq, Ne, Lt and Le.
+enum class PackCmpOp { Eq, Ne, Lt, Le, Gt, Ge };
+struct PackCmp    { VReg dst; VReg lhs; VReg rhs; PackCmpOp op; VRegType type = VRegType::Uint8; };
 struct PackCmpImm { VReg dst; VReg src; int imm; PackCmpOp op; };
-// The index of the first byte set in the mask src, whose first len bytes are its elements, or len.
-struct FindFirst  { VReg dst; VReg src; VReg len; };
+// The index of the first element, of size bytes, set in the mask src, which has len of them, or len.
+struct FindFirst  { VReg dst; VReg src; VReg len; int size = 1; };
+// A uint32 with a bit for each of the first len elements, of size bytes, of the mask src: set for a yes.
+struct MaskBits   { VReg dst; VReg src; VReg len; int size = 1; };
+// The position, an int64, of the lowest bit set in a uint32 that is not 0.
+struct LowestBit  { VReg dst; VReg src; };
 struct Cmp      { VReg dst; string op; VReg lhs; VReg rhs; VRegType type; }; // dst (uint8) = (lhs op rhs) ? 1 : 0
 struct Convert  { VReg dst; VReg src; VRegType from; VRegType to; }; // dst = (to)src
 // dsts/retTypes hold zero (statement-level, no return used), one (an ordinary
@@ -174,7 +200,7 @@ enum class UpdateOp { Add, Sub, And, Or, Xor };
 struct DerefUpdate   { VReg ptr; VReg idx; int scale; int offset; VReg src; UpdateOp op; VRegType type; };
 
 using VInstr = std::variant<LeaLabel, LoadGotAddr, MovImm, InitVar, InitVarF, DeclVar, Add, Sub, Mul, MulHigh, Div, Mod, Neg,
-                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, FindInRanges, Splat, PackCmp, PackCmpImm, FindFirst, Cmp, Convert,
+                             BitAnd, BitOr, BitXor, BitNot, Shift, ShiftImm, PackF32x2, Abs, Sqrt, PackLoad, PackStore, FindInRanges, Splat, PackArith, PackKeep, PackSelect, PackAndNot, PackSum, PackCmp, PackCmpImm, FindFirst, MaskBits, LowestBit, Cmp, Convert,
                              CallC, CallPln, CallSys, RetPln,
                              BlockEnter, BlockLeave,
                              Jmp, CondJmp, CmpJmp, MaskJmp, Mov, CMov, Copy, DerefLoadIdx, DerefStoreIdx, CalcAddrIdx,
@@ -230,10 +256,18 @@ inline VOperands operandsOf(const VInstr& instr)
     auto packLen = [](O o, VReg len) { if (len >= 0) o.reads.push_back(len); return o; }; // LCOV_EXCL_BR_LINE
     if (auto* i = std::get_if<FindInRanges>(&instr)) return packLen(un(i->dst, i->src, VRegType::Int64), i->len);
     if (auto* i = std::get_if<Splat>(&instr))       return un(i->dst, i->src, VRegType::Vec128);
+    if (auto* i = std::get_if<PackArith>(&instr))   return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
+    if (auto* i = std::get_if<PackKeep>(&instr))    return packLen(bin(i->dst, i->lhs, i->rhs, VRegType::Vec128), i->len);
+    if (auto* i = std::get_if<PackAndNot>(&instr))  return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
+    if (auto* i = std::get_if<PackSelect>(&instr))  return O{{i->mask, i->lhs, i->rhs}, {{i->dst, VRegType::Vec128}}};
+    if (auto* i = std::get_if<PackSum>(&instr))     return un(i->dst, i->src, i->sumType);
     if (auto* i = std::get_if<PackCmp>(&instr))     return bin(i->dst, i->lhs, i->rhs, VRegType::Vec128);
     if (auto* i = std::get_if<PackCmpImm>(&instr))  return un(i->dst, i->src, VRegType::Vec128);
     if (auto* i = std::get_if<FindFirst>(&instr))   return packLen(un(i->dst, i->src, VRegType::Int64), i->len);
+    if (auto* i = std::get_if<MaskBits>(&instr))    return packLen(un(i->dst, i->src, VRegType::Uint32), i->len);
+    if (auto* i = std::get_if<LowestBit>(&instr))   return un(i->dst, i->src, VRegType::Int64);
     if (auto* i = std::get_if<PackLoad>(&instr))    return packLen(bin(i->dst, i->base, i->idx, VRegType::Vec128), i->len);
+    if (auto* i = std::get_if<PackStore>(&instr))   return packLen(O{{i->base, i->idx, i->src}, {}}, i->len);
     if (auto* i = std::get_if<Cmp>(&instr))         return bin(i->dst, i->lhs, i->rhs, VRegType::Uint8);
     if (auto* i = std::get_if<Convert>(&instr))     return un(i->dst, i->src, i->to);
     if (auto* i = std::get_if<CallC>(&instr))       return call(i->callee, i->args, i->dsts, i->retTypes);
@@ -272,6 +306,7 @@ inline void renameReads(VInstr& instr, const std::map<VReg, VReg>& to)
         if constexpr (requires { i.lhs; i.rhs; }) { r(i.lhs); r(i.rhs); }
         if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
         if constexpr (requires { i.len; }) r(i.len);
+        if constexpr (requires { i.mask; }) r(i.mask);
         if constexpr (requires { i.base; }) r(i.base);
         if constexpr (requires { i.idx; }) r(i.idx);
         if constexpr (requires { i.ptr; }) r(i.ptr);
@@ -376,6 +411,16 @@ inline bool endsBlock(const VInstr& i)
         || std::holds_alternative<MaskJmp>(i) || std::holds_alternative<RetPln>(i);
 }
 
+// Where a jump goes. Null for any other instruction.
+inline const string* jumpTarget(const VInstr& i)
+{
+    if (auto* j = std::get_if<Jmp>(&i))     return &j->label;
+    if (auto* j = std::get_if<CondJmp>(&i)) return &j->label;
+    if (auto* j = std::get_if<CmpJmp>(&i))  return &j->label;
+    if (auto* j = std::get_if<MaskJmp>(&i)) return &j->label;
+    return nullptr;
+}
+
 struct VFunc {
     string         name;
     vector<VBlock> blocks;  // blocks[0] is the entry, which no jump targets
@@ -401,6 +446,25 @@ struct VFunc {
     {
         if (blocks.empty()) blocks.push_back({});
         blocks.push_back({name});
+    } // LCOV_EXCL_BR_LINE
+
+    // The labels a jump from the same or a later block reaches, each with
+    // whether another loop is inside its loop.
+    std::map<string, bool> loopHeads() const
+    {
+        std::map<string, size_t> at, last;
+        for (size_t b = 0; b < blocks.size(); b++) {
+            if (!blocks[b].label.empty()) at[blocks[b].label] = b;
+            const string* to = blocks[b].instrs.empty() ? nullptr : jumpTarget(blocks[b].instrs.back());
+            if (to && at.count(*to)) last[*to] = b;
+        }
+        std::map<string, bool> heads;
+        for (auto& [head, end] : last) {
+            bool& outer = heads[head] = false;
+            for (auto& [other, otherEnd] : last)
+                if (at.at(other) > at.at(head) && at.at(other) <= end) outer = true;
+        }
+        return heads;
     } // LCOV_EXCL_BR_LINE
 
     // Sets each block's successors from its last instruction.

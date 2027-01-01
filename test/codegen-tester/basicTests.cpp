@@ -1972,6 +1972,79 @@ TEST(codegen, pack_for_sse42) {
     EXPECT_EQ(asm_text.find("psubusb"), string::npos);
 }
 
+// What SSE2 has no instruction for is made of several; both levels compare
+// unsigned integers with the highest bit flipped.
+TEST(codegen, pack_compare) {
+    cleanTestEnv();
+    for (string cpu : {"x86-64", "x86-64-v2"}) {
+        ASSERT_EQ(execTestCommand("palan-codegen --inline --cpu " + cpu + " ../test/testdata/codegen/106_pack_compare.sa.json -o out/106.s"), "");
+        string asm_text = readFile("out/106.s");
+        bool v2 = cpu == "x86-64-v2";
+        EXPECT_EQ(asm_text.find("\tpmulld ") != string::npos, v2) << cpu;
+        EXPECT_EQ(asm_text.find("\tpmuludq ") == string::npos, v2) << cpu;
+        EXPECT_NE(asm_text.find("\tpxor .LCsign32(%rip), %xmm8\n\tpxor .LCsign32(%rip), %xmm9\n\tpcmpgtd %xmm9, %xmm8\n"), string::npos);
+        // The place is of 4 elements, looked for only once there is one.
+        EXPECT_NE(asm_text.find("\ttestl %eax, %eax\n\tje "), string::npos);
+        EXPECT_NE(asm_text.find("\tmovmskps %xmm3, %eax\n\tbtsl $4, %eax\n"), string::npos);
+    }
+}
+
+// The whole packs are loaded, computed and stored with nothing in between; a short
+// one is stored in pieces, none past its elements.
+TEST(codegen, pack_store) {
+    cleanTestEnv();
+    ASSERT_EQ(execTestCommand("palan-codegen --inline --cpu x86-64-v2 ../test/testdata/codegen/107_pack_store.sa.json -o out/107.s"), "");
+    string asm_text = readFile("out/107.s");
+    EXPECT_NE(asm_text.find(", 4), %xmm1\n\tmovdqu (%r"), string::npos);
+    EXPECT_NE(asm_text.find("\tpmulld %xmm0, %xmm2\n\tpaddd %xmm2, %xmm1\n\tmovdqu %xmm1, (%r"), string::npos);
+    EXPECT_NE(asm_text.find("\tmovq %xmm8, (%r10)\n\tpsrldq $8, %xmm8\n\taddq $8, %r10\n"), string::npos);
+    EXPECT_NE(asm_text.find("\ttestl $1, %r11d\n\tje "), string::npos);
+    EXPECT_NE(asm_text.find("\tmovb %al, (%r10)\n"), string::npos);
+    // Nothing is loaded for elements that are only written.
+    size_t fill = asm_text.find("st..fill");
+    ASSERT_NE(fill, string::npos);
+    EXPECT_EQ(asm_text.find("\tmovdqu (", fill), string::npos);
+    // The float constant is made a pack of before the loop.
+    size_t body = asm_text.find("_body_whole:", fill);
+    EXPECT_LT(asm_text.find("\tmovsd .LF0(%rip)", fill), body);
+    EXPECT_GT(asm_text.find("\tmovsd .LF0(%rip)", body), asm_text.find("_start_whole:", body));
+}
+
+// A sum's variable stays in one register, to which the whole packs are added.
+TEST(codegen, pack_sum) {
+    cleanTestEnv();
+    ASSERT_EQ(execTestCommand("palan-codegen --inline ../test/testdata/codegen/105_pack_sum.sa.json -o out/105_pack_sum.s"), "");
+    string asm_text = readFile("out/105_pack_sum.s");
+    size_t whole = asm_text.find("_body_whole:\n");
+    ASSERT_NE(whole, string::npos);
+    string loop = asm_text.substr(whole, asm_text.find("_start_whole:\n") - whole);
+    EXPECT_NE(loop.find(", 4), %xmm1\n\tpaddd %xmm1, %xmm0\n\taddq $4, "), string::npos) << loop;
+    EXPECT_NE(asm_text.find("\tpshufd $0xee, %xmm0, %xmm8\n\tpaddd %xmm0, %xmm8\n"
+        "\tpshufd $0x55, %xmm8, %xmm9\n\tpaddd %xmm9, %xmm8\n\tmovd %xmm8, %eax\n"), string::npos);
+}
+
+// Integers are added in 64 bits: bytes by one instruction, others widened first.
+TEST(codegen, pack_sum_wide) {
+    cleanTestEnv();
+    const string half = "\tpshufd $0xee, %xmm0, %xmm9\n", add = "\tpaddq %xmm9, %xmm8\n",
+        up = "\tpshufd $0xee, %xmm8, %xmm9\n" + add;
+    for (string cpu : {"x86-64", "x86-64-v2"}) {
+        ASSERT_EQ(execTestCommand("palan-codegen --cpu " + cpu + " ../test/testdata/codegen/108_pack_sum_wide.sa.json -o out/108.s"), "");
+        string asm_text = readFile("out/108.s");
+        EXPECT_NE(asm_text.find("\tpxor %xmm8, %xmm8\n\tpsadbw %xmm0, %xmm8\n" + up + "\tmovq %xmm8, "), string::npos) << cpu;
+        const string split = "\tmovdqa %xmm8, %xmm9\n\tpsrlq $32, %xmm8\n\tpsllq $32, %xmm9\n\tpsrlq $32, %xmm9\n" + add + up;
+        // Without pmovsxdq, 2^31 is added to each element and four times that taken off.
+        string with = cpu == "x86-64"
+            ? "\tmovdqa %xmm0, %xmm8\n\tpxor .LCsign32(%rip), %xmm8\n" + split
+                + "\tmovabsq $-8589934592, %rax\n\tmovq %rax, %xmm9\n" + add
+            : "\tpmovsxdq %xmm0, %xmm8\n" + half + "\tpmovsxdq %xmm9, %xmm9\n" + add + up;
+        string without = cpu == "x86-64" ? "\tmovdqa %xmm0, %xmm8\n" + split
+            : "\tpmovzxdq %xmm0, %xmm8\n" + half + "\tpmovzxdq %xmm9, %xmm9\n" + add + up;
+        EXPECT_NE(asm_text.find(with + "\tmovq %xmm8, %rax\n"), string::npos) << cpu;
+        EXPECT_NE(asm_text.find(without + "\tmovq %xmm8, %rax\n"), string::npos) << cpu;
+    }
+}
+
 // An order is asked for with the lower of two bytes, '< 32' as '<= 31'; a value
 // that is not a constant is repeated in a register, once and before the loop when inlining,
 // where the whole packs have a loop of their own.
@@ -1990,4 +2063,22 @@ TEST(codegen, pack_mask) {
     EXPECT_LT(whole, asm_text.find("Lwhile3_body_whole:\n"));
     EXPECT_LT(rest, asm_text.find("Lwhile3_body:\n"));
     EXPECT_EQ(asm_text.find("\tpshuflw $0, ", rest + 1), string::npos);
+}
+
+TEST(codegen, loop_entry) {
+    cleanTestEnv();
+    string sa = "../test/testdata/codegen/109_loop_entry.sa.json";
+    ASSERT_EQ(execTestCommand("palan-codegen --inline " + sa + " -o out/109_release.s"), "");
+    string asm_text = readFile("out/109_release.s");
+    // The outer loop: out on the opposite condition, else into the body.
+    EXPECT_NE(asm_text.find("\tjle .Lwhile0_end\n\t.p2align 4,,10\n.Lwhile0_body:\n"), string::npos);
+    // The one inside is jumped to.
+    EXPECT_NE(asm_text.find("\tjl .Lwhile1_body\n\tjmp .Lwhile1_end\n\t.p2align 6\n.Lwhile1_body:\n"), string::npos);
+    // A counted outer loop keeps the boundary.
+    EXPECT_NE(asm_text.find("\t.p2align 6\n.Lwhile3_body:\n"), string::npos);
+
+    ASSERT_EQ(run_codegen(sa, "out/109_loop_entry.s"), "");
+    asm_text = readFile("out/109_loop_entry.s");
+    EXPECT_NE(asm_text.find("\tjle .Lwhile0_end\n\t.p2align 4,,10\n.Lwhile0_body:\n"), string::npos);
+    EXPECT_NE(asm_text.find("\t.p2align 4\n.Lwhile3_body:\n"), string::npos);
 }

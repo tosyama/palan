@@ -1,0 +1,2 @@
+[4]int64 a = 0;
+pack for copy s in a { x = s * 2; }

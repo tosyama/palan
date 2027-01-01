@@ -5,6 +5,7 @@
 
 #include "PlnDeserialize.h"
 #include "PlnCodegenMessage.h"
+#include <cstring>
 #include <boost/assert.hpp>
 #include <iostream>
 using std::cerr;
@@ -46,6 +47,17 @@ static VRegType toVRegType(const json& vt) {
     if (name == "bool")   return VRegType::Uint8;
     cerr << PlnCodegenMessage::getMessage(E_UnknownType, name) << endl;
     exit(1);
+}
+
+// The type of a pack's elements, which its own type's name ends with.
+static VRegType packElemType(const json& packType) {
+    return toVRegType({{"type-kind", "prim"}, // LCOV_EXCL_BR_LINE
+                       {"type-name", packType["type-name"].get<string>().substr(strlen("simd_"))}}); // LCOV_EXCL_BR_LINE
+}
+
+// The bytes of an element a mask is of, which its type's name ends with in bits.
+static int maskElemSize(const json& mask) {
+    return stoi(mask["value-type"]["type-name"].get<string>().substr(strlen("simd_mask"))) / 8;
 }
 
 static unique_ptr<Expr> deserializeExpr(const json& j);
@@ -147,6 +159,16 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->src  = deserializeExpr(j["src"]);
         return e;
     }
+    static const map<string, PackOp> packOps = {{"add", PackOp::Add}, {"sub", PackOp::Sub}, // LCOV_EXCL_BR_LINE
+                                                {"mul", PackOp::Mul}, {"div", PackOp::Div}}; // LCOV_EXCL_BR_LINE
+    if (packOps.count(expr_type) && j.contains("value-type") && j["value-type"]["type-kind"] == "simd") {
+        auto e = make_unique<PackArithExpr>();
+        e->left     = deserializeExpr(j["left"]);
+        e->right    = deserializeExpr(j["right"]);
+        e->op       = packOps.at(expr_type);
+        e->elemType = packElemType(j["value-type"]);
+        return e;
+    }
     if (expr_type == "add") {
         auto e = make_unique<AddExpr>();
         e->left  = deserializeExpr(j["left"]);
@@ -229,6 +251,36 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->array = deserializeExpr(j["array"]);
         e->index = deserializeExpr(j["index"]);
         e->count = deserializeExpr(j["count"]);
+        e->elemType = packElemType(j["value-type"]);
+        return e;
+    }
+    if (expr_type == "pack-fill") {
+        auto e = make_unique<PackFillExpr>();
+        e->value    = deserializeExpr(j["value"]);
+        e->elemType = packElemType(j["value-type"]);
+        return e;
+    }
+    if (expr_type == "pack-keep") {
+        auto e = make_unique<PackKeepExpr>();
+        e->value    = deserializeExpr(j["value"]);
+        e->whole    = deserializeExpr(j["whole"]);
+        e->count    = deserializeExpr(j["count"]);
+        e->elemType = packElemType(j["value-type"]);
+        return e;
+    }
+    if (expr_type == "pack-select") {
+        auto e = make_unique<PackSelectExpr>();
+        e->mask = deserializeExpr(j["mask"]);
+        e->yes  = deserializeExpr(j["yes"]);
+        e->no   = deserializeExpr(j["no"]);
+        return e;
+    }
+    if (expr_type == "pack-sum") {
+        auto e = make_unique<PackSumExpr>();
+        e->pack = deserializeExpr(j["pack"]);
+        if (j.contains("count")) e->count = deserializeExpr(j["count"]);
+        e->elemType = packElemType(j["pack"]["value-type"]);
+        e->sumType = toVRegType(j["value-type"]);
         return e;
     }
     if (expr_type == "pack-cmp") {
@@ -236,12 +288,27 @@ static unique_ptr<Expr> deserializeExpr(const json& j)
         e->op    = j["op"];
         e->pack  = deserializeExpr(j["pack"]);
         e->value = deserializeExpr(j["value"]);
+        e->elemType = packElemType(j["pack"]["value-type"]);
+        e->valueIsPack = j["value"]["value-type"]["type-kind"] == "simd";
         return e;
     }
     if (expr_type == "find-first") {
         auto e = make_unique<FindFirstExpr>();
         e->mask  = deserializeExpr(j["mask"]);
+        e->elemSize = maskElemSize(j["mask"]);
         e->count = deserializeExpr(j["count"]);
+        return e;
+    }
+    if (expr_type == "mask-bits") {
+        auto e = make_unique<MaskBitsExpr>();
+        e->mask  = deserializeExpr(j["mask"]);
+        e->elemSize = maskElemSize(j["mask"]);
+        e->count = deserializeExpr(j["count"]);
+        return e;
+    }
+    if (expr_type == "lowest-bit") {
+        auto e = make_unique<LowestBitExpr>();
+        e->operand = deserializeExpr(j["operand"]);
         return e;
     }
     if (expr_type == "find-in-ranges") {
@@ -470,6 +537,15 @@ static unique_ptr<Stmt> deserializeStmt(const json& j)
         s->type     = toVRegType(target["value-type"]);
         s->idx_type = toVRegType(target["index"]["value-type"]);
         s->value    = deserializeExpr(j["value"]);
+        return s;
+    }
+    if (stmt_type == "pack-store") {
+        auto s = make_unique<PackStoreStmt>();
+        s->array    = deserializeExpr(j["array"]);
+        s->index    = deserializeExpr(j["index"]);
+        s->count    = deserializeExpr(j["count"]);
+        s->value    = deserializeExpr(j["value"]);
+        s->elemType = packElemType(j["value"]["value-type"]);
         return s;
     }
     if (stmt_type == "field-assign") {

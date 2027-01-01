@@ -1,1 +1,1 @@
-simd_uint8 s;
+[3]simd_uint8 t;

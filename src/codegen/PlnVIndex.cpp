@@ -277,7 +277,7 @@ void carryStoredElements(VFunc& func)
                     if (store) alone = false;
                     store = s; storeBlk = b; storeAt = k;
                 }
-                else if (holds_alternative<DerefStore>(i) || holds_alternative<DerefUpdate>(i)
+                else if (holds_alternative<DerefStore>(i) || holds_alternative<DerefUpdate>(i) || holds_alternative<PackStore>(i)
                          || holds_alternative<CallC>(i) || holds_alternative<CallPln>(i) || holds_alternative<CallSys>(i))
                     alone = false;
             }

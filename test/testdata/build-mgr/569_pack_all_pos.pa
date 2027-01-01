@@ -1,0 +1,249 @@
+cinclude <stdio.h>;
+
+// The positions gone over in the mask of each comparison, against the elements
+// it holds for one at a time, for parts of every length up to a few packs.
+
+func check_uint8() -> int64 {
+	[40]uint8 v;
+	uint8 x = 1;
+	for i < 40 { x -> v[i]; if x > 5 { x - 5 -> x; } else { x + 3 -> x; } }
+	int64 wrong = 0;
+	for from < 3 {
+		for n < 37 {
+			for k = 0 <= 9 { wrong + places_uint8(@v[from:from + n], uint8(k)) -> wrong; }
+		}
+	}
+	return wrong;
+}
+
+func places_uint8(@[:]uint8 a, uint8 x) -> int64 {
+	int64 wrong = 0;
+	int64 next = 0;
+	pack for copy s, i in a {
+		for n in allPos(s <= x) {
+			while next < i + n { if a[next] <= x { wrong++; } next++; }
+			if next != i + n || n >= len(s) || !(a[next] <= x) { wrong++; }
+			next++;
+		}
+	}
+	while next < len(a) { if a[next] <= x { wrong++; } next++; }
+	return wrong;
+}
+
+func check_int32() -> int64 {
+	[40]int32 v;
+	int32 x = 1;
+	for i < 40 { x -> v[i]; if x > 5 { x - 5 -> x; } else { x + 3 -> x; } }
+	int64 wrong = 0;
+	for from < 3 {
+		for n < 37 {
+			for k = 0 <= 9 { wrong + places_int32(@v[from:from + n], int32(k)) -> wrong; }
+		}
+	}
+	return wrong;
+}
+
+func places_int32(@[:]int32 a, int32 x) -> int64 {
+	int64 wrong = 0;
+	int64 next = 0;
+	pack for copy s, i in a {
+		for n in allPos(s <= x) {
+			while next < i + n { if a[next] <= x { wrong++; } next++; }
+			if next != i + n || n >= len(s) || !(a[next] <= x) { wrong++; }
+			next++;
+		}
+	}
+	while next < len(a) { if a[next] <= x { wrong++; } next++; }
+	return wrong;
+}
+
+func check_uint32() -> int64 {
+	[40]uint32 v;
+	uint32 x = 1;
+	for i < 40 { x -> v[i]; if x > 5 { x - 5 -> x; } else { x + 3 -> x; } }
+	int64 wrong = 0;
+	for from < 3 {
+		for n < 37 {
+			for k = 0 <= 9 { wrong + places_uint32(@v[from:from + n], uint32(k)) -> wrong; }
+		}
+	}
+	return wrong;
+}
+
+func places_uint32(@[:]uint32 a, uint32 x) -> int64 {
+	int64 wrong = 0;
+	int64 next = 0;
+	pack for copy s, i in a {
+		for n in allPos(s <= x) {
+			while next < i + n { if a[next] <= x { wrong++; } next++; }
+			if next != i + n || n >= len(s) || !(a[next] <= x) { wrong++; }
+			next++;
+		}
+	}
+	while next < len(a) { if a[next] <= x { wrong++; } next++; }
+	return wrong;
+}
+
+func check_int64() -> int64 {
+	[40]int64 v;
+	int64 x = 1;
+	for i < 40 { x -> v[i]; if x > 5 { x - 5 -> x; } else { x + 3 -> x; } }
+	int64 wrong = 0;
+	for from < 3 {
+		for n < 37 {
+			for k = 0 <= 9 { wrong + places_int64(@v[from:from + n], int64(k)) -> wrong; }
+		}
+	}
+	return wrong;
+}
+
+func places_int64(@[:]int64 a, int64 x) -> int64 {
+	int64 wrong = 0;
+	int64 next = 0;
+	pack for copy s, i in a {
+		for n in allPos(s <= x) {
+			while next < i + n { if a[next] <= x { wrong++; } next++; }
+			if next != i + n || n >= len(s) || !(a[next] <= x) { wrong++; }
+			next++;
+		}
+	}
+	while next < len(a) { if a[next] <= x { wrong++; } next++; }
+	return wrong;
+}
+
+func check_uint64() -> int64 {
+	[40]uint64 v;
+	uint64 x = 1;
+	for i < 40 { x -> v[i]; if x > 5 { x - 5 -> x; } else { x + 3 -> x; } }
+	int64 wrong = 0;
+	for from < 3 {
+		for n < 37 {
+			for k = 0 <= 9 { wrong + places_uint64(@v[from:from + n], uint64(k)) -> wrong; }
+		}
+	}
+	return wrong;
+}
+
+func places_uint64(@[:]uint64 a, uint64 x) -> int64 {
+	int64 wrong = 0;
+	int64 next = 0;
+	pack for copy s, i in a {
+		for n in allPos(s <= x) {
+			while next < i + n { if a[next] <= x { wrong++; } next++; }
+			if next != i + n || n >= len(s) || !(a[next] <= x) { wrong++; }
+			next++;
+		}
+	}
+	while next < len(a) { if a[next] <= x { wrong++; } next++; }
+	return wrong;
+}
+
+func check_flo32() -> int64 {
+	[40]flo32 v;
+	flo32 x = 1;
+	for i < 40 { x -> v[i]; if x > 5 { x - 5 -> x; } else { x + 3 -> x; } }
+	int64 wrong = 0;
+	for from < 3 {
+		for n < 37 {
+			for k = 0 <= 9 { wrong + places_flo32(@v[from:from + n], flo32(k)) -> wrong; }
+		}
+	}
+	return wrong;
+}
+
+func places_flo32(@[:]flo32 a, flo32 x) -> int64 {
+	int64 wrong = 0;
+	int64 next = 0;
+	pack for copy s, i in a {
+		for n in allPos(s <= x) {
+			while next < i + n { if a[next] <= x { wrong++; } next++; }
+			if next != i + n || n >= len(s) || !(a[next] <= x) { wrong++; }
+			next++;
+		}
+	}
+	while next < len(a) { if a[next] <= x { wrong++; } next++; }
+	return wrong;
+}
+
+func check_flo64() -> int64 {
+	[40]flo64 v;
+	flo64 x = 1;
+	for i < 40 { x -> v[i]; if x > 5 { x - 5 -> x; } else { x + 3 -> x; } }
+	int64 wrong = 0;
+	for from < 3 {
+		for n < 37 {
+			for k = 0 <= 9 { wrong + places_flo64(@v[from:from + n], flo64(k)) -> wrong; }
+		}
+	}
+	return wrong;
+}
+
+func places_flo64(@[:]flo64 a, flo64 x) -> int64 {
+	int64 wrong = 0;
+	int64 next = 0;
+	pack for copy s, i in a {
+		for n in allPos(s <= x) {
+			while next < i + n { if a[next] <= x { wrong++; } next++; }
+			if next != i + n || n >= len(s) || !(a[next] <= x) { wrong++; }
+			next++;
+		}
+	}
+	while next < len(a) { if a[next] <= x { wrong++; } next++; }
+	return wrong;
+}
+
+func printFields(@[:]uint8 line) {
+	int64 start = 0;
+	pack for copy s, i in line {
+		for n in allPos(s == ',') {
+			printf("[%.*s]", int32(i + n - start), @line[start:i + n]);
+			i + n + 1 -> start;
+		}
+	}
+	printf("[%.*s]\n", int32(len(line) - start), @line[start:]);
+}
+
+// The loop has the positions of the mask it started with, and leaves only itself.
+func flow(@[:]uint8 a) -> int64 {
+	int64 seen = 0;
+	pack for copy s, i in a {
+		m = s == 'a' || s == 'b';
+		for n in m -> allPos() {
+			(m && s == 'b') -> m;
+			if a[i + n] == 'b' { continue; }
+			if n > 5 { break; }
+			seen * 10 + n -> seen;
+		}
+		for n in allPos(m) { seen * 10 + n -> seen; }
+		for n in allPos(s == 'z') { return seen * 100 + n; }
+	}
+	return 0 - seen;
+}
+
+func count(@[:]int32 a) -> int64 {
+	int64 c = 0;
+	pack for copy s in a { for n in allPos(s < 0) { c++; } }
+	return c;
+}
+
+// A function of the program's with the name, which gives an array.
+func allPos(int32 n) -> [+]int32 { [+]int32 v = [n, n + 1]; return v; }
+
+printf("uint8 %ld\n", check_uint8());
+printf("int32 %ld\n", check_int32());
+printf("uint32 %ld\n", check_uint32());
+printf("int64 %ld\n", check_int64());
+printf("uint64 %ld\n", check_uint64());
+printf("flo32 %ld\n", check_flo32());
+printf("flo64 %ld\n", check_flo64());
+
+[+]uint8 csv = "id,name,,a longer field than one pack holds,end";
+printFields(@csv[:len(@csv) - 1]);
+printFields(@csv[:2]);
+printFields(@csv[:0]);
+[+]uint8 t = "a_b_aba____a__________z";
+printf("%ld %ld\n", flow(@t[:16]), flow(@t));
+[+]int32 v = [-1, 2, -3, -4, 5, -6, 7];
+printf("%ld\n", count(@v));
+for copy x in allPos(int32(7)) { printf("%d ", x); }
+printf("\n");

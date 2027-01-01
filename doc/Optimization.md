@@ -28,7 +28,7 @@ holds, are built in the frame, not on the heap.
 |---|---|
 | Inlining | gdb keeps every function, and a build reads no other module |
 | `hoistInvariants`, `carryStoredElements`, a loop's stack values in free registers (5.1) | in a large function the values kept across loops crowd the registers, and allocation is often done twice: longer builds |
-| `splitPackLoops`, `deferMaskSearch` | larger code |
+| `splitPackLoops`, `unrollLoops`, `deferMaskSearch` | larger code |
 | `mergeCopies` | the copies come mostly from inlining |
 | `deferFrame` | gdb walks the frame pointers; a frame not built yet would hide the caller |
 | No frame pointer where the frame holds only saved registers (4.7) | the same |
@@ -118,28 +118,30 @@ earlier ones leave, so the order matters.
 |---|---|---|---|---|
 | 1 | `dropUnreachableBlocks` | drops code nothing reaches | both | PlnVTransform |
 | 2 | `splitPackLoops` | a loop over packs goes over the whole ones first, their count a constant | release | PlnVPack |
-| 3 | `expandMathCalls` | `fabs`, `sqrt` become instructions | both | PlnVTransform |
-| 4 | `expandCopies` | a small copy becomes loads and stores | both | PlnVTransform |
-| 5 | `foldAddrOffsets` | adds constant offsets of addresses together | both | PlnVTransform |
-| 6 | `forwardFrameStores` | a value stored to the frame goes straight to its load | both | PlnVTransform |
-| 7 | `foldConstants` | computes what constants alone decide | both | PlnVTransform |
-| 8 | `expandConstDivs` | a division by a constant becomes a multiplication or shifts | both | PlnVDivide |
-| 9 | `foldIndexOffsets` | the constant in `a[j - 1]` goes into the displacement | both | PlnVIndex |
-| 10 | `threadJumps` | skips a test whose outcome is known on the way | both | PlnVBranch |
-| 11 | `removeDeadDefs` | drops values nothing reads | both | PlnVTransform |
-| 12 | `hoistInvariants` | computes before a loop what the loop does not change | release | PlnVTransform, PlnVIndex |
-| 13 | `carryStoredElements` | keeps an element stored for the next iteration in a register | release | PlnVIndex |
-| 14 | `eliminateCommonExprs` | does a repeated computation once | both | PlnVTransform |
-| 15 | `narrowCompares` | compares without widening first | both | PlnVTransform |
-| 16 | `fuseCmpJmps` | joins a comparison and the jump on it | both | PlnVBranch |
-| 17 | `selectMoves` | an if that only picks a value becomes a conditional move | both | PlnVBranch |
-| 18 | `straightenJumps` | removes jumps to jumps and to the next block | both | PlnVBranch |
-| 19 | `duplicateLoopTails` | copies a loop's test into the branch that jumped to it | both | PlnVBranch |
-| 20 | `deferMaskSearch` | takes the place in a mask only where one is found | release | PlnVPack |
-| 21 | `mergeCopies` | variables copied to each other and never live together become one | release | PlnVCopy |
-| 22 | `fuseMemUpdates` | load, change and store become one update in memory | both | PlnVTransform |
-| 23 | `rematFrameAddrs` | recomputes frame addresses instead of keeping them | both | PlnVTransform |
-| 24 | `deferFrame` | a quick return runs before the frame is built | release | PlnVTransform |
+| 3 | `unrollLoops` | a loop of a few iterations is a copy of its body for each | release | PlnVUnroll |
+| 4 | `expandMathCalls` | `fabs`, `sqrt` become instructions | both | PlnVTransform |
+| 5 | `expandCopies` | a small copy becomes loads and stores | both | PlnVTransform |
+| 6 | `foldAddrOffsets` | adds constant offsets of addresses together | both | PlnVTransform |
+| 7 | `forwardFrameStores` | a value stored to the frame goes straight to its load | both | PlnVTransform |
+| 8 | `foldConstants` | computes what constants alone decide | both | PlnVTransform |
+| 9 | `expandConstDivs` | a division by a constant becomes a multiplication or shifts | both | PlnVDivide |
+| 10 | `foldIndexOffsets` | the constant in `a[j - 1]` goes into the displacement | both | PlnVIndex |
+| 11 | `threadJumps` | skips a test whose outcome is known on the way | both | PlnVBranch |
+| 12 | `removeDeadDefs` | drops values nothing reads | both | PlnVTransform |
+| 13 | `hoistInvariants` | computes before a loop what the loop does not change | release | PlnVTransform, PlnVIndex |
+| 14 | `carryStoredElements` | keeps an element stored for the next iteration in a register | release | PlnVIndex |
+| 15 | `eliminateCommonExprs` | does a repeated computation once | both | PlnVTransform |
+| 16 | `narrowCompares` | compares without widening first | both | PlnVTransform |
+| 17 | `fuseCmpJmps` | joins a comparison and the jump on it | both | PlnVBranch |
+| 18 | `selectMoves` | an if that only picks a value becomes a conditional move | both | PlnVBranch |
+| 19 | `straightenJumps` | removes jumps to jumps and to the next block | both | PlnVBranch |
+| 20 | `duplicateLoopTails` | copies a loop's test into the branch that jumped to it | both | PlnVBranch |
+| 21 | `deferMaskSearch` | takes the place in a mask only where one is found | release | PlnVPack |
+| 22 | `mergeCopies` | variables copied to each other and never live together become one | release | PlnVCopy |
+| 23 | `fuseMaskNots` | a mask and the opposite of another take one instruction, not two | both | PlnVPack |
+| 24 | `fuseMemUpdates` | load, change and store become one update in memory | both | PlnVTransform |
+| 25 | `rematFrameAddrs` | recomputes frame addresses instead of keeping them | both | PlnVTransform |
+| 26 | `deferFrame` | a quick return runs before the frame is built | release | PlnVTransform |
 
 Assembly in the examples is what a release build gives, shortened.
 
@@ -159,7 +161,8 @@ Assembly in the examples is what a release build gives, shortened.
 
 **Folding** (`foldConstants`). An integer computed from constants alone is a constant; an expanded
 call's literal argument, bound to its parameter, counts as one. A shift by a constant count shifts by an
-immediate, `0 - x` is a negation, two constants are compared, and a branch on a constant (`while true`) goes one way.
+immediate, an element at a constant index is at a constant offset, `0 - x` is a negation, two
+constants are compared, and a branch on a constant (`while true`) goes one way.
 
 **Doubling** (`addForDoubling`). A float multiplied by the constant 2.0 is added to itself, which
 gives the same result, rounding, infinities, NaNs and -0.0 included, and takes 3 cycles instead of 5
@@ -219,7 +222,8 @@ for int64 j < n {               imulq %rdx, %rsi              # i * n, before th
 ```
 
 - Not a division, which may trap on a path the loop never takes.
-- Not a load (section 7).
+- Not a load (section 7), nor a float constant, which is one and would keep a register through the
+  loop. One that is only made a pack of goes with the pack: `s * 1.5 + 0.5` on 4096 `flo32` 1404 ns to 779.
 - The address is split only when nothing else reads the index, which would keep both across the
   loop.
 - Release only: doing it in a debug build took bench.pa's codegen from 0.08 s to 0.10 s.
@@ -255,26 +259,61 @@ copy of the tail (at most four instructions falling to the conditional jump back
 what follows the loop, as gcc's tail duplication does. The jump a loop is entered with is
 treated alike. A loop then has a back edge for each copy. collatz: 1.30 s to 0.96 s.
 
+A loop with another inside, entered this way with its head right after, is left on the opposite
+condition instead and fallen into, one jump, with little padding (6.2). fib, whose expanded recursion
+is loops in loops: 2.06 s to 1.82 s (gcc -O2 1.94 s). An innermost loop keeps the two jumps and its alignment:
+entered with one jump and little padding too, fib took 1.65 s, but collatz lost 5% and sha256 3%.
+
 **Whole packs** (`splitPackLoops`). Only the last pack of a `pack for` can be short, yet each iteration
-of the one loop computes its count and limits it to 16. A copy of the loop placed before it goes on while 16
-elements are left; there `len(s)` is the constant 16, which the later transforms and the emitter use,
-and the loop as it was takes what is left.
+of the one loop computes its count and limits it to that of a whole pack, 16 bytes'. A copy of the loop placed before it
+goes on while a whole pack is left; there `len(s)` is a constant, which the later transforms and the
+emitter use, and the loop as it was takes what is left. Keeping a variable's values for the elements a
+pack lacks (`PackKeep`) is a copy there, so a sum is one load and one addition.
 
 - For a body of at most 40 virtual instructions. With one search in it the loop takes 25% less time, with four 8%,
   and with eight (about 60) nothing is gained.
 - The code grows by the copy: 1,287 to 1,669 bytes for the three loops of the HTTP parser's scans.
 
-**A mask's place** (`deferMaskSearch`). `n = findFirst(m); if n < len(s) { ... }` on a whole pack first
+**Short loops** (`unrollLoops`). A loop that runs a constant number of times, 8 at most, is a copy of its
+body for each, in which its variable is a constant:
+
+```
+$[3]uint8 name = ['a', 'b', 'c'];       cmpb $97, (%rdi)
+for copy c, i in name {                 jne  .no
+	if s[i] != c { return false; }      cmpb $98, 1(%rdi)
+}                                       ...
+```
+
+- The variable's values are found by running its step and the loop's test from the constant it starts at,
+  so a `while` that counts is one too, as long as only the loop reads the variable.
+- The body has no loop, calls nothing, and is at most 128 virtual instructions for all its copies
+  together, those becoming constants not counted.
+- Most of the gain is from elements at constant places: a frame array of constants only the loop read is then
+  not built (4.5). Without that, reading the seven characters of `HTTP/1.` gained nothing.
+- Status line of an HTTP response: 51 ns to 46 ns; a response of 38 bytes: 74 ns to 67 ns; a request of
+  37 bytes: 76 ns to 73 ns; nbody: 1.15 s to 1.12 s. bench.pa's code grows by 1%, std's by nothing.
+
+**A mask's place** (`deferMaskSearch`). `n = firstPos(m); if n < len(s) { ... }` on a whole pack first
 tests whether any byte of the mask is set, and computes `n` only inside the `if`, when nothing else
 reads it.
 
 HTTP requests of 587 bytes: 393 ns to 354 ns with the first, 346 ns with both; of 3427 bytes: 905,
 766 and 695 ns.
 
+**A mask and the opposite of another** (`fuseMaskNots`). The processor compares packs for equality and
+for one of the orders, so `!=` flips every bit of a mask, as `!` does. In `x != 0 && m`, `pandn` takes
+the bits out of `m` without the flip. Life in packs: 146 ms to 131 ms.
+
 ### 4.5 Repeated and unneeded work
 
 **Common expressions** (`eliminateCommonExprs`). A computation a basic block repeats with the same
-operands is done once. Not across blocks (section 7).
+operands is done once. So is one a later block repeats that is only reached from the block that did it, as
+a loop's body from its test: `while x * x + y * y <= 4.0` leaves `x * x` to the body, while `x` is
+unchanged. gcc does so from -O1. Not where paths join (7.2), nor the widening of an integer: an index does without
+one only in its own block, and sha256 lost 7%.
+
+- mandelbrot: 0.72 s to 0.67 s, gcc -O2's time, together with the resting register of 5.3; either alone gained
+  1 to 2%. The other 23 programs of the benchmark took the same time.
 
 **Dead values** (`removeDeadDefs`, `dropUnreachableBlocks`). A copy, a packing, a setting to a
 constant or a computation that no path reads afterwards is dropped, a division aside, which may
@@ -295,7 +334,8 @@ not joined, only a definition and updates, as a variable has.
 built in the frame.
 
 - When its address does not escape, a stored value goes straight to a later load of the same place in the
-  basic block. Two floats stored packed, as a struct's eightbyte, reach loads of each half.
+  basic block, and a constant also to one in a block reached only from there. Two floats stored
+  packed, as a struct's eightbyte, reach loads of each half.
 - A block nothing loads from is not built.
 - The address of a remaining block is recomputed before each use rather than kept across calls,
   and a load or store names the frame directly, an element's too (`-3032(%rbp, %rsi, 4)`): many
@@ -394,7 +434,10 @@ overwrites from before the loop to its end:
   Variables in 5.3, so `i + 1 -> i` does not go through the stack. Only the value right before the
   move: one before that, which shared the variable's register until the variable went to the stack
   and went there with it, has by then been kept in a register of its own, costing a move.
-- Inner loops choose first, and in each the values used most.
+- The registers go first where a value is used most: each use counts 10 times as much for each loop
+  around it, and twice for a value the loop hands to its next iteration, which waits there for the
+  store it loads from. So a position an outer loop advances may come before an address an inner one
+  only reads. In lz written with `pack for`, 1.37 s to 1.26 s; counting it 4 times cost sha256 4%.
 - No other value loses its register, and a callee-saved register is used only if the function saves it
   already: saving one more for this gained no time.
 
@@ -405,6 +448,11 @@ lz: 3.51 s to 3.22 s, inputlat: 2.06 s to 1.98 s.
 - A float takes xmm0-xmm7 where not clobbered.
 - Else one of xmm10-xmm15 (xmm8 and xmm9 are scratch), with a home slot stored after each write and
   reloaded after each call, only when estimated cheaper than the stack.
+- When none is free, the values accessed most per instruction of their live range keep registers of
+  either kind, as with integers (5.1), packs included. The most in all kept them before, and those
+  in xmm0-xmm7 were never moved out: values the inner loop did not read held registers through it,
+  and its own went to the stack. raster with its pixels in packs: 747 ms to 670 ms; the scalar
+  benchmarks did not change.
 - A `flo80` always takes a 16-byte slot.
 
 ### 5.3 Moves that go away
@@ -418,6 +466,10 @@ lz: 3.51 s to 3.22 s, inputlat: 2.06 s to 1.98 s.
   step may share, so `(g + d2 / g) * 0.5 -> g` adds and multiplies in g's register. A float does so
   unless a call lies between, which would leave the register to the variable's reload. A
   register-to-register move takes a cycle on the chain a loop carries: nbody took 1.26 s to 1.18 s.
+- **Resting registers.** A live range is one interval, so a float written at a loop's end and read last at
+  its start holds its register in between. A value computed from it by the last read takes the
+  register, and so does the next one computed from that, if they end before the float is written, in the same
+  block. Integers do not: it saved 15 moves in the benchmark's 24 programs and no time.
 - **Call results.** A call's integer value that only the arithmetic right after it reads is read there
   from its return register (`addq %rax, %r12`), which the emitter reads before it uses that register
   as its scratch.
@@ -471,8 +523,12 @@ build, the target's cache line in a release build (64 bytes on x86-64).
 - **Result.** bench.pa's total was 32.13 s to 30.16 s, its code 15% larger.
 - **Where.** `.p2align` aligns its own section, so ld keeps each function at its boundary. The emitter
   finds loop heads from the blocks, so a loop of any statement or expanded call is aligned alike.
-- **Padding.** A loop is entered by a jump, so its padding never runs. A loop head reached by falling
-  would run it on each entry; gcc pads that only up to 10 bytes (`.p2align 4,,10`).
+- **Padding.** A loop entered by a jump never runs its padding; one fallen into runs it on each entry.
+  An outer loop fallen into past its test is padded only up to 10 bytes (`.p2align 4,,10`), as gcc
+  pads. A counted loop is fallen into too, after what sets its counter up, and keeps the boundary:
+  with little padding for outer ones, lz took 7% longer and rle 4%.
+- **Placement still counts.** fib's same calculation took 1.63 s to 2.28 s by the jumps and the
+  alignment alone; which part of the processor decides it was not found.
 - The line's size is a constant of the target description: the machine compiling need not be the
   one running.
 
@@ -483,12 +539,17 @@ What was considered, and why it is not done.
 | Optimization | Why not |
 |---|---|
 | Loads through a pointer out of a loop | gained no time (7.1) |
-| Common expressions across basic blocks | little to gain (7.2) |
+| Common expressions where paths join | little to gain (7.2) |
 | Updating a spilled variable in place | gained no time (7.3) |
 | Splitting a live range at a loop's bounds | the weighting of accesses is used instead, and a register left free in the loop (5.1) |
 | A register for a parameter passed on the stack | costs a save and a restore where a loop could have it in a free register (7.4) |
 | A division's multiplier kept in fewer instructions or places | gained no time (7.5) |
 | The emitter's scratch registers for values kept over a loop | gained no time, and codegen took 27% longer (7.6) |
+| Clearing the register `bsf` writes, on whose old value it waits | gained no time (lz 1.32 s to 1.33 s): the search's branch decides |
+| One pack for the same constant used several times | gained no time (raster's three packs of 0.0: 628 ms to 634 ms) |
+| Scheduling instructions by their latencies | gcc's gains nothing here (7.7) |
+| Whole packs apart in a loop of more than 40 instructions | gains in one loop what it loses in another (7.8) |
+| A loop writing several arrays made one for each | the source can say it, and it needs to know the arrays apart (7.9) |
 | Live ranges with holes | until measuring shows the need |
 | The callee's codegen writing its VProg for importers | needs a format of its own, and codegen run in import order, which a cycle breaks |
 | Shipping a library's whole sa.json for inlining | every user's build reads it: std/json's 1.3 MB added 0.07 s to each importing module; the part it needs is 38 KB |
@@ -503,13 +564,14 @@ only there leaves the loads through a pointer unchanged, and they could be done 
   vertex coordinates 1.32 s to 1.35 s (six more floats kept across the loop).
 - With a store in the loop, the arrays would also have to be told apart.
 
-### 7.2 Common expressions across basic blocks
+### 7.2 Common expressions where paths join
 
-The case is a computation repeated in a later block its first one always reaches, its operands
-unchanged on the way.
+A block only one other leads to takes what that one computed (4.5). Left is a computation repeated
+after paths have joined, its operands unchanged on each of them, and an integer's widening.
 
-- Counted in loops, bench.pa had 48, nine in ten a widening of an `int32` index: one instruction. 24
-  were in raster's pixel loop, whose element loads they precede are L1 hits. The raytracer had none.
+- Before 4.5 did its part, bench.pa's loops had 48 repeats in later blocks, nine in ten a widening of
+  an `int32` index: one instruction. 24 were in raster's pixel loop, whose element loads they precede
+  are L1 hits. The raytracer had none.
 - lz's `p + len`, the case that raised it, went with the invariant part of an index (`buf + p` before
   the loop).
 
@@ -557,3 +619,44 @@ placed to see which it used, and the emitter checked each block against those va
   path when it comes only from the block before the loop, which loads them, put two of them in
   registers; sha256 still took 0.55 s.
 - codegen took 0.191 s to 0.243 s for bench2, the emitter being run again for each instruction of a loop.
+
+### 7.7 Scheduling
+
+Ordering the instructions of a block by a graph of what each waits for, and by latencies, was judged by
+what it does for gcc 13 on the C versions of bench2's 24 programs, on a Sandy Bridge Xeon. Their total:
+
+| gcc | Total |
+|---|---|
+| `-O2`, which schedules after register allocation | 25.01 s |
+| `-O2 -fno-schedule-insns2`, no scheduling | 24.86 s |
+| `-O2 -fschedule-insns`, before allocation too | 25.03 s |
+| the same with `-fsched-pressure` | 25.13 s |
+
+Measured again, only collatz was slower without it, 1.11 s to 1.17 s; Palan's takes 1.02 s. The
+processor orders what it executes itself. It was not tried in palan-codegen.
+
+### 7.8 Whole packs in a larger loop
+
+`splitPackLoops` (4.4) leaves a loop of more than 40 instructions as it is. With the limit at 80:
+
+- raster's vertex and pixel loops in packs, of 73 and 76 instructions: 0.65 s to 0.63 s and, measured
+  again, 0.67 s to 0.62 s.
+- lz's match loop, of 50: 1.26 s to 1.34 s, and 1.28 s to 1.34 s. In the loop of whole packs the
+  position itself is on the stack.
+- The code of the program with both grew by 7%. The HTTP parser and std's utf8 have no such loop.
+
+### 7.9 A loop for each array written
+
+raster cleared its two arrays, of `uint8` and `flo64`, in one `for`, 73.7 million elements in all: 162 ms
+against gcc's 46 ms, the largest part of what it lost to gcc `-O2`. gcc makes a loop for each array
+(`-ftree-loop-distribute-patterns`) and the first a `memset`; without that it takes 164 ms.
+
+| raster's clearing | Time |
+|---|---|
+| one `for` | 162 ms |
+| the same, the constant out of the loop or the index not widened, by hand | 163 ms |
+| a `for` for each | 97 ms |
+| a `pack for` for each | 50 ms |
+
+Moving one store past the others is right only where the arrays do not overlap, which palan-codegen does
+not know, and the source says the same in one more line.

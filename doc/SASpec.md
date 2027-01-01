@@ -1,7 +1,7 @@
 Palan Semantic Analyzer JSON Specification
 ==========================================
 
-ver. 0.3.9
+ver. 0.3.10
 
 Output of palan-sa. Extends the AST JSON format (see ASTSpec.md) with resolved
 type information and pre-collected literal tables.
@@ -896,12 +896,31 @@ Same structure as AST statements (see ASTSpec.md) with the following differences
   type on `k` is E_ForDictKeyTyped. A store `x -> d[k]` into the range is E_ChangeForRange too,
   as it may add a key; one into a value's field is not.
 
-  With `pack` (`pack for copy s, i in arr`), the step is `index + 16`, and in place of the element
+  With `pack` (`pack for copy s, i in arr`), the step is `index + N`, N being 16 over the
+  element's size, and in place of the element
   the body starts with `__s_d0`, an `int64` count of the elements left (`__for_len_N - index`), an
-  `if` setting it to 16 when greater, and `s`, whose var-type is `{"type-kind":"simd",
-  "type-name":"simd_uint8"}`, from a `pack-load`. The elements must be `uint8` (E_PackForRange),
-  the variable `copy` (E_PackForNeedsCopy), and the loop in no other `pack for` (E_PackForNested).
-  `s` is read only by comparisons and the calls below; any other use of it is E_PackUse.
+  `if` setting it to N when greater, and `s`, whose var-type is `{"type-kind":"simd",
+  "type-name":"simd_uint8"}` (`simd_` and the element's type), from a `pack-load`. The elements must be
+  `uint8`, `int32`, `uint32`, `int64`, `uint64`, `flo32` or `flo64` (E_PackForRange),
+  the variable `copy` or `@!` (E_PackForReadBorrow), and the loop in no other `pack for`
+  (E_PackForNested).
+
+  An assignment to a `@!d` is one to the variable, then a `pack-store` of it. Where the body does
+  not read `d`, there is no variable and no `pack-load`: the value itself is stored. The array must
+  be writable, as for a `@!a`.
+
+  Each of `others` is evaluated after the first range and held as it is, before the index is
+  declared; its variable comes from a `pack-load` with the same index and the count of the first,
+  `__s_d0`. Its elements must be of the first's size (E_PackForWidths). Two constant lengths must be
+  equal (E_PackForLengths); for any other, a debug build has after the length an `if` calling
+  `__pln_pack_lengths()` (std/rt) where they differ.
+  A pack is read only by comparisons, `+`, `-`, `*`, `/`, assignments and the calls below; any other
+  use is E_PackUse or E_PackValueUse.
+
+  Over a mask's positions (`for n in allPos(m)`, `m` a mask, else E_AllPosNotMask), SA lowers it to
+  a `block` holding `__pos_N`, a `uint32` from a `mask-bits`, and a `while` until it is 0. The body
+  starts with `n`, an `int64` from a `lowest-bit` of `__pos_N`, read-only as an index is, and an
+  `assign` clearing that bit. `allPos` given a mask anywhere else is E_AllPosPlace.
 
   Over a struct `s` (`for copy c, i in s`), SA lowers it to a `block` holding, in order:
   - the iterator `__pin_N` that the call `iter(@s)` (or `iter(@!s)`) returns. When `s` is a value
@@ -1254,20 +1273,45 @@ SA-only expression kinds (not present in AST JSON):
 - pack-load - The pack of a `pack for`'s iteration
   - array\* - Expression model of the pointer to the array's first element
   - index\* - Expression model of the pack's first element's index (`int64`)
-  - count\* - Expression model of its elements' count, 1 to 16; nothing past them is read, and
+  - count\* - Expression model of its elements' count, 1 to N; nothing past them is read, and
     what the rest of the pack holds is not specified
-  - value-type\* - `simd_uint8`
+  - value-type\* - The pack's type
+- pack-fill - A number as a pack, whose every element it is
+  - value\* - Expression model of the number, of the element's type
+  - value-type\* - The pack's type, `whole`
+- pack-keep - A pack's elements, then those of a whole pack it has not
+  - value\*, count\* - Expression models of the pack and its elements' count
+  - whole\* - Expression model of the whole pack
+  - value-type\* - The pack's type, `whole`
+- pack-select - The elements of one pack or of another, as a mask says
+  - mask\* - Expression model of the mask
+  - yes\*, no\* - Expression models of the packs the elements are of where the mask is set, and
+    elsewhere
+  - value-type\* - The pack's type
+- pack-sum - The sum of a pack's elements
+  - pack\* - Expression model of the pack
+  - count - Expression model of its elements' count; omitted for a whole pack
+  - value-type\* - `int64` for signed integers, `uint64` for unsigned ones, else the element's type
 - find-in-ranges - The index in a pack of its first element in one of the ranges, or its count
   - pack\*, count\* - Expression models of the pack and its elements' count
   - ranges\* - List of `[lowest, highest]` byte pairs, 1 to 8, both ends included
   - value-type\* - `int64`
 - pack-cmp - A comparison of each element of a pack with a value
   - op\* - `==`, `!=`, `<`, `<=`, `>` or `>=`, with the pack on its left (turned if written on the right)
-  - pack\*, value\* - Expression models of the pack and the value (`uint8`)
-  - value-type\* - `simd_mask8`: every bit of an element's byte is set where the comparison holds;
+  - pack\*, value\* - Expression models of the pack and the value: a number of the element's type, or a
+    pack of the same type
+  - value-type\* - `simd_mask8`, `simd_mask32` or `simd_mask64`, by the element's size: every bit of an
+    element's place is set where the comparison holds;
     what it holds past the pack's elements is not specified
 - find-first - The index of a mask's first yes, or the count
   - mask\*, count\* - Expression models of the mask and its pack's elements' count
+  - value-type\* - `int64`
+- mask-bits - A mask as an integer with a bit for each element, the first's the lowest
+  - mask\*, count\* - Expression models of the mask and its pack's elements' count; the bits from
+    there on are 0
+  - value-type\* - `uint32`
+- lowest-bit - The position of the lowest bit set
+  - operand\* - Expression model of a `uint32` that is not 0
   - value-type\* - `int64`
 - convert - Type conversion inserted by SA. Wraps an expression whose value-type
   differs from the required type. Used for both implicit widening and explicit casts
@@ -1528,20 +1572,34 @@ modulo the width. It takes two arguments (`E_ArgCountMismatch`), both integers
 (`E_RotateNotInteger`), is not a constant expression, and has no method form
 (`E_MethodNeedsMutableFirstParam`).
 
-A call of `len` or `findInRanges` whose first argument is a pack, `f(s, ...)` or `s -> f(...)`, is
-the built-in one, whatever functions of the name the program has. `len(s)` is the `id` `__s_d0`.
-`findInRanges(s, ranges)` is a `find-in-ranges` node; `ranges` must fold to a string literal
+`select(m, x, y)` or `m -> select(x, y)` given a mask is a `pack-select`: `x` and `y` are taken as an
+operator's two sides, one of them a pack (E_SelectNoPack), and the mask of its elements' width
+(E_MaskWidthDiffers). The result is not whole.
+
+A call of `len`, `sum` or `firstPosInRanges` whose first argument is a pack, `f(s, ...)` or `s -> f(...)`, is
+the built-in one, whatever functions of the name the program has; `firstPosInRanges` takes only a
+`simd_uint8` (E_PackOpType). `len(s)` is the `id` `__s_d0`.
+`firstPosInRanges(s, ranges)` is a `find-in-ranges` node; `ranges` must fold to a string literal
 (E_PackRangesNotConst) of 1 to 8 pairs of bytes (E_PackRangesCount), each in order
 (E_PackRangeOrder). Neither is a constant expression.
 
-A `cmp` with a pack operand is a `pack-cmp`, its other operand converted to `uint8` as an
-initializer is. `&&`, `||` and `!` with such a mask are `bitand`, `bitor` and `bitnot` of type
-`simd_mask8`, both sides computed; every operand must be a mask (E_MaskWithOther). `findFirst(m)`
-or `m -> findFirst()` given a mask is a `find-first`. A mask is otherwise only the initializer or
-the assigned value of a variable of type `{"type-kind":"simd","type-name":"simd_mask8"}`
-(E_MaskVarNotMask, E_MaskVarNoInit), declared in the body of a `pack for`; any other use is
-E_MaskUse. `simd_mask8` anywhere else, and `simd_uint8`, written as a type is E_SimdTypePlace, and
-neither names a type of the program's.
+A variable of a pack type is a local one, with an initializer (E_PackVarNoInit). Its type has
+`"whole":true` when its initializer's has: a `pack-fill`, a whole variable, or an operator's
+result on two whole packs. An `add`, `sub`, `mul` (32-bit integers and floats) or `div` (floats,
+else E_PackOpType) with a pack takes on its other side a pack of the same type (E_PackElemDiffers)
+or a number, which becomes a `pack-fill`. A pack that is not whole, assigned to a whole variable,
+is the value of a `pack-keep` whose `whole` is the variable. `sum(t)` is a `pack-sum`; `len(t)` is
+a `lit-int` for a whole pack and `__s_d0` for another.
+
+A `cmp` with a pack operand is a `pack-cmp`, a number in it converted to the element's type as an
+initializer is, and one pack at least not whole (E_MaskOfWhole). `&&`, `||` and `!` with such a
+mask are `bitand`, `bitor` and `bitnot` of the masks' type, both sides computed; every operand
+must be a mask (E_MaskWithOther), of one type (E_MaskWidthDiffers). `firstPos(m)` or `m ->
+firstPos()` given a mask is a `find-first`. A mask is otherwise only the initializer or the
+assigned value of a variable of type `{"type-kind":"simd","type-name":"simd_mask8"}`, or of the
+other widths (E_MaskVarNotMask, E_MaskVarNoInit), declared in the body of a `pack for`; any other
+use is E_MaskUse. A mask type anywhere else, and a pack type where no local variable is declared
+are E_SimdTypePlace, and none names a type of the program's.
 
 A pointer or struct operand (non-Prim) has no common type: `usualArithConv` returns none, and
 an arithmetic operator diagnoses E_ArithOpNotNumeric. A comparison of pointers instead leaves both

@@ -17,7 +17,11 @@ using namespace std;
 void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vector<VFloatLiteral>& floats)
 {
     dropUnreachableBlocks(func);
-    if (release) splitPackLoops(func);
+    if (release) {
+        splitPackLoops(func);
+        // The frame's elements are then at constant places.
+        if (unrollLoops(func)) foldConstants(func);
+    }
     expandMathCalls(func, target);
     expandCopies(func, target);
     foldAddrOffsets(func);
@@ -46,6 +50,7 @@ void transformFunc(VFunc& func, const PlnTarget& target, bool release, const vec
         deferMaskSearch(func);
         mergeCopies(func, target);
     }
+    fuseMaskNots(func);
     fuseMemUpdates(func);
     rematFrameAddrs(func);
     if (release) deferFrame(func);
@@ -260,14 +265,6 @@ void expandMathCalls(VFunc& func, const PlnTarget& target)
         }
 }
 
-static int sizeOf(VRegType t)
-{
-    if (t == VRegType::Float32) return 4;
-    if (t == VRegType::Float64) return 8;
-    if (t == VRegType::Float80 || t == VRegType::Vec128) return 16;
-    return intWidth(t);
-}
-
 // v as an integer of type t holds it.
 long long wrapTo(unsigned long long v, VRegType t)
 {
@@ -358,8 +355,12 @@ void foldConstants(VFunc& func)
                             else if constexpr (is_same_v<T, BitOr>) v = *a | *c;
                             else v = *a ^ *c;
                         }
-                        if constexpr (is_same_v<T, Sub>)
+                        if constexpr (is_same_v<T, Sub>) {
                             if (a && *a == 0 && !c) instr = Neg{i.dst, i.rhs, i.type};
+                        }
+                        else if constexpr (is_same_v<T, Add>) {
+                            if (c && *c == 0 && !a) instr = Copy{i.dst, i.lhs, i.type};
+                        }
                     }
                 }
                 else if constexpr (is_same_v<T, Shift>) {
@@ -376,6 +377,15 @@ void foldConstants(VFunc& func)
                     if (isNum(i.type)) {
                         dst = {i.dst, i.type};
                         if (auto a = value(i.src)) v = shifted(i.op, *a, i.count, i.type);
+                    }
+                }
+                else if constexpr (is_same_v<T, DerefLoadIdx> || is_same_v<T, DerefStoreIdx> || is_same_v<T, CalcAddrIdx>) {
+                    auto n = value(i.idx);
+                    long long at = n ? (long long)*n * i.scale + i.offset : 0;
+                    if (n && at == (int)at) {
+                        if constexpr (is_same_v<T, DerefLoadIdx>) instr = DerefLoad{i.dst, i.base, (int)at, i.type};
+                        else if constexpr (is_same_v<T, DerefStoreIdx>) instr = DerefStore{i.base, (int)at, i.src, i.type};
+                        else instr = CalcAddr{i.dst, i.base, (int)at};
                     }
                 }
             }, instr);
@@ -504,10 +514,25 @@ void forwardFrameStores(VFunc& func)
     }
 
     // Within a basic block: the value stored at each place, while neither an
-    // overlapping store nor a write to that value's VReg intervenes.
+    // overlapping store nor a write to that value's VReg intervenes. A constant,
+    // which takes no register, also in a block reached only from there.
     struct Stored { VReg src; VRegType type; };
-    for (auto& b : func.blocks) {
-        map<pair<int, int>, Stored> known;  // (block, offset)
+    using Known = map<pair<int, int>, Stored>;  // (block, offset)
+    set<VReg> consts;
+    vector<vector<int>> preds(func.blocks.size());
+    vector<Known> atEnd(func.blocks.size());
+    func.linkBlocks();
+    for (size_t b = 0; b < func.blocks.size(); b++) {
+        for (int s : func.blocks[b].succs) preds[s].push_back(b);
+        for (auto& instr : func.blocks[b].instrs)
+            if (auto* m = get_if<MovImm>(&instr); m && defs[m->dst] == 1) consts.insert(m->dst);
+    }
+    for (size_t at = 0; at < func.blocks.size(); at++) {
+        VBlock& b = func.blocks[at];
+        Known known;
+        if (preds[at].size() == 1 && (size_t)preds[at][0] < at)
+            for (auto& [place, stored] : atEnd[preds[at][0]])
+                if (consts.count(stored.src)) known[place] = stored;
         for (auto& instr : b.instrs) {
             Place p;
             if (auto* s = get_if<DerefStore>(&instr); s && placeOf(s->ptr, s->offset, p)) {
@@ -546,6 +571,7 @@ void forwardFrameStores(VFunc& func)
                 for (auto it = known.begin(); it != known.end(); )
                     it = holds(it->second, v) ? known.erase(it) : next(it);
         }
+        atEnd[at] = move(known);
     }
 
     // A block nothing loads from any more is not built: its stores and
@@ -595,7 +621,9 @@ static bool isComputation(const VInstr& instr)
         || holds_alternative<BitOr>(instr) || holds_alternative<BitXor>(instr) || holds_alternative<Shift>(instr)
         || holds_alternative<ShiftImm>(instr) || holds_alternative<Neg>(instr) || holds_alternative<BitNot>(instr)
         || holds_alternative<Convert>(instr) || holds_alternative<CalcAddrIdx>(instr)
-        || holds_alternative<Splat>(instr) || holds_alternative<PackCmp>(instr) || holds_alternative<PackCmpImm>(instr);
+        || holds_alternative<PackArith>(instr) || holds_alternative<PackKeep>(instr) || holds_alternative<PackSelect>(instr) || holds_alternative<PackSum>(instr)
+        || holds_alternative<Splat>(instr) || holds_alternative<PackCmp>(instr) || holds_alternative<PackCmpImm>(instr)
+        || holds_alternative<MaskBits>(instr) || holds_alternative<LowestBit>(instr);
 }
 
 // The key of a computation whose value depends only on its operands, given
@@ -624,7 +652,18 @@ static optional<vector<long long>> exprKey(const VInstr& instr, const function<l
         else if constexpr (is_same_v<T, CalcAddrIdx>)
             return vector<long long>{kind, i.scale, i.offset, val(i.base), val(i.idx)};
         else if constexpr (is_same_v<T, Splat>)
-            return vector<long long>{kind, val(i.src)};
+            return vector<long long>{kind, ty(i.type), val(i.src)};
+        else if constexpr (is_same_v<T, PackSum>)
+            return vector<long long>{kind, ty(i.type), ty(i.sumType), val(i.src)};
+        else if constexpr (is_same_v<T, PackArith>) {
+            long long a = val(i.lhs), b = val(i.rhs);
+            if ((i.op == PackOp::Add || i.op == PackOp::Mul) && a > b) swap(a, b);
+            return vector<long long>{kind, ty(i.type), (long long)i.op, a, b};
+        }
+        else if constexpr (is_same_v<T, PackKeep>)
+            return vector<long long>{kind, i.size, val(i.lhs), val(i.rhs), val(i.len)};
+        else if constexpr (is_same_v<T, PackSelect>)
+            return vector<long long>{kind, val(i.mask), val(i.lhs), val(i.rhs)};
         else return nullopt;
     }, instr);
 }
@@ -721,9 +760,33 @@ void eliminateCommonExprs(VFunc& func)
         return it != immOf.end() ? it->second : v;
     };
 
+    // A block only one other leads to is reached with what that one computed.
+    func.linkBlocks();
+    size_t n = func.blocks.size();
+    vector<set<size_t>> preds(n);
+    for (size_t b = 0; b < n; b++)
+        for (int s : func.blocks[b].succs) preds[s].insert(b);
+    auto follows = [&](size_t b) { return b > 0 && preds[b].size() == 1; };
+    vector<size_t> order;  // each block after the one it follows
+    for (size_t b = 0; b < n; b++) if (!follows(b)) order.push_back(b);
+    for (size_t k = 0; k < order.size(); k++) {
+        set<int> succs(func.blocks[order[k]].succs.begin(), func.blocks[order[k]].succs.end());
+        for (int s : succs) if (follows(s)) order.push_back(s);
+    }
+
     map<VReg, VReg> same;
-    for (auto& b : func.blocks) {
-        map<vector<long long>, pair<VReg, vector<VReg>>> seen;  // key -> (value, operands)
+    using Seen = map<vector<long long>, pair<VReg, vector<VReg>>>;  // key -> (value, operands)
+    vector<Seen> seenIn(n);
+    set<VReg> widenings;
+    for (size_t at : order) {
+        VBlock& b = func.blocks[at];
+        Seen& seen = seenIn[at];
+        if (follows(at)) {
+            seen = seenIn[*preds[at].begin()];
+            // useNonNegIndexes has an index do without its widening only in the
+            // widening's own block.
+            erase_if(seen, [&](auto& e) { return widenings.count(e.second.first) > 0; });
+        }
         for (size_t k = 0; k < b.instrs.size(); ) {
             VInstr& instr = b.instrs[k];
             renameReads(instr, same);
@@ -737,6 +800,7 @@ void eliminateCommonExprs(VFunc& func)
                     continue;
                 }
                 seen[*key] = {ops.writes[0].first, ops.reads};
+                if (auto* c = get_if<Convert>(&instr); c && !isFloat(c->from) && !isFloat(c->to)) widenings.insert(c->dst);
             }
             for (auto& [w, t] : ops.writes)
                 erase_if(seen, [&](auto& e) { auto& rs = e.second.second; return find(rs.begin(), rs.end(), w) != rs.end(); });
@@ -755,9 +819,17 @@ void hoistInvariants(VFunc& func)
     set<VReg> taken = addrTakenLocals(func);
     VReg next = nextVReg(func);
     map<VReg, int> reads;
+    // A float constant only made a pack of goes with the pack; any other stays,
+    // as it would hold a register all through the loop.
+    set<VReg> keptFloats;
     for (auto& b : func.blocks)
-        for (auto& instr : b.instrs)
-            for (VReg v : operandsOf(instr).reads) reads[v]++;
+        for (auto& instr : b.instrs) {
+            for (VReg v : operandsOf(instr).reads) {
+                reads[v]++;
+                if (!holds_alternative<Splat>(instr)) keptFloats.insert(v);
+            }
+            if (auto* l = get_if<BlockLeave>(&instr)) keptFloats.insert(l->expiredVars.begin(), l->expiredVars.end());
+        }
     vector<pair<size_t, size_t>> loops;  // (first block, the one jumping back to it)
     for (size_t b = 0; b < func.blocks.size(); b++)
         for (int s : func.blocks[b].succs)
@@ -798,7 +870,8 @@ void hoistInvariants(VFunc& func)
                         // A division may trap on a path the loop never takes.
                         // A constant goes too, so what is computed from it may.
                         bool invariant = !holds_alternative<Div>(instrs[k]) && !holds_alternative<Mod>(instrs[k])
-                            && (holds_alternative<MovImm>(instrs[k]) || isComputation(instrs[k]))
+                            && (holds_alternative<MovImm>(instrs[k]) || isComputation(instrs[k])
+                                || (holds_alternative<InitVarF>(instrs[k]) && !keptFloats.count(ops.writes[0].first)))
                             && defs[ops.writes[0].first] == 1
                             && none_of(ops.reads.begin(), ops.reads.end(),
                                        [&](VReg v) { return written.count(v) || taken.count(v); });
@@ -885,6 +958,7 @@ void deferFrame(VFunc& func)
                 if constexpr (requires { i.lo; i.hi; }) { r(i.lo); r(i.hi); }
                 if constexpr (requires { i.base; }) r(i.base);
                 if constexpr (requires { i.idx; }) r(i.idx);
+                if constexpr (requires { i.mask; }) r(i.mask);
                 if constexpr (requires { i.ptr; }) r(i.ptr);
                 if constexpr (requires { i.local; }) r(i.local);
                 if constexpr (requires { i.cond; }) r(i.cond);
@@ -923,6 +997,7 @@ void fuseMemUpdates(VFunc& func)
     };
     auto writesMemory = [](const VInstr& i) {
         return holds_alternative<DerefStore>(i) || holds_alternative<DerefStoreIdx>(i) || holds_alternative<DerefUpdate>(i)
+            || holds_alternative<PackStore>(i)
             || holds_alternative<CallC>(i) || holds_alternative<CallPln>(i) || holds_alternative<CallSys>(i);
     };
     for (auto& b : func.blocks) {

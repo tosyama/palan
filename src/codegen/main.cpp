@@ -236,7 +236,7 @@ int main(int argc, char* argv[])
 		allocs.push_back(allocateRegisters(func, target, inline_calls));
 	}
 
-	PlnX86CodeGen codegen(asmfile, inline_calls ? target.cacheLine : 16, inline_calls, target.rangeSearch);
+	PlnX86CodeGen codegen(asmfile, inline_calls ? target.cacheLine : 16, inline_calls, target.sse42);
 	codegen.emit(vprog, allocs);
 
 	return 0;

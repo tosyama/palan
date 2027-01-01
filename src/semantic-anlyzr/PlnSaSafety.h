@@ -285,10 +285,10 @@ public:
 	void        noteReturned() { given_.flow.reachable = false; }
 	void        noteBreak();
 	void        noteContinue();
-	// A 'for' reading the elements of `rangeLoc`, through the temporary `held`.
-	void        enterRangeLoop(const string& held, const json& rangeLoc, vector<string> steps, const string& forIndex,
-	                           const json& locNode, const json* place = nullptr);
-	void        leaveRangeLoop(const string& held);
+	// A 'for' reading the elements of each `loc`, through the temporary `held`.
+	struct HeldRange { string held; const json& loc; const json* place; };
+	void        enterRangeLoop(const vector<HeldRange>& ranges, vector<string> steps, const string& forIndex, const json& locNode);
+	void        leaveRangeLoop(const vector<HeldRange>& ranges);
 
 	void        noteVarWritten(const string& name) { noteVarWritten(given_.flow, name); }
 	// A variable filled, by `->>` from `src` or (with no `src`) by the analysis.

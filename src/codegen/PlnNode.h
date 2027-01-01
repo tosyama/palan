@@ -32,9 +32,16 @@ enum class ExprKind {
     BitXor,
     BitNot,
     PackLoad,
+    PackFill,
+    PackArith,
+    PackKeep,
+    PackSelect,
+    PackSum,
     FindInRanges,
     PackCmp,
     FindFirst,
+    MaskBits,
+    LowestBit,
     Shift,
     Cmp,
     Convert,
@@ -225,6 +232,45 @@ struct PackLoadExpr : Expr {
     unique_ptr<Expr> array;
     unique_ptr<Expr> index;
     unique_ptr<Expr> count;
+    VRegType elemType = VRegType::Uint8;
+};
+
+struct PackFillExpr : Expr {
+    PackFillExpr() : Expr(ExprKind::PackFill) {}
+    unique_ptr<Expr> value;
+    VRegType elemType = VRegType::Int32;
+};
+
+struct PackArithExpr : Expr {
+    PackArithExpr() : Expr(ExprKind::PackArith) {}
+    unique_ptr<Expr> left;
+    unique_ptr<Expr> right;
+    PackOp op = PackOp::Add;
+    VRegType elemType = VRegType::Int32;
+};
+
+struct PackKeepExpr : Expr {
+    PackKeepExpr() : Expr(ExprKind::PackKeep) {}
+    unique_ptr<Expr> value;
+    unique_ptr<Expr> whole;
+    unique_ptr<Expr> count;
+    VRegType elemType = VRegType::Int32;
+};
+
+// The elements of yes where the mask is set, and those of no elsewhere.
+struct PackSelectExpr : Expr {
+    PackSelectExpr() : Expr(ExprKind::PackSelect) {}
+    unique_ptr<Expr> mask;
+    unique_ptr<Expr> yes;
+    unique_ptr<Expr> no;
+};
+
+struct PackSumExpr : Expr {
+    PackSumExpr() : Expr(ExprKind::PackSum) {}
+    unique_ptr<Expr> pack;
+    unique_ptr<Expr> count;  // null for a whole pack
+    VRegType elemType = VRegType::Int32;
+    VRegType sumType = VRegType::Int64;
 };
 
 struct FindInRangesExpr : Expr {
@@ -239,12 +285,27 @@ struct PackCmpExpr : Expr {
     string op;
     unique_ptr<Expr> pack;
     unique_ptr<Expr> value;
+    bool valueIsPack = false;
+    VRegType elemType = VRegType::Uint8;
 };
 
 struct FindFirstExpr : Expr {
     FindFirstExpr() : Expr(ExprKind::FindFirst) {}
     unique_ptr<Expr> mask;
     unique_ptr<Expr> count;
+    int elemSize = 1;
+};
+
+struct MaskBitsExpr : Expr {
+    MaskBitsExpr() : Expr(ExprKind::MaskBits) {}
+    unique_ptr<Expr> mask;
+    unique_ptr<Expr> count;
+    int elemSize = 1;
+};
+
+struct LowestBitExpr : Expr {
+    LowestBitExpr() : Expr(ExprKind::LowestBit) {}
+    unique_ptr<Expr> operand;
 };
 
 struct BitNotExpr : Expr {
@@ -335,6 +396,7 @@ enum class StmtKind {
     Break,
     Continue,
     ArrAssign,
+    PackStore,
     FieldAssign,
 };
 
@@ -448,6 +510,15 @@ struct ArrAssignStmt : Stmt {
     VRegType type;
     VRegType idx_type = VRegType::Int64;  // index expression type
     unique_ptr<Expr> value;
+};
+
+struct PackStoreStmt : Stmt {
+    PackStoreStmt() : Stmt(StmtKind::PackStore) {}
+    unique_ptr<Expr> array;
+    unique_ptr<Expr> index;
+    unique_ptr<Expr> count;
+    unique_ptr<Expr> value;
+    VRegType elemType = VRegType::Uint8;
 };
 
 struct FieldAccessExpr : Expr {

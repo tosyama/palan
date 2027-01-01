@@ -559,6 +559,7 @@ TEST(build_mgr, runtime_errors) {
 		{"444_dict_missing_key", "--release", "key \"b\" is not in the dictionary"},
 		{"474_union_wrong_variant", "--debug", "a union read as a variant it does not hold"},
 		{"550_slice_past_end", "--debug", "a part outside its array"},
+		{"568_pack_lengths", "--debug", "arrays of different lengths in a pack for"},
 	};
 	for (auto& c : cases) {
 		cleanTestEnv();

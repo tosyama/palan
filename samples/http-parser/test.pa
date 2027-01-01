@@ -1,12 +1,13 @@
 cinclude <stdio.h>;
 cinclude <sys/mman.h>;
 import "http-request.pa";
+import Response, parseResponse, parseStatusLine from "http-response.pa";
 import parseHeader from "http-common.pa";
 import "scan.pa" as scan;
 import "simple.pa" as simple;
 
-global int32 checked = 0 for line!, header!, request!, arrives!, later!, sameScan!;
-global int32 failed = 0 for line!, header!, request!, arrives!, later!, sameScan!;
+global int32 checked = 0 for line!, header!, request!, arrives!, later!, status!, response!, sameScan!;
+global int32 failed = 0 for line!, header!, request!, arrives!, later!, status!, response!, sameScan!;
 
 line("GET /a HTTP/1.1\r\n", 17, "GET", "/a", 1);
 line("GET /a HTTP/1.0\n", 16, "GET", "/a", 0);
@@ -108,6 +109,40 @@ later("GET /a HTTP/1.1\r\nA b\r\n\r", 5, INCOMPLETE);
 later("GET /a HTTP/1.1\r\nA b\r\n\r\n", 5, BAD);
 later("GET /a HTTP/1.1\r\n\r\nbody", 18, 19);
 
+status("HTTP/1.1 200 OK\r\n", 17, 1, 200, "OK");
+status("HTTP/1.0 404 Not Found\n", 23, 0, 404, "Not Found");
+status("HTTP/1.1   200   OK \r\nA: b\r\n", 22, 1, 200, "OK ");
+status("HTTP/1.1 200\r\n", 14, 1, 200, "");
+status("HTTP/1.1 200\n", 13, 1, 200, "");
+status("HTTP/1.1 200 \r\n", 15, 1, 200, "");
+status("HTTP/1.1 200 \xe3\x81\x82\tb\r\n", 20, 1, 200, "\xe3\x81\x82\tb");
+status("HTTP/1.1 007 x\r\n", 16, 1, 7, "x");
+status("HTTP/1.1 999 x\r\n", 16, 1, 999, "x");
+
+badStatus("HTTP/1.1 200OK\r\n");
+badStatus("HTTP/1.1 200\tOK\r\n");
+badStatus("HTTP/1.1 20\r\n");
+badStatus("HTTP/1.1 20 OK\r\n");
+badStatus("HTTP/1.1 2000 OK\r\n");
+badStatus("HTTP/1.1 2x0 OK\r\n");
+badStatus("HTTP/1.1 -20 OK\r\n");
+badStatus("HTTP/1.1 OK\r\n");
+badStatus("HTTP/1.1\r\n");
+badStatus("HTTP/2.0 200 OK\r\n");
+badStatus(" HTTP/1.1 200 OK\r\n");
+badStatus("HTTP/1.1 200 O\x01K\r\n");
+badStatus("HTTP/1.1 200 O\x7fK\r\n");
+badStatus("HTTP/1.1 200 OK\rx");
+
+response("HTTP/1.1 200 OK\r\n\r\n", 19, "");
+response("HTTP/1.1 200 OK\r\nServer: a\r\nB:c\r\n\r\n", 35, "Server=a;B=c;");
+response("HTTP/1.1 200 OK\nA: 1\n\n", 22, "A=1;");
+response("HTTP/1.1 200\r\nA: 1\r\n\r\n", 22, "A=1;");
+response("HTTP/1.1 200 OK\r\nA: 1\r\n\r\nbody: x\r\n\r\n", 25, "A=1;");
+response("HTTP/1.1 200 OK\r\na:1\r\nb:2\r\nc:3\r\nd:4\r\ne:5\r\n\r\n", BAD, "");
+response("HTTP/1.1 200 OK\r\nA: 1\r\n 2\r\n\r\n", BAD, "");
+response("\r\nHTTP/1.1 200 OK\r\n\r\n", BAD, "");
+
 // The byte after the page's end cannot be read.
 const PAGE = 4096;
 @![PAGE]uint8 page = mmap(null, PAGE * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) as @![PAGE]uint8;
@@ -147,19 +182,21 @@ func request(@[]uint8 text, int64 n, @[]uint8 given) {
 	[4]$Header headers;
 	int64 got = parseRequest(bytes(text), 0, @!r, @!headers);
 	[+]uint8 read;
-	if got > 0 {
-		for i < r.count {
-			for copy c in headers[i].name { read.push(c); }
-			read.push('=');
-			for copy c in headers[i].value { read.push(c); }
-			read.push(';');
-		}
-	}
+	if got > 0 { write(@headers[0:r.count], @!read); }
 	checked++;
 	if got == n && same(@read[0:], given) { return; }
 	failed++;
 	read.push(0);
 	printf("failed: '%s' gave %ld '%s', not %ld '%s'\n", text, got, read, n, given);
+}
+
+func write(@[:]$Header headers, @![+]uint8 out) {
+	for @h in headers {
+		for copy c in h.name { out.push(c); }
+		out.push('=');
+		for copy c in h.value { out.push(c); }
+		out.push(';');
+	}
 }
 
 // Every way the request can come in two parts, then a byte at a time.
@@ -189,6 +226,42 @@ func later(@[]uint8 text, int64 lastLen, int64 n) {
 	if got == n { return; }
 	failed++;
 	printf("failed: '%s' after %ld bytes gave %ld, not %ld\n", text, lastLen, got, n);
+}
+
+// As line, for a status line.
+func status(@[]uint8 text, int64 n, int32 minor, int32 code, @[]uint8 reason) {
+	Response r;
+	int64 got = parseStatusLine(bytes(text), 0, @!r);
+	checked++;
+	if got == n && (n < 0 || r.minor == minor && r.status == code && same(r.reason, reason)) { return; }
+	failed++;
+	printf("failed: '%s' gave %ld, not %ld\n", text, got, n);
+}
+func badStatus(@[]uint8 text) { status(text, BAD, 0, 0, ""); }
+
+// As request, for a response. One that is read is also cut anywhere before its
+// body, and then given whole with the length it was cut to.
+func response(@[]uint8 text, int64 n, @[]uint8 given) {
+	@[:]uint8 buf = bytes(text);
+	Response r;
+	[4]$Header headers;
+	int64 got = parseResponse(buf, 0, @!r, @!headers);
+	[+]uint8 read;
+	if got > 0 { write(@headers[0:r.count], @!read); }
+	checked++;
+	if got != n || !same(@read[0:], given) {
+		failed++;
+		read.push(0);
+		printf("failed: '%s' gave %ld '%s', not %ld '%s'\n", text, got, read, n, given);
+	}
+	for size < n {
+		checked++;
+		int64 cut = parseResponse(@buf[0:size], 0, @!r, @!headers);
+		int64 whole = parseResponse(buf, size, @!r, @!headers);
+		if cut == INCOMPLETE && whole == n { continue; }
+		failed++;
+		printf("failed: '%s' cut to %ld bytes gave %ld, then %ld\n", text, size, cut, whole);
+	}
 }
 
 // Both scans stop at the same place, for every byte value at every position, and

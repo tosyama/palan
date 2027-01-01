@@ -697,28 +697,33 @@ void PlnSaSafety::noteContinue()
 
 // The loop reads the range's elements at the head of each iteration, so a
 // change through another borrow ends what it reads.
-void PlnSaSafety::enterRangeLoop(const string& held, const json& rangeLoc, vector<string> steps, const string& forIndex,
-                                 const json& locNode, const json* place)
+void PlnSaSafety::enterRangeLoop(const vector<HeldRange>& ranges, vector<string> steps, const string& forIndex, const json& locNode)
 {
-	set<Origin> origins;
-	if (rangeLoc.value("expr-type", "") == "arr-range") {
-		json at = arrayPlace(rangeLoc, place);
-		if (isLocationExpr(rangeLoc["array"])) origins = originsBelow(containerOrigins(rangeLoc["array"], placeOrNull(at)), ValuesStep);
-	} else if (isLocationExpr(rangeLoc)) {
-		origins = originsBelow(containerOrigins(rangeLoc, place), ValuesStep);
+	for (auto& [held, rangeLoc, place] : ranges) {
+		set<Origin> origins;
+		if (rangeLoc.value("expr-type", "") == "arr-range") {
+			json at = arrayPlace(rangeLoc, place);
+			if (isLocationExpr(rangeLoc["array"])) origins = originsBelow(containerOrigins(rangeLoc["array"], placeOrNull(at)), ValuesStep);
+		} else if (isLocationExpr(rangeLoc)) {
+			origins = originsBelow(containerOrigins(rangeLoc, place), ValuesStep);
+		}
+		setOrigins(held, move(origins));
 	}
-	setOrigins(held, move(origins));
 	enterLoop(move(steps), forIndex);
-	optional<GivenPath> shownRange = isLocationExpr(rangeLoc) ? givenPath(rangeLoc, true, place) : nullopt;
-	given_.loops.back().exposedBorrow.emplace(held, GivenLoop::BorrowUse{{locNode, allowedWarnings()},
-		shownRange ? shownRange->shown : "", {}, false, true});
+	for (auto& [held, rangeLoc, place] : ranges) {
+		optional<GivenPath> shownRange = isLocationExpr(rangeLoc) ? givenPath(rangeLoc, true, place) : nullopt;
+		given_.loops.back().exposedBorrow.emplace(held, GivenLoop::BorrowUse{{locNode, allowedWarnings()},
+			shownRange ? shownRange->shown : "", {}, false, true});
+	}
 }
 
-void PlnSaSafety::leaveRangeLoop(const string& held)
+void PlnSaSafety::leaveRangeLoop(const vector<HeldRange>& ranges)
 {
 	leaveLoop();
-	given_.flow.origins.erase(held);
-	given_.flow.originsSince.erase(held);
+	for (auto& r : ranges) {
+		given_.flow.origins.erase(r.held);
+		given_.flow.originsSince.erase(r.held);
+	}
 }
 
 void PlnSaSafety::noteFilled(const string& name, const json* src, const json* locNode, const json* srcPlace)

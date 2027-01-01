@@ -4,6 +4,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #pragma once
+#include <functional>
 #include <map>
 #include <set>
 #include <ostream>
@@ -31,7 +32,7 @@ class PlnX86CodeGen : public PlnCodeGen {
     std::ostream& out;
     int codeAlign;
     bool release;
-    bool rangeSearch;  // the target's
+    bool sse42;  // the target's
     X86Frame frame;  // the function being emitted
     bool quickExitFrameless = false;  // its frame is built after the entry
     vector<int> blockOffsets;  // its frame blocks' frame-base offsets
@@ -40,6 +41,8 @@ class PlnX86CodeGen : public PlnCodeGen {
     int coldLabels = 0;
     bool absMask[2] = {false, false};  // flo32's, flo64's
 
+    bool signBits[2] = {};    // whether some instruction reads .LCsign32, .LCsign64
+    bool firstBytes = false;  // whether some instruction reads .LCfirst
     std::set<int> byteSplats;  // the bytes repeated 16 times some instruction reads
     std::map<vector<ByteRange>, string> rangeLabels;  // the constants pcmpestri reads
 
@@ -102,8 +105,17 @@ class PlnX86CodeGen : public PlnCodeGen {
     void emitPackLogic(const string& op, VReg dst, VReg lhs, VReg rhs, const RegMap& rm);
     string packReg(VReg v, const char* scratch, const RegMap& rm);
     void emitInstrSplat(const Splat& i, const RegMap& rm);
-    void emitPackCmp(VReg dst, VReg src, const string& with, PackCmpOp op, const RegMap& rm);
-    void emitFirstSet(const string& mask, VReg dst, VReg len, const RegMap& rm);
+    void emitInstrPackArith(const PackArith& i, const RegMap& rm);
+    void emitInstrPackKeep(const PackKeep& i, const RegMap& rm);
+    void emitInstrPackSelect(const PackSelect& i, const RegMap& rm);
+    void emitInstrMaskBits(const MaskBits& i, const RegMap& rm);
+    void emitInstrLowestBit(const LowestBit& i, const RegMap& rm);
+    void emitInstrPackStore(const PackStore& i, const RegMap& rm);
+    void emitInstrPackSum(const PackSum& i, const RegMap& rm);
+    void emitOnPackCopies(VReg dst, VReg lhs, VReg rhs, const RegMap& rm, const std::function<void(const string&)>& ops);
+    void emitInstrPackCmp(const PackCmp& i, const RegMap& rm);
+    void emitByteCmp(VReg dst, VReg src, const string& with, PackCmpOp op, const RegMap& rm);
+    void emitFirstSet(const string& mask, VReg dst, VReg len, int size, const RegMap& rm);
     string byteSplat(int byte);
     void emitPcmpestri(const FindInRanges& f, const RegMap& rm);
     void emitInstrFindInRanges(const FindInRanges& i, const RegMap& rm);
@@ -130,8 +142,8 @@ class PlnX86CodeGen : public PlnCodeGen {
 
 public:
 
-    explicit PlnX86CodeGen(std::ostream& out, int codeAlign = 16, bool release = false, bool rangeSearch = false)
-        : out(out), codeAlign(codeAlign), release(release), rangeSearch(rangeSearch) {}
+    explicit PlnX86CodeGen(std::ostream& out, int codeAlign = 16, bool release = false, bool sse42 = false)
+        : out(out), codeAlign(codeAlign), release(release), sse42(sse42) {}
 
     void emit(const VProg& prog, const vector<RegAllocResult>& allocs) override;
     // The program entry: a _start that calls mainSymbol(argc, argv), then exit(0).
