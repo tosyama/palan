@@ -2116,7 +2116,7 @@
   },
   "objs": [],
   "opaque-holds-borrow": [],
-  "original": "/home/ubuntu/.claude/jobs/e1cddbbb/tmp/st.pa",
+  "original": "107_pack_store.pa",
   "statements": [],
   "str-literals": [],
   "target": "x86_64-linux-gnu"
