@@ -6,7 +6,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #include "PlnSaMessage.h"
-#include "../common/PlnDefs.h"
+#include "../common/PlnVersion.h"
 #include <boost/assert.hpp>
 #include <cctype>
 

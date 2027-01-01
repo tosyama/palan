@@ -7,6 +7,7 @@
 
 #include "PlnBuildMgrMessage.h"
 #include "../common/PlnDefs.h"
+#include "../common/PlnVersion.h"
 #include "../common/PlnCpu.h"
 #include <boost/assert.hpp>
 

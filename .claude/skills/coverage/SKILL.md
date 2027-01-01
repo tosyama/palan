@@ -40,7 +40,7 @@ Use `gcov` from inside `build-cov/` to avoid creating `.gcov` files in the repo 
 
 ```bash
 # Example: PlnX86CodeGen.cpp
-cd build-cov && gcov -o src/codegen/CMakeFiles/palan-codegen.dir/ \
+cd build-cov && gcov -o src/codegen/CMakeFiles/codegen-objs.dir/ \
      ../src/codegen/PlnX86CodeGen.cpp.gcno
 ```
 
@@ -51,7 +51,7 @@ Read it with the Read tool — lines prefixed with `#####:` are uncovered.
 
 | Source file | -o path |
 |-------------|---------|
-| `src/codegen/*.cpp` | `src/codegen/CMakeFiles/palan-codegen.dir/` |
+| `src/codegen/*.cpp` | `src/codegen/CMakeFiles/codegen-objs.dir/` |
 | `src/semantic-anlyzr/*.cpp` | `src/semantic-anlyzr/CMakeFiles/palan-sa.dir/` |
 | `src/c2ast/*.cpp` | `src/c2ast/CMakeFiles/palan-c2ast.dir/` |
 | `src/gen-ast/*.cpp` | `src/gen-ast/CMakeFiles/palan-gen-ast.dir/` |

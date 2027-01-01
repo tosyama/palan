@@ -176,7 +176,7 @@ struct BodyList {
 	#include "PlnLexer.h"
 	#include "PlnGenAstMessage.h"
 	#include "PlnGenAstInternal.h"
-	#include "../common/PlnDefs.h"
+	#include "../common/PlnVersion.h"
 	#include "../common/PlnStrLit.h"
 
 	static std::set<std::string> typeNames = {

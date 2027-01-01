@@ -8,9 +8,9 @@ build=$(realpath "$1")
 mkdir -p "$2"
 out=$(realpath "$2")
 src=$(cd "$(dirname "$0")/../.." && pwd)
-define() { sed -n "s/^#define $1 \"\(.*\)\"/\1/p" "$src/src/common/PlnDefs.h"; }
-version=$(define PALAN_VERSION)
-target=$(define PALAN_TARGET)
+define() { sed -n "s/^#define $2 \"\(.*\)\"/\1/p" "$src/src/common/$1"; }
+version=$(define PlnVersion.h PALAN_VERSION)
+target=$(define PlnDefs.h PALAN_TARGET)
 archive="$out/palan-$version-$target.tar.gz"
 
 tmp=$(mktemp -d)

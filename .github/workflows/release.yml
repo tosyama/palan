@@ -39,7 +39,7 @@ jobs:
 
       - name: check the tag
         run: |
-          version=$(sed -n 's/^#define PALAN_VERSION "\(.*\)"/\1/p' src/common/PlnDefs.h)
+          version=$(sed -n 's/^#define PALAN_VERSION "\(.*\)"/\1/p' src/common/PlnVersion.h)
           case "$TAG" in
             "v$version"|"v$version"-*) ;;
             *) echo "tag $TAG does not match version $version" >&2; exit 1 ;;

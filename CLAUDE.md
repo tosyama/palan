@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Build Commands
 
 ```bash
-# Build all targets and run all tests (build/, -O2 -g with assertions enabled)
+# Build all targets and run all tests (build/, -O2 -g1 with assertions enabled; the testers themselves -O0)
 make
 
 # Unoptimized build for debugging with gdb (build-debug/, build only)

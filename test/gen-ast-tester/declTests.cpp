@@ -9,6 +9,7 @@
 #include <map>
 #include <vector>
 #include "../../src/common/PlnDefs.h"
+#include "../../src/common/PlnVersion.h"
 #include "../test-base/testBase.h"
 #include "genAstTestUtil.h"
 

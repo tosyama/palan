@@ -8,6 +8,7 @@
 #include <fstream>
 #include "../test-base/testBase.h"
 #include "../../src/common/PlnDefs.h"
+#include "../../src/common/PlnVersion.h"
 
 using namespace std;
 namespace fs = std::filesystem;

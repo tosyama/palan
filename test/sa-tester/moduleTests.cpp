@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <fstream>
 #include "../../src/common/PlnDefs.h"
+#include "../../src/common/PlnVersion.h"
 #include <regex>
 #include <set>
 #include "../test-base/testBase.h"

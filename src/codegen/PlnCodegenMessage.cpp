@@ -6,7 +6,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #include "PlnCodegenMessage.h"
-#include "../common/PlnDefs.h"
+#include "../common/PlnVersion.h"
 #include <boost/assert.hpp>
 
 string PlnCodegenMessage::getMessage(PlnCodegenMessageCode msg_code, string arg1)

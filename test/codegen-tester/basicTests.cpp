@@ -8,9 +8,6 @@
 #include <regex>
 #include <sstream>
 #include "../test-base/testBase.h"
-#include "../../src/codegen/PlnVProg.h"
-#include "../../src/codegen/PlnRegAlloc.h"
-#include "../../src/codegen/PlnX86Internal.h"
 
 using namespace std;
 
@@ -204,41 +201,6 @@ TEST(codegen, cast_narrowing_int64_to_int32) {
     string asm_text = readFile(asmf);
     ASSERT_NE(asm_text.find("movl "), string::npos);   // narrowing uses movl
     ASSERT_NE(asm_text.find("call printf"), string::npos);
-}
-
-TEST(codegen, callpln_retpln_regalloc) {
-    static const PlnTarget testPhysRegs = {
-        {X86Reg::RDI, X86Reg::RSI, X86Reg::RDX, X86Reg::RCX, X86Reg::R8, X86Reg::R9},  // intArgs
-        {},                                                                            // floatArgs
-        {X86Reg::RBX, X86Reg::R12, X86Reg::R13, X86Reg::R14, X86Reg::R15},             // calleeSaved
-        {}, {}, {}, x86RetRegs, x86Clobbers
-    };
-
-    // Simulate: caller calls add(v0=1, v1=2) -> v2, then returns v2
-    VFunc f;
-    f.name    = "caller";
-    f.emit(MovImm{0, VRegType::Int32, 1});
-    f.emit(MovImm{1, VRegType::Int32, 2});
-    f.emit(CallPln{"add", {0, 1}, {2}, {VRegType::Int32}});
-    f.emit(RetPln{{2}, {VRegType::Int32}});
-
-    f.linkBlocks();
-    RegAllocResult ra = allocateRegisters(f, testPhysRegs);
-    const RegMap& rm  = ra.regMap;
-
-    // The constants are passed as immediates.
-    ASSERT_TRUE(rm.count(0));
-    EXPECT_TRUE(rm.at(0).isImm);
-    EXPECT_EQ(rm.at(0).imm, 1);
-    ASSERT_TRUE(rm.count(1));
-    EXPECT_TRUE(rm.at(1).isImm);
-    EXPECT_EQ(rm.at(1).imm, 2);
-
-    // v2 is defined by CallPln and used by RetPln — must be allocated
-    ASSERT_TRUE(rm.count(2));
-
-    // frame size for non-entry must be a multiple of 16
-    EXPECT_EQ(ra.frameSize % 16, 0);
 }
 
 TEST(codegen, palan_func_simple) {

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
-add_executable(palan-codegen
-	main.cpp
+# Apart from main, for the unit tester to link the same objects.
+add_library(codegen-objs OBJECT
 	PlnCodegenMessage.cpp
 	PlnDeserialize.cpp
 	PlnVCodeGen.cpp
@@ -25,6 +25,8 @@ add_executable(palan-codegen
 	PlnX86Mem.cpp
 	PlnX86Target.cpp
 )
+add_executable(palan-codegen main.cpp)
+target_link_libraries(palan-codegen PRIVATE codegen-objs)
 palan_tool(palan-codegen)
 
 option(OUTPUT_COVERAGE "Output coverage files.")
@@ -32,7 +34,8 @@ option(OUTPUT_COVERAGE "Output coverage files.")
 if (CMAKE_COMPILER_IS_GNUCXX)
 	if (OUTPUT_COVERAGE)
 		message("Coverage: ON")
+		target_compile_options(codegen-objs PRIVATE --coverage)
 		target_compile_options(palan-codegen PRIVATE --coverage)
-		set_target_properties(palan-codegen PROPERTIES LINK_FLAGS "--coverage")
+		target_link_options(codegen-objs PUBLIC --coverage)
 	endif()
 endif()

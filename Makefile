@@ -11,10 +11,12 @@ all: build/CMakeCache.txt
 	@cd build && rm -f bin/core && bin/std-tester
 
 # Optimized so the end-to-end tests run fast, but without RelWithDebInfo's
-# default -DNDEBUG so that assertions still fire under test.
+# default -DNDEBUG so that assertions still fire under test. Debug info of line
+# numbers only: tracking variables through optimized code takes up to 7 times as
+# long to compile.
 build/CMakeCache.txt:
 	mkdir -p build
-	cd build && cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g" ..
+	cd build && cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g1" ..
 debug: build-debug/CMakeCache.txt
 	cmake --build build-debug
 build-debug/CMakeCache.txt:

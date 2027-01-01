@@ -6,7 +6,7 @@
 /// @copyright 2026 YAMAGUCHI Toshinobu
 
 #include "PlnC2AstMessage.h"
-#include "../common/PlnDefs.h"
+#include "../common/PlnVersion.h"
 #include <boost/assert.hpp>
 
 string PlnC2AstMessage::getMessage(PlnC2AstMessageCode msg_code, string arg1)

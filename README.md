@@ -143,7 +143,7 @@ In a tree built from the sources, `build/bin/palan` runs the toolchain the same 
 **Dependencies:** g++ (C++20), CMake 3.16+, Flex, Bison 3.8+, libboost-dev, libfl-dev, libgtest-dev, nlohmann-json3-dev, lcov
 
 ```bash
-make            # build (build/, -O2 -g) and run all tests
+make            # build (build/, -O2 -g1) and run all tests
 make debug      # unoptimized build for gdb (build-debug/)
 make clean      # remove build/ and build-debug/
 make coverage   # coverage report (build-cov/lcov.info)

@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(palanx)
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/common/PlnDefs.h)
-file(STRINGS src/common/PlnDefs.h PALAN_VERSION_LINE REGEX "#define PALAN_VERSION ")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/common/PlnDefs.h src/common/PlnVersion.h)
+file(STRINGS src/common/PlnVersion.h PALAN_VERSION_LINE REGEX "#define PALAN_VERSION ")
 string(REGEX REPLACE ".*\"(.*)\".*" "\\1" PALAN_VERSION "${PALAN_VERSION_LINE}")
 
 file(STRINGS src/common/PlnDefs.h PALAN_TARGET_LINE REGEX "#define PALAN_TARGET ")
@@ -24,27 +24,19 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set (CMAKE_CXX_STANDARD 20)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_subdirectory(test/test-base)
-
 add_subdirectory(src/gen-ast)
-add_subdirectory(test/gen-ast-tester)
 
 add_subdirectory(src/c2ast)
-add_subdirectory(test/c2ast-tester)
 
 add_subdirectory(src/semantic-anlyzr)
-add_subdirectory(test/sa-tester)
-add_subdirectory(test/sa-unit-tester)
 
 add_subdirectory(src/codegen)
-add_subdirectory(test/codegen-tester)
-add_subdirectory(test/codegen-unit-tester)
 
 add_subdirectory(src/build-mgr)
-add_subdirectory(test/build-mgr-tester)
 
 add_subdirectory(src/std)
-add_subdirectory(test/std-tester)
+
+add_subdirectory(test)
 
 set(PALAN_INSTALL_DOC_DIR share/doc/palan/${PALAN_VERSION})
 install(FILES README.md LICENSE src/std/LICENSE-Unicode.txt DESTINATION ${PALAN_INSTALL_DOC_DIR} COMPONENT doc)

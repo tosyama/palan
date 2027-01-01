@@ -11,7 +11,7 @@ suffix=${2:-}
 src=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$src"
 
-version=$(sed -n 's/^#define PALAN_VERSION "\(.*\)"/\1/p' src/common/PlnDefs.h)
+version=$(sed -n 's/^#define PALAN_VERSION "\(.*\)"/\1/p' src/common/PlnVersion.h)
 revision=$(dpkg-parsechangelog -S Version | sed -n "s/^$version-//p")
 if [ -z "$revision" ]; then
 	echo "debian/changelog does not start with version $version" >&2
