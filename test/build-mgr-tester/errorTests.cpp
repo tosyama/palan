@@ -1,7 +1,7 @@
 /// build-mgr error case tests
 ///
 /// @file errorTests.cpp
-/// @copyright 2026 YAMAGUCHI Toshinobu
+/// @copyright 2026-2027 YAMAGUCHI Toshinobu
 
 #include <gtest/gtest.h>
 #include <filesystem>
@@ -233,9 +233,8 @@ TEST(build_mgr_error, assembler_not_found) {
 
 TEST(build_mgr_error, child_killed_by_signal) {
 	// palan must exit -1 (255) on PlnSpawnStatus::Signaled, not crash itself.
-	// ulimit -c 0 keeps the compiled program's core dump out of build/.
 	cleanTestEnv();
 	string out = execTestCommand(
-		"ulimit -c 0; bin/palan ../test/testdata/build-mgr/error_063_abort.pa");
+		"bin/palan ../test/testdata/build-mgr/error_063_abort.pa");
 	ASSERT_NE(out.find("return1:"), string::npos);
 }

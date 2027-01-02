@@ -1,7 +1,7 @@
 /// palan build manager tests: arrays
 ///
 /// @file arrayTests.cpp
-/// @copyright 2026 YAMAGUCHI Toshinobu
+/// @copyright 2026-2027 YAMAGUCHI Toshinobu
 
 #include <fstream>
 #include <gtest/gtest.h>
@@ -565,9 +565,8 @@ TEST(build_mgr, runtime_errors) {
 		cleanTestEnv();
 		string bin = string("/tmp/palan_") + c.file;
 		ASSERT_EQ(execTestCommand(string("bin/palan ") + c.mode + " -o " + bin + " ../test/testdata/build-mgr/" + c.file + ".pa"), "");
-		// ulimit -c 0 keeps the program's core dump out of build/.
 		// The shell's own report of the abort follows what the program wrote.
-		string out = execTestCommand("ulimit -c 0; " + bin + " 2>out/stderr; echo status $?; cat out/stderr");
+		string out = execTestCommand(bin + " 2>out/stderr; echo status $?; cat out/stderr");
 		string expected = string("status 134\nruntime error: ") + c.error + "\n";
 		EXPECT_EQ(out.substr(0, expected.size()), expected) << c.file << " " << c.mode;
 	}
@@ -579,7 +578,7 @@ TEST(build_mgr, slice_start_after_end) {
 	string bin = "/tmp/palan_551_slice_start_after_end";
 	ASSERT_EQ(execTestCommand("bin/palan -o " + bin + " --debug ../test/testdata/build-mgr/551_slice_start_after_end.pa"), "");
 	string expected = "status 134\nruntime error: a part outside its array\n";
-	EXPECT_EQ(execTestCommand("ulimit -c 0; " + bin + " 2>out/stderr; echo status $?; cat out/stderr").substr(0, expected.size()), expected);
+	EXPECT_EQ(execTestCommand(bin + " 2>out/stderr; echo status $?; cat out/stderr").substr(0, expected.size()), expected);
 }
 
 // Unchecked, a part past its array's end has the count its bounds give.
@@ -869,7 +868,7 @@ TEST(build_mgr, dict_self_store_missing_key) {
 		ofstream("out/d.pa") << "type S { int32 a = 0; };\ntype O { [+]int32 v; };\n"
 			"type J union { Null; int32 i; [+]J items; };\nfunc J([+]J v) -> J { return J.items(v>>); }\n[\"\"]" << elem << " d;\n" << stmt << "\n";
 		ASSERT_EQ(execTestCommand("bin/palan -o out/d out/d.pa"), "") << elem << stmt;
-		string out = execTestCommand("ulimit -c 0; out/d 2>out/stderr; echo status $?; cat out/stderr");
+		string out = execTestCommand("out/d 2>out/stderr; echo status $?; cat out/stderr");
 		string expected = "status 134\nruntime error: key \"x\" is not in the dictionary\n";
 		EXPECT_EQ(out.substr(0, expected.size()), expected) << elem << stmt;
 	}

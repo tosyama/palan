@@ -1,7 +1,7 @@
 /// Shared test helpers.
 ///
 /// @file testBase.cpp
-/// @copyright 2024-2026 YAMAGUCHI Toshinobu
+/// @copyright 2024-2027 YAMAGUCHI Toshinobu
 
 #include "testBase.h"
 
@@ -13,6 +13,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <sys/resource.h>
 #include <sys/stat.h>
 
 #ifdef __GNUC__
@@ -31,6 +32,16 @@ static const int tool_path_set = [] {
 // New arrays and structs hold undefined values; a non-zero heap keeps a test
 // from passing only because they happen to be zero.
 static const int heap_perturbed = setenv("MALLOC_PERTURB_", "165", 0);
+
+// A core pattern that pipes to a program, such as Ubuntu's apport, runs it for
+// every abort, which takes over a second, even with a limit of 0. Only a limit
+// of exactly 1 byte stops it; too small for a core file, it leaves none either.
+static const int no_core_dumps = [] {
+	struct rlimit limit;
+	getrlimit(RLIMIT_CORE, &limit);
+	limit.rlim_cur = min<rlim_t>(1, limit.rlim_max);
+	return setrlimit(RLIMIT_CORE, &limit);
+}();
 
 int cleanTestEnv()
 {

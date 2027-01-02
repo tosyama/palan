@@ -1,7 +1,7 @@
 /// std/json tests
 ///
 /// @file jsonTests.cpp
-/// @copyright 2026 YAMAGUCHI Toshinobu
+/// @copyright 2026-2027 YAMAGUCHI Toshinobu
 
 #include <gtest/gtest.h>
 #include <algorithm>
@@ -91,8 +91,7 @@ TEST(std_json, runtime_errors) {
 		cleanTestEnv();
 		ofstream("out/fails.pa") << "import <std/json>;\nimport <std/utf8>;\n" << c.code;
 		ASSERT_EQ(execTestCommand("bin/palan -o out/fails_bin out/fails.pa"), "") << c.code;
-		// ulimit -c 0 keeps the program's core dump out of build/.
-		string out = execTestCommand("ulimit -c 0; out/fails_bin 2>out/stderr; echo status $?; cat out/stderr");
+		string out = execTestCommand("out/fails_bin 2>out/stderr; echo status $?; cat out/stderr");
 		string expected = string("status 134\nruntime error: ") + c.error + "\n";
 		EXPECT_EQ(out.substr(0, expected.size()), expected) << c.code;
 	}
