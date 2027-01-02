@@ -1,5 +1,9 @@
 name: build
-on: [push, pull_request]
+on:
+  # Not tags: the commit is built on main already, and release.yml runs the tests.
+  push:
+    branches: ['**']
+  pull_request:
 
 jobs:
   build:
@@ -23,3 +27,5 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           format: lcov
           file: build-cov/lcov.info
+          # Without this, a push is compared with the branch's previous build.
+          compare-ref: ${{ github.ref_name != 'main' && 'main' || '' }}
