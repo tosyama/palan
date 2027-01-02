@@ -21,11 +21,18 @@ jobs:
         run: |
           make coverage
 
+      # Otherwise a push is compared with the branch's previous build. Given the name
+      # of a branch (compare-ref), coveralls takes its first build, not its latest.
+      - name: find the commit of main to compare with
+        id: base
+        if: github.ref_name != 'main'
+        run: |
+          echo "sha=$(git ls-remote origin refs/heads/main | cut -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Coveralls upload
         uses: coverallsapp/github-action@v2
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           format: lcov
           file: build-cov/lcov.info
-          # Without this, a push is compared with the branch's previous build.
-          compare-ref: ${{ github.ref_name != 'main' && 'main' || '' }}
+          compare-sha: ${{ steps.base.outputs.sha }}
